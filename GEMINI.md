@@ -84,9 +84,13 @@
 - [x] **Cash Drawer Integration**: รองรับการเตะลิ้นชักทั้งผ่าน Windows Printer Driver, Serial Port, และ Native ESC/POS Command
 - [x] **Print Bridge Concurrency Lock**: ใส่ Flag `_isProcessing` ป้องกัน Timer ซ้อนทับขณะสั่งพิมพ์บิล
 
-### 2.2 🤖 AI Assistant "น้องเจนนี่" & IoT Smart Reception
+### 2.2 🤖 AI Co-Pilots: "น้องเจนนี่" & "คุณแอริค" (LXC 104 Multi-Persona & Mem0)
+- [x] **Dual Executive Persona (7B Primary)**: 
+  - 👩‍💼 **น้องเจนนี่ (Manager/Reception):** ตอบคำถามทั่วไป สต็อก กองรถ ลูกหนี้ แนะนำสูตรช่าง ConCal V19
+  - 🤵‍♂️ **คุณแอริค (Senior Accountant):** สุขุม จริงจัง *"ตัวเลขไม่เคยโกหก"* คุมยอดขายจริง กำไร GP ต้นทุนจริง (`orderitem.costPrice`) อายุหนี้ ปิดกะลิ้นชัก และภาษีสรรพากร (ภ.พ.30, WHT)
+- [x] **Mem0 Long-Term Memory (Persistent Vector DB)**: ฝังโมเดล `nomic-embed-text` และ Qdrant Vector Store บน LXC 104 จดจำคำสั่งและความชอบของผู้บริหาร (`admin_miti`) ข้ามเซสชัน พร้อมคำสั่งสอนความจำ *"จำไว้ว่า..."*
 - [x] **Embedded Face Receptionist**: กล้อง Webcam หน้าร้านตรวจจับใบหน้า (`scripts/face_watcher.py`) ผูกวงจรชีวิตกับหน้าต่าง POS Desktop พร้อมเสียงทักทาย Neural TTS
-- [x] **Strict Read-Only Text-to-SQL**: น้องเจนนี่ตอบคำถามยอดขาย สต็อก บิล ลูกหนี้ ค่าใช้จ่าย โดยผ่าน Guardrail รันเฉพาะคำสั่ง `SELECT` และจำกัด LIMIT 15-20 แถว
+- [x] **Strict Read-Only Text-to-SQL**: ตอบคำถามยอดขาย สต็อก บิล ลูกหนี้ ค่าใช้จ่าย ผ่าน Guardrail รันเฉพาะคำสั่ง `SELECT` และจำกัด LIMIT 15-20 แถว
 - [x] **ConCal V19 Engineering Formulas**: ฝังสูตรคำนวณวัสดุ 5 หมวด (คอนกรีต, ก่อฉาบ, ฝ้าเพดาน, หลังคา, สี) พร้อมตารางแปลงหน่วยช่าง
 - [x] **Dedicated Telegram Bot Routing**:
   - 🚚 `PosGPS` (Bot Token: `8410912861:...` / Chat ID: `-5507041706`): แจ้งเตือนสถานะกองรถขนส่ง สตาร์ท/ดับเครื่อง/หลุดเส้นทาง
