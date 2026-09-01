@@ -126,6 +126,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       if (ctrls != null) {
         final qtyCtrl = ctrls['qty'];
         final costCtrl = ctrls['cost'];
+        final retailCtrl = ctrls['retail'];
         if (qtyCtrl != null) {
           item.quantity =
               double.tryParse(qtyCtrl.text.replaceAll(',', '')) ?? 0.0;
@@ -133,6 +134,13 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         if (costCtrl != null) {
           item.costPrice =
               double.tryParse(costCtrl.text.replaceAll(',', '')) ?? 0.0;
+        }
+        if (retailCtrl != null) {
+          final retail =
+              double.tryParse(retailCtrl.text.replaceAll(',', '')) ?? 0.0;
+          if (retail > 0) {
+            item.product = item.product.copyWith(retailPrice: retail);
+          }
         }
       }
     }
@@ -215,12 +223,18 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           final double received =
               double.tryParse(item['receivedQuantity'].toString()) ?? 0;
 
+          final double? savedRetail =
+              double.tryParse(item['retailPrice']?.toString() ?? '');
+
           if (p != null) {
+            final effectiveProduct = (savedRetail != null && savedRetail > 0)
+                ? p.copyWith(retailPrice: savedRetail)
+                : p;
             final newItem = StockInItem(
-              product: p,
+              product: effectiveProduct,
               quantity: qty,
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
-              vatType: p.vatType,
+              vatType: effectiveProduct.vatType,
               receivedQuantity: received, // ✅ Added
             );
             _stockInItems.add(newItem);
@@ -233,7 +247,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               barcode: '',
               productType: 0,
               costPrice: 0,
-              retailPrice: 0,
+              retailPrice: savedRetail ?? 0,
               stockQuantity: 0,
               points: 0,
               trackStock: false,
@@ -434,17 +448,27 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         for (var i = 0; i < _stockInItems.length; i++) {
           if (_stockInItems[i].product.id == oldId) {
             final oldItem = _stockInItems[i];
+            final updatedCost = updatedProduct.costPrice > 0
+                ? updatedProduct.costPrice
+                : oldItem.costPrice;
             _stockInItems[i] = StockInItem(
               product: updatedProduct,
               quantity: oldItem.quantity,
-              costPrice: oldItem.costPrice,
+              costPrice: updatedCost,
               vatType: updatedProduct.vatType,
+              receivedQuantity: oldItem.receivedQuantity,
             );
             if (oldId != newId) {
               final controllers = _itemControllers.remove(oldId);
               if (controllers != null) {
                 _itemControllers[newId] = controllers;
               }
+            }
+            final ctrls = _itemControllers[newId];
+            if (ctrls != null) {
+              ctrls['retail']?.text = _formatNumber(updatedProduct.retailPrice);
+              ctrls['cost']?.text = _formatNumber(updatedCost);
+              ctrls['total']?.text = _formatNumber(_stockInItems[i].total);
             }
           }
         }
@@ -578,6 +602,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     setState(() => _isLoading = true);
 
     try {
+      _calculateTotals(); // Ensure latest retail/cost prices from all controllers are synced
       final itemsMap = _stockInItems
           .map((item) => {
                 'productId': item.product.id,

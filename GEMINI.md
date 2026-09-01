@@ -61,6 +61,18 @@
   - เครื่องพีซีประจำร้านชื่อ `ms` (User: `msiri`) ทำหน้าที่เป็น Standby Server / Cold Backup PC
   - มีสคริปต์ซิงค์จุดเซฟฐานข้อมูลล่าสุด (`c:\pos_desktop\scripts\sync_backup_to_ms.ps1`) มาเก็บไว้ที่ `c:\pos_desktop\backup_standby\` อัตโนมัติ พร้อมสลับเป็นเครื่องแม่เปิดบิลขายของต่อได้ทันที 100%
 
+## ⚠️ ข้อควรระวังในการ Deploy และส่งไฟล์ไปยัง Server (LXC 101)
+1. **ตำแหน่งโฟลเดอร์ Backend บน Server (LXC 101)**: โค้ด Backend อยู่ที่พาธ `/opt/pos_backend/`
+2. **การคอมไพล์ Backend (Dart AOT)**: เนื่องจาก Server เป็น Linux x64 การคอมไพล์จาก Windows (Cross-compile) มักมีปัญหา **ต้องใช้วิธีส่ง Source code ไปคอมไพล์บน Server โดยตรง**
+   - อัปโหลดไฟล์ที่แก้ไขผ่าน `scp` ไปยัง `/opt/pos_backend/...`
+   - รัน `dart pub get` บน Server
+   - สำรองไฟล์เดิมเสมอ: `cp bin/server_bin bin/server_bin.bak`
+   - คอมไพล์ใหม่: `dart compile exe bin/server.dart -o bin/server_bin_new`
+   - หยุดเซอร์วิสและสลับไฟล์: `systemctl stop smartpos-backend && cp bin/server_bin_new bin/server_bin && rm -f bin/server_bin_new && systemctl start smartpos-backend` *(หมายเหตุ: ต้องหยุด service ก่อน cp มิฉะนั้นจะติด Error `Text file busy`)*
+   - ตรวจสอบสถานะ: `systemctl status smartpos-backend`
+3. **ปัญหา Line Ending และ BOM**: หากส่งไฟล์ Shell Script (`.sh`) หรือรันสคริปต์ผ่าน PowerShell ไปยัง Linux **ห้ามเซฟแบบมี BOM (Byte Order Mark) และต้องใช้ LF (Unix) ไม่ใช่ CRLF (Windows)** มิฉะนั้นจะเกิด Error แปลกๆ เช่น `\r: command not found` หรือ `No such file or directory`
+4. **การทดสอบ API ด้วย curl ผ่าน SSH**: ระวังปัญหา Escaping Quotes ใน PowerShell เมื่อส่งคำสั่งไปยัง Bash ให้หลีกเลี่ยงการซ้อน Quote ลึกๆ หรือใช้ไฟล์บน Server เพื่อรันคำสั่งแทน
+
 ---
 
 ## 🚀 2. ฟีเจอร์หลักและการพัฒนาเสร็จสมบูรณ์ (Implemented & Active Features)
@@ -135,6 +147,7 @@
 | 🟢 **Fixed** | **Search Missing isActive=1** | `backend/lib/controllers/product_controller.dart` | ✅ เพิ่ม `AND isActive = 1` และใส่ Relevance Order By |
 | 🟢 **Fixed** | **Fuel Date Substring RangeError** | `lib/repositories/fuel_price_repository.dart` | ✅ เช็ค `s.length >= 10` ก่อนตัด Substring |
 | 🟢 **Fixed** | **Comma Stripping in Parsers** | `lib/models/order_item.dart` | ✅ ล้าง Comma ด้วย `.replaceAll(',', '').trim()` ก่อน Parse |
+| 🟢 **Fixed** | **Historical OrderItem Cost Price** | `backend/lib/controllers/mobile_checkout_controller.dart`<br>`lib/repositories/sales/sales_edit_order_extension.dart` | ✅ บันทึก `p.costPrice` ลง `orderitem.costPrice` ทุกบิล พร้อม Backfill ย้อนหลัง 2 เดือน (5,318 แถว) |
 | 🟢 **Fixed** | **Web Storefront OpenCheckout & Delivery Toggle** | `backend/public/shop/cart.js` | ✅ เพิ่มฟังก์ชัน `openCheckout()` และ `setDeliveryType()` พร้อมยกระดับ `z-index: 150` |
 
 ---

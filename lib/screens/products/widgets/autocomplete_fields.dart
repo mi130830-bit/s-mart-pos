@@ -46,6 +46,7 @@ class ProductTypeAutocomplete extends StatelessWidget {
             selectAllOnFocus: true,
             suffixIcon: const Icon(Icons.arrow_drop_down),
             onChanged: onChanged,
+            onSubmitted: (_) => onFieldSubmitted(),
             validator: (val) {
               final match = productTypes.where((t) => t.name.toLowerCase() == val?.toLowerCase());
               return match.isEmpty ? 'กรุณาเลือกประเภท' : null;
@@ -57,6 +58,7 @@ class ProductTypeAutocomplete extends StatelessWidget {
             alignment: Alignment.topLeft,
             child: Material(
               elevation: 4.0,
+              borderRadius: BorderRadius.circular(8),
               child: SizedBox(
                 width: constraints.maxWidth,
                 height: 300,
@@ -69,13 +71,8 @@ class ProductTypeAutocomplete extends StatelessWidget {
                     itemBuilder: (BuildContext context, int index) {
                       final ProductType option = options.elementAt(index);
                       final bool isHighlighted = index == highlightedIndex;
-                      return ListTile(
-                        tileColor: isHighlighted
-                            ? Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.12)
-                            : null,
+                      return _AutocompleteOptionTile(
+                        isHighlighted: isHighlighted,
                         title: Text(
                           option.name,
                           style: TextStyle(
@@ -141,6 +138,7 @@ class UnitAutocomplete extends StatelessWidget {
             selectAllOnFocus: true,
             suffixIcon: const Icon(Icons.arrow_drop_down),
             onChanged: onChanged,
+            onSubmitted: (_) => onFieldSubmitted(),
             validator: (val) {
               final match = units.where((u) => u.name.toLowerCase() == val?.toLowerCase());
               return match.isEmpty ? 'กรุณาเลือกหน่วย' : null;
@@ -152,6 +150,7 @@ class UnitAutocomplete extends StatelessWidget {
             alignment: Alignment.topLeft,
             child: Material(
               elevation: 4.0,
+              borderRadius: BorderRadius.circular(8),
               child: SizedBox(
                 width: constraints.maxWidth,
                 height: 200,
@@ -164,13 +163,8 @@ class UnitAutocomplete extends StatelessWidget {
                     itemBuilder: (BuildContext context, int index) {
                       final Unit option = options.elementAt(index);
                       final bool isHighlighted = index == highlightedIndex;
-                      return ListTile(
-                        tileColor: isHighlighted
-                            ? Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.12)
-                            : null,
+                      return _AutocompleteOptionTile(
+                        isHighlighted: isHighlighted,
                         title: Text(
                           option.name,
                           style: TextStyle(
@@ -231,6 +225,7 @@ class ShelfAutocomplete extends StatelessWidget {
             selectAllOnFocus: true,
             suffixIcon: const Icon(Icons.arrow_drop_down),
             onChanged: onChanged,
+            onSubmitted: (_) => onFieldSubmitted(),
           );
         },
         optionsViewBuilder: (context, onSelected, options) {
@@ -238,6 +233,7 @@ class ShelfAutocomplete extends StatelessWidget {
             alignment: Alignment.topLeft,
             child: Material(
               elevation: 4.0,
+              borderRadius: BorderRadius.circular(8),
               child: SizedBox(
                 width: constraints.maxWidth,
                 height: 200,
@@ -250,13 +246,8 @@ class ShelfAutocomplete extends StatelessWidget {
                     itemBuilder: (BuildContext context, int index) {
                       final String option = options.elementAt(index);
                       final bool isHighlighted = index == highlightedIndex;
-                      return ListTile(
-                        tileColor: isHighlighted
-                            ? Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.12)
-                            : null,
+                      return _AutocompleteOptionTile(
+                        isHighlighted: isHighlighted,
                         title: Text(
                           option,
                           style: TextStyle(
@@ -276,5 +267,50 @@ class ShelfAutocomplete extends StatelessWidget {
         },
       );
     });
+  }
+}
+
+class _AutocompleteOptionTile extends StatefulWidget {
+  final bool isHighlighted;
+  final Widget title;
+  final VoidCallback onTap;
+
+  const _AutocompleteOptionTile({
+    required this.isHighlighted,
+    required this.title,
+    required this.onTap,
+  });
+
+  @override
+  State<_AutocompleteOptionTile> createState() => _AutocompleteOptionTileState();
+}
+
+class _AutocompleteOptionTileState extends State<_AutocompleteOptionTile> {
+  @override
+  void didUpdateWidget(covariant _AutocompleteOptionTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isHighlighted && !oldWidget.isHighlighted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 100),
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      dense: true,
+      tileColor: widget.isHighlighted
+          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15)
+          : null,
+      title: widget.title,
+      onTap: widget.onTap,
+    );
   }
 }

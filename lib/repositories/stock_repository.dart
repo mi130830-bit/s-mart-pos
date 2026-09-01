@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:isar/isar.dart';
 import '../services/mysql_service.dart';
+import '../services/local_db_service.dart';
+import '../models/schema/product_collection.dart';
 import '../services/idempotency_payload.dart';
 import '../services/telegram_service.dart';
 import './activity_repository.dart';

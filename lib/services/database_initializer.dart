@@ -127,10 +127,12 @@ class DatabaseInitializer {
       await _safeInit(
           'PO Columns Update', () => _db.ensurePurchaseOrderColumns());
 
-      // ✅ [Partial Receive] Add receivedQuantity
+      // ✅ [Partial Receive & Retail Price] Add receivedQuantity and retailPrice
       await _safeInit('PO Items Schema', () async {
         await _ensureColumn('purchase_order_item', 'receivedQuantity',
             'DECIMAL(15,2) DEFAULT 0.00');
+        await _ensureColumn('purchase_order_item', 'retailPrice',
+            'DECIMAL(15,4) NOT NULL DEFAULT 0.00');
         await _db.execute(
             'ALTER TABLE purchase_order_item MODIFY COLUMN quantity DECIMAL(15,4) NOT NULL');
         await _db.execute(

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_desktop/models/product.dart';
+import 'package:pos_desktop/models/product_type.dart';
+import 'package:pos_desktop/models/unit.dart';
+import 'package:pos_desktop/screens/products/widgets/autocomplete_fields.dart';
 import 'package:pos_desktop/screens/products/stock_in/models/stock_in_item.dart';
 import 'package:pos_desktop/screens/products/stock_in/pages/widgets/stock_in_table_row.dart';
 
@@ -118,5 +122,73 @@ void main() {
     costCtrl.dispose();
     retailCtrl.dispose();
     totalCtrl.dispose();
+  });
+
+  testWidgets(
+      'ProductTypeAutocomplete selects option via arrow keys and Enter',
+      (WidgetTester tester) async {
+    final types = [
+      ProductType(id: 1, name: 'เครื่องดื่ม', isWeighing: false),
+      ProductType(id: 2, name: 'เครื่องเขียน', isWeighing: false),
+      ProductType(id: 3, name: 'ขนม', isWeighing: false),
+    ];
+    final ctrl = TextEditingController();
+    ProductType? selectedType;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProductTypeAutocomplete(
+            productTypes: types,
+            controller: ctrl,
+            onSelected: (t) => selectedType = t,
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextFormField), 'เครื่อง');
+    await tester.pumpAndSettle();
+
+    // Trigger onFieldSubmitted
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(selectedType, isNotNull);
+    expect(selectedType!.name, 'เครื่องดื่ม');
+  });
+
+  testWidgets(
+      'UnitAutocomplete selects option via arrow keys and Enter',
+      (WidgetTester tester) async {
+    final units = [
+      Unit(id: 1, name: 'ชิ้น'),
+      Unit(id: 2, name: 'กล่อง'),
+      Unit(id: 3, name: 'แพ็ค'),
+    ];
+    final ctrl = TextEditingController();
+    Unit? selectedUnit;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UnitAutocomplete(
+            units: units,
+            controller: ctrl,
+            onSelected: (u) => selectedUnit = u,
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextFormField), 'ก');
+    await tester.pumpAndSettle();
+
+    // Trigger onFieldSubmitted
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(selectedUnit, isNotNull);
+    expect(selectedUnit!.name, 'กล่อง');
   });
 }

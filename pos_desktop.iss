@@ -3,7 +3,7 @@
 
 ; --- กำหนดชื่อแอปและเวอร์ชัน ---
 #define MyAppName "S_Mart POS"
-#define MyAppVersion "1.8.9" 
+#define MyAppVersion "1.8.10" 
 #define MyAppPublisher "S_Mart"
 #define MyAppExeName "pos_desktop.exe"
 
@@ -42,28 +42,23 @@ Source: "{#BuildPath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; 2. ไฟล์ประกอบทั้งหมดของ POS (DLL, data, flutter_assets)
 Source: "{#BuildPath}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; 3. [สำคัญ] Start Script สำหรับเปิดระบบพร้อม Server
-Source: "{#ProjectPath}\start_system.bat"; DestDir: "{app}"; Flags: ignoreversion
-
-; 4. [NEW] Cloudflare Tunnel (แทน Ngrok)
-Source: "{#ProjectPath}\cloudflared.exe"; DestDir: "{app}"; Flags: ignoreversion
-
-; 5. ตัว Backend Server (ต้อง Compile เป็น .exe แล้ว)
-Source: "{#ProjectPath}\backend\server.exe"; DestDir: "{app}\backend"; Flags: ignoreversion
-
-; 5.1 [เพิ่มเติม] ไฟล์ Config (.env) ของ Backend
-Source: "{#ProjectPath}\backend\.env"; DestDir: "{app}\backend"; Flags: ignoreversion
-
-; 7. [Recommended] Visual C++ Redistributable
-; ✅ บรรจุไฟล์ติดตั้งเพื่อแก้ปัญหาเครื่องลูกเปิดไม่ได้ (Crash on Startup)
-Source: "{#ProjectPath}\vc_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-
-; 8. [สำคัญ] โฟลเดอร์ public สำหรับเก็บรูปบิล
-Source: "{#ProjectPath}\backend\public\*"; DestDir: "{app}\backend\public"; Flags: ignoreversion recursesubdirs createallsubdirs
+; ==============================================================================
+; [STANDBY / LOCAL SERVER FALLBACK] 
+; ปัจจุบันระบบย้ายไปรันบน Proxmox VE (LXC 100/101/102) แบบ 24/7 เรียบร้อยแล้ว
+; ตัวติดตั้งจึงเป็น Client ล้วนเพื่อความเบา (~30 MB) และติดตั้งรวดเร็ว
+; หากวันใดเซิร์ฟเวอร์หลักขัดข้อง และต้องการแปลงตัวติดตั้งนี้เป็น Standby Server ฉุกเฉิน
+; สามารถเปิดคอมเมนต์ (ลบเครื่องหมาย ; ด้านหน้าออก) เพื่อแพ็กรวม Backend & Cloudflare กลับมาได้ทันที:
+; ==============================================================================
+; Source: "{#ProjectPath}\start_system.bat"; DestDir: "{app}"; Flags: ignoreversion
+; Source: "{#ProjectPath}\cloudflared.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; Source: "{#ProjectPath}\backend\server.exe"; DestDir: "{app}\backend"; Flags: ignoreversion skipifsourcedoesntexist
+; Source: "{#ProjectPath}\backend\.env"; DestDir: "{app}\backend"; Flags: ignoreversion skipifsourcedoesntexist
+; Source: "{#ProjectPath}\vc_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; Source: "{#ProjectPath}\backend\public\*"; DestDir: "{app}\backend\public"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
-; สร้างโฟลเดอร์ bills รอไว้เลย
-Name: "{app}\backend\public\bills"
+; สร้างโฟลเดอร์ bills รอไว้เลย (กรณีเปิดใช้งาน Local Backend Server)
+; Name: "{app}\backend\public\bills"
 
 [Icons]
 ; Shortcut เปิดเข้า POS โดยตรง (Client / Dedicated POS Terminal)

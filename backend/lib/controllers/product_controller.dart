@@ -42,13 +42,17 @@ class ProductController {
 
   /// GET /api/v1/products/categories
   /// Authoritative POS product types (22 clean categories) for internal tools such as Shop Admin.
+  /// Optional param: warehouse_only=1 to only count warehouse items.
   Future<Response> _getCategories(Request request) async {
     try {
+      final warehouseOnly = request.url.queryParameters['warehouse_only'] == '1';
+      final String warehouseCondition = warehouseOnly ? 'AND p.isWarehouseItem = 1' : '';
+
       final conn = await DbConfig().connection;
       final result = await conn.execute('''
         SELECT pt.id, pt.name, COUNT(p.id) AS productCount
         FROM product_type pt
-        INNER JOIN product p ON (p.productType = pt.id OR p.categoryId = pt.id) AND p.isActive = 1
+        INNER JOIN product p ON (p.productType = pt.id OR p.categoryId = pt.id) AND p.isActive = 1 $warehouseCondition
         GROUP BY pt.id, pt.name
         HAVING COUNT(p.id) > 0
         ORDER BY pt.name ASC
@@ -145,6 +149,7 @@ class ProductController {
       'name': data['name'],
       'description': data['description'],
       'productType': data['productType'] ?? data['product_type'] ?? 0,
+      'categoryId': data['productType'] ?? data['categoryId'] ?? data['category_id'] ?? 0,
       // Handle Price variations (snake_case vs camelCase vs raw price)
       'price':
           double.tryParse(
@@ -186,6 +191,9 @@ class ProductController {
               ) ??
               0.0,
       'category_id': data['productType'] ?? data['categoryId'] ?? data['category_id'],
+      // ✅ Warehouse flag: สินค้าส่ง (ต้องเบิกจากหลังร้าน/โกดัง)
+      'isWarehouseItem': (data['isWarehouseItem']?.toString() == '1' ||
+          data['isWarehouseItem'] == true),
     };
   }
 
@@ -198,10 +206,11 @@ class ProductController {
       final int offset = (page - 1) * limit;
       final String? categoryId = params['category_id'];
       final String? keyword = params['q']?.trim();
+      final bool warehouseOnly = params['warehouse_only'] == '1';
 
       // Log for Manual Verification
       stdout.writeln(
-        '📦 API: Fetching products (Page: $page, Limit: $limit)...',
+        '📦 API: Fetching products (Page: $page, Limit: $limit, WarehouseOnly: $warehouseOnly)...',
       );
 
       final conn = await DbConfig().connection;
@@ -220,6 +229,9 @@ class ProductController {
           '(name LIKE :keyword OR barcode LIKE :keyword OR alias LIKE :keyword)',
         );
         queryParams['keyword'] = '%$keyword%';
+      }
+      if (warehouseOnly) {
+        whereClauses.add('isWarehouseItem = 1');
       }
       whereClauses.add('isActive = 1');
       if (whereClauses.isNotEmpty) {
@@ -249,14 +261,17 @@ class ProductController {
   Future<Response> _searchProducts(Request request) async {
     try {
       final q = request.url.queryParameters['q'] ?? '';
-      stdout.writeln('🔍 API: Searching products with keyword: "$q"'); // Log
+      final bool warehouseOnly = request.url.queryParameters['warehouse_only'] == '1';
+      final String warehouseCondition = warehouseOnly ? 'AND isWarehouseItem = 1' : '';
+
+      stdout.writeln('🔍 API: Searching products with keyword: "$q" (WarehouseOnly: $warehouseOnly)'); // Log
 
       if (q.isEmpty) return Response.ok('[]');
 
       final conn = await DbConfig().connection;
       final sql = '''
         SELECT * FROM product 
-        WHERE (name LIKE :q OR barcode LIKE :q OR alias LIKE :q) AND isActive = 1
+        WHERE (name LIKE :q OR barcode LIKE :q OR alias LIKE :q) AND isActive = 1 $warehouseCondition
         ORDER BY 
           CASE 
             WHEN barcode = :qRaw THEN 1

@@ -77,10 +77,11 @@ extension PurchaseOrderCommandExtension on StockRepository {
 
           for (var item in items) {
             final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
+            final retail = double.tryParse(item['retailPrice']?.toString() ?? '') ?? 0.0;
             await _dbService.execute(
               '''
-          INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, total)
-          VALUES (:poId, :pId, :pName, :qty, :recvQty, :cost, :total)
+          INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
+          VALUES (:poId, :pId, :pName, :qty, :recvQty, :cost, :retail, :total)
           ''',
               {
                 'poId': poId,
@@ -89,6 +90,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
                 'qty': qty,
                 'recvQty': 0,
                 'cost': item['costPrice'],
+                'retail': retail,
                 'total': item['total'],
               },
             );
@@ -172,10 +174,11 @@ extension PurchaseOrderCommandExtension on StockRepository {
         for (var item in items) {
           final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
           final recvQty = (status == 'RECEIVED') ? qty : 0.0;
+          final retail = double.tryParse(item['retailPrice']?.toString() ?? '') ?? 0.0;
           await _dbService.execute(
             '''
-          INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, total)
-          VALUES (:poId, :pId, :pName, :qty, :recvQty, :cost, :total)
+          INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
+          VALUES (:poId, :pId, :pName, :qty, :recvQty, :cost, :retail, :total)
           ''',
             {
               'poId': poId,
@@ -184,6 +187,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
               'qty': qty,
               'recvQty': recvQty,
               'cost': item['costPrice'],
+              'retail': retail,
               'total': item['total'],
             },
           );

@@ -254,7 +254,9 @@ class MySQLService {
         productId INT NOT NULL DEFAULT 0,
         productName VARCHAR(255) NOT NULL,
         quantity DECIMAL(10,2) NOT NULL,
+        receivedQuantity DECIMAL(15,2) DEFAULT 0.00,
         costPrice DECIMAL(10,2) NOT NULL,
+        retailPrice DECIMAL(15,4) NOT NULL DEFAULT 0.00,
         total DECIMAL(10,2) NOT NULL,
         INDEX(poId),
         INDEX(productId)

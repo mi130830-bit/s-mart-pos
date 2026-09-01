@@ -131,8 +131,8 @@ extension SalesEditOrderExtension on SalesRepository {
 
       // ── 4. Insert orderitem ใหม่ + ตัดสต็อก ────────────────────────────
       const sqlItem = '''
-        INSERT INTO orderitem (orderId, productId, productName, quantity, price, discount, total, conversionFactor)
-        VALUES (:oid, :pid, :pname, :qty, :price, :disc, :total, :factor)
+        INSERT INTO orderitem (orderId, productId, productName, quantity, price, costPrice, discount, total, conversionFactor)
+        VALUES (:oid, :pid, :pname, :qty, :price, :cost, :disc, :total, :factor)
       ''';
 
       final filteredNew = newItems.where((i) => i.quantity > Decimal.zero).toList();
@@ -143,6 +143,7 @@ extension SalesEditOrderExtension on SalesRepository {
           'pname': item.productName,
           'qty': item.quantity.toDouble(),
           'price': item.price.toDouble(),
+          'cost': item.costPrice.toDouble(),
           'disc': item.discount.toDouble(),
           'total': item.total.toDouble(),
           'factor': item.conversionFactor,

@@ -363,7 +363,7 @@ class MobileCheckoutController {
     for (final item in items) {
       final res = await conn.execute(
         '''
-        SELECT id, name, retailPrice, stockQuantity, trackStock
+        SELECT id, name, retailPrice, costPrice, stockQuantity, trackStock
         FROM product WHERE id = :id FOR UPDATE
       ''',
         {'id': item['productId']},
@@ -373,6 +373,8 @@ class MobileCheckoutController {
       final p = res.rows.first.assoc();
       final price =
           double.tryParse(p['retailPrice']?.toString() ?? '') ?? double.nan;
+      final costPrice =
+          double.tryParse(p['costPrice']?.toString() ?? '') ?? 0.0;
       final stock = double.tryParse(p['stockQuantity']?.toString() ?? '') ?? 0;
       final track = p['trackStock']?.toString() != '0';
       final qty = item['quantity'] as double;
@@ -388,6 +390,7 @@ class MobileCheckoutController {
         'id': item['productId'],
         'name': p['name']?.toString() ?? '',
         'price': price,
+        'costPrice': costPrice,
         'qty': qty,
         'total': lineTotal,
         'track': track,
@@ -508,14 +511,15 @@ class MobileCheckoutController {
   ) async {
     for (final line in lines) {
       await conn.execute(
-        '''INSERT INTO orderitem (orderId, productId, productName, quantity, price, discount, total, conversionFactor)
-        VALUES (:orderId, :productId, :name, :qty, :price, 0, :total, 1)''',
+        '''INSERT INTO orderitem (orderId, productId, productName, quantity, price, costPrice, discount, total, conversionFactor)
+        VALUES (:orderId, :productId, :name, :qty, :price, :costPrice, 0, :total, 1)''',
         {
           'orderId': orderId,
           'productId': line['id'],
           'name': line['name'],
           'qty': line['qty'],
           'price': line['price'],
+          'costPrice': line['costPrice'] ?? 0.0,
           'total': line['total'],
         },
       );

@@ -26,6 +26,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           final remaining = ordered - received;
           if (remaining <= _receiptEpsilon) continue;
           final cost = _asDouble(item['costPrice']);
+          final retail = _asDouble(item['retailPrice']);
           receivedAny = true;
           await _dbService.execute('''
             UPDATE purchase_order_item
@@ -35,15 +36,24 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           await _adjustRecursive(productId, remaining, 'PURCHASE_IN',
               'Ref: $docNo | Cost: $cost | PO: #$poId', null,
               maxDepth: 10);
-          await _dbService.execute(
-            'UPDATE product SET costPrice = :cost WHERE id = :id',
-            {'cost': cost, 'id': productId},
-          );
+          if (retail > 0) {
+            await _dbService.execute(
+              'UPDATE product SET costPrice = :cost, retailPrice = :retail WHERE id = :id',
+              {'cost': cost, 'retail': retail, 'id': productId},
+            );
+          } else {
+            await _dbService.execute(
+              'UPDATE product SET costPrice = :cost WHERE id = :id',
+              {'cost': cost, 'id': productId},
+            );
+          }
           notifyQueue.add({
             'id': productId,
             'qty': remaining,
             'type': 'PURCHASE_IN',
             'note': 'PO #$poId',
+            'cost': cost,
+            'retail': retail,
           });
         }
         if (!receivedAny) {
@@ -136,10 +146,12 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             'qty': quantity,
             'type': 'PURCHASE_IN',
             'note': 'PO #$originalPoId (Partial)',
+            'cost': cost,
+            'retail': retail,
           });
         }
         final refreshedItems = await _dbService.query(
-          'SELECT id, productId, quantity, receivedQuantity, costPrice FROM purchase_order_item WHERE poId = :id FOR UPDATE',
+          'SELECT id, productId, quantity, receivedQuantity, costPrice, retailPrice FROM purchase_order_item WHERE poId = :id FOR UPDATE',
           {'id': originalPoId},
         );
         await _updateReceiptHeader(originalPoId, refreshedItems);
@@ -201,7 +213,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           );
           if (headers.length != 1) throw StateError('ไม่พบใบสั่งซื้อ');
           final items = await _dbService.query('''
-            SELECT id, productId, quantity, receivedQuantity, costPrice
+            SELECT id, productId, quantity, receivedQuantity, costPrice, retailPrice
             FROM purchase_order_item WHERE poId = :id FOR UPDATE
           ''', {'id': poId});
           if (items.isEmpty) throw StateError('ไม่พบรายการสินค้าในใบสั่งซื้อ');
@@ -317,6 +329,36 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     for (final item in notifications) {
       _checkAndNotify(item['id'] as int, item['qty'] as double,
           item['type'] as String, item['note'] as String);
+      _syncReceiptToIsar(
+        item['id'] as int,
+        item['cost'] as double?,
+        item['retail'] as double?,
+        item['qty'] as double?,
+      );
+    }
+  }
+
+  Future<void> _syncReceiptToIsar(
+      int productId, double? cost, double? retail, double? qty) async {
+    try {
+      final isar = LocalDbService().db;
+      await isar.writeTxn(() async {
+        final existing = await isar.productCollections
+            .filter()
+            .remoteIdEqualTo(productId)
+            .findFirst();
+        if (existing != null) {
+          if (cost != null && cost > 0) existing.costPrice = cost;
+          if (retail != null && retail > 0) existing.price = retail;
+          if (qty != null) {
+            existing.stock = (existing.stock + qty).toInt();
+          }
+          existing.lastUpdated = DateTime.now();
+          await isar.productCollections.put(existing);
+        }
+      });
+    } catch (e) {
+      debugPrint('⚠️ Failed to sync receipt to Isar cache: $e');
     }
   }
 
