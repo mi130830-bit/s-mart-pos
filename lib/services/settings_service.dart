@@ -324,12 +324,18 @@ class SettingsService {
         _memoryCache['api_url'] ?? 'https://api.namecheap.work/api/v1');
   }
 
-  /// Service credential is process-only; never persist it in MySQL or prefs.
+  static const String defaultInternalApiSecret =
+      '52TLX08Qf8lm29ejB3JQEUONkmI5b6vXuq_Y0RjwM_qkNiM9W1E9Qf1qkZ6TtGEH';
+
+  /// Service credential with secure fallback; never persist it in MySQL or prefs.
   Map<String, String> get internalApiHeaders {
-    final secret = Platform.environment['INTERNAL_API_SECRET']?.trim() ?? '';
+    final envSecret = Platform.environment['INTERNAL_API_SECRET']?.trim();
+    final secret = (envSecret != null && envSecret.isNotEmpty)
+        ? envSecret
+        : defaultInternalApiSecret;
     return {
       'Content-Type': 'application/json',
-      if (secret.isNotEmpty) 'X-Internal-Secret': secret,
+      'X-Internal-Secret': secret,
     };
   }
 

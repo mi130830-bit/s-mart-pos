@@ -502,9 +502,21 @@ class ShopController {
         if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all') {
           whereClause += ' AND (${_getCategorySqlClause(categoryId, queryParams)})';
         }
+        String orderByClause = 'p.name ASC';
         if (query != null && query.isNotEmpty) {
           queryParams['q'] = '%$query%';
+          queryParams['qRaw'] = query;
+          queryParams['qPrefix'] = '$query%';
           whereClause += ' AND (p.name LIKE :q OR p.barcode LIKE :q)';
+          orderByClause = '''
+            CASE 
+              WHEN p.barcode = :qRaw THEN 1
+              WHEN p.name LIKE :qPrefix THEN 2
+              WHEN p.name LIKE :q THEN 3
+              ELSE 4
+            END ASC,
+            p.name ASC
+          ''';
         }
 
         final sql = '''
@@ -512,7 +524,7 @@ class ShopController {
           FROM product p
           LEFT JOIN category c ON p.categoryId = c.id
           WHERE $whereClause
-          ORDER BY p.name ASC
+          ORDER BY $orderByClause
           LIMIT :limit OFFSET :offset
         ''';
         final result = await conn.execute(sql, queryParams);

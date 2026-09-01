@@ -56,8 +56,8 @@ class SalesRepository {
 
         if (lineUserId != null && lineUserId.toString().isNotEmpty) {
           // 2. Call Backend API (Fire & Forget)
-          final url = Uri.parse(
-              'http://127.0.0.1:8080/api/v1/line-internal/push-receipt');
+          final baseUrl = SettingsService().apiUrl;
+          final url = Uri.parse('$baseUrl/line-internal/push-receipt');
           http
               .post(
             url,

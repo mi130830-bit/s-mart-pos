@@ -46,13 +46,13 @@ void main(List<String> args) async {
   final writableDir = EnvConfig().writableDir;
   final writableStaticHandler = createStaticHandler(writableDir);
 
-  final writableShopDir = '$writableDir/shop';
-  final shopDir = Directory(writableShopDir).existsSync()
-      ? writableShopDir
-      : '$publicDir/shop';
-  final shopStaticHandler = Directory(shopDir).existsSync()
-      ? createStaticHandler(shopDir, defaultDocument: 'index.html')
-      : staticHandler;
+  final publicShopDir = '$publicDir/shop';
+  final shopStaticHandler = Directory(publicShopDir).existsSync()
+      ? createStaticHandler(publicShopDir, defaultDocument: 'index.html')
+      : (Directory('$writableDir/shop').existsSync()
+          ? createStaticHandler('$writableDir/shop',
+              defaultDocument: 'index.html')
+          : staticHandler);
 
   Response serveGpsHtml(Request req) {
     final candidatePaths = [

@@ -194,6 +194,7 @@ class AttendanceController {
       // Validate the entire batch before starting a transaction. This keeps a
       // rejected impersonation attempt from leaving an open transaction and
       // ensures all records belong to the JWT's employee profile.
+      final isPrivileged = _isPrivileged(request);
       for (final logData in logs) {
         if (logData is! Map) {
           return Response.badRequest(
@@ -216,7 +217,7 @@ class AttendanceController {
           );
         }
         final suppliedEmployeeId = await _resolveEmployeeId(conn, userId);
-        if (suppliedEmployeeId != authenticatedEmployeeId) {
+        if (!isPrivileged && suppliedEmployeeId != authenticatedEmployeeId) {
           return Response.forbidden(
             jsonEncode({
               'error': 'Attendance user_id conflicts with authenticated user',
@@ -232,11 +233,13 @@ class AttendanceController {
         for (var logData in logs) {
           final dateStr = logData['date'];
           final syncId = logData['sync_id'].toString();
+          final userId = logData['user_id'];
 
-          // Attendance always belongs to the signed-in employee. The body is
-          // retained for client compatibility but may not impersonate another
-          // account or employee profile.
-          final empId = authenticatedEmployeeId;
+          // Attendance belongs to supplied employee if privileged (HR/Admin override),
+          // otherwise strictly to the signed-in employee.
+          final empId = isPrivileged
+              ? (await _resolveEmployeeId(conn, userId) ?? authenticatedEmployeeId)
+              : authenticatedEmployeeId;
 
           // Check if we already have an attendance record for this day
           final existResult = await conn.execute(
@@ -473,6 +476,12 @@ class AttendanceController {
     }
 
     return null;
+  }
+
+  bool _isPrivileged(Request request) {
+    final user = request.context['user'];
+    final role = user is Map ? user['role']?.toString().toUpperCase() : '';
+    return role == 'ADMIN' || role == 'HR';
   }
 
   bool _sameTimestamp(dynamic databaseValue, dynamic incomingValue) {

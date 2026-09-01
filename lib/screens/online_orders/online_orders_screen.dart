@@ -665,34 +665,21 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
                 // Actions Footer
                 Row(
                   children: [
-                    // Transfer to POS Cart Button (Hero Feature)
-                    ElevatedButton.icon(
-                      onPressed: () => _transferToPosCart(order),
-                      icon: const Icon(Icons.shopping_cart_checkout, size: 16),
-                      label: const Text('ดึงเข้าตะกร้าขาย (POS)',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
                     if (order.isPending) ...[
-                      OutlinedButton.icon(
-                        onPressed: () => _confirmOrderAction(order),
-                        icon: const Icon(Icons.check_circle_outline,
-                            size: 16, color: Color(0xFF2563EB)),
+                      ElevatedButton.icon(
+                        onPressed: () => _transferToPosCart(order),
+                        icon: const Icon(Icons.check_circle_outline, size: 18),
                         label: const Text('ยืนยันออเดอร์',
                             style: TextStyle(
-                                color: Color(0xFF2563EB),
-                                fontWeight: FontWeight.bold)),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFF93C5FD)),
+                                fontWeight: FontWeight.bold, fontSize: 14)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
+                              horizontal: 20, vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -715,24 +702,6 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                    ],
-
-                    if (!order.isCompleted && !order.isCancelled) ...[
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _updateOrderStatus(order.id, 'COMPLETED'),
-                        icon: const Icon(Icons.done_all,
-                            size: 16, color: Color(0xFF059669)),
-                        label: const Text('ปิดงานสำเร็จ',
-                            style: TextStyle(
-                                color: Color(0xFF059669),
-                                fontWeight: FontWeight.bold)),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFA7F3D0)),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                        ),
-                      ),
                     ],
 
                     const Spacer(),
@@ -824,102 +793,7 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
     }
   }
 
-  Future<void> _confirmOrderAction(OnlineOrder order) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.shopping_cart_checkout,
-                  color: Color(0xFF059669)),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'ยืนยันออเดอร์ #${order.orderNumber}',
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'ลูกค้า: ${order.customerName} (${order.customerPhone.isNotEmpty ? order.customerPhone : "ไม่ระบุเบอร์"})',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'รูปแบบ: ${order.isDelivery ? "🚚 จัดส่งถึงที่" : "🏪 รับเองที่หน้าร้าน"} · ยอดรวม ฿${order.totalAmount.toStringAsFixed(2)}',
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.info_outline, size: 20, color: Color(0xFF2563EB)),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'ดึงรายการเข้าหน้าขาย (POS) เพื่อคิดเงินและตัดสต็อกสินค้า (งานส่งของจะเข้าระบบรอเลือกรถตอนปล่อยของครับ)',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF334155)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'CONFIRM_ONLY'),
-            child: const Text('ยืนยันสถานะไว้ก่อน (ยังไม่เปิดบิล)',
-                style: TextStyle(color: Color(0xFF64748B))),
-          ),
-          ElevatedButton.icon(
-            onPressed: () => Navigator.pop(ctx, 'TRANSFER_POS'),
-            icon: const Icon(Icons.shopping_cart, size: 16),
-            label: const Text('ดึงเข้า POS เพื่อเปิดบิลขาย',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-              foregroundColor: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
 
-    if (result == 'TRANSFER_POS') {
-      await _transferToPosCart(order);
-    } else if (result == 'CONFIRM_ONLY') {
-      final notifier = ref.read(onlineOrdersProvider.notifier);
-      final success = await notifier.updateStatus(order.id, 'CONFIRMED');
-      if (success && mounted) {
-        AlertService.show(
-          context: context,
-          message: 'อัปเดตเป็นยืนยันแล้ว (รายการย้ายไปที่แท็บ "ยืนยันแล้ว")',
-          type: 'info',
-        );
-      }
-    }
-  }
 
   Future<void> _updateOrderStatus(int orderId, String status) async {
     final notifier = ref.read(onlineOrdersProvider.notifier);

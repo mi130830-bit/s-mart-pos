@@ -19,7 +19,7 @@ Middleware liffAuthMiddleware({LineIdentityService? verifier}) {
 
       try {
         final identity = await identityVerifier.verify(token);
-        return innerHandler(
+        return await innerHandler(
           request.change(
             context: {...request.context, lineIdentityContextKey: identity},
           ),
@@ -47,7 +47,7 @@ Middleware optionalLiffAuthMiddleware({LineIdentityService? verifier}) {
       if (token == null) return _unauthorized('Invalid LIFF authentication');
       try {
         final identity = await identityVerifier.verify(token);
-        return innerHandler(
+        return await innerHandler(
           request.change(
             context: {...request.context, lineIdentityContextKey: identity},
           ),

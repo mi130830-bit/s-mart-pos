@@ -122,3 +122,8 @@ backend/test_*.dart
 
 # AI Team Guide (private)
 AGENTS.md
+
+# Backups & checkpoints
+*.bak
+*.bak2
+backup_standby/

@@ -191,8 +191,8 @@ class PayrollRepository {
 
         final updated = await _db.execute('''
           UPDATE advance_payment
-          SET remaining_amount = remaining_amount - :amount,
-              status = CASE WHEN remaining_amount - :amount = 0 THEN 'DEDUCTED' ELSE 'PARTIAL' END
+          SET status = CASE WHEN remaining_amount <= :amount THEN 'DEDUCTED' ELSE 'PARTIAL' END,
+              remaining_amount = remaining_amount - :amount
           WHERE id = :id AND remaining_amount >= :amount
             AND status IN ('APPROVED', 'PARTIAL')
         ''', {'id': advanceId, 'amount': deduction});

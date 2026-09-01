@@ -49,6 +49,7 @@ class CommandService {
   }
 
   Timer? _pollingTimer;
+  bool _isPolling = false;
 
   // Start Listening for Commands from S-Link (Polled to avoid Windows C++ SDK crashes)
   Future<void> startListening() async {
@@ -63,6 +64,8 @@ class CommandService {
     if (defaultTargetPlatform == TargetPlatform.windows) {
       // [Windows] Use Local MySQL Polling (Free, Fast, No Firebase Reads)
       _pollingTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+        if (_isPolling) return;
+        _isPolling = true;
         try {
           final mysql = MySQLService();
           if (!mysql.isConnected()) return;
@@ -84,6 +87,8 @@ class CommandService {
           }
         } catch (e) {
           debugPrint('[ERROR] Windows Command Polling Error: $e');
+        } finally {
+          _isPolling = false;
         }
       });
     } else {

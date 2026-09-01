@@ -36,6 +36,14 @@ class EnvConfig {
   /// Shared deployment secret for non-user service callbacks.
   String get internalApiSecret => (_env['INTERNAL_API_SECRET'] ?? '').trim();
 
+  /// Telegram GPS fleet tracking bot token
+  String get telegramGpsToken =>
+      (_env['TELEGRAM_GPS_TOKEN'] ?? _env['TELEGRAM_BOT_TOKEN'] ?? '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8').trim();
+
+  /// Telegram GPS fleet tracking chat ID
+  String get telegramGpsChatId =>
+      (_env['TELEGRAM_GPS_CHAT_ID'] ?? _env['TELEGRAM_CHAT_ID'] ?? '-5507041706').trim();
+
   /// Get writable data directory for storing dynamic files (like bills).
   /// Never writes inside C:\Program Files\ to avoid Access Denied errors.
   String get writableDir {

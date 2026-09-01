@@ -97,7 +97,8 @@ class FuelPriceRepository {
     
     final map = <String, double>{};
     for (final p in prices) {
-      final dateKey = p['effective_date']?.toString().substring(0, 10) ?? '';
+      final rawDate = p['effective_date']?.toString() ?? '';
+      final dateKey = rawDate.length >= 10 ? rawDate.substring(0, 10) : rawDate;
       final price =
           double.tryParse(p['price_per_liter']?.toString() ?? '') ?? 0.0;
       if (dateKey.isNotEmpty) map[dateKey] = price;

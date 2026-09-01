@@ -390,18 +390,55 @@ function renderCartItems() {
 
 function openCartSheet() {
     const block = document.getElementById("cartItemsBlock");
+    const backdrop = document.getElementById("shopSheetBackdrop");
     if (block) {
         block.classList.add("is-open");
-        block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (backdrop) backdrop.classList.add("is-open");
         updateCartUI();
     }
 }
 
 function closeCartSheet() {
     const block = document.getElementById("cartItemsBlock");
+    const backdrop = document.getElementById("shopSheetBackdrop");
     if (block) {
         block.classList.remove("is-open");
     }
+    if (backdrop) {
+        backdrop.classList.remove("is-open");
+    }
+}
+
+function openCheckout() {
+    const items = Object.values(cart);
+    if (items.length === 0) {
+        Swal.fire("ตะกร้าว่างเปล่า", "กรุณาเลือกสินค้าก่อนดำเนินการสั่งซื้อครับ", "warning");
+        return;
+    }
+    closeCartSheet();
+    const checkoutBlock = document.getElementById("checkoutBlock");
+    if (checkoutBlock) {
+        checkoutBlock.classList.add("checkout-active");
+        checkoutBlock.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const nameInp = document.getElementById("custNameInput");
+        if (nameInp && !nameInp.value) {
+            setTimeout(() => nameInp.focus(), 350);
+        }
+    }
+}
+
+function setDeliveryType(type) {
+    selectedDeliveryType = type;
+    const optDeliv = document.getElementById("optDelivery");
+    const optPick = document.getElementById("optPickup");
+    const addrGroup = document.getElementById("addressGroup");
+    
+    if (optDeliv) optDeliv.classList.toggle("active", type === "delivery");
+    if (optPick) optPick.classList.toggle("active", type === "pickup");
+    if (addrGroup) {
+        addrGroup.style.display = type === "pickup" ? "none" : "block";
+    }
+    selectDeliveryType(type);
 }
 
 function selectDeliveryType(type) {

@@ -10,6 +10,7 @@ class PrintBridgeService {
   PrintBridgeService._internal();
 
   bool _isListening = false;
+  static bool _isProcessing = false;
   
   /// Start listening to Firestore 'commands' and bridge to local MySQL
   Future<void> startBridge() async {
@@ -32,6 +33,8 @@ class PrintBridgeService {
 
     // Use a periodic timer instead of stream to prevent gRPC timeout issues on Windows
     Timer.periodic(Duration(seconds: 3), (timer) async {
+      if (_isProcessing) return;
+      _isProcessing = true;
       try {
         final query = await Firestore.instance
             .collection('commands')
@@ -86,6 +89,8 @@ class PrintBridgeService {
       } catch (e) {
         // Suppress network errors from polluting logs too much
         // stderr.writeln('❌ [Bridge] Polling error: $e');
+      } finally {
+        _isProcessing = false;
       }
     });
   }

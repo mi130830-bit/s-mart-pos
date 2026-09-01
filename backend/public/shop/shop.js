@@ -42,15 +42,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     initEventListeners();
     updateCartUI();
-    await initLiffAuth();
-    await fetchShopData();
+    if (typeof updateUserUI === "function") {
+        updateUserUI();
+    }
     initUnifiedNavigation();
+
+    // 🚀 Parallel Data & Auth Loading:
+    const dataPromise = fetchShopData();
+    const liffPromise = initLiffAuth();
+
+    await Promise.allSettled([dataPromise, liffPromise]);
     await handlePairingFromUrl();
 
     // 🚀 Smart Startup Routing:
-    // ถ้ายังไม่ได้ล็อกอิน ให้เริ่มที่หน้าล็อกอิน/ต้อนรับสมาชิก (member tab)
-    // แต่ถ้าเคยล็อกอินจำไว้ในเครื่องแล้ว หรือล็อกอินผ่าน LINE ให้เข้าหน้าขาย (shop tab) เลยทันที
-    if (!currentUser.isLoggedIn) {
+    // ถ้ายังไม่ได้เป็นสมาชิกในฐานข้อมูล ให้ไปหน้าสมาชิกเพื่อเชื่อมโยงเบอร์/ลงทะเบียน
+    // แต่ถ้าเป็นสมาชิกแล้ว ให้เปิดหน้าแค็ตตาล็อกสินค้าได้เลย
+    if (!currentUser.isLoggedIn || !currentMember) {
         switchTab("member");
     } else {
         switchTab("shop");
@@ -210,6 +217,7 @@ function closeFeaturedSheet() {
 async function fetchProducts() {
     const grid = document.getElementById("productGrid");
     const noProds = document.getElementById("noProducts");
+    const countEl = document.getElementById("productCount");
 
     try {
         let url = `${API_BASE}/products?category_id=${encodeURIComponent(currentCategory)}&category=${encodeURIComponent(currentCategory)}`;
@@ -222,6 +230,9 @@ async function fetchProducts() {
 
         if (json.status === "success" && Array.isArray(json.data)) {
             allProducts = json.data;
+            if (countEl) {
+                countEl.textContent = `${allProducts.length} รายการ`;
+            }
             renderProductGrid();
             if (noProds) {
                 noProds.classList.toggle("hidden", allProducts.length > 0);

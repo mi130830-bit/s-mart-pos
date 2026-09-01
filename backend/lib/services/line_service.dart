@@ -8,27 +8,26 @@ class LineService {
   static const String defaultChannelAccessToken =
       'rbwbRRNy8wjP2GDiKog0TlimQwr7WZ0FIXrQu0FjzApCF4Qfu3zBB5Pm+lMLiUgoJFUdgrHJMZCq0wznkxCosr3B6QUHIvKuPSIO/BFVzs7lLcfHNwjQ0vDdre+VJ/eB1nysWDpSbVprK9PwZhlpkQdB04t89/1O/w1cDnyilFU==';
 
-  // Load token from DB if not set
+  // Load token from DB first, then fallback to env
   Future<String> getAccessToken() async {
-    // Always reload from DB to ensure latest token
     try {
-      // 1. Try Environment Variable first
-      final envToken = Platform.environment['LINE_CHANNEL_TOKEN'];
-      if (envToken != null && envToken.isNotEmpty) {
-        return envToken;
-      }
-
-      // 2. Try Database (system_settings)
+      // 1. Try Database (system_settings) first
       final conn = await DbConfig().connection;
       final results = await conn.execute(
         "SELECT setting_value FROM system_settings WHERE setting_key = 'line_channel_access_token'",
       );
 
       if (results.numOfRows > 0) {
-        final dbToken = results.rows.first.colAt(0);
+        final dbToken = results.rows.first.colAt(0)?.toString().trim();
         if (dbToken != null && dbToken.isNotEmpty) {
           return dbToken;
         }
+      }
+
+      // 2. Try Environment Variable
+      final envToken = Platform.environment['LINE_CHANNEL_TOKEN']?.trim();
+      if (envToken != null && envToken.isNotEmpty) {
+        return envToken;
       }
     } catch (e) {
       stderr.writeln('Error loading Line Token: $e');

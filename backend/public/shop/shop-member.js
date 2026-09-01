@@ -25,12 +25,14 @@ async function initLiffAuth() {
             if (liffIdToken) {
                 localStorage.setItem(MEMBER_TOKEN_STORAGE_KEY, liffIdToken);
             }
-            const profile = await liff.getProfile();
-            currentUser.lineUserId = profile.userId;
-            currentUser.lineDisplayName = profile.displayName;
-            currentUser.linePictureUrl = profile.pictureUrl || "";
-            currentUser.name = profile.displayName;
-            currentUser.isLoggedIn = true;
+            try {
+                const profile = await liff.getProfile();
+                currentUser.lineUserId = profile.userId;
+                currentUser.lineDisplayName = profile.displayName;
+                currentUser.linePictureUrl = profile.pictureUrl || "";
+            } catch (pErr) {
+                console.warn("Could not fetch LINE profile:", pErr);
+            }
 
             await fetchCustomerProfile();
         } else {
@@ -106,7 +108,8 @@ async function fetchCustomerProfile() {
         if (json.status === "success" && json.exists && json.customer) {
             const cust = json.customer;
             currentMember = cust;
-            currentUser.name = cust.name || currentUser.name;
+            currentUser.isLoggedIn = true;
+            currentUser.name = cust.name || currentUser.name || currentUser.lineDisplayName;
             currentUser.phone = cust.phone || "";
             currentUser.address = cust.address || "";
             currentUser.memberTier = cust.memberTier || "ลูกค้าทั่วไป";
@@ -115,8 +118,12 @@ async function fetchCustomerProfile() {
             saveMemberSession(currentUser);
             prefillCustomerForm(currentUser);
         } else {
+            currentMember = null;
+            currentUser.isLoggedIn = false;
+            currentUser.phone = "";
+            currentUser.points = 0;
             const nameInp = document.getElementById("custNameInput");
-            if (nameInp && !nameInp.value) nameInp.value = currentUser.lineDisplayName;
+            if (nameInp && !nameInp.value) nameInp.value = currentUser.lineDisplayName || "";
 
             // ✅ Auto-Prompt Registration on first entry if not a member yet!
             if (window.location.search.includes('tab=member') || (typeof currentTab !== 'undefined' && currentTab === 'member')) {
@@ -166,7 +173,7 @@ function updateUserUI() {
 
     if (!nameEl || !tierEl) return;
 
-    if (currentUser.isLoggedIn) {
+    if (currentUser.isLoggedIn && currentMember) {
         nameEl.innerText = currentUser.name || currentUser.lineDisplayName || "ลูกค้าสมาชิก";
         const loyaltyLabel = currentMember?.loyaltyLevel === "CONTRACTOR_PLUS" ? "🛠️ ช่าง Pro+" : 
                              currentMember?.loyaltyLevel === "CONTRACTOR_PRO" ? "🛠️ ช่าง Pro" : 
@@ -177,8 +184,15 @@ function updateUserUI() {
             const safeAvatar = safeHttpUrl(currentUser.linePictureUrl);
             if (safeAvatar) avatarEl.src = safeAvatar;
         }
+    } else if (currentUser.lineDisplayName) {
+        nameEl.innerText = `${currentUser.lineDisplayName} (ยังไม่เป็นสมาชิก)`;
+        tierEl.innerText = "แตะเพื่อเชื่อมโยงเบอร์ / สมัครสมาชิก";
+        if (currentUser.linePictureUrl && avatarEl) {
+            const safeAvatar = safeHttpUrl(currentUser.linePictureUrl);
+            if (safeAvatar) avatarEl.src = safeAvatar;
+        }
     } else {
-        nameEl.innerText = "ลูกค้าทั่วไป (คลิกเพื่อเข้าสู่ระบบ)";
+        nameEl.innerText = "ลูกค้าทั่วไป (ยังไม่เข้าสู่ระบบ)";
         tierEl.innerText = "แตะเพื่อเข้าสู่ระบบ / เช็คแต้ม";
     }
     membershipBanner?.classList.toggle("hidden", !currentUser.isLoggedIn || Boolean(currentMember));
@@ -1027,7 +1041,7 @@ function renderMemberProfileView() {
         return `<a href="tel:${clean}" style="flex:1;min-width:130px;text-decoration:none;background:#f0fdf4;color:#047857;border:1px solid #a7f3d0;padding:10px;border-radius:10px;text-align:center;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:4px;">📞 โทร ${escapeHtml(p)}</a>`;
     }).join('');
 
-    if (!currentUser.isLoggedIn) {
+    if (!currentUser.isLoggedIn || !currentMember) {
         const isFromLine = !!currentUser.lineUserId;
         hub.innerHTML = `
             <div class="member-hero" style="text-align:center;padding:24px 16px;">

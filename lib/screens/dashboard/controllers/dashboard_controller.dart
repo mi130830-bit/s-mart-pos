@@ -286,12 +286,17 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
   Future<void> startAiChat(String persona) async {
     try {
       await _aiService.startChat(persona: persona);
+      final greeting = persona == 'jennie'
+          ? 'สวัสดีค่ะพี่ติ! น้องเจนนี่พร้อมช่วยดูแลร้านและคำนวณวัสดุก่อสร้างให้แล้วค่ะ วันนี้ให้เจนนี่ช่วยดูเรื่องยอดขาย บัญชี สต็อก หรือสูตรวัสดุอะไรดีคะ? ✨'
+          : persona == 'accountant'
+              ? 'สวัสดีครับ ผมสมศรี นักบัญชีประจำร้าน พร้อมตรวจสอบยอดรายรับ-รายจ่ายและลูกหนี้ครับ'
+              : 'สวัสดีครับ ผมสมปอง นักวิเคราะห์ข้อมูล พร้อมสรุปยอดขายและสินค้าขายดีให้แล้วครับ';
       state = state.copyWith(chatHistory: [
-        {'role': 'ai', 'text': 'สวัสดีค่ะ! พร้อมให้คำปรึกษาและข้อมูลเกี่ยวกับร้านแล้วค่ะ ต้องการให้ช่วยเรื่องอะไรคะ?'}
+        {'role': 'ai', 'text': greeting}
       ]);
     } catch (e) {
       state = state.copyWith(chatHistory: [
-        {'role': 'ai', 'text': 'ไม่สามารถเริ่มการสนทนาได้: \$e'}
+        {'role': 'ai', 'text': 'ไม่สามารถเริ่มการสนทนาได้: $e'}
       ]);
     }
   }

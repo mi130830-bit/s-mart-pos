@@ -1,5 +1,38 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-08-31] Full System Bug Audit, 13 Vulnerabilities Resolved & Safety Backup Architecture / แก้ไขข้อบกพร่องทั้งระบบ 13 จุด พร้อมระบบจุดเซฟและกฎความปลอดภัยสูงสุด
+
+**ไทย:**
+1. **เพิ่มกฎเหล็กประจำทีมและความปลอดภัยสูงสุด (Core Safety & Operating Rule):**
+   - บัญญัติกฎบังคับทำจุดเซฟ (Save Point / Backup .bak) ทุกครั้งก่อนเริ่มงานที่มีผลต่อระบบโดยรวม ทั้งใน c:\pos_desktop\GEMINI.md และ c:\s_link\GEMINI.md
+2. **แก้ไขข้อบกพร่องระดับ Critical (3 รายการ):**
+   - 🔴 **HR Attendance Override 403:** เพิ่ม _isPrivileged ตรวจสอบสิทธิ์ ADMIN/HR และใช้ suppliedEmployeeId ใน ttendance_controller.dart เพื่อให้ผู้ดูแลลงเวลาแทนพนักงานได้
+   - 🔴 **Offline Job Proof Upload:** สลับจากการยิงตรงหา Firebase Storage มาใช้ PosApiService().uploadProofImage ใน sync_service.dart
+   - 🔴 **Dynamic .toDouble() Crash:** เพิ่ม _parseDouble(dynamic) ป้องกัน Exception ใน ttendance_model.dart
+3. **แก้ไขข้อบกพร่องระดับ High (4 รายการ):**
+   - 🟠 **Telegram Bot Token Hardcoded:** ย้าย Token/Chat ID ไปไว้ใน EnvConfig พร้อม fallback ปลอดภัย ใน gps_controller.dart
+   - 🟠 **Safe Job Deletion:** ปรับปรุง econcileActiveJobs ใน local_job_repository.dart ไม่ให้ลบงานออฟไลน์เมื่อ Firestore ถูกล้างแคช
+   - 🟠 **Missing customerId in sync_queue:** เพิ่มคอลัมน์ customerId ในตาราง sync_queue และเพิ่ม SQLite migration v6 ใน local_db_service.dart
+   - 🟠 **Windows ProcessSignal.sigkill:** ปรับปรุง stop() ใน ace_receptionist_service.dart ให้ใช้ kill() และ 	askkill ปลอดภัยบน Windows
+4. **แก้ไขข้อบกพร่องระดับ Medium & Improvement (6 รายการ):**
+   - 🟡 **Timer Re-entrancy Protection:** ใส่ตัวแปร Flag _isProcessing / _isPolling ใน print_bridge_service.dart และ command_service.dart
+   - 🟡 **Stock Decimal Preservation:** ยกเลิกการใช้ .toInt() ใน product_controller.dart เพื่อรองรับทศนิยมของปูน/ทราย/สี
+   - 🟡 **Duplicate Column Update SQL:** แก้ไข else if (data.containsKey('price')) ใน product_controller.dart
+   - 🟡 **Search Filter isActive = 1:** เพิ่มตัวกรองสินค้าที่ยังใช้งานอยู่ในการค้นหา _searchProducts
+   - 🟡 **Fuel Date Substring RangeError:** ตรวจสอบความยาวสตริงก่อน .substring(0, 10) ใน uel_price_repository.dart
+   - 🔵 **Number Parsers Comma Sanitization:** ทำ .replaceAll(',', '').trim() ใน order_item.dart
+5. **อัปเกรดระบบสมองกล AI "น้องเจนนี่" และคู่มือคำนวณต้นทุนวัสดุก่อสร้าง (Nong Jennie & Construction Knowledge Base):**
+   - สร้างไฟล์คู่มือคลังความรู้วัสดุก่อสร้างประจำร้าน docs/construction_materials_knowledge.md บันทึกสูตรอัตราส่วนการผลิต: **แกนเสารั้วสำเร็จรูป 15 มัด ผลิตเสารั้วได้ประมาณ 420 - 440 ต้น** (เฉลี่ย ~28 - 29.33 ต้น/มัด หรือ ~0.035 มัด/ต้น) พร้อมสูตรคำนวณต้นทุนต่อต้น
+   - รวมสูตร ConCal V19 (คอนกรีต 1 คิว = 50-60 บุ้งกี๋ / ปูน 6.5 ถุง, ผนังก่ออิฐบล็อก 12.5 ก้อน/ตร.ม., ฝ้าทีบาร์/ฉาบเรียบ, เมทัลชีท, สี)
+   - ปรับปรุง AiService และ DashboardAiSection ให้บรรจุ Persona **"✨ น้องเจนนี่ (เลขาอัจฉริยะ)"** เป็นผู้ช่วยหลักประจำร้าน ส.บริการ ท่าข้าม
+6. **แผนกู้คืนระบบฉุกเฉินและย้อนกลับ (Disaster Recovery & Rollback Plan) & ปรับแต่ง AI น้องเจนนี่:**
+   - แก้ไขปัญหา AI น้องเจนนี่ตอบ Timeout เมื่อถามเรื่องสต็อกสินค้าเหล็ก โดยเพิ่ม Fast Heuristic สำหรับค้นหาสต็อกเหล็ก/ปูน/สี และตั้งค่าโมเดลหลักเป็น qwen2.5:7b ตัวเดียวเพื่อความเสถียรและรวดเร็ว
+   - แก้ไขข่าวสรุปเช้า 05:00 น. ไม่ให้ขาดตอน โดยขยายโควต้า Token และปรับ Prompt ให้จบประโยคสมบูรณ์เสมอ
+   - ติดตั้งสคริปต์สำรองข้อมูล MySQL อัตโนมัติทุก 6 ชั่วโมง (/opt/scripts/backup_mysql.sh) พร้อมระบบกู้คืน 1 คำสั่ง (/opt/scripts/restore_mysql.sh) บน LXC 100
+   - ตั้งค่าตารางเวลา Snapshot คอนเทนเนอร์ทั้งหมด (100, 101, 102, 104) อัตโนมัติบน Proxmox VE 9.x Host ทุกวันพุธและอาทิตย์ เวลา 02:00 น.
+   - จัดทำคู่มือแผนรับมือวิกฤตฉุกเฉิน 5 ระดับ [docs/DISASTER_RECOVERY_PLAN.md](docs/DISASTER_RECOVERY_PLAN.md) ครอบคลุมฐานข้อมูล, API Backend, Cloudflare Tunnel, AI Server และ Bare-Metal Recovery
+
+---
 ## [2026-08-30] Mini PC Bare-Metal Proxmox Server Setup, MySQL 8.0 High-Performance Database & Cloudflare Tunnel Migration / ติดตั้งระบบเซิร์ฟเวอร์ Mini PC (Proxmox VE 9.x), ย้ายฐานข้อมูล MySQL ประสิทธิภาพสูง และโอนย้ายระบบ Cloudflare Tunnel
 
 **ไทย:**
@@ -29,7 +62,7 @@
    - พัฒนาระบบ `face_watcher.py` กล้องสแกนใบหน้าหน้าร้านทักทายลูกค้าด้วยเสียงภาษาไทยธรรมชาติ (Neural TTS) และแจ้งเตือนผ่าน Telegram ทันที
 8. **จัดระเบียบและอัปเดต Telegram Bot Token แยกตามหน้าที่ชัดเจน:**
    - 🚚 **Bot 1 (GPS Fleet Tracking):** ใช้บอท `PosGPS` (`8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8`) ส่งเข้ากลุ่ม `POS-GPS` (Chat ID: `-5507041706`) สำหรับงานติดตามพิกัดรถขนส่งและรถเครน
-   - 🔔 **Bot 2 (POS Notification):** ใช้บอท `POS notfy` (`7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8`) ส่งเข้ากลุ่ม `POS notify` (Chat ID: `-5576020223`) สำหรับงานแจ้งเตือนยอด�53:     - เพิ่มขนาดหน่วยความจำ RAM เป็น **`20 GB`** (จากเดิม 16 GB) พร้อม CPU **`8 Cores`** และ Swap 4 GB เพื่อประสิทธิภาพการประมวลผล Text-to-SQL และสรุปข่าวระดับสูงสุด
+   - 🔔 **Bot 2 (POS Notification):** ใช้บอท `POS notfy` (`7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8`) ส่งเข้ากลุ่ม `POS notify` (Chat ID: `-5576020223`) สำหรับงานแจ้งเตือนยอด�53:     - เพิ่มขนาดหน่วยความจำ RAM เป็น **`20 GB`** (จากเดิม 16 GB) พร้อม CPU **`8 Cores`** และ Swap 4 GB เพื่อประสิทธิภาพการประมวลผล Text-to-SQL และสรุปข่าวระดับสูงสุด
 54: 15. **ระบบซิงก์ข้อมูลแบรนด์ดิ้งร้านค้า, โลโก้ และ QR Code LINE OA ท้ายสลิปใบเสร็จแบบรวมศูนย์ (Centralized Shop Branding, Logo & LINE OA Receipt QR Code Sync):**
 55:     - ปรับโครงสร้างตาราง `system_settings` บน MySQL ขยายฟิลด์ `setting_value` เป็น `MEDIUMTEXT` เพื่อรองรับข้อมูลภาพ Base64 ขนาดใหญ่
 56:     - ดึงค่าโลโก้ร้านค้า (`shop_logo_base64`), ลิงก์ LINE OA (`line_oa_url`), LINE ID (`line_oa_id`), รูปภาพ QR Code สมัครสมาชิก (`line_oa_qr_image_base64`), และสถานะการแสดงผลเข้าสู่ MySQL `system_settings`
@@ -51,7 +84,7 @@
 72: 12. **Loyalty Points Reset to 0:** Atomic zeroing of `currentPoints` for 1,248 customers in preparation for the fresh membership launch on Aug 31, 2026.
 73: 13. **LINE OA Receipt Queue Compatibility:** Updated `/api/v1/line-internal/push-receipt-image` backend controller to accept both `image` and `imageBase64` payload keys.
 74: 14. **LXC 104 Hardware Resource Expansion:** Resized AI container to 250 GB NVMe SSD, 20 GB RAM, and 8 CPU cores.
-75: 15. **Centralized Shop Branding & LINE OA Receipt QR Code Sync:** Upgraded `system_settings.setting_value` column to `MEDIUMTEXT` and synced shop logo Base64, LINE OA URL/ID, and membership QR code to MySQL. Updated `PrintDataHelper`, `CashReceiptHandler`, and UI settings screens to read from `SettingsService` globally, ensuring all cashier machines print identical receipts with logo and LINE QR codes.�ดย "น้องเจนนี่" อัตโนมัติทุกเช้าเวลา 05:00 น. (เวลาประเทศไทย Asia/Bangkok GMT+7) ผ่าน Linux Cron บน LXC 104
+75: 15. **Centralized Shop Branding & LINE OA Receipt QR Code Sync:** Upgraded `system_settings.setting_value` column to `MEDIUMTEXT` and synced shop logo Base64, LINE OA URL/ID, and membership QR code to MySQL. Updated `PrintDataHelper`, `CashReceiptHandler`, and UI settings screens to read from `SettingsService` globally, ensuring all cashier machines print identical receipts with logo and LINE QR codes.�ดย "น้องเจนนี่" อัตโนมัติทุกเช้าเวลา 05:00 น. (เวลาประเทศไทย Asia/Bangkok GMT+7) ผ่าน Linux Cron บน LXC 104
 10. **ระบบ AI Text-to-SQL เข้าถึงฐานข้อมูลร้านทั้งหมดแบบ Real-time (Full Database AI Agent):**
    - พัฒนาโมดูลแปลงคำถามภาษาธรรมชาติเป็น MySQL `SELECT` Query อัตโนมัติ (Text-to-SQL) ผ่าน Local Ollama LLM
    - ติดตั้งระบบความปลอดภัยเข้มงวด (Strict Read-Only Guardrail): ป้องกันคำสั่งทำลายข้อมูล (DROP/DELETE/UPDATE) รันเฉพาะคำสั่ง SELECT และคุม LIMIT ไม่เกิน 15-20 รายการ

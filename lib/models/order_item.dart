@@ -81,7 +81,10 @@ class OrderItem {
     Decimal parseDecimal(dynamic value) {
       if (value == null) return Decimal.zero;
       if (value is Decimal) return value;
-      if (value is String) return Decimal.tryParse(value) ?? Decimal.zero;
+      if (value is String) {
+        final sanitized = value.replaceAll(',', '').trim();
+        return Decimal.tryParse(sanitized) ?? Decimal.zero;
+      }
       if (value is int) return Decimal.fromInt(value);
       if (value is double) return Decimal.parse(value.toString());
       return Decimal.zero;
@@ -90,7 +93,10 @@ class OrderItem {
     double parseDouble(dynamic value) {
       if (value == null) return 0.0;
       if (value is num) return value.toDouble();
-      if (value is String) return double.tryParse(value) ?? 0.0;
+      if (value is String) {
+        final sanitized = value.replaceAll(',', '').trim();
+        return double.tryParse(sanitized) ?? 0.0;
+      }
       return 0.0;
     }
 

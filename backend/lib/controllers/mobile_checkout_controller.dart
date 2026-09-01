@@ -178,7 +178,7 @@ class MobileCheckoutController {
         {'key': requestId},
       );
       if (prior.rows.isNotEmpty) {
-        return _existing(prior.rows.first.assoc(), requestId, hash, conn);
+        return await _existing(prior.rows.first.assoc(), requestId, hash, conn);
       }
 
       await conn.execute('START TRANSACTION');
@@ -305,7 +305,7 @@ class MobileCheckoutController {
         if (duplicate.rows.isNotEmpty) {
           final row = duplicate.rows.first.assoc();
           if (row['mobilePayloadHash'] == hash) {
-            return _existing(row, requestId, hash, conn);
+            return await _existing(row, requestId, hash, conn);
           }
           return Response(
             409,

@@ -7,3 +7,5 @@ analyzer:
     - "backend/bin/test_query.dart"
     - "backend/scratch/**"
     - "backend/test_*.dart"
+    - build/**
+    - windows/**

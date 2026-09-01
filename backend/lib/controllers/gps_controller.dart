@@ -34,9 +34,8 @@ class GpsController {
   // ignore: unused_field
   static Timer? _purgeTimer;
 
-  static const String telegramToken =
-      '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8';
-  static const String telegramChatId = '-5507041706';
+  static String get telegramToken => EnvConfig().telegramGpsToken;
+  static String get telegramChatId => EnvConfig().telegramGpsChatId;
 
   GpsController() {
     _startPurgeTimer();

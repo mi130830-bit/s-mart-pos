@@ -1249,9 +1249,9 @@
         .featured-trigger strong { display: block; font-size: 13px; }
         .featured-trigger small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; font-weight: 500; }
         .featured-trigger .trigger-arrow { font-size: 18px; }
-        .shop-sheet-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(15, 23, 42, .42); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+        .shop-sheet-backdrop { position: fixed; inset: 0; z-index: 140; background: rgba(15, 23, 42, .48); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
         .shop-sheet-backdrop.is-open { opacity: 1; pointer-events: auto; }
-        .featured-sheet { position: fixed; z-index: 80; left: 50%; bottom: 0; width: min(640px, 100%); max-height: 78vh; padding: 18px 14px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -12px 30px rgba(15, 23, 42, .18); transform: translate(-50%, 105%); transition: transform .24s ease; }
+        .featured-sheet { position: fixed; z-index: 150; left: 50%; bottom: 0; width: min(640px, 100%); max-height: 82vh; padding: 18px 14px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -12px 30px rgba(15, 23, 42, .25); transform: translate(-50%, 105%); transition: transform .24s ease; }
         .featured-sheet.is-open { transform: translate(-50%, 0); }
         .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
         .sheet-head h2 { font-size: 17px; color: var(--text-main); }
@@ -1287,11 +1287,11 @@
             .qty-input { width: 42px; }
             .qty-btn { width: 30px; height: 30px; }
             .cart-item-remove { flex: 0 0 30px; }
-            .cart-items-block { display: none; position: fixed; z-index: 80; left: 50%; bottom: 0; width: min(640px, 100%); max-height: 78vh; padding: 18px 14px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; border-radius: 22px 22px 0 0; box-shadow: 0 -12px 30px rgba(15, 23, 42, .18); }
+            .cart-items-block { display: none; position: fixed; z-index: 150; left: 50%; bottom: 0; width: min(640px, 100%); max-height: 85vh; padding: 18px 14px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -12px 30px rgba(15, 23, 42, .25); }
             .cart-items-block.is-open { display: block; transform: translateX(-50%); }
             .cart-items-block .section-head { margin-bottom: 12px; }
             .cart-sheet-close { display: inline-flex; }
-            .cart-sheet-continue { display: block; width: 100%; margin-top: 12px; padding: 13px; border: 0; border-radius: var(--radius-md); background: var(--primary); color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+            .cart-sheet-continue { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 14px; margin-bottom: 6px; padding: 15px; border: 0; border-radius: 12px; background: linear-gradient(135deg, #059669, #047857); color: #fff; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 14px rgba(5, 150, 105, 0.35); }
             .checkout-summary-block { display: none; }
             .checkout-summary-block.checkout-active { display: block; }
         }
@@ -1486,7 +1486,10 @@
                         </div>
                     </div>
                 </div>
-                <button class="cart-sheet-continue" type="button" onclick="openCheckout()">ดำเนินการสั่งซื้อ</button>
+                <button class="cart-sheet-continue" type="button" onclick="openCheckout()">
+                    <span>ดำเนินการสั่งซื้อ / สรุปยอดเงิน</span>
+                    <span>➡️</span>
+                </button>
             </section>
 
             <!-- 5. ข้อมูลการจัดส่ง & สรุปราคา & ยืนยันคำสั่งซื้อ -->
@@ -1905,11 +1908,11 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-    <script src="/shop/shop-member.js?v=20260829-v30"></script>
-    <script src="/shop/cart.js?v=20260829-v30"></script>
-    <script src="/shop/paint-studio.js?v=20260829-v30"></script>
-    <script src="/shop/metalsheet-studio.js?v=20260829-v30"></script>
-    <script src="/shop/shop.js?v=20260829-v30"></script>
+    <script src="/shop/shop-member.js?v=20260901-v3"></script>
+    <script src="/shop/cart.js?v=20260901-v3"></script>
+    <script src="/shop/paint-studio.js?v=20260901-v3"></script>
+    <script src="/shop/metalsheet-studio.js?v=20260901-v3"></script>
+    <script src="/shop/shop.js?v=20260901-v3"></script>
 </body>
 
 </html>

@@ -177,15 +177,14 @@ class ProductController {
           '', // Default to empty string instead of null
       // Handle Stock (MySQL quirks: lowercase keys depending on driver/query)
       'stockQuantity':
-          (double.tryParse(
-                    data['stockQuantity']?.toString() ??
-                        data['stock_quantity']?.toString() ??
-                        data['stockquantity']?.toString() ??
-                        data['qty']?.toString() ??
-                        '0',
-                  ) ??
-                  0.0)
-              .toInt(),
+          double.tryParse(
+                data['stockQuantity']?.toString() ??
+                    data['stock_quantity']?.toString() ??
+                    data['stockquantity']?.toString() ??
+                    data['qty']?.toString() ??
+                    '0',
+              ) ??
+              0.0,
       'category_id': data['productType'] ?? data['categoryId'] ?? data['category_id'],
     };
   }
@@ -255,14 +254,25 @@ class ProductController {
       if (q.isEmpty) return Response.ok('[]');
 
       final conn = await DbConfig().connection;
-      // Search by Name or Barcode
       final sql = '''
         SELECT * FROM product 
-        WHERE name LIKE :q OR barcode LIKE :q OR alias LIKE :q
+        WHERE (name LIKE :q OR barcode LIKE :q OR alias LIKE :q) AND isActive = 1
+        ORDER BY 
+          CASE 
+            WHEN barcode = :qRaw THEN 1
+            WHEN name LIKE :qPrefix THEN 2
+            WHEN alias LIKE :qPrefix THEN 3
+            ELSE 4
+          END ASC,
+          name ASC
         LIMIT 50
       ''';
 
-      final result = await conn.execute(sql, {'q': '%$q%'});
+      final result = await conn.execute(sql, {
+        'q': '%$q%',
+        'qRaw': q,
+        'qPrefix': '$q%',
+      });
 
       final List<Map<String, dynamic>> products = result.rows
           .map((row) => _mapProduct(row.assoc()))
@@ -377,7 +387,7 @@ Future<Response> _updateProduct(Request request, String idStr) async {
       updates.add('wholesalePrice = :wholesalePrice');
       params['wholesalePrice'] = data['wholesalePrice'];
     }
-    if (data.containsKey('price')) {
+    else if (data.containsKey('price') && !data.containsKey('retailPrice')) {
       // Alias for retailPrice
       updates.add('retailPrice = :price');
       params['price'] = data['price'];

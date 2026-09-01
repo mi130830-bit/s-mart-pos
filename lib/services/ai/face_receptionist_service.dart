@@ -79,10 +79,15 @@ class FaceReceptionistService {
     if (_process != null) {
       LoggerService.info('FaceReceptionist', 'Stopping Face Receptionist process (PID: ${_process?.pid})...');
       try {
-        _process?.kill(ProcessSignal.sigterm);
+        final pid = _process?.pid;
+        _process?.kill();
         // Force kill if still running after 500ms
         await Future.delayed(const Duration(milliseconds: 500));
-        _process?.kill(ProcessSignal.sigkill);
+        if (Platform.isWindows && pid != null) {
+          await Process.run('taskkill', ['/F', '/T', '/PID', '$pid']);
+        } else {
+          _process?.kill(ProcessSignal.sigkill);
+        }
       } catch (e) {
         debugPrint('⚠️ [FaceAI Kill error]: $e');
       } finally {

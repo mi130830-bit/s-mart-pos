@@ -308,9 +308,20 @@ class PayrollNotifier extends AutoDisposeNotifier<PayrollState> {
   }
 
   Future<void> saveTotalToExpense(DateTime start, DateTime end,
-      double totalNetPay, int totalRecords) async {
+      double totalNetPay, int totalRecords, {int? confirmedBy}) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
+      final currentUserId =
+          confirmedBy ?? ref.read(authProvider).currentUser?.id ?? 1;
+
+      // 1. Auto-confirm any DRAFT records first to log advance deductions and update balances
+      for (final rec in state.records) {
+        if (rec.status == 'DRAFT') {
+          await _repo.confirmWithAdvanceDeductions(rec.id, currentUserId);
+        }
+      }
+
+      // 2. Record Expense
       final dateFormat = DateFormat('dd/MM/yyyy');
       final repo = ExpenseRepository();
       final expense = Expense(
@@ -325,6 +336,7 @@ class PayrollNotifier extends AutoDisposeNotifier<PayrollState> {
       );
       await repo.saveExpense(expense);
 
+      // 3. Mark all CONFIRMED records as PAID
       await _repo.markAllPaidForPeriod(start, end);
       await loadByPeriod(start, end);
     } catch (e) {
