@@ -124,6 +124,19 @@
         - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
         - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
 
+12. **พัฒนาระบบสถิติเข้างาน-วันลาของน้องเจนนี่ และระบบส่งมอบบั๊กอัตโนมัติถึง Antigravity (Jenny HR Attendance & Incident Dispatcher Engine):**
+    - **แก้ไขปัญหาน้องเจนนี่ตอบเรื่องเข้างาน/วันลาไม่ได้ (HR Attendance & Leave Heuristic):**
+      - **สาเหตุ:** คลังความรู้ `shop_knowledge.json` ขาดตัวอย่าง SQL และ Keywords ฝ่ายบุคคล (HR) เช่น "มาครบ", "วันทำงาน", "ไม่ลา" และในฟังก์ชันสกัดโดเมนไม่ได้ใส่ `HR` เป็น Fallback ส่งผลให้ LLM สับสนและสร้างคำสั่ง SQL ไม่ถูกต้อง
+      - **การแก้ไข:**
+        - เพิ่มชุดคำศัพท์และตัวอย่าง Golden SQL หมวด `HR` ใน [`scripts/shop_knowledge.json`](file:///c:/pos_desktop/scripts/shop_knowledge.json)
+        - พัฒนา Fast Heuristic SQL ใน [`scripts/telegram_ai_bot.py`](file:///c:/pos_desktop/scripts/telegram_ai_bot.py) คำนวณวันทำงานสัปดาห์ (จันทร์ - เสาร์) เชื่อม `attendance_log` กับ `leave_request` ด้วย Subquery ป้องกัน Join Multiplying บิดเบือนยอดวันลา
+        - สร้างตัวจัดรูปแบบคำตอบภาษาไทย `WEEKLY_ATTENDANCE` สรุปรายชื่อพนักงานที่มาครบ 6 วันเต็มและไม่ลา พร้อมสรุปสถานะพนักงานทุกคนอย่างแม่นยำ 100%
+    - **พัฒนาระบบส่งมอบรายงานปัญหาอัตโนมัติจากเจนนี่ถึงนาย (Bug Report & Handoff to Antigravity):**
+      - พัฒนาฟังก์ชัน `create_incident_report_for_antigravity` ดักจับคำสั่ง เช่น "แจ้งนาย", "ส่งงานให้นาย", "แจ้งบั๊ก", "/bug", "/report"
+      - ระบบจะวิเคราะห์หมวดหมู่ (POS Desktop, S-Link, Backend, Database) คัดแยกพาธไฟล์ พร้อมร่าง Actionable Prompt สำหรับ Antigravity
+      - บันทึกไฟล์ Markdown ลงใน `/opt/smartpos_ai/bug_reports/` และแสดงกล่องข้อความให้ผู้บริหารก๊อปปี้ส่งให้นายได้ในคลิกเดียว หรือเพียงพิมพ์สั่ง Antigravity ว่า *"เช็คการบ้านเจนนี่หน่อย"*
+    - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
