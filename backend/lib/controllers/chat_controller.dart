@@ -46,7 +46,7 @@ class ChatController {
 
   // ── 1. SSE Stream: GET /api/v1/chat/stream?channel=general&token=... ─────
   Future<Response> _streamChat(Request req) async {
-    final channel = req.url.queryParameters['channel'] ?? 'general';
+    final channel = req.url.queryParameters['channel'] ?? 'all';
 
     req.hijack((streamChannel) {
       final sink = streamChannel.sink;
@@ -78,7 +78,7 @@ class ChatController {
         try {
           final data = jsonDecode(rawPayload) as Map<String, dynamic>;
           final msgChannel = data['channel_id'] ?? data['channel'] ?? 'general';
-          if (msgChannel == channel) {
+          if (channel == 'all' || msgChannel == channel) {
             sink.add(utf8.encode('data: $rawPayload\n\n'));
           }
         } catch (_) {
