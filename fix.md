@@ -178,6 +178,18 @@
         - ทดสอบค้นหา "เจ๊สี่" (เจ๊สี่ กุฏิพระ, เบอร์ 0815960822) สำเร็จถูกต้อง 100%
         - รีสตาร์ท `smartpos-telegram-ai.service` บน LXC 104 ทำงานสถานะ `active (running)` เรียบร้อย
 
+16. **สอนน้องเจนนี่รู้จักระบบ Server ของร้านทั้งระบบ พร้อมอ่านค่าพื้นที่ว่าง (Free Disk & RAM) แบบ Realtime (Jenny Server Infrastructure & Live Hardware Monitoring Engine):**
+    - **สาเหตุ:** เมื่อผู้บริหารสอบถามเกี่ยวกับเครื่อง Server (เช่น *"เครื่อง server พื้นที่ว่างที่ยังไม่ได้ใช้งานเหลือเท่าไหร่"*) ระบบดักจับคำว่า *"เหลือ", "เท่าไหร่"* แล้วส่งไปรัน Text-to-SQL บนฐานข้อมูล MySQL หน้าร้าน ซึ่งไม่มีตารางสำหรับ Server Hardware ส่งผลให้น้องเข้าใจผิดและตอบว่าไม่พบข้อมูลในร้าน
+    - **การแก้ไขและอัปเกรดความฉลาดให้น้องเจนนี่:**
+      - **ฝังข้อมูลสถาปัตยกรรม Server ใน `shop_knowledge.json`:** บันทึกโครงสร้างเครื่องแม่ Host (GMKtec M5 Ultra Mini PC, AMD Ryzen 7 7730U 8C/16T, RAM 32GB, 1TB NVMe SSD), ระบบจัดสรรพื้นที่ดิสก์รวม 816 GB บน Proxmox VE, ข้อมูลคอนเทนเนอร์ 5 ตัว (LXC 100, 101, 102, 104, 105), ระบบไฟสำรอง UPS `apcupsd`, และเครื่อง Cold Standby Server PC "ms"
+      - **เพิ่มฟังก์ชันอ่านค่าระบบจริง `get_live_server_infrastructure_report` ใน `telegram_ai_bot.py`:**
+        - ดึงค่าพื้นที่ดิสก์จริงจาก `shutil.disk_usage('/')`
+        - ดึงค่า RAM จริงจาก `/proc/meminfo`
+        - คำนวณ Uptime จริงจาก `/proc/uptime`
+        - ทดสอบการเชื่อมต่อ Socket พอร์ต MySQL 3306 (LXC 100) และ Backend API 8080 (LXC 101)
+      - **สร้าง Router ดักจับคำถามเกี่ยวกับ Server ก่อนส่งเข้า SQL:** ดักจับคำว่า *"server"*, *"เซิร์ฟเวอร์"*, *"เครื่องแม่"*, *"proxmox"*, *"พื้นที่ว่าง"*, *"ฮาร์ดดิสก์"*, *"แรม"*, *"สเปก server"* ตัดการทำงานตรงเข้าสู่อีเวนต์รายงานผล ไม่หลุดไปรัน SQL ขายของอีกต่อไป
+      - **ทดสอบความถูกต้องและรีสตาร์ทเซอร์วิส:** รันคำสั่งทดสอบประมวลผลได้ถูกต้องสมบูรณ์ และรีสตาร์ท `smartpos-telegram-ai.service` บน LXC 104 สถานะ Active (Running) 100%
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
