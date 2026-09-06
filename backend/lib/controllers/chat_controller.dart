@@ -220,10 +220,16 @@ class ChatController {
           final empRes = await conn.execute(
             '''
             SELECT id FROM employee_profile 
-            WHERE firebase_uid = :uid 
-               OR user_id = :uid 
+            WHERE user_id = :uid 
                OR id = :uid 
+               OR firebase_uid = :uid 
                OR display_name = :name 
+            ORDER BY 
+              is_active DESC,
+              (user_id = :uid) DESC,
+              (id = :uid) DESC,
+              (display_name = :name) DESC,
+              id DESC
             LIMIT 1
             ''',
             {'uid': senderId, 'name': senderName},
@@ -366,10 +372,16 @@ class ChatController {
           final userRes = await conn.execute(
             '''
             SELECT user_id FROM employee_profile 
-            WHERE firebase_uid = :uid 
-               OR user_id = :uid 
+            WHERE user_id = :uid 
                OR id = :uid 
+               OR firebase_uid = :uid 
                OR display_name = :name 
+            ORDER BY 
+              is_active DESC,
+              (user_id = :uid) DESC,
+              (id = :uid) DESC,
+              (display_name = :name) DESC,
+              id DESC
             LIMIT 1
             ''',
             {'uid': approverIdStr, 'name': approverName},

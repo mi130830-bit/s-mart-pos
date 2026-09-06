@@ -72,6 +72,17 @@
        - ส่งโค้ดขึ้น LXC 101 คอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย (`active running`)
        - ทดสอบส่งคำขอลางานจริงผ่าน API สำเร็จ (`HTTP 200 OK`, บันทึกลงทั้ง `chat_messages` และ `leave_request` ถูกต้อง)
 
+7. **แก้ไขการซิงค์สถานะการลาจากแชทไปยังตารางลงเวลาใน POS Desktop ไม่ตรง (`chat_controller.dart`):**
+   - **สาเหตุของปัญหา:**
+     - ในตาราง `employee_profile` มีแถวข้อมูลเก่า/ไม่ได้ใช้งาน (`is_active = 0`) ที่มีชื่อซ้ำกันอยู่ (เช่น ชื่อ "ติ" มี id 8, 13, 14, 15, 20 ที่ `is_active = 0` และมี id 22 เพียงแถวเดียวที่ `is_active = 1` และผูกกับ `user_id = 10`)
+     - โค้ดบันทึกคำขอลางานใน `chat_controller.dart` เดิมใช้ `LIMIT 1` โดยไม่ได้กรอง `is_active = 1` และไม่ได้จัดลำดับความสำคัญของ `user_id`
+     - ส่งผลให้ระบบไปจับคู่กับแถว id เก่า (`employee_id = 8`) แทนที่จะเป็น id ปัจจุบัน (`employee_id = 22`)
+     - ฝั่งโปรแกรม POS Desktop ดึงเฉพาะพนักงานที่ใช้งานอยู่ (`WHERE is_active = 1`) ทำให้เมื่อตรวจเช็ค `todayLeave.employeeId == emp.id` (`8 != 22`) ข้อมูลจึงไม่ตรงกัน และแสดงสถานะเป็น *"ยังไม่เข้างาน"* แทนที่จะเป็น *"วันนี้ลา (ลาป่วย)"*
+   - **การแก้ไข:**
+     - ปรับปรุง Query ใน `chat_controller.dart` ให้จัดลำดับความสำคัญสูงสุดแก่แถวที่ `is_active = 1` และตรงกับ `user_id` ของผู้ส่ง (`ORDER BY is_active DESC, (user_id = :uid) DESC, (id = :uid) DESC, id DESC LIMIT 1`) ทั้งตอนสร้างคำขอและตอนอนุมัติ
+     - แก้ไขข้อมูลย้อนหลังของใบลา #58 ในตาราง `leave_request` ให้ชี้ไปยัง `employee_id = 22` และ `approved_by = 10` ให้ถูกต้องสมบูรณ์
+     - คอมไพล์และ Deploy บน LXC 101 เรียบร้อย
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
