@@ -147,6 +147,18 @@
       - วันที่ระบบปกติ: แสดงสถานะสีเขียว `🛡️ เซิร์ฟเวอร์และระบบร้านทำงานราบรื่น 100% (MySQL Master, Backend API ปกติ ไม่พบ Error บันทึกค่ะ)`
     - ทดสอบการคอมไพล์และรัน Dry-run บน LXC 104 ผ่านฉลุย 100% พร้อมทำงานร่วมกับ Cron 05:00 น. ทันที
 
+14. **พัฒนาระบบดักจับ Error ประจำเครื่อง POS Desktop และเชื่อมต่อไปยังรายงานยามเช้าของเจนนี่ (POS Global Error Sentinel & Morning Sync Engine):**
+    - **POS Desktop Client (`lib/services/system_error_logger.dart`, `lib/main.dart`):**
+      - พัฒนาคลาส `SystemErrorLogger` เชื่อมต่อดักจับข้อผิดพลาดทั่วทั้งแอปผ่าน `FlutterError.onError`, `PlatformDispatcher.instance.onError`, และ `runZonedGuarded`
+      - มีระบบ Throttle & Deduplication ป้องกันการบันทึก Error เดิมซ้ำๆ ถี่เกินไป (จำกัด 60 วินาที/ข้อผิดพลาดเดิม)
+      - ส่งข้อผิดพลาดพร้อมชื่อเครื่องคอมพิวเตอร์และบรรทัดโค้ดที่เกิดปัญหา (Short Stack) ไปบันทึกยังตาราง `activity_log` ใน MySQL Master (LXC 100) ทันที (action: `'APP_ERROR'`)
+      - มีกลไกสำรองบันทึกลงไฟล์ออฟไลน์ `logs/pos_error.log` ในเครื่อง Windows เสมอแม้เน็ตหลุด
+      - ปลอดภัย 100% (Non-blocking async พร้อม Timeout 3 วินาที) ไม่กระทบความเร็วในการขายหน้าร้าน
+      - ตรวจสอบผ่าน `dart analyze lib/services/system_error_logger.dart lib/main.dart`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+    - **การเชื่อมต่อกับรายงานยามเช้าของเจนนี่ (LXC 104 - `morning_weather_alert.py`):**
+      - เพิ่มฟังก์ชันดึง Error หน้าร้านจากตาราง `activity_log` ย้อนหลัง 24 ชั่วโมง
+      - ทดสอบการดึงข้อมูลและตัดรอบแบบ End-to-End ผ่านฉลุย 100%
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย

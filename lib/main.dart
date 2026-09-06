@@ -37,11 +37,13 @@ import 'services/hr/attendance_sync_service.dart';
 import 'services/hr/advance_sync_service.dart';
 import 'services/hr/fingerprint_attendance_service.dart';
 import 'services/ai/face_receptionist_service.dart';
+import 'services/system_error_logger.dart';
 
 void main(List<String> args) {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      SystemErrorLogger().init();
       await initializeDateFormatting('th', null);
 
       // ---------------------------------------------------------
@@ -213,7 +215,10 @@ void main(List<String> args) {
         }
       });
     },
-    (error, stack) => debugPrint('🔥 [CRITICAL]: $error\n$stack'),
+    (error, stack) {
+      debugPrint('🔥 [CRITICAL]: $error\n$stack');
+      SystemErrorLogger().logError(error, stack, context: 'runZonedGuarded (Critical Exception)');
+    },
   );
 }
 
