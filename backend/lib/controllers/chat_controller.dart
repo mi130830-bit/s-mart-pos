@@ -218,8 +218,15 @@ class ChatController {
           // Resolve employee_id
           int? employeeId;
           final empRes = await conn.execute(
-            'SELECT id FROM employee_profile WHERE firebase_uid = :uid OR user_id = :uid LIMIT 1',
-            {'uid': senderId},
+            '''
+            SELECT id FROM employee_profile 
+            WHERE firebase_uid = :uid 
+               OR user_id = :uid 
+               OR id = :uid 
+               OR display_name = :name 
+            LIMIT 1
+            ''',
+            {'uid': senderId, 'name': senderName},
           );
           if (empRes.rows.isNotEmpty) {
             employeeId = int.tryParse(empRes.rows.first.colByName('id') ?? '');
@@ -357,8 +364,15 @@ class ChatController {
         int? approverUserId;
         if (approverIdStr.isNotEmpty) {
           final userRes = await conn.execute(
-            'SELECT user_id FROM employee_profile WHERE firebase_uid = :uid OR user_id = :uid LIMIT 1',
-            {'uid': approverIdStr},
+            '''
+            SELECT user_id FROM employee_profile 
+            WHERE firebase_uid = :uid 
+               OR user_id = :uid 
+               OR id = :uid 
+               OR display_name = :name 
+            LIMIT 1
+            ''',
+            {'uid': approverIdStr, 'name': approverName},
           );
           if (userRes.rows.isNotEmpty) {
             approverUserId = int.tryParse(userRes.rows.first.colByName('user_id') ?? '');

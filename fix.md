@@ -34,6 +34,44 @@
      - สงวนสิทธิ์การเบิกเงินล่วงหน้าให้ Admin/HR ทำรายการผ่านระบบ HR เท่านั้นตามคำสั่ง
      - ตรวจสอบผ่าน `flutter analyze lib/`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (No issues found)**
 
+4. **การบิลด์ Release Package ส่งมอบงาน (Release Artifacts Generation):**
+   - **S-Link Mobile App (`v5.0.15+133`):**
+     - ปรับเวอร์ชันใน `pubspec.yaml` และ `version_check_service.dart` เป็น `5.0.15+133`
+     - ซิงค์อัปเดตเวอร์ชันขั้นต่ำใน Firestore (`config/mobile_app`) ทุก Role เป็น `5.0.15` และ Build `133` สำเร็จ (HTTP 200 OK)
+     - รันคำสั่งบิลด์ `flutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
+     - คัดลอกไฟล์ไปยัง Desktop: `C:\Users\msiri\Desktop\SLink_v5.0.15+133.aab`
+   - **POS Desktop (`v1.8.11`):**
+     - คงเวอร์ชันเดิม `v1.8.11` ตามคำสั่ง
+     - รันคำสั่งบิลด์ `flutter build windows --release`
+     - คอมไพล์ตัวติดตั้งผ่าน Inno Setup สำเร็จ: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.11.exe` (27 MB)
+     - ซิงค์ไฟล์พร้อมใช้งานบน Desktop ทั้งในเครื่องและ OneDrive ทันที
+
+5. **ปิดการแจ้งเตือนยอดขายรายชั่วโมงในวันอาทิตย์ที่ร้านปิด (`pos_hourly_sales_01` บน n8n LXC 105):**
+   - **สาเหตุ:** ร้านปิดทำการทุกวันอาทิตย์ แต่ระบบ Cron เดิมตั้งไว้ `0 8-17 * * *` ส่งผลให้ทุกชั่วโมงมีข้อความรายงานยอดขายเด้งเข้ากลุ่ม Telegram
+   - **การแก้ไข:**
+     - สำรองไฟล์เวิร์กโฟลว์เดิม `/tmp/pos_hourly_sales_01.bak_sunday.json`
+     - ปรับ Schedule Trigger Cron Expression เป็น `0 8-17 * * 1-6` (ให้ทำงานเฉพาะวันจันทร์ - เสาร์ เวลา 08:00 - 17:00 น. ข้ามวันอาทิตย์)
+     - เพิ่มตัวกรองความปลอดภัยในโหนด Code ตรวจสอบ Timezone ไทย หากตรงกับวันอาทิตย์ (`currentDay === 'Sun'`) จะส่งคืน `[]` ตัดการยิงข้อความทิ้งทันที 100%
+     - ปรับปรุงข้อความเวลาทำการท้ายสลิปให้แสดงว่า *"จันทร์ - เสาร์ 07:00 - 17:00 น. (วันอาทิตย์ปิดทำการ)"*
+     - อิมพอร์ตเข้า n8n และรีสตาร์ทคอนเทนเนอร์เรียบร้อย ระบบเริ่มมีผลทันทีตั้งแต่วันนี้
+
+6. **แก้ไขปัญหากดส่งคำขอลางานเข้าห้องแชทไม่ได้ (`leave_request_dialog.dart`, `chat_provider.dart` ใน S-Link และ `chat_controller.dart` บน Backend LXC 101):**
+   - **สาเหตุของปัญหา:**
+     1. ในฟอร์มแจ้งขอลางาน (`leave_request_dialog.dart`) กำหนดเงื่อนไขดักจับเหตุผลการลา `if (_reasonController.text.trim().isEmpty)` หากผู้ใช้เว้นว่างไว้ ระบบจะสั่ง `return` ตัดการทำงานทันที
+     2. คำสั่งแจ้งเตือน `SnackBar('กรุณาระบุเหตุผลการลา')` ถูกเรียกใต้ `showModalBottomSheet` ทำให้ตัวแจ้งเตือนไปแสดงผลด้านล่างของหน้าจอหลักหลังแผ่น Bottom Sheet (ถูกบังมิด 100%) ผู้ใช้จึงไม่เห็นข้อความเตือนใดๆ และรู้สึกเหมือนกดปุ่มไม่ติด
+     3. เมื่อคีย์บอร์ดเด้งขึ้นมา อาจดันหรือบังปุ่มกดยื่นคำขอ
+   - **การแก้ไข:**
+     - **S-Link Client (`leave_request_dialog.dart`, `chat_provider.dart`):**
+       - ปรับช่อง "เหตุผลการลา" ให้เป็น **ไม่บังคับ (Optional)** โดยหากผู้ใช้เว้นว่างไว้ ระบบจะ Auto-fill เหตุผลตามประเภทการลาให้อัตโนมัติทันที (เช่น "ลากิจส่วนตัว", "ลาป่วย", "ลาพักร้อน") ผู้ใช้สามารถเลือกประเภท/วันที่ แล้วกดส่งคำลาได้ทันที 100%
+       - ปรับข้อความ Label เป็น `เหตุผลการลา (ไม่บังคับ)` และ Hint ชัดเจน
+       - แก้ไข Bottom Sheet ให้ห่อด้วย `SafeArea` และคำนวณ `viewInsets.bottom` ยืดหยุ่น รองรับคีย์บอร์ดทุกขนาดหน้าจอ ปุ่มยื่นคำขอไม่โดนบัง
+       - แคปเจอร์ `ScaffoldMessenger` และ `Navigator` ก่อนปิดหน้าต่าง และใช้ `SnackBarBehavior.floating` แจ้งผลส่งคำขออย่างชัดเจน
+       - เพิ่ม Fallback ดึงข้อมูล Sender ID, Name และ Role จาก Local Storage และ JWT เผื่อกรณี Auth State ยังโหลดไม่สมบูรณ์
+     - **Backend API (`chat_controller.dart` บน LXC 101):**
+       - ปรับปรุงการค้นหา `employee_id` และ `approver_id` ในตาราง `employee_profile` ให้รองรับทั้ง `firebase_uid`, `user_id`, `id` และ `display_name` ป้องกันการจับคู่พลาด
+       - ส่งโค้ดขึ้น LXC 101 คอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย (`active running`)
+       - ทดสอบส่งคำขอลางานจริงผ่าน API สำเร็จ (`HTTP 200 OK`, บันทึกลงทั้ง `chat_messages` และ `leave_request` ถูกต้อง)
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
