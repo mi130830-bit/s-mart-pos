@@ -137,6 +137,16 @@
       - บันทึกไฟล์ Markdown ลงใน `/opt/smartpos_ai/bug_reports/` และแสดงกล่องข้อความให้ผู้บริหารก๊อปปี้ส่งให้นายได้ในคลิกเดียว หรือเพียงพิมพ์สั่ง Antigravity ว่า *"เช็คการบ้านเจนนี่หน่อย"*
     - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
 
+13. **พัฒนาระบบตรวจเช็คสุขภาพเซิร์ฟเวอร์และสรุป Error ยามเช้า 05:00 น. (Morning System Health & 24h Error Digest Engine):**
+    - **ฟังก์ชัน `fetch_system_health_and_errors` ใน [`scripts/morning_weather_alert.py`](file:///c:/pos_desktop/scripts/morning_weather_alert.py):**
+      - ตรวจเช็คสถานะการเชื่อมต่อพอร์ตบริการหลัก: MySQL Master LXC 100 (พอร์ต 3306) และ Dart Shelf Backend API LXC 101 (พอร์ต 8080)
+      - สแกนดึง Error Log ย้อนหลัง 24 ชั่วโมงจาก `journalctl -u smartpos-backend -p err` บน LXC 101 อัตโนมัติ
+      - สแกนรวบรวมรายงานปัญหาที่บันทึกไว้ใน `/opt/smartpos_ai/bug_reports/` รอบ 24 ชั่วโมง
+    - **รูปแบบรายงานยามเช้า:**
+      - วันที่พบ Error: สรุปหัวข้อปัญหาและระบบที่เกี่ยวข้อง พร้อมแจ้งเตือนให้ผู้บริหารทราบว่าเจนนี่จดไว้แล้ว สายๆ ค่อยสั่ง Antigravity ช่วยตรวจแก้
+      - วันที่ระบบปกติ: แสดงสถานะสีเขียว `🛡️ เซิร์ฟเวอร์และระบบร้านทำงานราบรื่น 100% (MySQL Master, Backend API ปกติ ไม่พบ Error บันทึกค่ะ)`
+    - ทดสอบการคอมไพล์และรัน Dry-run บน LXC 104 ผ่านฉลุย 100% พร้อมทำงานร่วมกับ Cron 05:00 น. ทันที
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย

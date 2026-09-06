@@ -1,0 +1,301 @@
+import os
+import sys
+import json
+import logging
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime
+import re
+import time
+import socket
+import subprocess
+import telebot
+
+# Configure Logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+BOT_TOKEN = "8726567035:AAFuCzKNp0fUkuidpGVaW-kAlXNrPFG8uRQ"
+bot = telebot.TeleBot(BOT_TOKEN, parse_mode='HTML')
+
+# Open-Meteo GPS Coordinates (Tha Kham, Chon Daen, Phetchabun)
+LAT = 16.160189
+LNG = 100.802307
+
+# Ollama API Config
+OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+
+# Load Environment Variables from /opt/smartpos_ai/.env
+ENV_VARS = {}
+if os.path.exists('/opt/smartpos_ai/.env'):
+    with open('/opt/smartpos_ai/.env', 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                ENV_VARS[k.strip()] = v.strip()
+
+NVIDIA_NIM_API_KEY = ENV_VARS.get("NVIDIA_NIM_API_KEY", "")
+NVIDIA_MODEL = ENV_VARS.get("NVIDIA_MODEL", "meta/llama-3.2-11b-vision-instruct")
+
+# World Economy / Financial RSS Feed
+RSS_URL = "https://feeds.bbci.co.uk/news/business/rss.xml"
+
+# WMO Weather Code Translations
+WMO_CODE_MAP = {
+    0: ("☀️ ท้องฟ้าแจ่มใส", "เหมาะแก่การขนส่งและเทปูนกลางแจ้งอย่างยิ่งค่ะ"),
+    1: ("🌤️ ท้องฟ้าโปร่งเป็นส่วนใหญ่", "สภาพอากาศดีเยี่ยม เดินทางสะดวกค่ะ"),
+    2: ("⛅ มีเมฆบางส่วน", "อากาศกำลังดี ขนส่งราบรื่นค่ะ"),
+    3: ("☁️ ท้องฟ้ามีเมฆปกคลุมหนาแน่น", "ระวังฝนตกโปรยปรายช่วงบ่าย-เย็นค่ะ"),
+    45: ("🌫️ มีหมอกลงหนา", "⚠️ โปรดแจ้งคนขับรถเปิดไฟตัดหมอกและระมัดระวังทางโค้งนะคะ"),
+    48: ("🌫️ มีหมอกจัดหนาทึบ", "⚠️ ขับขี่ด้วยความเร็วต่ำเพื่อความปลอดภัยนะคะ"),
+    51: ("🌦️ ฝนตกปรอยๆ เล็กน้อย", "เตรียมผ้าใบคลุมสินค้าบนท้ายรถด้วยนะคะ"),
+    53: ("🌦️ ฝนตกโปรยปรายปานกลาง", "⚠️ ปูนผงและเหล็กเส้นต้องคลุมผ้าใบมิดชิดนะคะ"),
+    55: ("🌧️ ฝนตกปรอยๆ หนาแน่น", "⚠️ เช็คผ้าใบคลุมรถส่งของก่อนออกเดินทางทุกเที่ยวค่ะ"),
+    61: ("🌧️ ฝนตกเล็กน้อย", "ระวังถนนลื่น และเช็คผ้าใบคลุมปูน/เหล็กค่ะ"),
+    63: ("🌧️ ฝนตกปานกลาง", "⚠️ แนะนำให้คลุมผ้าใบ 2 ชั้นสำหรับบิลส่งปูนผงนะคะ"),
+    65: ("🌧️ ฝนตกหนัก", "⚠️ ฝนตกหนัก ตรวจสอบสินค้าที่ไวต่อน้ำก่อนส่งนะคะ"),
+    80: ("🌦️ มีฝนฟ้าคะนองกระจายตัว", "เตรียมแผนรับมือฝนตกกะทันหันค่ะ"),
+    81: ("🌧️ ฝนซู่ปานกลาง", "ระวังฝนสาดโดนกระสอบปูนหน้าร้านค่ะ"),
+    82: ("⛈️ ฝนตกหนักมากแบบฉับพลัน", "⚠️ พักการขนส่งกลางแจ้งชั่วคราวหากทัศนวิสัยต่ำค่ะ"),
+    95: ("⛈️ พายุฝนฟ้าคะนอง", "⚠️ ระวังฟ้าผ่า ลมกรรโชกแรง คลุมผ้าใบรถให้แน่นหนา 100% นะคะ"),
+    96: ("⛈️ พายุฝนฟ้าคะนอง ลมกระโชกแรง (ฝนตกหนักบางแห่ง)", "⚠️ จอดรถในที่ร่มและคลุมผ้าใบให้แน่นหนา 100% ค่ะ"),
+    99: ("⛈️ พายุฝนฟ้าคะนองรุนแรง", "⚠️ ระมัดระวังความปลอดภัยขั้นสูงสุดนะคะ")
+}
+
+def get_weather_forecast():
+    url = f"https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LNG}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,windspeed_10m_max&current_weather=true&timezone=Asia%2FBangkok"
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'SmartPOS/1.0'})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except Exception as e:
+        logging.error(f"Error fetching weather: {e}")
+        return None
+
+def fetch_and_summarize_world_news():
+    try:
+        req = urllib.request.Request(RSS_URL, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            content = resp.read()
+            root = ET.fromstring(content)
+            items = []
+            for item in root.findall('.//item')[:4]:
+                title = item.find('title').text if item.find('title') is not None else ""
+                desc = item.find('description').text if item.find('description') is not None else ""
+                if title:
+                    items.append(f"• {title}: {desc}")
+            news_raw = "\n".join(items)
+    except Exception as e:
+        logging.error(f"Error fetching RSS: {e}")
+        return None
+
+    if not news_raw:
+        return None
+
+    prompt = f"""คุณคือ น้องเจนนี่ เลขาส่วนตัวคนเก่ง สุภาพ อารมณ์ดี ฉลาดรอบรู้
+หน้าที่: แปลและสรุปข่าวเศรษฐกิจและการเงินโลกที่สำคัญจากหัวข้อข่าวด้านล่างนี้ให้ "พี่ติ" ฟังยามเช้า
+- สรุป 2-3 ประเด็นใหญ่ที่สำคัญ กระชับ เข้าใจง่าย
+- ห้ามตัดทอนคำ ต้องจบประโยคให้สมบูรณ์ครบถ้วนทุกข้อเสมอ
+- ใช้สไตล์เลขาเบอร์ 1 สุภาพ มี ค่ะ/นะคะ
+
+หัวข้อข่าวโลกสดใหม่:
+{news_raw}
+
+สรุปข่าวเศรษฐกิจโลกยามเช้าโดยน้องเจนนี่:"""
+
+    # Try NVIDIA NIM first (High Speed & Natural Language)
+    if NVIDIA_NIM_API_KEY:
+        nim_payload = {
+            "model": NVIDIA_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 800,
+            "temperature": 0.2
+        }
+        try:
+            req = urllib.request.Request(
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                data=json.dumps(nim_payload).encode('utf-8'),
+                headers={
+                    "Authorization": f"Bearer {NVIDIA_NIM_API_KEY}",
+                    "Content-Type": "application/json"
+                }
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+                choices = data.get("choices", [])
+                if choices:
+                    ans = choices[0].get("message", {}).get("content", "").strip()
+                    if ans:
+                        logging.info(f"Summarized morning news via NVIDIA NIM ({NVIDIA_MODEL}) successfully")
+                        return ans
+        except Exception as e:
+            logging.warning(f"NVIDIA NIM error for morning news, falling back to Ollama: {e}")
+
+    payload = {
+        "model": "qwen2.5:7b",
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "num_thread": 8,
+            "num_predict": 600,
+            "temperature": 0.2
+        }
+    }
+    try:
+        req = urllib.request.Request(
+            OLLAMA_URL,
+            data=json.dumps(payload).encode('utf-8'),
+            headers={'Content-Type': 'application/json'}
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            return data.get("response", "").strip()
+    except Exception as e:
+        logging.error(f"Error summarizing news: {e}")
+        return None
+
+def fetch_system_health_and_errors():
+    health_items = []
+    error_items = []
+    
+    # 1. Check Container / Service Connectivity
+    try:
+        s = socket.create_connection(('192.168.1.201', 3306), timeout=2)
+        s.close()
+        health_items.append("MySQL Master (100): ปกติ 🟢")
+    except Exception:
+        error_items.append("⚠️ LXC 100 (MySQL) ไม่ตอบสนองที่พอร์ต 3306")
+        
+    try:
+        s = socket.create_connection(('192.168.1.202', 8080), timeout=2)
+        s.close()
+        health_items.append("Dart Backend API (101): ปกติ 🟢")
+    except Exception:
+        error_items.append("⚠️ LXC 101 (Backend API) ไม่ตอบสนองที่พอร์ต 8080")
+
+    # 2. Check Backend Server Errors via journalctl (LXC 101)
+    try:
+        cmd = "journalctl -u smartpos-backend -p err --since '24 hours ago' -n 10 --no-pager"
+        res = subprocess.run(
+            ["ssh", "-o", "StrictHostKeyChecking=no", "root@192.168.1.202", cmd],
+            capture_output=True, text=True, timeout=8
+        )
+        if res.returncode == 0:
+            lines = [line.strip() for line in res.stdout.splitlines() if line.strip() and not line.strip().startswith("--")]
+            if lines:
+                for l in lines[:5]:
+                    error_items.append(f"• 🔴 Backend Log: {l}")
+    except Exception as e:
+        logging.warning(f"Could not fetch backend error logs: {e}")
+
+    # 3. Check Bug Reports recorded in /opt/smartpos_ai/bug_reports/ in past 24h
+    try:
+        bug_dir = "/opt/smartpos_ai/bug_reports"
+        if os.path.exists(bug_dir):
+            now = time.time()
+            for fn in sorted(os.listdir(bug_dir)):
+                if fn.startswith("incident_") and fn.endswith(".md"):
+                    fp = os.path.join(bug_dir, fn)
+                    if now - os.path.getmtime(fp) <= 86400:
+                        with open(fp, "r", encoding="utf-8") as f:
+                            content = f.read()
+                        m = re.search(r"## 📝 รายละเอียดปัญหา.*?\n>\s*(.+)", content)
+                        c_match = re.search(r"- \*\*System Component:\*\* `(.+?)`", content)
+                        comp = c_match.group(1) if c_match else "ระบบทั่วไป"
+                        desc = m.group(1) if m else fn
+                        error_items.append(f"• 📝 รายงานปัญหา ({comp}): {desc}")
+    except Exception as e:
+        logging.warning(f"Error reading bug reports: {e}")
+
+    return health_items, error_items
+
+def build_morning_message(weather_data, news_summary, health_data=None, error_data=None):
+    if not weather_data or 'daily' not in weather_data:
+        return None
+    
+    daily = weather_data['daily']
+    w_code = daily['weathercode'][0]
+    t_max = daily['temperature_2m_max'][0]
+    t_min = daily['temperature_2m_min'][0]
+    rain_prob = daily['precipitation_probability_max'][0]
+    rain_sum = daily['precipitation_sum'][0]
+    wind = daily['windspeed_10m_max'][0]
+
+    weather_desc, advice = WMO_CODE_MAP.get(w_code, ("🌤️ สภาพอากาศทั่วไป", "ขับขี่และทำงานด้วยความระมัดระวังนะคะ"))
+    today_str = datetime.now().strftime("%d/%m/%Y")
+
+    msg = "🌅 <b>อรุณสวัสดิ์ยามเช้า 05:00 น. ค่ะพี่ติ & ทีมงาน ส.บริการ ท่าข้าม</b> ✨\n"
+    msg += f"📅 <i>รายงานประจำวัน: {today_str} (โดย น้องเจนนี่ เลขาคนเก่ง)</i>\n"
+    msg += "━━━━━━━━━━━━━━━━━━━━\n"
+    msg += f"🌤️ <b>สภาพอากาศหน้าร้าน:</b> {weather_desc}\n"
+    msg += f"🌡️ <b>อุณหภูมิ:</b> {t_min:.1f}°C – {t_max:.1f}°C\n"
+    msg += f"🌧️ <b>โอกาสเกิดฝน:</b> <b>{rain_prob}%</b> (น้ำฝน ~{rain_sum:.1f} มม.)\n"
+    msg += f"💨 <b>ความเร็วลมสูงสุด:</b> {wind:.1f} กม./ชม.\n\n"
+
+    # Executive Advice
+    msg += "👩‍💼 <b>คำแนะนำจากน้องเจนนี่:</b>\n"
+    if rain_prob >= 70:
+        msg += "  • ⚠️ วันนี้โอกาสฝนตกสูงมากค่ะพี่ติ รบกวนคนขับรถทุกคัน **ตรวจเช็คและมัดผ้าใบคลุมปูน/เหล็กให้แน่นหนา 100%** ก่อนออกเดินทางนะคะ\n"
+        msg += "  • 🧱 สำหรับลูกค้าที่สั่งปูนไปเทพื้นกลางแจ้ง แจ้งลูกค้าเตรียมผ้าใบคลุมกันน้ำฝนเซาะหน้าปูนด้วยนะคะ\n"
+    elif rain_prob >= 40:
+        msg += "  • 🌦️ วันนี้มีโอกาสเจอฝนบางช่วง เตรียมผ้าใบสำรองไว้บนรถส่งของด้วยนะคะ\n"
+        msg += "  • 🧱 งานเทคอนกรีตยังทำได้ปกติ แต่คอยสังเกตกลุ่มเมฆฝนเป็นระยะค่ะ\n"
+    else:
+        msg += "  • ☀️ วันนี้ท้องฟ้าแจ่มใส เดินทางสะดวก คิวส่งของและงานเทพื้นลุยได้เต็มที่เลยค่ะ!\n"
+
+    # Global Economic News
+    if news_summary:
+        msg += "\n🌍 <b>สรุปข่าวเศรษฐกิจโลก & การเงินสำคัญยามเช้า:</b>\n"
+        msg += f"{news_summary}\n"
+
+    # System Health & Error Digest
+    if error_data and len(error_data) > 0:
+        err_text = "\n".join(error_data)
+        msg += (
+            f"\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"🛠️ <b>สรุปสุขภาพระบบ & Error บันทึกรอบ 24 ชม.:</b>\n"
+            f"• พบรายการที่บันทึกไว้ {len(error_data)} รายการ:\n"
+            f"{err_text}\n\n"
+            f"💡 <i>น้องเจนนี่รวบรวมข้อมูลไว้ให้แล้วค่ะ สายๆ พี่ติสะดวกเมื่อไหร่เพียงแค่บอก Antigravity ว่า 'เช็คการบ้านเจนนี่หน่อย' เดี๋ยว Antigravity จัดการแก้ให้ค่ะ! 😊🛠️</i>\n"
+        )
+    else:
+        msg += (
+            "\n━━━━━━━━━━━━━━━━━━━━\n"
+            "🛡️ <b>สุขภาพระบบไอทีรอบ 24 ชม.:</b>\n"
+            "• ✅ เซิร์ฟเวอร์และระบบร้านทำงานราบรื่น 100% (MySQL Master, Backend API ปกติ ไม่พบ Error บันทึกค่ะ)\n"
+        )
+
+    msg += "\n<i>ขอให้วันนี้เป็นวันที่ยอดขายปังๆ ขนส่งราบรื่น และเฮงๆ ปลอดภัยทุกคนนะคะ! 😊💖🚛💨</i>"
+    return msg
+
+def send_morning_alert():
+    weather_data = get_weather_forecast()
+    news_summary = fetch_and_summarize_world_news()
+    health_data, error_data = fetch_system_health_and_errors()
+    msg = build_morning_message(weather_data, news_summary, health_data, error_data)
+    
+    if not msg:
+        logging.error("Failed to build morning message")
+        return
+    
+    target_chats = ["-5507041706"]
+    
+    try:
+        with open("/opt/smartpos_ai/subscribers.json", "r") as f:
+            subs = json.load(f)
+            for s in subs:
+                if str(s) not in target_chats:
+                    target_chats.append(str(s))
+    except Exception:
+        pass
+
+    for chat_id in target_chats:
+        try:
+            bot.send_message(chat_id, msg)
+            logging.info(f"Successfully sent morning weather and global news alert to {chat_id}")
+        except Exception as e:
+            logging.error(f"Failed to send alert to {chat_id}: {e}")
+
+if __name__ == '__main__':
+    logging.info("Executing Morning Briefing Dispatch (Weather + Global Economy News)...")
+    send_morning_alert()
