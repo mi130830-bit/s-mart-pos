@@ -83,6 +83,20 @@
      - แก้ไขข้อมูลย้อนหลังของใบลา #58 ในตาราง `leave_request` ให้ชี้ไปยัง `employee_id = 22` และ `approved_by = 10` ให้ถูกต้องสมบูรณ์
      - คอมไพล์และ Deploy บน LXC 101 เรียบร้อย
 
+8. **คลีนข้อมูลและจัดระเบียบตารางโปรไฟล์พนักงาน โยกย้ายประวัติเก่าและลบแถวซ้ำอย่างปลอดภัย (`employee_profile`, `attendance_log`, `advance_payment`, `leave_request`):**
+   - **สำรองฐานข้อมูล (Backup Point):** สำรองข้อมูลฐานข้อมูล MySQL `sorborikan` เก็บใน `c:\pos_desktop\backup_archive\2026-09-06\sorborikan_pre_employee_cleanup_20260906_184010.sql` (34.69 MB) ตามกฎเหล็ก Rule 1
+   - **ล้างข้อมูลเทส (Advance Payment):** ลบรายการเบิกเงินทดสอบระบบ 5 รายการใน `advance_payment` (ยอด 5, 500, 5,000, 50,000 บาท เหตุผล "หิว / หิวข้าว" จากการทดสอบตอนพัฒนาระบบ HR เมื่อเดือนมิถุนายน) ทำให้ในระบบ HR ไม่มียอดเงินเบิกค้างหลอกตา 100%
+   - **โยกย้ายประวัติเดิม (Remap Historical Records):**
+     - โยกย้ายประวัติสแกนนิ้วและ GPS เข้างานใน `attendance_log` ของ ติ/Miti (id 15, 20, 21) เข้าหา **`id: 22` (ติ ตัวจริง)**
+     - โยกย้ายประวัติของ โก่ย (id 2) เข้าหา **`id: 16` (โก่ย ตัวจริง)**
+     - โยกย้ายประวัติของ กิ๊ก (id 11) เข้าหา **`id: 23` (กิ๊ก ตัวจริง)**
+     - เคลียร์แถววันเวลาชนกัน (Duplicate date check-ins) และลบ log เช็คอินของยูสเซอร์ทดสอบ (`r`, `d`, `พนักงานขาย`)
+     - โยกย้ายประวัติใบลาใน `leave_request` ของ โก่ย (id 2 -> 16) และ กิ๊ก (id 11 -> 23)
+     - ตรวจสอบความถูกต้อง: ตาราง `attendance_log`, `leave_request`, `payroll_record`, `advance_payment`, `employee_fingerprint` ไม่มีแถวกำพร้าหลงเหลืออยู่เลยแม้แต่รายการเดียว (Orphaned count = 0)
+   - **ลบแถวซ้ำออกจากฐานข้อมูล (Hard Delete):** ลบแถวที่ไม่ได้ใช้และแถวซ้ำ 13 แถว (`id: 2, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21`) ออกจาก `employee_profile` ทำให้ในตารางเหลือเฉพาะพนักงานตัวจริง 10 คน (ID: 1, 3, 4, 5, 6, 7, 16, 17, 22, 23) ผูก 1-to-1 กับ `user` สะอาดหมดจด 100%
+   - **ป้องกันปัญหาซ้ำด้วย Unique Constraint:** รันคำสั่ง `ALTER TABLE employee_profile ADD UNIQUE INDEX uq_employee_user_id (user_id)` ป้องกันไม่ให้ระบบเผลอสร้างโปรไฟล์พนักงานซ้ำกับ `user` เดิมได้อีกในอนาคต
+   - **ปรับปรุง Backend API (`auth_controller.dart`, `hr_controller.dart`):** เพิ่มเงื่อนไข `AND is_active = 1` ให้กับทุก Query ดึงข้อมูลพนักงาน ป้องกันการดึงผิดพลาด ส่งไฟล์ขึ้น LXC 101 คอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย

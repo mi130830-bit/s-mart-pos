@@ -203,7 +203,7 @@ class HrController {
     final result = await conn.execute(
       '''
       SELECT id FROM employee_profile
-      WHERE CAST(user_id AS CHAR) = :userId OR firebase_uid = :userId
+      WHERE (CAST(user_id AS CHAR) = :userId OR firebase_uid = :userId) AND is_active = 1
       LIMIT 1
     ''',
       {'userId': userId?.toString() ?? ''},

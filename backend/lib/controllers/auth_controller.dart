@@ -80,7 +80,7 @@ class AuthController {
 
       final user = result.rows.first.assoc();
       final empResult = await conn.execute(
-        'SELECT id, display_name FROM employee_profile WHERE user_id = :uid LIMIT 1',
+        'SELECT id, display_name FROM employee_profile WHERE user_id = :uid AND is_active = 1 LIMIT 1',
         {'uid': user['id']},
       );
       int? employeeId;
@@ -211,7 +211,7 @@ class AuthController {
 
       // Fetch Employee Profile
       final empResult = await conn.execute(
-        'SELECT id, display_name FROM employee_profile WHERE user_id = :uid LIMIT 1',
+        'SELECT id, display_name FROM employee_profile WHERE user_id = :uid AND is_active = 1 LIMIT 1',
         {'uid': row['id']},
       );
 
