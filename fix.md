@@ -124,17 +124,29 @@
         - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
         - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
 
-12. **พัฒนาระบบสถิติเข้างาน-วันลาของน้องเจนนี่ และระบบส่งมอบบั๊กอัตโนมัติถึง Antigravity (Jenny HR Attendance & Incident Dispatcher Engine):**
-    - **แก้ไขปัญหาน้องเจนนี่ตอบเรื่องเข้างาน/วันลาไม่ได้ (HR Attendance & Leave Heuristic):**
+12. **พัฒนายกระดับความฉลาดของน้องเจนนี่ AI Assistant ทั้งระบบ (Jenny AI Attendance, Incident Dispatcher, Customer Lookup & Server Monitoring Engine):**
+    - **12.1 ระบบสถิติเข้างาน-วันลาของน้องเจนนี่ (HR Attendance & Leave Heuristic):**
       - **สาเหตุ:** คลังความรู้ `shop_knowledge.json` ขาดตัวอย่าง SQL และ Keywords ฝ่ายบุคคล (HR) เช่น "มาครบ", "วันทำงาน", "ไม่ลา" และในฟังก์ชันสกัดโดเมนไม่ได้ใส่ `HR` เป็น Fallback ส่งผลให้ LLM สับสนและสร้างคำสั่ง SQL ไม่ถูกต้อง
       - **การแก้ไข:**
         - เพิ่มชุดคำศัพท์และตัวอย่าง Golden SQL หมวด `HR` ใน [`scripts/shop_knowledge.json`](file:///c:/pos_desktop/scripts/shop_knowledge.json)
         - พัฒนา Fast Heuristic SQL ใน [`scripts/telegram_ai_bot.py`](file:///c:/pos_desktop/scripts/telegram_ai_bot.py) คำนวณวันทำงานสัปดาห์ (จันทร์ - เสาร์) เชื่อม `attendance_log` กับ `leave_request` ด้วย Subquery ป้องกัน Join Multiplying บิดเบือนยอดวันลา
         - สร้างตัวจัดรูปแบบคำตอบภาษาไทย `WEEKLY_ATTENDANCE` สรุปรายชื่อพนักงานที่มาครบ 6 วันเต็มและไม่ลา พร้อมสรุปสถานะพนักงานทุกคนอย่างแม่นยำ 100%
-    - **พัฒนาระบบส่งมอบรายงานปัญหาอัตโนมัติจากเจนนี่ถึงนาย (Bug Report & Handoff to Antigravity):**
+    - **12.2 ระบบส่งมอบรายงานปัญหาอัตโนมัติจากเจนนี่ถึงนาย (Bug Report & Handoff to Antigravity):**
       - พัฒนาฟังก์ชัน `create_incident_report_for_antigravity` ดักจับคำสั่ง เช่น "แจ้งนาย", "ส่งงานให้นาย", "แจ้งบั๊ก", "/bug", "/report"
       - ระบบจะวิเคราะห์หมวดหมู่ (POS Desktop, S-Link, Backend, Database) คัดแยกพาธไฟล์ พร้อมร่าง Actionable Prompt สำหรับ Antigravity
       - บันทึกไฟล์ Markdown ลงใน `/opt/smartpos_ai/bug_reports/` และแสดงกล่องข้อความให้ผู้บริหารก๊อปปี้ส่งให้นายได้ในคลิกเดียว หรือเพียงพิมพ์สั่ง Antigravity ว่า *"เช็คการบ้านเจนนี่หน่อย"*
+    - **12.3 สอนน้องเจนนี่ค้นหาข้อมูลลูกค้าตามชื่อ/เบอร์โทร และป้องกัน AI เดาคอลัมน์ผิด (Customer Profile & Single Customer Lookup Engine):**
+      - **สาเหตุ:** ตารางลูกค้า (`customer`) ในระบบ POS ไม่มีคอลัมน์ชื่อ `name` โดยจัดเก็บแยกเป็น `firstName` และ `lastName` คลังความรู้เดิมมีเฉพาะตัวอย่างสรุปลูกหนี้ภาพรวม เมื่อผู้บริหารสอบถามข้อมูลลูกค้า (เช่น *"ขอรายละเอียดลูกค้าชื่อเจ๊สี่หน่อย"*) AI (Qwen 7B) จึงใช้สัญชาตญาณเดิมสร้างเงื่อนไข `WHERE name LIKE '%เจ๊สี่%'` ทำให้ MySQL ปฏิเสธด้วย Error 1054 (`Unknown column 'name' in 'where clause'`) และเข้าใจผิดว่าไม่พบข้อมูล
+      - **การแก้ไข:**
+        - ปรับปรุงคลังความรู้ (`shop_knowledge.json` บน LXC 104) ระบุคำเตือนกำกับตาราง `customer` ให้ชัดเจนว่าไม่มีคอลัมน์ `name` พร้อมเพิ่ม Golden SQL Examples 3 ข้อ สำหรับค้นหาข้อมูลลูกค้าตามชื่อ, ตามเบอร์โทร, และบิลซื้อล่าสุด
+        - เพิ่มกฎเหล็กล็อคคอ AI ใน Prompt (`telegram_ai_bot.py`) ข้อ Rule 7 ห้ามใช้ `WHERE name LIKE ...` กับตาราง `customer` เด็ดขาด
+        - เพิ่ม Fast Heuristic & Thai Formatter ค้นหาลูกค้าทันทีภายใน 0.05 วินาที แสดงการ์ดสรุปสวยงาม (ชื่อ-สกุล, รหัสสมาชิก, เบอร์โทร, ที่อยู่, ยอดซื้อสะสม, แต้ม, ยอดหนี้, วงเงินเครดิต) ทดสอบ "เจ๊สี่" ผ่านฉลุย 100%
+    - **12.4 สอนน้องเจนนี่รู้จักระบบ Server ของร้านทั้งระบบ พร้อมอ่านค่าพื้นที่ว่าง (Free Disk & RAM) แบบ Realtime (Server Infrastructure & Live Hardware Monitoring Engine):**
+      - **สาเหตุ:** เมื่อผู้บริหารสอบถามเกี่ยวกับเครื่อง Server (เช่น *"เครื่อง server พื้นที่ว่างที่ยังไม่ได้ใช้งานเหลือเท่าไหร่"*) ระบบดักจับคำว่า *"เหลือ", "เท่าไหร่"* แล้วส่งไปรัน Text-to-SQL บนฐานข้อมูล MySQL หน้าร้าน ซึ่งไม่มีตารางสำหรับ Server Hardware ส่งผลให้น้องเข้าใจผิดและตอบว่าไม่พบข้อมูล
+      - **การแก้ไข:**
+        - ฝังข้อมูลสถาปัตยกรรม Server ใน `shop_knowledge.json` (เครื่องแม่ Host GMKtec M5 Ultra AMD Ryzen 7 7730U 8C/16T, RAM 32GB, 1TB NVMe SSD), ระบบจัดสรรพื้นที่ดิสก์รวม 816 GB บน Proxmox VE, คอนเทนเนอร์ 5 ตัว (LXC 100, 101, 102, 104, 105), USB UPS `apcupsd`, และ Cold Standby Server PC "ms"
+        - พัฒนาฟังก์ชัน `get_live_server_infrastructure_report` ใน `telegram_ai_bot.py` ดึงค่าดิสก์จริงจาก `shutil.disk_usage('/')`, RAM จริงจาก `/proc/meminfo`, Uptime จริงจาก `/proc/uptime`, และเช็คสถานะพอร์ต MySQL 3306 + Backend 8080 แบบ Realtime
+        - สร้าง Router ดักจับคำถามเกี่ยวกับ Server ก่อนส่งเข้า SQL เพื่อรายงานสถานะฮาร์ดแวร์จริงทันที รายงานพื้นที่ว่างกว่า 760 GB (ว่างกว่า 93%) ไม่หลุดไปรัน SQL ขายของอีกต่อไป
     - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
 
 13. **พัฒนาระบบตรวจเช็คสุขภาพเซิร์ฟเวอร์และสรุป Error ยามเช้า 05:00 น. (Morning System Health & 24h Error Digest Engine):**
@@ -158,37 +170,6 @@
     - **การเชื่อมต่อกับรายงานยามเช้าของเจนนี่ (LXC 104 - `morning_weather_alert.py`):**
       - เพิ่มฟังก์ชันดึง Error หน้าร้านจากตาราง `activity_log` ย้อนหลัง 24 ชั่วโมง
       - ทดสอบการดึงข้อมูลและตัดรอบแบบ End-to-End ผ่านฉลุย 100%
-
-15. **สอนน้องเจนนี่ค้นหาข้อมูลลูกค้าตามชื่อ/เบอร์โทร และป้องกัน AI เดาคอลัมน์ผิด (Jenny Customer Profile & Single Customer Lookup Engine):**
-    - **สาเหตุ:**
-      - ตารางลูกค้า (`customer`) ในระบบ POS ไม่มีคอลัมน์ชื่อ `name` โดยจัดเก็บแยกเป็น `firstName` และ `lastName`
-      - คลังความรู้เดิมเน้นเฉพาะตัวอย่างสรุปลูกหนี้ภาพรวม ไม่มี Golden Examples ที่แสดงการค้นหาลูกค้าเดี่ยวๆ ตามชื่อคน
-      - เมื่อผู้บริหารสอบถามข้อมูลลูกค้า (เช่น *"ขอรายละเอียดลูกค้าชื่อเจ๊สี่หน่อย"*) โมเดล AI (Qwen 7B) จึงใช้สัญชาตญาณเดิมสร้างเงื่อนไข `WHERE name LIKE '%เจ๊สี่%'` ทำให้ MySQL ปฏิเสธด้วย Error 1054 (`Unknown column 'name' in 'where clause'`) และเข้าใจผิดว่าไม่พบข้อมูล
-    - **การแก้ไขและอัปเกรดความฉลาดให้น้องเจนนี่:**
-      - **ปรับปรุงคลังความรู้ (`shop_knowledge.json` บน LXC 104):**
-        - ระบุคำเตือนกำกับตาราง `customer` ให้ชัดเจนว่าไม่มีคอลัมน์ `name` ต้องค้นหาผ่าน `firstName`, `lastName`, `CONCAT(firstName, ' ', COALESCE(lastName, ''))` หรือ `phone` เสมอ
-        - เพิ่ม Golden SQL Examples 3 ข้อ สำหรับค้นหาข้อมูลลูกค้าตามชื่อ, ตามเบอร์โทรศัพท์, และประวัติการซื้อบิลย้อนหลัง
-      - **เพิ่มกฎเหล็กล็อคคอ AI ใน Prompt (`telegram_ai_bot.py`):**
-        - เพิ่ม Rule 7 ใน Prompt ของฟังก์ชัน `generate_sql_for_query` ห้ามใช้ `WHERE name LIKE ...` กับตาราง `customer` เด็ดขาด
-      - **เพิ่ม Fast Heuristic & Thai Formatter สำหรับค้นหาลูกค้า:**
-        - ดักจับคำสั่งค้นหาลูกค้า เช่น *"ขอรายละเอียดลูกค้าชื่อ..."*, *"ข้อมูลลูกค้า..."*, *"ลูกค้าชื่อ..."*, *"ขอข้อมูลลูกค้าเบอร์..."*
-        - ยิง SQL ดึงข้อมูลจริงจาก `customer` ได้ทันทีภายใน 0.05 วินาที
-        - จัดรูปแบบการ์ดสรุปข้อมูลลูกค้าสวยงาม แสดงชื่อ-สกุล/ฉายา, รหัสสมาชิก, เบอร์โทร, ที่อยู่, ยอดซื้อสะสม, แต้มสะสม, ยอดหนี้คงค้าง, และวงเงินเครดิต
-      - **ทดสอบความถูกต้องและรีสตาร์ทเซอร์วิส:**
-        - ทดสอบค้นหา "เจ๊สี่" (เจ๊สี่ กุฏิพระ, เบอร์ 0815960822) สำเร็จถูกต้อง 100%
-        - รีสตาร์ท `smartpos-telegram-ai.service` บน LXC 104 ทำงานสถานะ `active (running)` เรียบร้อย
-
-16. **สอนน้องเจนนี่รู้จักระบบ Server ของร้านทั้งระบบ พร้อมอ่านค่าพื้นที่ว่าง (Free Disk & RAM) แบบ Realtime (Jenny Server Infrastructure & Live Hardware Monitoring Engine):**
-    - **สาเหตุ:** เมื่อผู้บริหารสอบถามเกี่ยวกับเครื่อง Server (เช่น *"เครื่อง server พื้นที่ว่างที่ยังไม่ได้ใช้งานเหลือเท่าไหร่"*) ระบบดักจับคำว่า *"เหลือ", "เท่าไหร่"* แล้วส่งไปรัน Text-to-SQL บนฐานข้อมูล MySQL หน้าร้าน ซึ่งไม่มีตารางสำหรับ Server Hardware ส่งผลให้น้องเข้าใจผิดและตอบว่าไม่พบข้อมูลในร้าน
-    - **การแก้ไขและอัปเกรดความฉลาดให้น้องเจนนี่:**
-      - **ฝังข้อมูลสถาปัตยกรรม Server ใน `shop_knowledge.json`:** บันทึกโครงสร้างเครื่องแม่ Host (GMKtec M5 Ultra Mini PC, AMD Ryzen 7 7730U 8C/16T, RAM 32GB, 1TB NVMe SSD), ระบบจัดสรรพื้นที่ดิสก์รวม 816 GB บน Proxmox VE, ข้อมูลคอนเทนเนอร์ 5 ตัว (LXC 100, 101, 102, 104, 105), ระบบไฟสำรอง UPS `apcupsd`, และเครื่อง Cold Standby Server PC "ms"
-      - **เพิ่มฟังก์ชันอ่านค่าระบบจริง `get_live_server_infrastructure_report` ใน `telegram_ai_bot.py`:**
-        - ดึงค่าพื้นที่ดิสก์จริงจาก `shutil.disk_usage('/')`
-        - ดึงค่า RAM จริงจาก `/proc/meminfo`
-        - คำนวณ Uptime จริงจาก `/proc/uptime`
-        - ทดสอบการเชื่อมต่อ Socket พอร์ต MySQL 3306 (LXC 100) และ Backend API 8080 (LXC 101)
-      - **สร้าง Router ดักจับคำถามเกี่ยวกับ Server ก่อนส่งเข้า SQL:** ดักจับคำว่า *"server"*, *"เซิร์ฟเวอร์"*, *"เครื่องแม่"*, *"proxmox"*, *"พื้นที่ว่าง"*, *"ฮาร์ดดิสก์"*, *"แรม"*, *"สเปก server"* ตัดการทำงานตรงเข้าสู่อีเวนต์รายงานผล ไม่หลุดไปรัน SQL ขายของอีกต่อไป
-      - **ทดสอบความถูกต้องและรีสตาร์ทเซอร์วิส:** รันคำสั่งทดสอบประมวลผลได้ถูกต้องสมบูรณ์ และรีสตาร์ท `smartpos-telegram-ai.service` บน LXC 104 สถานะ Active (Running) 100%
 
 ---
 
