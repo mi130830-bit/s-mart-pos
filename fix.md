@@ -113,6 +113,17 @@
       - คอมไพล์เป็น Dart AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
     - ตรวจสอบผ่าน `flutter analyze`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
 
+11. **การบิลด์ Release Package S-Link `v5.0.16+134` และการล้างข้อมูลทดสอบ (Release & Database Cleanup):**
+    - **ฐานข้อมูล MySQL Master (LXC 100):**
+      - ลบข้อความทดสอบทั้งหมดออกจากตาราง `chat_messages` คงเหลือเฉพาะข้อความต้อนรับของระบบร้าน (`id = 1`)
+      - ลบประวัติคำขอลางานทดสอบของวันนี้ทั้งหมด (`id IN (56, 57, 58, 59, 60)`) ออกจากตาราง `leave_request` สะอาดเอี่ยม
+    - **S-Link Mobile App (`v5.0.16+134`):**
+      - ปรับเลขเวอร์ชันใน `pubspec.yaml` เป็น `5.0.16+134`
+      - คอมไพล์ด้วยคำสั่ง `flutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
+      - คัดลอกไฟล์ AAB ขนาด 112.3 MB ไปยัง Desktop และ OneDrive Desktop:
+        - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
+        - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
+
 ---
 
 ## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
