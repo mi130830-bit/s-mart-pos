@@ -124,5 +124,8 @@ AGENTS.md
 
 # Backups & checkpoints
 *.bak
+*.bak*
 *.bak2
+*.server_bak*
 backup_standby/
+backup_archive/

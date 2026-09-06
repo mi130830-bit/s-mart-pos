@@ -24,6 +24,8 @@ import 'controllers/hr_controller.dart';
 import 'controllers/shop_controller.dart';
 import 'controllers/membership_controller.dart';
 import 'controllers/tier_settings_controller.dart';
+import 'controllers/paint_controller.dart';
+import 'controllers/chat_controller.dart';
 import 'package:shelf/shelf.dart';
 import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
@@ -162,6 +164,10 @@ class ApiRouter {
       '/config',
       securedPipeline.addHandler(ConfigController().router.call),
     );
+    router.mount(
+      '/paint',
+      securedPipeline.addHandler(PaintController().router.call),
+    );
     final gpsController = GpsController();
     router.mount('/tracking', CustomerTrackingController().router.call);
     router.mount(
@@ -169,6 +175,7 @@ class ApiRouter {
       securedPipeline.addHandler(gpsController.jobRouter.call),
     );
     router.mount('/gps', gpsController.publicRouter.call);
+    router.mount('/chat', ChatController().router.call);
 
     return router;
   }

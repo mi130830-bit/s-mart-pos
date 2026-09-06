@@ -161,32 +161,56 @@ class DeliveryReportDataTable extends StatelessWidget {
                     fontWeight: FontWeight.bold),
               )),
               DataCell(
-                r['billImageUrl'] != null &&
-                        r['billImageUrl'].toString().isNotEmpty
-                    ? InkWell(
-                        onTap: () async {
-                          final url = Uri.parse(r['billImageUrl'].toString());
-                          if (await canLaunchUrl(url)) {
-                            await launchUrl(url, mode: LaunchMode.externalApplication);
-                          } else {
-                            if (context.mounted) {
-                              AlertService.show(
-                                  context: context,
-                                  message: 'ไม่สามารถเปิดรูปภาพได้',
-                                  type: 'error');
+                Builder(builder: (context) {
+                  final hasBill = r['billImageUrl'] != null && r['billImageUrl'].toString().isNotEmpty;
+                  final hasSlip = r['slipImageUrl'] != null && r['slipImageUrl'].toString().isNotEmpty;
+                  if (!hasBill && !hasSlip) return const Text('-');
+
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (hasBill)
+                        InkWell(
+                          onTap: () async {
+                            final url = Uri.parse(r['billImageUrl'].toString());
+                            if (await canLaunchUrl(url)) {
+                              await launchUrl(url, mode: LaunchMode.externalApplication);
+                            } else if (context.mounted) {
+                              AlertService.show(context: context, message: 'ไม่สามารถเปิดรูปภาพได้', type: 'error');
                             }
-                          }
-                        },
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.image, color: Colors.blue, size: 20),
-                            SizedBox(width: 4),
-                            Text('ดูรูป', style: TextStyle(color: Colors.blue)),
-                          ],
+                          },
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.image, color: Colors.blue, size: 18),
+                              SizedBox(width: 2),
+                              Text('รูปส่ง', style: TextStyle(color: Colors.blue, fontSize: 13)),
+                            ],
+                          ),
                         ),
-                      )
-                    : const Text('-'),
+                      if (hasBill && hasSlip) const SizedBox(width: 8),
+                      if (hasSlip)
+                        InkWell(
+                          onTap: () async {
+                            final url = Uri.parse(r['slipImageUrl'].toString());
+                            if (await canLaunchUrl(url)) {
+                              await launchUrl(url, mode: LaunchMode.externalApplication);
+                            } else if (context.mounted) {
+                              AlertService.show(context: context, message: 'ไม่สามารถเปิดรูปสลิปได้', type: 'error');
+                            }
+                          },
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.receipt_long, color: Colors.green, size: 18),
+                              SizedBox(width: 2),
+                              Text('สลิป', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                }),
               ),
               DataCell(
                 r['locationUrl'] != null &&

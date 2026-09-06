@@ -1,10 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
+import 'package:http/http.dart' as http;
 import '../db_config.dart';
-import 'dart:io';
 import '../env_config.dart';
 import 'customer_tracking_controller.dart';
+import 'line_controller.dart';
+import 'gps_controller.dart';
+
 
 /// POST /jobs/complete — เรียกจาก S-Link เมื่อพนักงานส่งของเสร็จ
 /// POST /jobs/list     — ดูประวัติจาก MySQL (สำหรับตรวจสอบ)
@@ -208,14 +213,45 @@ class JobController {
       final String jobType = payload['jobType']?.toString() ?? 'delivery';
       final String note = payload['note']?.toString() ?? '';
       final String billImageUrl = payload['billImageUrl']?.toString() ?? '';
+      final String slipImageUrl = payload['slipImageUrl']?.toString() ?? '';
 
-      // Build GPS URL if coordinates given
+      // Build GPS URL & parse coordinates
       String locationUrl = '';
       final lat = payload['latitude'];
       final lng = payload['longitude'];
-      if (lat != null && lng != null) {
+      double? destinationLat = lat != null ? double.tryParse(lat.toString()) : null;
+      double? destinationLng = lng != null ? double.tryParse(lng.toString()) : null;
+      if (destinationLat != null && destinationLng != null) {
         locationUrl =
-            'https://maps.google.com/?q=${lat.toString()},${lng.toString()}';
+            'https://maps.google.com/?q=${destinationLat.toString()},${destinationLng.toString()}';
+      }
+
+      // Normalization of vehicle plate and driver name
+      String finalVehiclePlate = vehiclePlate;
+      String finalDriverName = driverName;
+      if (finalVehiclePlate.isEmpty && finalDriverName.isNotEmpty) {
+        final lower = finalDriverName.toLowerCase();
+        if (lower.contains('ดั้มใหญ่') || lower.contains('ใหญ่')) {
+          finalVehiclePlate = '81-3250';
+        } else if (lower.contains('ดั้มเล็ก') || lower.contains('เล็ก')) {
+          finalVehiclePlate = '81-2812';
+        } else if (lower.contains('เครน')) {
+          finalVehiclePlate = '82-0686';
+        } else if (lower.contains('ตัก')) {
+          finalVehiclePlate = '0002';
+        } else if (lower.contains('โฟล์ค') || lower.contains('ลิฟท์')) {
+          finalVehiclePlate = '0001';
+        } else if (lower.contains('ซาเล้ง')) {
+          finalVehiclePlate = '1104';
+        }
+        final cleaned = finalDriverName
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => !s.contains('ดั้ม') && !s.contains('เครน') && !s.contains('รถ') && !s.contains('โฟล์ค') && !s.contains('ซาเล้ง'))
+            .join(', ');
+        if (cleaned.isNotEmpty) {
+          finalDriverName = cleaned;
+        }
       }
 
       final conn = await DbConfig().connection;
@@ -240,34 +276,129 @@ class JobController {
         }
       }
 
+      final double? collectedCod = payload['collectedCod'] != null
+          ? double.tryParse(payload['collectedCod'].toString())
+          : null;
+
+      String deliveryStatusNote = note;
+      if (collectedCod != null && collectedCod > 0) {
+        deliveryStatusNote =
+            '💰 เก็บเงิน COD สำเร็จ: ฿${collectedCod.toStringAsFixed(2)}${note.isNotEmpty ? " ($note)" : ""}';
+      } else if (totalAmount > 0 && jobType != 'pickup') {
+        deliveryStatusNote =
+            '📝 ลูกค้าลงบัญชี (เซ็นรับของ)${note.isNotEmpty ? " ($note)" : ""}';
+      } else if (jobType == 'pickup') {
+        deliveryStatusNote = '📦 ลูกค้ารับของเองเรียบร้อย';
+      } else {
+        deliveryStatusNote = '🟢 จัดส่งสำเร็จ (ชำระเงินแล้ว)';
+      }
+
+      // ── Calculate Distance & Fuel Cost ────────────────────────
+      double distanceKm = 0.0;
+      double fuelCostEstimate = 0.0;
+
+      // 1. Check if customer already has distance in master table
+      if (customerName.isNotEmpty && customerName != 'ลูกค้าทั่วไป') {
+        try {
+          final custRes = await conn.execute(
+            'SELECT distanceKm FROM customer WHERE (firstName LIKE :cname OR CONCAT(firstName, " ", IFNULL(lastName, "")) LIKE :cname) AND distanceKm > 0 LIMIT 1',
+            {'cname': '%$customerName%'},
+          );
+          if (custRes.numOfRows > 0) {
+            distanceKm = double.tryParse(custRes.rows.first.colAt(0)?.toString() ?? '0') ?? 0.0;
+            if (distanceKm > 0.0) {
+              stdout.writeln('📍 [JobController] Using customer predefined distance: $distanceKm km');
+            }
+          }
+        } catch (e) {
+          stderr.writeln('⚠️ [JobController] Error checking customer distance: $e');
+        }
+      }
+
+      // 2. If no customer distance, calculate from destination GPS
+      if (distanceKm == 0.0 && destinationLat != null && destinationLng != null && destinationLat != 0.0 && destinationLng != 0.0) {
+        distanceKm = await _calculateRoadDistanceRoundTrip(destinationLat, destinationLng);
+        stdout.writeln('🛣️ [JobController] Calculated road distance: $distanceKm km (RT)');
+
+        // Auto-save distance to customer for future deliveries
+        if (distanceKm > 0.0 && customerName.isNotEmpty && customerName != 'ลูกค้าทั่วไป') {
+          try {
+            await conn.execute(
+              'UPDATE customer SET distanceKm = :d WHERE (firstName LIKE :cname OR CONCAT(firstName, " ", IFNULL(lastName, "")) LIKE :cname) AND (distanceKm IS NULL OR distanceKm = 0)',
+              {'d': distanceKm, 'cname': '%$customerName%'},
+            );
+            stdout.writeln('✅ [JobController] Auto-saved distance $distanceKm km to customer $customerName');
+          } catch (e) {
+            stderr.writeln('⚠️ [JobController] Failed to auto-save distance to customer: $e');
+          }
+        }
+      }
+
+      // 3. Fuel Cost Estimate
+      if (distanceKm > 0.0) {
+        try {
+          double efficiency = 7.0;
+          if (finalVehiclePlate.isNotEmpty) {
+            final effRes = await conn.execute(
+              'SELECT fuel_efficiency FROM vehicle_settings WHERE vehicle_plate = :plate LIMIT 1',
+              {'plate': finalVehiclePlate},
+            );
+            if (effRes.numOfRows > 0) {
+              efficiency = double.tryParse(effRes.rows.first.colAt(0)?.toString() ?? '7.0') ?? 7.0;
+            }
+          }
+          if (efficiency <= 0.0) efficiency = 7.0;
+
+          double fuelPrice = 32.60;
+          final fuelRes = await conn.execute(
+            'SELECT price_per_liter FROM fuel_prices WHERE effective_date <= CURDATE() ORDER BY effective_date DESC LIMIT 1',
+          );
+          if (fuelRes.numOfRows > 0) {
+            fuelPrice = double.tryParse(fuelRes.rows.first.colAt(0)?.toString() ?? '32.60') ?? 32.60;
+          }
+
+          fuelCostEstimate = double.parse(((distanceKm / efficiency) * fuelPrice).toStringAsFixed(2));
+          stdout.writeln('⛽ [JobController] Fuel cost: ฿$fuelCostEstimate (Price: $fuelPrice, Eff: $efficiency)');
+        } catch (e) {
+          stderr.writeln('⚠️ [JobController] Error calculating fuel cost: $e');
+        }
+      }
+
       // ── Insert delivery_history ───────────────────────────────
       final result = await conn.execute('''
         INSERT INTO delivery_history (
           orderId, firebaseJobId, driverName, vehiclePlate,
           customerName, customerPhone, customerAddress,
           totalAmount, status, jobType, note, locationUrl,
-          billImageUrl,
+          billImageUrl, slipImageUrl, destinationLat, destinationLng,
+          distanceKm, fuelCostEstimate,
           completedAt
         ) VALUES (
           :oid, :fid, :driver, :vehicle,
           :cname, :cphone, :caddr,
           :total, 'completed', :jtype, :note, :locUrl,
-          :billImg,
+          :billImg, :slipImg, :destLat, :destLng,
+          :dist, :fuel,
           NOW()
         )
       ''', {
         'oid': orderId,
         'fid': firebaseJobId.isEmpty ? null : firebaseJobId,
-        'driver': driverName,
-        'vehicle': vehiclePlate,
+        'driver': finalDriverName,
+        'vehicle': finalVehiclePlate,
         'cname': customerName,
         'cphone': customerPhone,
         'caddr': customerAddress,
         'total': totalAmount,
         'jtype': jobType,
-        'note': note,
+        'note': deliveryStatusNote,
         'locUrl': locationUrl.isEmpty ? null : locationUrl,
         'billImg': billImageUrl.isEmpty ? null : billImageUrl,
+        'slipImg': slipImageUrl.isEmpty ? null : slipImageUrl,
+        'destLat': destinationLat,
+        'destLng': destinationLng,
+        'dist': distanceKm,
+        'fuel': fuelCostEstimate,
       });
 
       final insertId = result.lastInsertID.toInt();
@@ -283,7 +414,38 @@ class JobController {
           stderr.writeln('⚠️ [JobController] delivery_jobs update error: $e');
         }
         await CustomerTrackingController.revoke(orderId);
+
+        // ── Send Stage 3 LINE Notification directly ────────────────
+        try {
+          await LineController().sendStage3Notification(
+            orderId: orderId,
+            imageUrl: billImageUrl.isNotEmpty ? billImageUrl : null,
+            locationUrl: locationUrl.isNotEmpty ? locationUrl : null,
+            collectedCod: collectedCod,
+          );
+        } catch (e) {
+          stderr.writeln(
+            '⚠️ [JobController] Stage 3 LINE notification error: $e',
+          );
+        }
       }
+
+      // ── Notify n8n Hub for Internal Fleet & POS Alerting ───────
+      _notifyN8nDeliveryCompleted(
+        orderId: orderId,
+        driverName: driverName,
+        vehiclePlate: vehiclePlate,
+        customerName: customerName,
+        totalAmount: totalAmount,
+        collectedCod: collectedCod,
+        locationUrl: locationUrl,
+        billImageUrl: '', // ✅ No photo in telegram alert as requested ("ไม่ต้องเอารูปหรอก แค่ยอดก็พอ")
+        slipImageUrl: slipImageUrl,
+        note: deliveryStatusNote,
+      );
+
+      // เคลียร์สถานะการจัดส่งออกจาก GPS Tracker
+      GpsController.clearActiveDelivery(vehiclePlate);
 
       stdout.writeln(
           '✅ [JobController] Archived delivery job #$orderId → delivery_history id=$insertId');
@@ -472,4 +634,89 @@ class JobController {
       );
     }
   }
+
+  void _notifyN8nDeliveryCompleted({
+    required int orderId,
+    required String driverName,
+    required String vehiclePlate,
+    required String customerName,
+    required double totalAmount,
+    double? collectedCod,
+    required String locationUrl,
+    required String billImageUrl,
+    String slipImageUrl = '',
+    required String note,
+  }) {
+    try {
+      final uri = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
+      http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'event': 'delivery_completed',
+              'orderId': orderId,
+              'driver': driverName,
+              'vehicle': vehiclePlate,
+              'customerName': customerName,
+              'totalAmount': totalAmount,
+              'collectedCod': collectedCod,
+              'locationUrl': locationUrl,
+              'billImageUrl': billImageUrl,
+              'slipImageUrl': slipImageUrl,
+              'note': note,
+            }),
+          )
+          .timeout(const Duration(seconds: 3))
+          .catchError((e) {
+            stderr.writeln(
+              '⚠️ [JobController] n8n delivery_completed notification error: $e',
+            );
+            return http.Response('', 500);
+          });
+    } catch (e) {
+      stderr.writeln(
+        '⚠️ [JobController] Failed to dispatch n8n delivery_completed: $e',
+      );
+    }
+  }
+
+  static Future<double> _calculateRoadDistanceRoundTrip(double destLat, double destLng) async {
+    const double shopLat = 16.160189;
+    const double shopLng = 100.802307;
+    try {
+      final url = 'http://router.project-osrm.org/route/v1/driving/$shopLng,$shopLat;$destLng,$destLat?overview=false';
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'POS-Backend/1.0');
+      final resp = await req.close();
+      if (resp.statusCode == 200) {
+        final body = await resp.transform(const Utf8Decoder()).join();
+        final json = jsonDecode(body) as Map<String, dynamic>;
+        final routes = json['routes'] as List?;
+        if (routes != null && routes.isNotEmpty) {
+          final distanceM = (routes[0]['distance'] as num).toDouble();
+          final oneWayKm = distanceM / 1000.0;
+          return double.parse((oneWayKm * 2).toStringAsFixed(2));
+        }
+      }
+    } catch (e) {
+      stderr.writeln('⚠️ [JobController] OSRM failed, falling back to Haversine: $e');
+    }
+    // Fallback: Haversine * 1.4 road factor * 2 round-trip
+    return double.parse((_haversine(shopLat, shopLng, destLat, destLng) * 1.4 * 2).toStringAsFixed(2));
+  }
+
+  static double _haversine(double lat1, double lon1, double lat2, double lon2) {
+    const double R = 6371.0;
+    final double dLat = (lat2 - lat1) * (pi / 180.0);
+    final double dLon = (lon2 - lon1) * (pi / 180.0);
+    final double a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(lat1 * (pi / 180.0)) * cos(lat2 * (pi / 180.0)) *
+        sin(dLon / 2) * sin(dLon / 2);
+    final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    return R * c;
+  }
 }
+
+

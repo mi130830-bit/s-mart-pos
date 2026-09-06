@@ -47,6 +47,7 @@ class DeliveryHistoryRepository {
       await _db.ensureColumn('delivery_history', 'fuelCostEstimate', 'DECIMAL(10,2) DEFAULT 0.0');
       // ✅ New columns for full data capture from S-Link
       await _db.ensureColumn('delivery_history', 'billImageUrl', 'TEXT NULL');
+      await _db.ensureColumn('delivery_history', 'slipImageUrl', 'TEXT NULL');
       await _db.ensureColumn('delivery_history', 'destinationLat', 'DECIMAL(10,7) NULL');
       await _db.ensureColumn('delivery_history', 'destinationLng', 'DECIMAL(10,7) NULL');
 
@@ -186,7 +187,7 @@ class DeliveryHistoryRepository {
         SELECT 
           dh.id, dh.orderId, dh.firebaseJobId, dh.driverName, dh.vehiclePlate,
           dh.customerName, dh.customerPhone, dh.customerAddress, dh.totalAmount,
-          dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl,
+          dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl, dh.slipImageUrl,
           dh.destinationLat, dh.destinationLng, dh.fuelCostEstimate, dh.createdAt, dh.completedAt,
           IF(dh.distanceKm > 0, dh.distanceKm, COALESCE(c.distanceKm, 0.0)) as distanceKm
         FROM delivery_history dh
@@ -295,7 +296,7 @@ class DeliveryHistoryRepository {
           SELECT 
             dh.id, dh.orderId, dh.firebaseJobId, dh.driverName, dh.vehiclePlate,
             dh.customerName, dh.customerPhone, dh.customerAddress, dh.totalAmount,
-            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl,
+            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl, dh.slipImageUrl,
             dh.destinationLat, dh.destinationLng, dh.fuelCostEstimate, dh.createdAt, dh.completedAt,
             IF(dh.distanceKm > 0, dh.distanceKm, COALESCE(c.distanceKm, 0.0)) as distanceKm
           FROM delivery_history dh
@@ -313,7 +314,7 @@ class DeliveryHistoryRepository {
           SELECT 
             dh.id, dh.orderId, dh.firebaseJobId, dh.driverName, dh.vehiclePlate,
             dh.customerName, dh.customerPhone, dh.customerAddress, dh.totalAmount,
-            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl,
+            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl, dh.slipImageUrl,
             dh.destinationLat, dh.destinationLng, dh.fuelCostEstimate, dh.createdAt, dh.completedAt,
             IF(dh.distanceKm > 0, dh.distanceKm, COALESCE(c.distanceKm, 0.0)) as distanceKm
           FROM delivery_history dh
@@ -351,7 +352,7 @@ class DeliveryHistoryRepository {
           SELECT 
             dh.id, dh.orderId, dh.firebaseJobId, dh.driverName, dh.vehiclePlate,
             dh.customerName, dh.customerPhone, dh.customerAddress, dh.totalAmount,
-            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl,
+            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl, dh.slipImageUrl,
             dh.destinationLat, dh.destinationLng, dh.fuelCostEstimate, dh.createdAt, dh.completedAt,
             IF(dh.distanceKm > 0, dh.distanceKm, COALESCE(c.distanceKm, 0.0)) as distanceKm
           FROM delivery_history dh
@@ -372,7 +373,7 @@ class DeliveryHistoryRepository {
           SELECT 
             dh.id, dh.orderId, dh.firebaseJobId, dh.driverName, dh.vehiclePlate,
             dh.customerName, dh.customerPhone, dh.customerAddress, dh.totalAmount,
-            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl,
+            dh.status, dh.jobType, dh.note, dh.locationUrl, dh.billImageUrl, dh.slipImageUrl,
             dh.destinationLat, dh.destinationLng, dh.fuelCostEstimate, dh.createdAt, dh.completedAt,
             IF(dh.distanceKm > 0, dh.distanceKm, COALESCE(c.distanceKm, 0.0)) as distanceKm
           FROM delivery_history dh

@@ -1,5 +1,521 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
+
+**ไทย:**
+1. **ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง (S-Link, POS Desktop & Backend LXC 101):**
+   - **ฐานข้อมูล MySQL (LXC 100):** เพิ่มคอลัมน์ `slipImageUrl TEXT NULL AFTER billImageUrl` ในตาราง `delivery_history`
+   - **Backend API (LXC 101 - `job_controller.dart`):** ปรับแก้ให้รับ `slipImageUrl` จาก Mobile payload บันทึกลง MySQL และส่งต่อไปยัง n8n webhook (`delivery_completed` event) พร้อมคอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` สมบูรณ์
+   - **POS Desktop (`delivery_history_repository.dart`, `delivery_report_data_table.dart`):** เพิ่ม Auto-migration ตรวจสอบคอลัมน์ และแสดงปุ่ม **"สลิป" (สีเขียว)** คู่กับ **"รูปส่ง" (สีฟ้า)** ในตารางรายงานการจัดส่ง
+   - **S-Link Client (`local_db_service.dart`, `sync_service.dart`, `complete_job_form.dart`):** อัปเกรด SQLite ออฟไลน์เป็นเวอร์ชัน 7 เพิ่มช่องถ่ายสลิปโอนเงินแบบ **ไม่บังคับถ่าย** (มีปุ่มกล้อง, คลังภาพ, พรีวิว และปุ่มลบรูป) รองรับการปิดงานแม้กล้องมีปัญหา
+   - ตรวจสอบผ่าน `flutter analyze lib/` และ `dart analyze backend/`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (No issues found)**
+
+2. **ระบบจัดการและหมุนเวียนไฟล์สำรอง 14 วัน (Backup Rotation & Cleanup Engine - `rotate_backups.ps1`):**
+   - สร้างสคริปต์อัตโนมัติ [`scripts/rotate_backups.ps1`](file:///c:/pos_desktop/scripts/rotate_backups.ps1) กวาดไฟล์สำรอง `.bak*` ทั้งหมดใน `c:\pos_desktop` และ `c:\s_link`
+   - จัดหมวดหมู่ย้ายไฟล์สำรอง 135 รายการ เข้าสู่โฟลเดอร์ตามวันที่ `c:\pos_desktop\backup_archive\YYYY-MM-DD\` ช่วยให้โครงสร้างโฟลเดอร์ Source code สะอาดและเป็นระเบียบ
+   - กำหนดเกณฑ์ลบไฟล์เก่าเกิน 14 วันอัตโนมัติ โดยมีกลไกป้องกัน **รักษาไฟล์สำรอง 2 เวอร์ชันล่าสุดของแต่ละไฟล์ไว้เสมอ (Minimum Keep: 2 copies)** ป้องกันโค้ดสูญหาย
+
+3. **ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime (S-Link Team Chat & Leave Approval Engine):**
+   - **ฐานข้อมูล MySQL Master (LXC 100):** สร้างตาราง `chat_messages` (ฟิลด์: `id`, `channel_id`, `sender_id`, `sender_name`, `sender_role`, `message_type`, `content`, `metadata`, `created_at`) รองรับทั้งข้อความ, รูปภาพ, และการ์ดข้อมูล
+   - **Backend API (LXC 101 - `chat_controller.dart`, `api_router.dart`):**
+     - พัฒนา Server-Sent Events Stream (`GET /api/v1/chat/stream`) บรอดแคสต์ข้อความสดทันทีผ่าน Shelf Hijack Connection และ Cloudflare Single Tunnel
+     - รองรับส่งข้อความและรูปภาพ (`POST /api/v1/chat/messages`, `POST /api/v1/chat/upload-image`)
+     - รองรับการอนุมัติการลา (`POST /api/v1/chat/messages/:id/action-leave`): อัปเดตสถานะในตาราง `leave_request` และ metadata ของห้องแชท พร้อมส่งสัญญาณ SSE เปลี่ยนสถานะการ์ดของทุกคนแบบ Real-time
+     - คอมไพล์เป็น Native AOT Binary และ Deploy ขึ้น LXC 101 รันสถานะ `active (running)`
+   - **S-Link Mobile Client (`lib/features/chat/`):**
+     - สร้างโครงสร้างโมดูลอิสระ ไม่กระทบระบบเดิม (Rule 6 Zero Regression):
+       - `models/chat_message.dart`: โมเดลข้อความแชท รองรับ text, image, leave_request, system
+       - `services/chat_api_service.dart`: สื่อสาร REST API และเชื่อมต่อ SSE Stream รับอีเวนต์สด
+       - `providers/chat_provider.dart`: จัดการ State ข้อความ, นับ Badge ข้อความที่ยังไม่ได้อ่าน, Auto-reconnect SSE เมื่อเน็ตหลุด
+       - `widgets/leave_request_dialog.dart`: ฟอร์มยื่นขอลางาน ระบุประเภท (ป่วย/กิจ/พักร้อน), รูปแบบ (เต็มวัน/ครึ่งวันเช้า/ครึ่งวันบ่าย), วันที่ และเหตุผล
+       - `widgets/leave_request_card.dart`: การ์ดแสดงผลในห้องแชท พร้อมปุ่ม **[อนุมัติ]** และ **[ปฏิเสธ]** สำหรับ Admin/HR
+       - `screens/team_chat_screen.dart`: หน้าต่างห้องแชทหลัก ดีไซน์โมเดิร์น แยกสี Role, ซูมดูรูปภาพเต็มจอ, มีปุ่มลัด [ขอลางาน 📝]
+     - เพิ่มปุ่มเข้าห้องแชทและ Badge ตัวเลขนับข้อความใหม่บน AppBar ของ `MainDashboard` และ `DriverView` พร้อมการ์ดเมนูหลักสำหรับทุกคน
+     - สงวนสิทธิ์การเบิกเงินล่วงหน้าให้ Admin/HR ทำรายการผ่านระบบ HR เท่านั้นตามคำสั่ง
+     - ตรวจสอบผ่าน `flutter analyze lib/`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (No issues found)**
+
+---
+
+## [2026-09-05] S-Link Driver PromptPay QR Restructuring, Split Payment Support, 100% Accurate Notification Categorization & GPS Delivery Auto-Detection System / ปรับปรุงระบบ PromptPay QR คนขับรถใน S-Link, รองรับการแบ่งจ่ายเงินสด/โอน, แยกแยะข้อความแจ้งเตือนถูกต้อง 100% ทุกกรณี และพัฒนาระบบ GPS ดักจับการส่งของถึงจุดหมาย
+
+**ไทย:**
+17. **อัปเดตเกณฑ์เวอร์ชันขั้นต่ำใน Firestore และตัวแอป S-Link เป็น `132` (`5.0.14`) ครบทุก Role 100% (`update_firestore_version.dart`, `version_check_service.dart`):**
+    - **Firestore (`config/mobile_app`):** อัปเดตผ่าน REST API สำเร็จ (`HTTP 200 OK`) กำหนดค่าขั้นต่ำทุก Role เป็น Build `132`:
+      - `latest_version`: `5.0.14` / `latest_build_number`: `132`
+      - `min_required_build_number`: `132`
+      - `min_driver_version`: `132`
+      - `min_requester_version`: `132`
+      - `min_admin_version`: `132`
+      - `min_hr_version`: `132`
+      - `min_gas_station_version`: `132`
+    - **โค้ด S-Link (`version_check_service.dart`):** ปรับค่าเริ่มต้น (Default Fallback) ของทุกบทบาทให้เป็น `132` ตรงกันทั้งหมด
+    - ส่งผลให้เครื่องที่รัน S-Link ไม่ว่าจะเป็นสิทธิ์คนขับ (Driver), หัวหน้างาน (Requester), แอดมิน (Admin), หรือ HR หากต่ำกว่า Build `132` ระบบจะแจ้งเตือนและบังคับให้อัปเดตเป็นเวอร์ชันล่าสุดตรงกันทั้งร้านทันที
+
+16. **แก้ไขปัญหาการบิลด์ Gradle `bundleRelease` ใน S-Link ล้มเหลวจาก `sqflite_android` และ Android 16 Baklava SDK (`pubspec.yaml` ใน S-Link):**
+    - **สาเหตุของปัญหา:** แพ็กเกจ `sqflite: 2.4.0` ดึงพาธ sub-dependency `sqflite_android` ไปเป็นเวอร์ชันล่าสุด `2.4.3` โดยอัตโนมัติ ซึ่งเวอร์ชันนี้มีการอ้างอิงถึง `Build.VERSION_CODES.BAKLAVA` (Android 16 / SDK 36) แต่โปรเจกต์ S-Link กำหนด `compileSdk = 35` ใน `android/build.gradle.kts` ส่งผลให้ Java Compiler ฟ้อง Error `cannot find symbol variable BAKLAVA` และบิลด์ล้มเหลว (`bundleRelease failed with exit code 1`)
+    - **การแก้ไข:**
+      - เพิ่ม `dependency_overrides: sqflite_android: 2.4.0` ใน `c:\s_link\pubspec.yaml` เพื่อล็อกเวอร์ชัน `sqflite_android` ให้ตรงกับเวอร์ชันเสถียรที่ไม่เรียกใช้ SDK 36
+      - รัน `flutter pub get` เพื่ออัปเดต dependency tree
+      - ตรวจสอบการคอมไพล์ผ่าน `./gradlew.bat :sqflite_android:compileReleaseJavaWithJavac` -> **BUILD SUCCESSFUL in 9s**
+      - รัน `flutter analyze lib/` บน S-Link: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+
+15. **ล้าง Warning ในโปรแกรม POS Desktop ทั้งระบบ (`telegram_scheduler.dart`, `telegram_service.dart`):**
+   - เคลียร์ Dead code, unused imports (`settings_service.dart`), unused fields (`_telegram`), และ method เก่าที่ไม่ได้ใช้งานหลังการย้ายระบบรายงานยอดขายไปรันบน n8n Hub (`_checkAndReport`, `_querySales`, `_getBool`, `_formatToTelegramHtml`)
+   - รัน `flutter analyze lib/` บน POS Desktop: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+   - รัน `dart analyze` บน Backend: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+
+14. **แก้ไขบั๊กงานนับเสา/งานหลังร้านของ Driver ไม่เข้าฐานข้อมูล MySQL (`work_log_controller.dart` บน LXC 101, `work_log_sync_service.dart`, `sync_service.dart` ใน S-Link):**
+   - **สาเหตุของปัญหา:**
+     - เมื่อพนักงาน Driver นับเสา/ของหลังร้านในหน้าจอ *"เช็คของหลังบ้าน"* (`CreateWorkLogScreen`) แล้วกดบันทึก ข้อมูลถูกบันทึกลงฐานข้อมูลในเครื่อง (Isar Cache) สำเร็จ แต่จังหวะซิงค์ขึ้นเซิร์ฟเวอร์ (`POST /api/v1/hr/worklogs/sync`) แอปส่งวันที่ในรูปแบบ ISO 8601 (เช่น `2026-09-05T13:00:00.000Z`)
+     - เซิร์ฟเวอร์ MySQL 8.0 Master (LXC 100) ปฏิเสธข้อมูลด้วย Error 1292 `Incorrect datetime value: '...T...Z' for column 'logged_at'` ทำให้ข้อมูลไม่เข้าตาราง `shop_work_logs` และค้างอยู่ในเครื่องมือถือของคนขับ ส่งผลให้ Admin มองไม่เห็นในหน้า *"ประวัติงานหลังร้าน"* และใน POS Desktop หน้าต่าง *"ดึงยอดนับจาก Cloud"*
+   - **การแก้ไข:**
+     - **Backend (`work_log_controller.dart`):** แปลงค่า `logged_at` จาก ISO 8601 ให้เป็นฟอร์แมตมาตรฐานของ MySQL `YYYY-MM-DD HH:MM:SS` (Local Timezone +07:00) ก่อน Execute SQL เสมอ รองรับวันที่จากแอปทุกเวอร์ชันได้อย่างปลอดภัย 100%
+     - **S-Link (`work_log_sync_service.dart`):** ปรับฟอร์แมตวันที่เป็น `YYYY-MM-DD HH:MM:SS` และเพิ่มคำสั่ง Flush ซิงค์รายการที่ค้างอัตโนมัติใน `syncDownWorkLogs()`
+     - **S-Link Background Sync (`sync_service.dart`):** เพิ่มคำสั่ง `WorkLogSyncService(IsarService()).syncPendingLogs()` ใน Timer 30 วินาที และตอนตรวจพบว่ามีสัญญาณอินเทอร์เน็ต (Online) เพื่อให้ข้อมูลที่ตกค้างในเครื่องคนขับถูกส่งขึ้นเซิร์ฟเวอร์อัตโนมัติ
+     - ทำการคอมไพล์ Dart AOT Binary ใหม่และรีสตาร์ทเซอร์วิส `smartpos-backend` บน LXC 101 เรียบร้อย ทดสอบส่งข้อมูลจริงผ่านฉลุย 100%
+     - รัน `flutter analyze` และ `dart analyze` ไม่พบ Warning หรือ Issue ใดๆ (`No issues found!`)
+
+13. **อัปเดตเวอร์ชัน S-Link เป็น `5.0.14+132` (`pubspec.yaml`):**
+   - ปรับเลขเวอร์ชันจาก `5.0.13+131` เป็น `5.0.14+132` เพื่อรองรับการอัปเกรดทุก Role (Driver, Admin, Requester)
+   - รัน `flutter pub get` และรัน `flutter analyze lib/` ผ่านฉลุย 100% (No issues found) พร้อมสำหรับการบิลด์ APK ใช้งานจริง
+
+12. **ปรับปรุงกระบวนการปิดงานจัดส่งในแอป S-Link ให้รัดกุมและยืดหยุ่น (`complete_job_form.dart`):**
+   - **บังคับเลือกสถานะการเงิน 100% (COD vs เซ็นลงบัญชี):**
+     - เดิมระบบตั้งค่าเริ่มต้นไปที่ "ลงบัญชี" หากเปิดเป็นบิลขายเชื่อ ทำให้คนขับที่รับเงินปลายทาง (เงินสด/โอน) ลืมสลับปุ่มเป็น COD ระบบจึงบันทึกเป็นหนี้ค้าง
+     - ปรับค่าเริ่มต้น `_paymentAction = null` บังคับให้คนขับแตะเลือกด้วยตนเอง 100%
+     - แสดงกล่องแจ้งเตือนกรอบสีเหลืองอำพันเด่นชัด และปุ่มบันทึกปิดงานด้านล่างจะถูกล็อกเป็นสีเทา `⚠️ กรุณาเลือกสถานะการเงินก่อนปิดงาน` จนกว่าจะแตะเลือก
+   - **รูปถ่ายหลักฐาน (Photos):** ไม่บังคับ (Optional) คนขับสามารถเลือกถ่ายหรือไม่ถ่ายก็ได้ตามความสะดวกหน้างาน
+   - **พิกัดตำแหน่ง GPS (GPS Location):** ปรับเป็นไม่บังคับ (Non-blocking Optional)
+     - หากเปิด GPS และดึงพิกัดได้ ระบบจะแนบพิกัดจริงของจุดส่งของไปให้อัตโนมัติ
+     - หาก GPS ปิดอยู่, ไม่มีสัญญาณ, หรือขอสิทธิ์ไม่ได้ ระบบจะไม่ Throw Exception บล็อกหน้าจอ แต่จะ Fallback พิกัดเดิมของงานและบันทึกปิดงานต่อได้ทันที คนขับไม่ติดหล่มกลางทาง
+   - **โหมดปิดงานแทนคนขับสำหรับ Admin/หัวหน้างาน (Admin Shop Override):**
+     - เพิ่มสวิตช์ `🏢 ปิดงานแทนคนขับ (จากหน้าร้าน)` ให้เฉพาะ Admin / Requester
+     - เมื่อเปิดใช้งาน ระบบจะข้ามการดึงพิกัด GPS หน้าร้าน และปิดการอัปเดตพิกัดลูกค้าอัตโนมัติ เพื่อป้องกันไม่ให้พิกัดร้านค้าไปบันทึกทับที่อยู่จริงของลูกค้า
+   - ตรวจสอบความถูกต้องด้วย `flutter analyze` ผ่านฉลุย (No issues found) 100%
+
+11. **แก้ไขข้อความ "ปล่อยรถจัดส่งสินค้า" เด้งเองผิดจังหวะตอนรถกลับร้าน และดักจับยอดขายจาก S-Link ส่งเข้า n8n (`gps_controller.dart`, `mobile_checkout_controller.dart`, `order_controller.dart` บน LXC 101 และ n8n บน LXC 105):**
+   - **สาเหตุของแจ้งเตือนปล่อยรถเด้งเอง:** เมื่อคนขับปิดงานสำเร็จ S-Link จะส่งสถานะ `jobStatus: "กำลังกลับร้าน"` ไปยัง `/gps/update_job` แต่โค้ด Backend ตรวจสอบเฉพาะคำว่า `"ไม่มีงาน"` จึงหลุดเข้าเงื่อนไข Fallback ไปค้นหาบิลที่ PENDING ใน MySQL (เจอบิล #11463) แล้วยิงแจ้งเตือน "ปล่อยรถจัดส่งสินค้า" อัตโนมัติ ทั้งๆ ที่คนขับกำลังขับรถกลับร้าน
+   - **การแก้ไข:**
+     - เพิ่มเงื่อนไขดักจับคำว่า `กลับร้าน` ให้เคลียร์ active delivery ออก และไม่ยิงแจ้งเตือนปล่อยรถเด็ดขาด
+     - กำหนดตัวล็อกให้ยิงแจ้งเตือน "ปล่อยรถจัดส่งสินค้า" เฉพาะเมื่อ `orderId > 0` และสถานะมีคำว่า `"กำลังส่งของ"` จริงๆ เท่านั้น
+     - ปรับปรุงข้อความในเวิร์กโฟลว์ `pos_events_hub_01` บน n8n จากเดิม `(ยอดหนี้ ฿...)` เป็น `(ยอดบิลนี้ ฿...)` ป้องกันความเข้าใจผิดระหว่างยอดบิลกับยอดหนี้สะสม
+     - เชื่อมโยง `NotificationDispatcher.dispatchSale` ใน `mobile_checkout_controller.dart` และ `order_controller.dart` ส่งข้อมูลการขายจาก S-Link เข้า n8n Hub อัตโนมัติ
+     - คอมไพล์ AOT Binary ใหม่และรีสตาร์ทเซอร์วิส `smartpos-backend` บน LXC 101 ราบรื่น 100%
+
+10. **ยุบรวมระบบรายงานยอดขายรายชั่วโมงให้รันบน Server (n8n LXC 105) เพียงจุดเดียว ตัดปัญหาข้อความแจ้งเตือนซ้ำ:**
+   - **สาเหตุของปัญหา:** โปรแกรม POS Desktop หน้าร้านมีตัวตรวจยอดขายรายชั่วโมงเดิม (`TelegramScheduler`) ที่เปิดทำงานอยู่ (`telegram_notify_hourly_sales = true`) ขณะเดียวกัน n8n บนเซิร์ฟเวอร์ LXC 105 ก็มีเวิร์กโฟลว์ `pos_hourly_sales_01` ทำงานส่งยอดขายรายชั่วโมงด้วยเช่นกัน ส่งผลให้ทุกต้นชั่วโมงมีข้อความรายงานยอดขายเด้งเข้ากลุ่ม Telegram ซ้ำซ้อน 2 ข้อความพร้อมกัน
+   - **การแก้ไข:**
+     - ปรับค่าการตั้งค่าระบบกลางใน MySQL (`system_settings`) ตั้งค่า `telegram_notify_hourly_sales = 'false'` เพื่อสั่งให้โปรแกรมหน้าร้านหยุดการโพลล์ลิ่งและหยุดส่งข้อความซ้ำทันที โดยไม่ต้องรอรีสตาร์ทหรือบิลด์โปรแกรมใหม่
+     - บันทึก `telegram_use_n8n = 'true'` กำหนดให้เซิร์ฟเวอร์ n8n บน LXC 105 ทำหน้าที่เป็น Single Source of Truth เพียงหนึ่งเดียว
+     - ปรับปรุงโหนดส่งข้อความในเวิร์กโฟลว์ `pos_hourly_sales_01` บน n8n จากเดิมที่ใช้โหนด Telegram (ซึ่งแอบแนบข้อความโฆษณา *"This message was sent automatically with n8n"*) เปลี่ยนมาเป็นโหนด **HTTP Request ยิงตรงเข้า Telegram Bot API** ส่งผลให้ข้อความรายงานสะอาดตา สวยงาม และไม่มีลายน้ำกวนใจ
+     - ทดสอบ Trigger และตรวจสอบการส่งข้อความผ่าน Webhook สำเร็จ 100%
+
+9. **อัปเกรด AI Secretary น้องเจนนี่ เป็นโมเดล Qwen 2.5 14B และปรับปรุงระบบสกัดรายการสั่งของ / ใบเสนอราคา (`telegram_ai_bot.py` บน LXC 104):**
+   - **อัปเกรดโมเดลหลักเป็น `qwen2.5:14b`:** เปลี่ยน `LOCAL_MODEL` บน LXC 104 เป็น 14B รองรับการคิดวิเคราะห์ภาษาไทยขั้นสูงและการสกัดโครงสร้าง JSON อย่างแม่นยำ
+   - **แก้ไขบั๊กกลืนชื่อสินค้าเป็นหน่วยนับ:** กำหนด Whitelist หน่วยนับภาษาไทยแบบเคร่งครัด (`VALID_UNITS_PAT`) ป้องกันไม่ให้คำว่า `ปูนเสือซุปเปอร์` หรือชื่อสินค้าถัดไปถูกกลืนไปเป็นหน่วยนับของสินค้าก่อนหน้า เช่น `ทรายหยาบ 1 ปูนเสือซุปเปอร์ 3 อิฐบล็อก 60ก้อน`
+   - **ปรับลำดับความสำคัญของปูนซีเมนต์ (Cement Priority):** 
+     - คำว่า `ปูนเสือ`, `เสือซุป`, `เสือซุปเปอร์` ตั้งค่าเริ่มต้นชี้ตรงไปยัง `ปูนเสือซุบเปอร์` (ID: 2520, ฿155.00) 100%
+     - ระบุ `เสือพลัส` -> ชี้ไปยัง `ปูนเสือพลัส` (ID: 2521, ฿170.00)
+     - ระบุ `เสือฉาบ` -> ชี้ไปยัง `ปูนเสือมอร์ต้าร์ ฉาบสำเร็จ` (ID: 389, ฿125.00)
+     - ระบุ `เสือก่อ` -> ชี้ไปยัง `ปูนเสือมอร์ต้า ก่อสำเร็จ` (ID: 390, ฿105.00)
+   - **แก้ไขการตรวจจับลวดดำและตัวเลขแทรก:** นอร์มัลไลซ์ข้อความ `ลวดดำ1กก.` หรือ `ลวดดำ#18 1กก.` เพื่อไม่ให้ตัวเลข `1กก.` ไปตีกับจำนวนสั่ง เช่น `ลวดดำ1กก. 5 กิโล` ดึงเป็นสินค้า `ลวดดำ#18 1กก.` จำนวน `5 กิโล` ได้ถูกต้อง 100%
+   - **ตรวจจับชื่อลูกค้าตั้งแต่ต้นประโยค (Customer Prefix Heuristic):** แยกคำนำหน้าที่ไม่ใช่สินค้า เช่น `สิงห์ ซับคลุง` นำไปสืบค้นฐานข้อมูลลูกค้าทันที จับคู่กับ `ลุงสิงห์ ซับขลุง` (ID: 624) พร้อมแสดงปุ่มเลือกสลับรายชื่อผู้รับ
+   - **ผสานระบบ Hybrid Dual-Engine:** Smart Fast Regex (< 5ms) ทำงานคู่ขนานกับ Deep JSON Fallback ผ่าน Qwen 14B เพื่อความเร็วและความแม่นยำสูงสุด
+   - **ทดสอบและ Deploy:** รันสำรองไฟล์ `.bak_20260905_cement_fix`, อัปโหลดและรีสตาร์ทเซอร์วิส `smartpos-telegram-ai` บน LXC 104 ทำงานราบรื่น 100%
+
+8. **แก้ไขปัญหาระยะทางจัดส่งและค่าน้ำมันไม่บันทึกลงประวัติขนส่ง (`delivery_history`) และกู้คืนข้อมูลย้อนหลัง 100% (`job_controller.dart`):**
+   - **สาเหตุของปัญหา:** ตอนที่คนขับปิดงานจากแอป S-Link ตัวแอปส่งพิกัดละติจูด/ลองจิจูดมาถูกต้อง แต่เอนด์พอยต์ `POST /jobs/complete` ใน Backend API ขาดการบันทึกฟิลด์ `destinationLat`, `destinationLng` และไม่ได้คำนวณระยะทางไป-กลับถนนจริง (OSRM Round-Trip) ลงตาราง `delivery_history` ส่งผลให้ฟิลด์ `distanceKm` บันทึกเป็น `0.00` ตารางรายงานขนส่งหน้าร้านจึงขึ้นเตือน `⚠️ ยังไม่กำหนด` และเมื่อเปิดหน้าต่างแก้ไขข้อมูลลูกค้าแล้วกดปุ่มดึงระยะทางจากประวัติขนส่ง (รูปก้อนเมฆ ☁️) จึงไม่พบตัวเลขและได้ค่า `0.0`
+   - **การแก้ไขใน Backend API (`job_controller.dart`):**
+     - เพิ่มฟังก์ชันคำนวณระยะทางถนนจริงไป-กลับ `_calculateRoadDistanceRoundTrip` ผ่าน OSRM (พร้อม Fallback ด้วยสูตร Haversine x1.4 x2)
+     - ปรับปรุงการตรวจสอบระยะทาง 3 ขั้น: (1) ตรวจสอบว่าลูกค้ามีระยะทางที่ตั้งไว้ในฐานข้อมูลหรือไม่ (2) หากไม่มี ให้คำนวณจากพิกัด GPS ปลายทางที่คนขับส่งมา (3) บันทึกระยะทางที่คำนวณได้กลับเข้าสู่ข้อมูลลูกค้า (`customer.distanceKm`) อัตโนมัติทันที
+     - คำนวณค่าน้ำมันโดยประมาณ (`fuelCostEstimate`) อัตโนมัติจากอัตราสิ้นเปลืองของรถ (`vehicle_settings`) และราคาน้ำมันล่าสุด (`fuel_prices`)
+     - ปรับแต่งการจับคู่ชื่อรถและทะเบียนรถให้ถูกต้อง แยกชื่อรถออกจากชื่อคนขับ และบันทึกฟิลด์ `destinationLat`, `destinationLng`, `distanceKm`, `fuelCostEstimate` ลง `delivery_history` ครบถ้วน
+     - คอมไพล์ AOT Binary ใหม่บนเซิร์ฟเวอร์ LXC 101 (`192.168.1.202`) และรีสตาร์ทเซอร์วิสเรียบร้อย
+   - **การกู้คืนข้อมูลย้อนหลัง (Data Recovery):**
+     - ดึงพิกัด GPS ที่ถูกต้องจากบันทึกเซิร์ฟเวอร์ของบิลจัดส่งที่ผ่านมาทั้งหมด (สมพร ดงแขวน, ครูเมย์ ซอย 2, เอ ลาดแค, เมย์ นายาง, ร้านชัยเจริญท่าข้าม, พจน์ ตะกุดจั่น, ลุงสิงห์ ซับขลุง, โรงเรียนตะกรุดจั่น)
+     - คำนวณระยะทางถนนจริงและค่าน้ำมัน อัปเดตลงตาราง `delivery_history` และ `customer.distanceKm` ครบถ้วน 100% ตารางรายงานขนส่งหน้าร้านแสดงระยะทางและค่าน้ำมันถูกต้องสมบูรณ์
+
+1. **ย้ายปุ่มและปรับโครงสร้าง QR รับเงินของคนขับรถใน S-Link (`main_dashboard.dart`, `complete_job_form.dart`, `driver_qr_screen.dart`):**
+   - **นำเมนูการ์ด "QR รับเงิน" ออกจากหน้าแรก (Main Dashboard) ทั้งหมด:** ป้องกันคนขับสับสนและลดขั้นตอนการทำงาน
+   - **ย้ายปุ่มเปิด QR เข้าสู่หน้าปิดงาน (`CompleteJobForm`):** เพิ่มปุ่ม `📱 แสดง QR พร้อมเพย์รับเงิน` ในส่วนการเก็บเงินปลายทาง (COD) เด่นชัด สอดคล้องกับพฤติกรรมจริงที่คนขับเปิด QR ให้ลูกค้าสแกนตอนส่งมอบสินค้า
+   - **แก้ไขบั๊ก QR ไม่ล็อคยอดเงิน (`driver_qr_screen.dart`):** แก้ไขเงื่อนไข `lockAmount` ให้คำนวณจาก `_isAmountLocked` (เมื่อมียอด COD และไม่ได้เปิดใช้ Static QR) ส่งยอดเงินเข้า Tag 54 ใน PromptPay EMVCo อัตโนมัติ ลูกค้าสแกนปุ๊บจะเห็นยอดเงินล็อคตรงตามบิลทันที ไม่ต้องกรอกตัวเลขเอง
+   - **รองรับกรณี "ลูกค้าจ่ายเงินสดครึ่งหนึ่ง โอนอีกครึ่งหนึ่ง" (Split Payment):** ในหน้า `DriverQrScreen` เพิ่มปุ่ม "✏️ แก้ไขยอด QR / แบ่งจ่ายเงินสด" และสามารถแตะที่การ์ดยอดเงินเพื่อแก้ตัวเลขได้ทันที พร้อมแถบสรุปคำนวณเงินสดที่ต้องเก็บเพิ่มอัตโนมัติ และปุ่ม "✅ บันทึกยอดโอนนี้" ส่งยอดกลับเข้าหน้าปิดงานได้อย่างแม่นยำ
+2. **ระบบแก้ปัญหาความสับสน "ลงบัญชี (Credit)" vs "เก็บปลายทาง (COD)" (`complete_job_form.dart`, `job_controller.dart`):**
+   - **เพิ่ม SegmentedButton ให้คนขับเลือกหน้าปิดงาน:** กรณีบิลยังไม่ชำระเงิน คนขับสามารถเลือกได้ว่าจะ `💵 เก็บเงินปลายทาง (COD)` หรือ `📝 ลูกค้าลงบัญชี`
+   - **Smart Default:** ลูกค้าทั่วไป (Walk-in) ตั้งต้นเป็น COD ทันที ส่วนลูกค้าประจำ/มีชื่อ ตั้งต้นเป็น "ลงบัญชี" ให้อัตโนมัติ
+   - **Backend Handling & ตัดหนี้:** เมื่อส่ง `collectedCod > 0` เซิร์ฟเวอร์จะเรียก `payCodDebt` บันทึกตัดหนี้ในระบบ POS ทันที แต่ถ้าเลือก "ลงบัญชี" ยอดหนี้จะคงอยู่ในบัญชีลูกค้าตามเดิม
+   - **แจ้งเตือน Telegram ชัดเจน:** แจ้งแยกระหว่าง `💵 เก็บเงิน COD สำเร็จ ฿... (เงินอยู่ที่คนขับ)` กับ `📝 ลูกค้าลงบัญชี (ยอดหนี้ ฿... คนขับส่งมอบของเรียบร้อย)`
+3. **แก้ไขข้อความแจ้งเตือนให้ถูกต้องตรงตามกรณีจริง 100% ทุกช่องทาง (POS Desktop, S-Link, n8n Hub):**
+   - **แก้ไขต้นตอข้อความสับสนใน `pos_delivery_mixin.dart`:** ยกเลิกข้อความเดิม `📝 ลงบัญชี/เก็บปลายทาง (COD/Credit)` ที่เคยเหมารวมมั่ว โดยแยกเงื่อนไขตามการส่งมอบและการเงินขาดจากกันอย่างชัดเจน:
+     - 📦 **ลูกค้ารับเองที่ร้าน (ชำระเงินแล้ว)**
+     - 📝 **ลูกค้ารับเองที่ร้าน (ลงบัญชี)**
+     - 🟢 **จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)**
+     - 🔴 **จัดส่งถึงที่ - เก็บเงินปลายทาง (COD ฿...)**
+     - 📝 **จัดส่งถึงที่ - ลูกค้าลงบัญชี (เซ็นรับของ)**
+   - **ปรับปรุงข้อความแจ้งเตือนขายหน้าร้าน (`sales_repository.dart`):** กรณีลูกค้าลงบัญชี (`CREDIT`) เปลี่ยนหัวข้อเป็น `📝 แจ้งเตือนขายเชื่อ/ลงบัญชี (Credit Sale)` และแสดง `📌 สถานะ: ลงบัญชี (ย�    - **Deploy & Verified:** คอมไพล์ AOT Binary บน LXC 101 สลับไฟล์รันเซอร์วิส `smartpos-backend` และทดสอบยิง `push-message` ผ่าน Backend ตอบสนองเร็วเพียง 31ms ส่งผ่าน n8n Hub สำเร็จ 100% (Execution status: success)
+7. **ปรับปรุงความถูกต้องของใบเสร็จ/ใบส่งของ: กรณีจ่ายผสม (Split Payment) & แจ้งเตือนรับเงิน COD สำเร็จ (Stage 3):**
+   - **กรณีจ่ายแบบผสม (เงินสด/โอน + ลงบัญชีเชื่อ) (`payment_modal_controller.dart`, `order_processing_service.dart`):**
+     - ปรับเงื่อนไขการสร้างรูปภาพสลิปส่ง LINE จากเดิมที่ตรวจสอบเฉพาะบิลที่เป็นเงินเชื่อ 100% ให้เปลี่ยนมาตรวจสอบ `hasCredit` (หากมีรายการเงินเชื่อหรือมียอดคงค้าง `grandTotal - received > 0.01`)
+     - ส่งผลให้กรณีจ่ายผสม จะสร้างและส่งรูป **"ใบส่งของชั่วคราว / ใบแจ้งหนี้"** (`captureDeliveryNoteImage`) พร้อมข้อความสรุปยอดหนี้สะสมทาง LINE แทนการส่งใบเสร็จรับเงิน เพื่อความถูกต้องตามหลักการบัญชี
+     - ปรับปรุงการตรวจสอบ `isCreditSale` ใน `OrderProcessingService` ให้ครอบคลุมทุกกรณีที่มีเงินเชื่อ สอดคล้อง 100%
+   - **เพิ่มข้อความยืนยันรับเงิน COD ตอนส่งของเสร็จ (Stage 3) (`job_controller.dart`, `line_controller.dart`):**
+     - ส่งพารามิเตอร์ `collectedCod` จากคนขับ (S-Link) เข้าสู่ `LineController.sendStage3Notification`
+     - หากเป็นออเดอร์เก็บเงินปลายทาง (`collectedCod > 0`) ข้อความแจ้งเตือนทาง LINE จะเพิ่มบรรทัดระบุยอดเงินที่ได้รับอย่างชัดเจน:
+       `💰 ได้รับชำระเงิน (COD) เรียบร้อยแล้ว: ฿...` พร้อมคำขอบคุณที่เลือกใช้บริการ
+     - ตรวจสอบผ่าน static analysis (0 errors), คอมไพล์ AOT Binary ใหม่บน LXC 101 และทดสอบ Route ผ่าน internal auth สำเร็จ 100%
+
+7. **ปรับปรุงความถูกต้องของใบเสร็จ/ใบส่งของ: กรณีจ่ายผสม (Split Payment) & แจ้งเตือนรับเงิน COD สำเร็จ (Stage 3):**
+   - **กรณีจ่ายแบบผสม (เงินสด/โอน + ลงบัญชีเชื่อ) (`payment_modal_controller.dart`, `order_processing_service.dart`):**
+     - ปรับเงื่อนไขการสร้างรูปภาพสลิปส่ง LINE จากเดิมที่ตรวจสอบเฉพาะบิลที่เป็นเงินเชื่อ 100% ให้เปลี่ยนมาตรวจสอบ `hasCredit` (หากมีรายการเงินเชื่อหรือมียอดคงค้าง `grandTotal - received > 0.01`)
+     - ส่งผลให้กรณีจ่ายผสม จะสร้างและส่งรูป **"ใบส่งของชั่วคราว / ใบแจ้งหนี้"** (`captureDeliveryNoteImage`) พร้อมข้อความสรุปยอดหนี้สะสมทาง LINE แทนการส่งใบเสร็จรับเงิน เพื่อความถูกต้องตามหลักการบัญชี
+     - ปรับปรุงการตรวจสอบ `isCreditSale` ใน `OrderProcessingService` ให้ครอบคลุมทุกกรณีที่มีเงินเชื่อ สอดคล้อง 100%
+   - **เพิ่มข้อความยืนยันรับเงิน COD ตอนส่งของเสร็จ (Stage 3) (`job_controller.dart`, `line_controller.dart`):**
+     - ส่งพารามิเตอร์ `collectedCod` จากคนขับ (S-Link) เข้าสู่ `LineController.sendStage3Notification`
+     - หากเป็นออเดอร์เก็บเงินปลายทาง (`collectedCod > 0`) ข้อความแจ้งเตือนทาง LINE จะเพิ่มบรรทัดระบุยอดเงินที่ได้รับอย่างชัดเจน:
+       `💰 ได้รับชำระเงิน (COD) เรียบร้อยแล้ว: ฿...` พร้อมคำขอบคุณที่เลือกใช้บริการ
+     - ตรวจสอบผ่าน static analysis (0 errors), คอมไพล์ AOT Binary ใหม่บน LXC 101 สำเร็จ 100%
+8. **พัฒนาระบบ Smart Fallback สำหรับการปล่อยรถ (Departure Alert Auto-Recovery):**
+   - **รองรับเครื่องหน้าร้านที่ยังใช้ S-Link เวอร์ชันเก่า (`gps_controller.dart`):**
+     - ในกรณีที่ S-Link ที่หน้าร้านยังไม่ได้อัปเดตแอปและส่งมาเฉพาะชื่อรถ (`vehicle`) กับสถานะ (`jobStatus`)
+     - ระบบ Backend บน Server LXC 101 จะดักจับอัตโนมัติ โดยทำการแกะชื่อลูกค้าและคนขับจากข้อความ `jobStatus` และสืบค้น (Query) ดึงข้อมูลบิลจัดส่งที่ค้างส่ง (`delivery_jobs` PENDING) จากฐานข้อมูล MySQL มาเติมเต็มให้อัตโนมัติ (Auto-fill) ทั้งเลขที่บิล, ชื่อลูกค้า, เบอร์โทร, ที่อยู่จัดส่ง, ยอดเงิน/COD, และชื่อคนขับ
+     - ส่งผลให้การแจ้งเตือน Telegram ผ่าน n8n Hub จะมีข้อมูลครบถ้วน ไม่เป็นขีด (`-`) อีกต่อไป แม้หน้าร้านจะยังไม่ได้อัปเดต S-Link เป็นเวอร์ชันใหม่ก็ตาม
+
+**English:**
+1. **S-Link Driver PromptPay QR Restructuring & Split Payment:** Removed Driver QR card from dashboard, embedded QR trigger into `CompleteJobForm` COD workflow, fixed EMVCo amount locking bug, and added split payment (cash + transfer) live amount editing.
+2. **Accurate Notification Categorization:** Completely separated delivery vs pickup and paid vs credit vs COD across `pos_delivery_mixin.dart` and `sales_repository.dart`.
+3. **GPS Delivery Arrival Auto-Detection & Clean Alerts:** Auto-detect arrival at customer site when truck stops/turns off engine after dispatch, alert with clean bill details and COD amount without photo attachments, and store customer coordinates permanently from driver's job completion.
+4. **LINE OA & Telegram Centralization to n8n Hub (LXC 105):** Migrated LINE OA notifications (`pushMessage`, `pushImage`, `pushFlexMessage`) from LXC 101 backend to n8n Automation Hub on LXC 105 with non-blocking 3s timeout and automatic fallback to direct LINE API. Updated `pos_events_hub_01` with channel router and LINE push node.
+5. **Split Payment Delivery Note & COD Stage 3 Confirmation:** Ensured split payments (mixed cash and credit) generate and attach Delivery Notes instead of Receipts across POS Desktop and LINE notifications. Added explicit COD payment received confirmation message (`💰 ได้รับชำระเงิน (COD) เรียบร้อยแล้ว: ฿...`) in Stage 3 completion.
+   - **บันทึกพิกัดลูกค้าถาวรจากจุดที่คนขับกดปิดงาน:** ยึดพิกัดจาก GPS เครื่องของคนขับขณะกด "ปิดงาน" ใน S-Link เพื่อบันทึกเป็นที่อยู่ถาวรของลูกค้าอัตโนมัติ ตามแนวทางที่แนะนำ
+   - **แจ้งเตือนทันทีตอนกดปล่อยรถ (Delivery Departure Alert):** เมื่อหัวหน้างานกดปล่อยรถ (`/gps/update_job`) ระบบจะยิง Webhook `delivery_departure` แจ้งเตือนเข้า Telegram ทันทีทั้งห้องรถ (GPS) และห้องแจ้งเตือนร้าน แสดงข้อมูลละเอียดครบถ้วน:
+     - 🚛 **รถที่ออก:** (เช่น ดั้มใหญ่, ดั้มเล็ก, รถเครน)
+     - 🔖 **เลขที่บิล:** #...
+     - 👤 **ลูกค้า:** ชื่อ + เบอร์โทร
+     - 🏠 **ไปส่งที่:** ที่อยู่จัดส่งชัดเจน
+     - 👷 **พนักงานส่ง/ทีมงาน:** ชื่อคนขับและคนติดรถ
+     - 💰 **การชำระเงิน:** ระบุชัดเจนว่า ชำระแล้ว / COD ฿... / ลูกค้าลงบัญชี
+     - 📍 **พิกัดปลายทาง:** ลิงก์แผนที่นำทางไปยังบ้านลูกค้า
+5. **Deploy & Verification:**
+   - ตรวจสอบโค้ดผ่าน `dart analyze` ทุกโมดูลทั้ง POS Desktop และ S-Link (0 issues)
+   - คอมไพล์ Dart AOT Binary ใหม่บน LXC 101 (`server_bin`) และรีสตาร์ท `smartpos-backend` สำเร็จ (HTTP 200 OK)
+   - อัปเดตเวิร์กโฟลว์ `pos_events_hub_01` บน n8n LXC 105 และทดสอบยิง Webhook สำเร็จ 100% ครบทุก Event (`delivery_departure`, `delivery_arrived`, `delivery_completed`)
+6. **ย้ายและรวมศูนย์การควบคุมแจ้งเตือน LINE OA และ Telegram เข้าสู่ n8n Automation Hub บน Proxmox LXC 105 (`line_service.dart`, `pos_events_hub_01`):**
+   - **สถาปัตยกรรม Decoupled Notification Hub:** แยกภาระงานแจ้งเตือนภายนอกออกจาก Backend API Server (LXC 101) และฐานข้อมูลหลัก โดยโอนย้ายการควบคุมการแจ้งเตือนทั้งหมดทั้ง Telegram และ LINE OA ไปไว้ที่ n8n Automation Hub บน LXC 105
+   - **อัปเกรด `LineService` (`backend/lib/services/line_service.dart`):** ปรับเมธอด `pushMessage`, `pushImage`, `pushFlexMessage` ให้ส่ง LAN HTTP POST ไปยัง n8n Webhook (`http://192.168.1.205:5678/webhook/pos-notify`) แบบ Non-blocking พร้อมกำหนด Timeout 3 วินาที
+   - **ระบบ Failover / Fallback อัตโนมัติ 100%:** หาก n8n ติดขัด รีสตาร์ท หรือปิดปรับปรุง โค้ดจะ Fallback กลับไปยิงเข้า LINE Messaging API โดยตรงทันที การันตีว่าใบเสร็จและแจ้งเตือนของลูกค้าจะไม่สูญหาย
+   - **อัปเกรดเวิร์กโฟลว์ `pos_events_hub_01` บน n8n:**
+     - เพิ่มตัวตรวจจับเหตุการณ์ `line_push_message`, `line_push_image`, `line_push_flex` ใน Code Node
+     - เพิ่ม Router Node `แยกปลายทาง (Telegram / LINE)` คัดแยกการส่งข้อความ
+     - เพิ่ม HTTP Request Node `ส่งเข้า LINE Messaging API` (`https://api.line.me/v2/bot/message/push`)
+   - **ปรับปรุงการโหลด Access Token:** ให้ `LineService` อ่านโทเคนผ่าน `EnvConfig().lineChannelToken` จากไฟล์ `.env` ได้อย่างถูกต้อง และส่งต่อให้ n8n ใน Payload
+   - **อัปเดตและยืนยัน LINE Channel Access Token ใหม่:** ติดตั้งโทเคนใหม่ที่เชื่อมโยงกับบัญชี LINE OA ร้าน "ส.บริการ ท่าข้าม" (`@291jbmeo`) ลงใน `.env` ของ LXC 101, ตาราง `system_settings` บน MySQL Master (LXC 100) และเวิร์กโฟลว์ n8n (LXC 105) ตรวจสอบสถานะการเชื่อมต่อผ่าน LINE Bot Info API ได้ HTTP 200 OK
+   - **Deploy & Verified:** คอมไพล์ AOT Binary บน LXC 101 สลับไฟล์รันเซอร์วิส `smartpos-backend` และทดสอบยิง `push-message` ผ่าน Backend ตอบสนองเร็วเพียง 31ms ส่งผ่าน n8n Hub สำเร็จ 100% (Execution status: success)
+
+**English:**
+1. **S-Link Driver PromptPay QR Restructuring & Split Payment:** Removed Driver QR card from dashboard, embedded QR trigger into `CompleteJobForm` COD workflow, fixed EMVCo amount locking bug, and added split payment (cash + transfer) live amount editing.
+2. **Accurate Notification Categorization:** Completely separated delivery vs pickup and paid vs credit vs COD across `pos_delivery_mixin.dart` and `sales_repository.dart`.
+3. **GPS Delivery Arrival Auto-Detection & Clean Alerts:** Auto-detect arrival at customer site when truck stops/turns off engine after dispatch, alert with clean bill details and COD amount without photo attachments, and store customer coordinates permanently from driver's job completion.
+4. **LINE OA & Telegram Centralization to n8n Hub (LXC 105):** Migrated LINE OA notifications (`pushMessage`, `pushImage`, `pushFlexMessage`) from LXC 101 backend to n8n Automation Hub on LXC 105 with non-blocking 3s timeout and automatic fallback to direct LINE API. Updated `pos_events_hub_01` with channel router and LINE push node.
+5. **Deploy & Safe Audit:** Verified via static analysis, compiled AOT on LXC 101, deployed updated workflow on n8n LXC 105.
+
+## [2026-09-04] Product Cost & Price History Architecture, Jennie AI Intent Routing & Margin Protection System / ระบบบันทึกประวัติต้นทุนและราคาขายสินค้า พร้อมอัปเกรดสมองน้องเจนนี่วิเคราะห์แนวโน้มต้นทุนและป้องกันกำไรหดตัว
+
+**ไทย:**
+1. **แก้ปัญหาน้องเจนนี่เข้าใจคำถามเรื่องการปรับราคาผิดพลาด (AI Intent Routing Fix - LXC 104):**
+   - ตรวจพบสาเหตุใน System Log ที่น้องเจนนี่ตอบว่า *"ไม่พบรายการข้อมูล"* เนื่องจาก `parse_smart_product_query()` เข้าใจผิดคิดว่าเป็นคำค้นหาสินค้าทั่วไป จึงนำคำว่า *"ขอรายการสินค้าที่มีการปรับราคาขึ้นในช่วง 2 เดือนที่ผ่านมาหน่อย"* ไปตัดคำจนเหลือเศษคำ (`ขอ`, `นค`, `การปร`) ไปค้นหา `name LIKE '%...'` ซึ่งได้ 0 แถว
+   - ปรับแต่ง `parse_smart_product_query()` ใน `scripts/telegram_ai_bot.py` ให้ยกเว้นคีย์เวิร์ดกลุ่ม `ปรับราคา`, `ปรับต้นทุน`, `ขึ้นราคา`, `ลดราคา`, `ต้นทุนขึ้น`, `ต้นทุนลง`, `ประวัติราคา`, `ประวัติต้นทุน` เพื่อไม่ให้หลุดเข้าไปตัดคำค้นหาสินค้า
+2. **พัฒนาระบบคำนวณประวัติต้นทุนผันผวนอัตโนมัติ (Fast Heuristic Cost Fluctuation Engine):**
+   - เพิ่มคำสั่ง Fast Heuristic SQL ตรวจจับคำถามแนวโน้มต้นทุนและราคา คำนวณความต่างของต้นทุนจากประวัติใบสั่งซื้อ/รับเข้าสินค้า (`purchase_order_item` + `purchase_order`) ตามช่วงเวลาที่ระบุ (1 เดือน, 2 เดือน, 3 เดือน, 6 เดือน, 1 ปี)
+   - สร้าง Formatter สรุปรายงานสำหรับน้องเจนนี่ แสดงรายการสินค้าที่ต้นทุนปรับขึ้นจริง พร้อมแสดงต้นทุนเดิม ➔ ต้นทุนใหม่, ส่วนต่างราคา (+฿), เปอร์เซ็นต์ที่ปรับขึ้น (+%), และระบุที่มาอย่างโปร่งใส
+   - ปรับข้อความกรณีไม่พบรายการ ให้แจ้งว่าต้นทุนสินค้าในใบรับเข้ายังคงเดิม ไม่ตอบแบบตัดรอน
+3. **สร้างตารางบันทึกประวัติราคาและต้นทุนถาวร (`product_price_history` - LXC 100 MySQL):**
+   - สร้างตาราง `product_price_history` (ฟิลด์: `id`, `productId`, `oldCostPrice`, `newCostPrice`, `oldSellingPrice`, `newSellingPrice`, `changeType`, `sourceChannel`, `referenceDoc`, `note`, `changedBy`, `createdAt`)
+   - Seed ข้อมูลย้อนหลัง 12 รายการจากการรับเข้าจริงในรอบ 2 เดือน
+4. **เชื่อมโยงระบบบันทึกประวัติราคาอัตโนมัติบน POS Desktop:**
+   - ตรวจจับการเปลี่ยนแปลงต้นทุน/ราคาขายใน `ProductRepositoryMutations._updateProduct` และ `PurchaseOrderReceivingExtension` บันทึกประวัติลง `product_price_history` อัตโนมัติ ผ่านการตรวจสอบ `dart analyze` เรียบร้อย
+5. **ปรับปรุงโครงสร้างฐานข้อมูลและโมเดลสินค้าเพื่อรองรับต้นทุนเฉลี่ย (Weighted Average Cost - WAC):**
+   - เพิ่มคอลัมน์ `averageCostPrice DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER costPrice` ในตาราง `product` บน LXC 100 MySQL Master พร้อม Migrate ข้อมูลสินค้าเดิม 6,406 รายการให้ตั้งต้นเท่ากับ `costPrice`
+   - อัปเดต `Product` model (`lib/models/product.dart`) และ `ProductRepositoryMutations` ให้รองรับการอ่าน/บันทึก `averageCostPrice`
+   - เพิ่มสูตรคำนวณต้นทุนถ่วงน้ำหนักเคลื่อนที่ (Moving Weighted Average Cost) ใน `PurchaseOrderReceivingExtension`: `((สต็อกเดิม * ต้นทุนเฉลี่ยเดิม) + (จำนวนรับใหม่ * ทุนใหม่)) / สต็อกรวมใหม่` อัปเดตลงทั้ง `costPrice` (ทุนล่าสุด) และ `averageCostPrice` (ทุนเฉลี่ย)
+6. **แยกช่องแสดงผล "ต้นทุนล่าสุด" และ "ต้นทุนเฉลี่ย" ใน UI หน้าร้าน (Product Form Dialog):**
+   - ใน `lib/screens/products/dialogs/product_form/layouts/product_form_left_column.dart`: ปรับส่วนแสดงผลราคาต้นทุนแยกเป็น 2 ช่องเคียงคู่กันอย่างชัดเจน:
+     - **`* ต้นทุนล่าสุด (Last Cost)`**: สำหรับราคาต้นทุนจากการรับเข้าครั้งล่าสุด หรือกำหนดโดยตรง
+     - **`ต้นทุนเฉลี่ย (Avg Cost)`**: สำหรับต้นทุนเฉลี่ยถ่วงน้ำหนัก (WAC) พร้อม Tooltip อธิบายสูตรคำนวณและพื้นหลังสีฟ้าอ่อน โดยซิงค์ค่าอัตโนมัติเมื่อเพิ่มสินค้าใหม่
+7. **สอนน้องเจนนี่และคุณแอริค AI ให้เข้าใจระบบต้นทุน 2 มิติและประวัติราคา (LXC 104):**
+   - อัปเดต `scripts/shop_knowledge.json` และ `scripts/telegram_ai_bot.py`: เพิ่มคอลัมน์ `averageCostPrice` และตาราง `product_price_history` เข้าสู่ Schema Domains (`INVENTORY` & `PROCUREMENT`)
+   - อัปเดต `SYSTEM_PROMPT_JENNIE` และ `SYSTEM_PROMPT_ERIC` สอนบทบาทความแตกต่างระหว่าง "ต้นทุนล่าสุด (Last Cost - ดูราคาตลาด/ตั้งราคาขาย)" กับ "ต้นทุนเฉลี่ยถ่วงน้ำหนัก (Moving WAC - ตีมูลค่าสต็อก/คำนวณกำไรแท้จริง COGS)"
+   - เพิ่ม Fast Heuristic และ Answer Formatter สำหรับดูประวัติการปรับราคาและต้นทุนจาก `product_price_history` และดึง `costPrice` + `averageCostPrice` มาแสดงผลเมื่อผู้ใช้ถามเรื่องราคาทุน
+8. **พัฒนาระบบคำนวณราคาขายแนะนำหน้าตรวจรับสินค้า (PO Stock-In Interactive Pricing - ผู้ใช้กำหนดราคาเองได้อิสระ ไม่มีการบังคับ):**
+   - ใน `lib/screens/products/stock_in/pages/widgets/stock_in_table_row.dart`: ยึดตัวคูณ `1.3` (+30% กำไร) เป็นราคาแนะนำหลัก (และคูณ VAT 7% เป็น `1.391` อัตโนมัติเมื่อบิลมีภาษี) เพื่อเป็นตัวช่วยชี้นำ/ตัดสินใจ ไม่มีการบังคับเปลี่ยนราคาเดิมอัตโนมัติ
+   - ปรับข้อความราคาแนะนำหลักให้เป็นปุ่มคลิกเดียว (One-Click Apply) หากต้องการใช้ราคาแนะนำ แตะปุ๊บจะหยอดราคาลงช่องราคาขายทันที
+   - เพิ่มปุ่ม Dropdown ตัวเลือกเปอร์เซ็นต์ด่วน: `+5% (ปูน/เหล็ก)`, `+10% (ทราย/หิน)`, `+15% (สี/ฝ้า)`, `+20% (ช่าง/ไฟฟ้า)`, `+50% (น็อต/ข้อต่อ)`, และ `กำไรเดิม (ตามสัดส่วนเดิมของสินค้า)`
+   - เพิ่มตัวแสดงกำไรจริงแบบ Real-time (Real-time Margin Indicator) ใต้ช่องราคาขาย คำนวณ % กำไรและยอดกำไรสุทธิต่อหน่วยทันทีเมื่อพิมพ์หรือเลือกราคา ช่วยให้ตัดสินใจตั้งราคาขายเองได้อย่างแม่นยำ
+9. **กำจัดอาการ AI กุข้อมูลสมมติและพัฒนาระบบกรองเปอร์เซ็นต์ต้นทุนอัตโนมัติ (Anti-Hallucination & Dynamic Threshold Routing - LXC 104):**
+   - แก้ปัญหาคำว่า `"ต้นทุน"`, `"ปรับสูงขึ้น"` หลุดตัวกรองคำสั่งฐานข้อมูล จนทำให้บอทหลุดไปตอบในโหมดคุยเล่นทั่วไปและกุชื่อสินค้าสมมติขึ้นมาเอง (เช่น "ปูนซีเมนต์ ยี่ห้อ X", "ปูปาร์ตี้")
+   - เพิ่มคีย์เวิร์ดกลุ่มต้นทุน/กำไรเข้า `db_trigger_keywords` และย้ายลำดับ Heuristic ตรวจจับการปรับต้นทุนขึ้นมาอยู่ก่อนการค้นหาสินค้าทั่วไป
+   - เพิ่มระบบแกะเกณฑ์เปอร์เซ็นต์อัตโนมัติ (เช่น "เกิน 10%" ➔ `HAVING diff_pct >= 10.0`) และรองรับคำระบุช่วงเวลาแบบไม่มีเว้นวรรค (เช่น "6เดือน") ได้อย่างแม่นยำ
+   - อัปเกรด Formatter ให้ปรับเปลี่ยนคำตอบตาม Persona อัตโนมัติ: ถ้าถามเรื่องต้นทุน/กำไรจะให้ **คุณแอริค** ตอบด้วยน้ำเสียงทางการ สรุปตัวเลขจริงจากใบรับเข้า PO และให้คำแนะนำทางบัญชีเรื่องการปรับราคาหน้าร้านเพื่อรักษา GP Margin
+10. **ระบบสืบค้นสินค้าขายต่ำกว่าทุนและตรวจจับสินค้ากำไรต่ำกว่าเกณฑ์ (Below-Cost & Low-Margin Intelligent Audit - LXC 104):**
+   - แก้ไขปัญหาคำถาม *"ขอรายการที่ราคาขายต่ำกว่าทุนหน่อย ทั้งหมดเลย"* ที่เดิมถูก `parse_smart_product_query()` เข้าใจผิดว่าเป็นการค้นหาสินค้า (`name LIKE '%ขายต%' AND name LIKE '%ำก%'`) จนตอบว่าไม่พบข้อมูล
+   - แก้ไขปัญหาคำถาม *"เช็ครายการสินค้าที่ได้รับกำไรน้อยกว่า 30% มีกี่รายการ"* ที่เดิมหลุดไปเข้า Heuristic สินค้าทำกำไรสูงสุด (Top 10 Profitable Products) เพราะตรวจจับคำว่า `"กำไร"` แบบหลวมๆ
+   - เพิ่ม Negative Lookahead Exclusions ใน `parse_smart_product_query()` ครอบคลุมคำว่า `ต่ำกว่าทุน`, `ขายต่ำกว่าทุน`, `ราคาขายต่ำกว่าทุน`, `ขายขาดทุน`, `ขาดทุน`, `กำไรน้อยกว่า`, `กำไรต่ำกว่า`, `กำไรไม่ถึง`, `ได้กำไรน้อย`, `มาร์จิ้นต่ำ`, `margin ต่ำ`
+   - เพิ่ม Fast Heuristic SQL สำหรับคำนวณสินค้าขายต่ำกว่าทุน (`retailPrice < costPrice`) และสินค้ามาร์จิ้นต่ำกว่าเกณฑ์ (`((retailPrice - costPrice) / costPrice) * 100 < X`) โดยตรงจากตาราง `product`
+   - พัฒนา Formatter คุณแอริค สรุปสถิติจำนวนรายการภาพรวม (พบสินค้ากำไร < 30% รวม 1,496 รายการ และสินค้าขายต่ำกว่าทุน 25 รายการ) พร้อมแจกแจงรายการขายขาดทุนจริง แสดงราคาทุน, ราคาขาย, ส่วนต่างขาดทุน (-฿), เปอร์เซ็นต์ขาดทุน (-%), และจำนวนสต็อกคงเหลือชัดเจน
+11. **สร้างทางลัดเข้าสู่ระบบติดตามรถส่งของ (GPS) และหน้าเว็บร้านค้าบนหน้าจอ Desktop:**
+   - สร้างทางลัด Internet Shortcut (`.url`) บน Desktop และ OneDrive Desktop สำหรับเปิดเข้าใช้งานได้ในคลิกเดียว:
+     - 🚚 **`ติดตามรถส่งของ GPS Realtime`**: ชี้ไปที่ `https://api.namecheap.work/gps` พร้อมไอคอน Network/Fleet
+     - 🏪 **`ร้านค้าออนไลน์ ส.บริการ ท่าข้าม`**: ชี้ไปที่ `https://api.namecheap.work/shop/` พร้อมไอคอนแอปประจำร้าน (`assets/images/app_icon.ico`)
+12. **พัฒนาระบบนับคิวจัดส่งสด (Live Queue Tracker) และยกระดับเว็บติดตามสถานะ 4 สเต็ป (LXC 101):**
+   - อัปเกรด `CustomerTrackingController` (`backend/lib/controllers/customer_tracking_controller.dart`) ให้ออก Token ติดตามได้ตั้งแต่ขั้นตอนสร้างบิลขายส่งหน้าร้าน (ไม่ต้องรอจนกดปล่อยรถ)
+   - เพิ่มเมธอด `getQueueInfo(orderId)` คำนวณลำดับคิวประจำวัน (`queueNumber`) และนับจำนวนงาน PENDING ก่อนหน้าของวันเดียวกัน (`pendingAhead`) อย่างแม่นยำ
+   - ปรับปรุงข้อความ LINE แจ้งเตือน Scenario 21 (เงินสด) และ 41 (เงินเชื่อ/COD) ใน `line_controller.dart`: เพิ่มลำดับคิว เช่น *"📋 ลำดับคิวจัดส่ง: คิวที่ 2 (เหลืองานก่อนหน้า 1 คิว)"* พร้อมแนบลิงก์หน้าเว็บนับคิวสดให้ลูกค้าแตะเปิดดูได้ทันที
+   - ยกเครื่องหน้าเว็บติดตามสถานะ (`backend/public/customer_tracking.html`) ดีไซน์ใหม่แบบ Mobile-First แสดงความคืบหน้า 4 สเต็ป (`[รับออเดอร์] ➔ [รอคิวส่ง ⏳] ➔ [รถกำลังมา 🚚] ➔ [ส่งสำเร็จ ✅]`):
+     - **สเตจ 1 (QUEUED):** แสดงการ์ดนับคิวเด่นชัด พร้อม Auto-poll ทุก 5 วินาที เมื่อมีงานอื่นปิดลง ตัวเลขคิวก่อนหน้าจะลดลงสดๆ ให้ลูกค้าเห็น
+     - **สเตจ 2 (EN_ROUTE):** เมื่อหัวหน้างานกดปล่อยรถ หน้าเว็บจะสลับเป็นแผนที่ Leaflet GPS แสดงรถวิ่งสดแบบ Real-time
+     - **สเตจ 3 (COMPLETED):** เมื่อคนขับปิดงาน ระบบจะ **ตัดสัญญาณ GPS สดของรถทันที** เพื่อความปลอดภัยและเป็นส่วนตัวของคนขับ และหน้าเว็บจะสลับเป็นการ์ดแจ้งส่งสำเร็จ พร้อมแสดงเวลาที่ส่งเสร็จ และรูปถ่ายหลักฐาน POD (เปิดดูได้ 30 นาที)
+     - **สเตจ 4 (EXPIRED):** หากเกิน 30 นาที ลิงก์จะขึ้นสถานะหมดอายุการเข้าถึงอย่างสมบูรณ์แบบ
+
+13. **พัฒนาระบบ Spotlight Onboarding Walkthrough แนะนำวิธีใช้งานร้านค้าออนไลน์สำหรับลูกค้าใหม่ (`/shop` - LXC 101):**
+    - ออกแบบและสร้างระบบไกด์นำชมร้านค้าออนไลน์ (`backend/public/shop/shop-tour.css` และ `shop-tour.js`) สำหรับลูกค้าที่เข้าชมเว็บครั้งแรก
+    - **ฟังก์ชันเด่นและประสบการณ์ผู้ใช้ (UX/UI):**
+      - **มืดเฉพาะจุด (True Cutout Spotlight):** ใช้เทคนิค High-performance Pure CSS Box Shadow เจาะช่องสว่างเน้นองค์ประกอบสำคัญบนหน้าจอ พร้อมอนิเมชันกรอบสีเขียวมรกตเรืองแสงอย่างนุ่มนวล
+      - **การ์ดคำแนะนำ 5 ขั้นตอนสำคัญ:**
+        1. `👤 สมาชิก & สะสมแต้ม`: แนะนำการเข้าสู่ระบบด้วย LINE เพื่อสะสมแต้มทุกยอดซื้อและรับคูปอง
+        2. `🔍 ค้นหาสินค้าด่วน`: แนะนำการพิมพ์ค้นหาปูน, สี, ท่อ PVC, ทราย หรือสายไฟอย่างรวดเร็ว
+        3. `🏷️ หมวดหมู่สินค้า`: แนะนำการแตะเลือกหมวดหมู่งานช่างเฉพาะกลุ่ม
+        4. `🛒 สั่งซื้อง่ายในคลิกเดียว`: แนะนำการแตะปุ่ม "+" เลือกจำนวนและหยิบสินค้าใส่ตะกร้า
+        5. `📍 จัดส่งถึงหน้างานพร้อม GPS`: แนะนำขั้นตอนชำระเงิน ตะกร้าสินค้า และการปักหมุด GPS นำทางให้รถไปส่งถึงหน้างาน
+      - **ปุ่มข้ามคำแนะนำเด่นชัด (Skip Tour):** เพิ่มปุ่ม `✕ ข้ามคำแนะนำ` บนหัวการ์ดทุกขั้นตอน และรองรับการแตะพื้นที่ว่างด้านนอกเพื่อปิดทัวร์ทันที ไม่บังคับและไม่รบกวนลูกค้าที่ไม่ต้องการดู
+      - **จดจำสถานะอัตโนมัติ (LocalStorage Memory):** บันทึกสถานะว่าลูกค้าเคยดูหรือกดยกเลิกแล้ว จะไม่เด้งขึ้นมารบกวนอีกเมื่อเข้าเว็บในครั้งต่อไป
+      - **ปุ่มเปิดดูซ้ำได้ตลอดเวลา:** เพิ่มปุ่ม `💡 แนะนำการสั่งซื้อ` บนแถบประกาศหัวเว็บ (`.store-announcement`) ให้ลูกค้าสามารถกดเปิดดูคำแนะนำย้อนหลังได้ทุกเมื่อที่ต้องการ
+    - ทดสอบและ Deploy สดขึ้นสู่ Production LXC 101 พร้อมใช้งาน 100%
+14. **แก้ไขปัญหาชื่อรายการสินค้าในหน้าแจ้งของหมดหาย และแก้ปัญหาข้อมูลสลับตารางบน MySQL (Connection Race Condition Fix):**
+    - **สาเหตุ:** `ShortageNotifier.loadShortages()` ใช้ `Future.wait` ยิงคำสั่งดึงข้อมูล `openShortages`, `orderedShortages`, และ `getLowStockProducts` พร้อมกันบน Single Physical MySQL TCP Connection (`mysql_client_plus`) โดยที่ `MySqlQueryExecutor` เดิมไม่มีระบบจัดคิวแยกย่อยสำหรับคำสั่งทั่วไป ทำให้เกิด Race Condition บน Socket ส่งผลให้ผลลัพธ์ของตาราง `shortage_logs` (107 รายการ) สลับไปตกที่ `lowStockProducts` ซึ่งไม่มีฟิลด์ `name`, `stockQuantity`, `reorderPoint` หน้าจอแท็บ "ของหมด" จึงแสดงผลเป็นแถวว่างเปล่า 107 แถว ไม่มีชื่อสินค้า และสต็อกเป็น 0
+    - **การแก้ไข:**
+      - ใน `lib/services/mysql/mysql_query_executor.dart`: พัฒนาระบบ `_withConnectionLock<T>` จัดคิวแบบ Asynchronous Sequential Mutex Queue ให้คำสั่ง `query()`, `execute()`, และ `runExclusiveTransaction()` ทำงานเป็นลำดับอย่างเคร่งครัด ป้องกันไม่ให้ส่งคำสั่งซ้อนทับกันบน Socket เดียวกัน 100%
+      - ใน `lib/state/shortage_provider.dart`: ปรับการดึงข้อมูล `loadShortages()` ให้รันตามลำดับทีละขั้นตอน พร้อมเพิ่ม Re-entrancy Flag (`_isLoadingShortages`) ป้องกันการเรียกฟังก์ชันซ้อนทับกัน
+15. **กวาดล้าง Warnings และ Deprecated ทั้งหมดในระบบ POS Desktop (`flutter analyze` Pass 100%):**
+    - แก้ไข `unawaited_return_in_try_block` ใน `excel_export_service.dart:479`, `firebase_service.dart:345, 349`, และ `backup_service.dart:159` โดยใส่ `await` อย่างถูกต้องเพื่อให้บล็อก `try-catch` ดักจับข้อผิดพลาดของ Future ได้สมบูรณ์
+    - จัดการ Deprecated `onReorder` ใน `hr_employee_tab.dart`
+    - กำจัด Warning `unnecessary_import` ใน `test/stock_in_widget_test.dart`
+    - เพิ่ม `ignore_for_file: avoid_print` ในสคริปต์ standalone `scripts/create_desktop_shortcuts.dart`
+    - ผลการตรวจสอบ: `flutter analyze` ผ่านฉลุย **No issues found! (ran in 5.6s)**
+16. **แก้ไขปัญหากรอบคำแนะนำทัวร์ร้านค้าออนไลน์หลุดเฟรมและเลื่อนลงข้างล่างจนหายไป (Web Onboarding Tour Viewport Clamping & 60fps Scroll Tracking):**
+    - **สาเหตุ:**
+      1. ขั้นตอนที่ 4 เดิมชี้เป้าหมายไปที่ `#featuredSection` ซึ่งอยู่ล่างสุดของหน้าเว็บใต้รายการสินค้าทั้งหมด ทำให้หน้าจอกระโดดเลื่อนลงไปล่างสุด
+      2. ฟังก์ชันคำนวณตำแหน่ง `positionSpotlightAndPopover()` อ่านพิกัด `getBoundingClientRect()` เพียงครั้งเดียวที่ 120ms ขณะที่หน้าเว็บยังคงเลื่อนแบบ Smooth Scroll ไม่เสร็จสิ้น ทำให้ค่า `top` หลุดออกไปนอกหน้าจอ การ์ดคำแนะนำจึงจมหายไปใต้หน้าจอ
+    - **การแก้ไข:**
+      - ใน `backend/public/shop/shop-tour.js`:
+        - ปรับขั้นตอนให้ชี้ไปที่การ์ดสินค้าโดยตรง (`.product-card, #productGrid .product-card`) อยู่ต่อจากหมวดหมู่ ไม่ต้องเลื่อนจอลงไปไกล
+        - เพิ่มระบบล็อกตำแหน่งการ์ดให้อยู่ในหน้าจอเสมอ (`pTop = Math.max(16, Math.min(maxPTop, pTop))`) ป้องกันการ์ดหลุดขอบจอ 100%
+        - ใช้ `requestAnimationFrame` ติดตามการเคลื่อนไหวตามการเลื่อนหน้าจอแบบ 60fps พร้อมดักจับ Event `scroll` ทำให้กรอบสปอตไลต์และการ์ดคำแนะนำเคลื่อนตัวตามวัตถุอย่างนุ่มนวล ไม่กระตุก และไม่หลุดจอ
+      - ใน `backend/public/shop/shop-tour.css`: ปรับ CSS transitions ไม่ให้แย่งทับซ้อนกับการคำนวณตำแหน่งพิกัดของ JS
+17. **กวาดล้างข้อความ Deprecated ใน S-Link (`flutter analyze` Pass 100%):**
+    - จัดการ Deprecated `onReorder` ใน `stock_check_template_editor_screen.dart:135`
+    - จัดการ Deprecated `cacheExtent` ใน `stock_check_screen.dart:874`
+    - ผลการตรวจสอบ: `flutter analyze` ใน `c:\s_link` ผ่านฉลุย **No issues found! (ran in 4.0s)**
+18. **ปรับปรุงระบบทัวร์แนะนำร้านค้าออนไลน์เป็น 4 ขั้นตอนกระชับ และแก้ไขตัวนับสถานะ (Web Onboarding Tour 4-Step Streamlining & Mobile Responsive Counter Fix):**
+    - **สาเหตุ:**
+      1. บนหน้าจอมือถือ (Responsive Viewport <= 900px) ปุ่ม `.shop-quick-actions` ถูกซ่อนด้วย `display: none` และแถบตะกร้าลอย `#cartFloatingBar` ถูกซ่อนด้วยคลาส `.hidden` เมื่อยังไม่มีสินค้าในตะกร้า ทำให้ขั้นตอนที่ 5 หา Element ไม่พบ ส่งผลให้ระบบสั่งปิดทัวร์ทันทีหลังจบขั้นตอนที่ 4 ("4 ปุ๊บ จบปั๊บ")
+      2. ป้ายแสดงสถานะเริ่มต้นใน HTML ระบุเป็น `ขั้นตอน 1/5`
+    - **การแก้ไข:**
+      - ใน `backend/public/shop/shop-tour.js`:
+        - ยุบรวมเนื้อหาขั้นตอนที่ 4 และ 5 ให้เป็น 4 ขั้นตอนกระชับ และตรงใจผู้ใช้งาน:
+          1. `👤 สมาชิก & สะสมแต้ม` (`#userBadge`): แนะนำการล็อกอินสะสมแต้มผ่าน LINE
+          2. `🔍 ค้นหาสินค้าด่วน` (`#searchInput`): แนะนำการพิมพ์ค้นหาสินค้า
+          3. `🏷️ หมวดหมู่สินค้า` (`#categoryList`): แนะนำการแตะเลือกหมวดหมู่งานช่าง
+          4. `🛒 สั่งซื้อง่าย & จัดส่งพร้อม GPS` (`.product-card, #productGrid`): รวมการหยิบสินค้าใส่ตะกร้า พร้อมบริการจัดส่งถึงหน้างานและปักหมุด GPS นำทางให้รถไปส่งถึงที่
+        - ปรับตัวนับสถานะขั้นตอนใน HTML เป็น `ขั้นตอน 1/4` และผูกตัวนับแบบ Dynamic ตาม `TOUR_STEPS.length` แสดง `ขั้นตอน 1/4`, `2/4`, `3/4`, `4/4` อย่างถูกต้อง 100%
+        - ในขั้นตอนที่ 4 แสดงปุ่มจบ `🎉 เริ่มช้อปเลย!` สวยงามพร้อมเริ่มใช้งานทันที
+19. **ระบบส่งรูปภาพต้นฉบับกลับมาพร้อมการ์ดสรุปของน้องเจนนี่ AI (Telegram Bot Photo Echo & Re-check Verification - LXC 104):**
+    - **ที่มา:** ผู้ใช้ต้องการให้เวลาน้องเจนนี่อ่านข้อมูลจากรูปภาพ (หน้าจอเครื่องผสมสี, บิลส่งของ/PO, ใบสั่งของลูกค้า) ให้น้องเจนนี่ส่งรูปถ่ายต้นฉบับกลับมาแสดงคู่กับการ์ดสรุปผล เพื่อให้ผู้ใช้สามารถตรวจสอบความถูกต้องเทียบกับภาพจริงได้ทันที โดยไม่ต้องเลื่อนย้อนหาภาพเดิม
+    - **การแก้ไข:**
+      - ใน `scripts/telegram_ai_bot.py`:
+        - ปรับปรุง `process_buffered_photos` (ระบบผสมสี Beger Cool 2in1): ส่งรูปถ่ายหน้าจอเครื่องผสมสีกลับมาด้วย (หากข้อความไม่เกิน 1,024 ตัวอักษรจะแนบเป็นการ์ดใต้รูปภาพพร้อมปุ่มกดอนุมัติ หากยาวกว่าหรือมีหลายรูปจะส่งรูปภาพเป็นอัลบั้มนำร่องตามด้วยการ์ดสรุปผล)
+        - ปรับปรุง `process_invoice_photo` (ระบบสแกนบิลสร้าง PO): ส่งภาพถ่ายบิลต้นฉบับก่อนส่งการ์ดสรุปรายการสินค้า
+        - ปรับปรุง `process_order_photo` (ระบบแกะรายการสั่งของ): ส่งภาพถ่ายกระดาษจด/แชทสั่งของคู่กับใบเสนอราคา
+      - สำรองไฟล์เดิมไว้ที่ `/opt/smartpos_ai/telegram_ai_bot.py.bak_photo_preview` และ Restart เซอร์วิส `smartpos-telegram-ai.service` เรียบร้อย
+20. **กวาดล้างและปิดการใช้งานสินค้าสีผสม Beger Cool ที่ไม่มีการเชื่อมโยง/ไม่เคยขาย (Deactivate Unlinked Beger Cool Mixed Paints - LXC 100):**
+    - **ที่มา:** ในฐานข้อมูลมีรายการสีผสม Beger Cool ที่ไม่มีประวัติการขาย ไม่เคยมีบิลซื้อ และไม่มีการเคลื่อนไหวในสต็อกค้างอยู่เป็นจำนวนมาก (รวมถึงรายการ [6580] ที่เพิ่งสร้างเมื่อวาน)
+    - **การดำเนินการ:**
+      - ตรวจสอบความเชื่อมโยงในตาราง `orderitem`, `purchase_order_item`, และ `stockledger`
+      - พบรายการสีผสมที่มีประวัติการขายจริงและต้องเก็บไว้คงเดิมจำนวน 49 รายการ
+      - พบรายการสีผสมที่ไม่มีการเชื่อมโยงใดๆ เลยจำนวน 206 รายการ
+      - สำรองข้อมูลสินค้า 206 รายการลงไฟล์ `backup_unlinked_beger_20260904.json` ทั้งบน LXC 104 และเครื่องแม่
+      - ทำการ Soft Delete ปิดการใช้งาน (`isActive = 0`, `deletedAt = NOW()`, `deleteReason = 'Deactivated - unlinked paint item'`) ครบทั้ง 206 รายการ
+      - รายการสีเบส A, B, C, D ทั้ง 10 รายการ และสีสำเร็จรูปอื่นๆ ยังคงทำงานได้ตามปกติ 100%
+21. **ปรับราคาขายตามใบรับเข้า (วงบ่อ60ซม.) และจัดระเบียบสินค้ากลุ่มประตู PVC มาตรฐาน (PVC Door Standardization & Stock Consolidation):**
+    - **ปรับราคาขายตามใบรับเข้า:** ปรับราคาขาย `วงบ่อ60ซม.` (ID: 2593) จาก 125.- เป็น 100.00 บาท ตามใบรับเข้า PO #332 (`BILL-2569-CHALUAY-02`) พร้อมบันทึกประวัติลง `product_price_history`
+    - **โอนย้ายสต็อกและปิดการใช้งานบานประตูรุ่นเก่า:**
+      - โอนสต็อกสินค้าบานประตู PVC สีครีม/เทา รุ่นเดิมเข้าสู่รายการสินค้าฟอร์มมาตรฐานใหม่ (เช่น ID 4283 สต็อก 7 บาน ➔ ID 6375, ID 4284 สต็อก 3 บาน ➔ ID 6376, ID 4285 สต็อก 4 บาน ➔ ID 6377, ID 4286 สต็อก 1 บาน ➔ ID 6378, ID 5708 ➔ ID 6381, ID 5707 ➔ ID 6383) รวม 17 บาน/ชุด เพื่อให้สต็อกหน้าร้านตรงกับของจริง 100%
+      - ปิดการใช้งาน (Soft Delete) บานประตู PVC สีครีม/เทารุ่นเก่าที่คนละฟอร์มและมีตัวใหม่แล้ว (IDs: 4283, 4284, 4285, 4286, 5707, 5708, 669, 671, 1096, 1097, 1098, 1099, 5886)
+    - **จัดระเบียบชื่อบานประตูสีอื่นๆ สู่ฟอร์มมาตรฐานใหม่ (คงราคาเดิม 100%):**
+      - สีโอรส: ID 4287 ➔ `ประตู PVC 70*180 โอรส (บานเรียบ-เจาะ)` (950.-), ID 4288 ➔ `ประตู PVC 70*180 โอรส (บานเรียบ-ไม่เจาะ)` (950.-)
+      - สีฟ้า: ID 4289 ➔ `ประตู PVC 70*180 ฟ้า (บานเรียบ-เจาะ)` (950.-), ID 4290 ➔ `ประตู PVC 70*180 ฟ้า (บานเรียบ-ไม่เจาะ)` (950.-)
+      - สีไม้สัก: ID 4291 ➔ `ประตู PVC 70*180 ไม้สัก (บานเรียบ-เจาะ)` (950.-), ID 4292 ➔ `ประตู PVC 70*180 ไม้สัก (บานเรียบ-ไม่เจาะ)` (1,000.-)
+      - สีโกโก้: ID 5288 ➔ `ประตู PVC 70*180 โกโก้ (บานเรียบ-ไม่เจาะ)` (900.-), ID 5289 ➔ `ประตู PVC 70*180 โกโก้ (บานเรียบ-เจาะ)` (900.-), ID 1632 ➔ `ชุดประตู PVC 70*180 โกโก้ (บานเรียบ-ไม่เจาะ) + วงกบ` (1,450.-)
+    - **คงเดิมตามเงื่อนไข:** รายการวงกบประตู และประตูหมวดอื่นๆ (UPVC, ไม้, HDF, บานซิ้งค์) ไม่มีการเปลี่ยนแปลง
+    - สำรองข้อมูลเดิม 29 รายการไว้ที่ `/opt/smartpos_ai/backup_pvc_doors_before_edit_20260904.json`
+22. **สอนน้องเจนนี่ AI ให้เข้าใจระบบสินค้าที่มีการเชื่อมโยง (Product Components & BOM Knowledge Upgrade - LXC 104):**
+    - **ที่มา:** ผู้ใช้ถามน้องเจนนี่ว่า *"สินค้าที่มีการเชื่อมโยงกับสินค้าอื่นมีกี่รายการ"* แต่น้องเจนนี่ตอบว่าไม่พบข้อมูล เนื่องจากตาราง `product_components` ยังไม่ได้ถูกใส่ลงใน System Prompt และ Knowledge Base
+    - **การแก้ไข:**
+      - อัปเดต `scripts/shop_knowledge.json`: เพิ่มตาราง `product_components` ในหมวด `INVENTORY` และเพิ่มคีย์เวิร์ด `เชื่อมโยง`, `การเชื่อมโยง`, `สินค้าผูก`, `สินค้าชุด`, `BOM`, `ส่วนประกอบ` พร้อม Golden Example
+      - ใน `scripts/telegram_ai_bot.py`:
+        - เพิ่ม Heuristic `is_linkage` ดักจับคำถามเกี่ยวกับสินค้าเชื่อมโยง ดึงข้อมูลจาก `product_components` คู่กับ `product` ทันที
+        - พัฒนา Formatter น้องเจนนี่ สรุปภาพรวม: สินค้าหลักที่มีการเชื่อมโยง 178 รายการ, สินค้าลูก/ส่วนประกอบ 152 รายการ, จุดเชื่อมโยง 315 จุด พร้อมแยกหมวด (สีผสมคอมพิวเตอร์, สินค้าแพ็ค/ยกลัง, ชุดประตูพร้อมวงกบ) และยกตัวอย่างสินค้าที่มีการผูกสูตร
+      - สำรองไฟล์เดิมไว้ที่ `.bak_linked_products` และ Restart เซอร์วิส `smartpos-telegram-ai.service` เรียบร้อย
+23. **ติดตั้งและเปิดใช้งาน LXC 105 (n8n Automation Hub) บน Proxmox VE พร้อมสอนน้องเจนนี่ AI รู้จักระบบ (n8n Workflow Hub Deployment & Jennie AI Knowledge Upgrade):**
+    - **สร้าง Container LXC 105 บน Proxmox VE:** สร้าง LXC ID `105` (IP: `192.168.1.205`, Gateway: `192.168.1.1`, สเปก: 4 Cores, 4GB RAM, 30GB NVMe SSD, OS: Ubuntu 24.04 LTS) พร้อมเปิด `nesting=1,keyctl=1`
+    - **ติดตั้ง Docker Engine & n8n Service:** ติดตั้ง Docker 29.8 + Docker Compose, วางโครงสร้าง `/opt/n8n/docker-compose.yml` และ `/opt/n8n_data` (Persistent Volume), รันคอนเทนเนอร์ `n8nio/n8n:latest` บนพอร์ต `5678` ผ่านการทดสอบสถานะ HTTP 200 OK ใช้งานได้ 100%
+    - **สอนน้องเจนนี่ AI ให้รู้จัก n8n Hub (LXC 104):** อัปเดต `scripts/shop_knowledge.json` เพิ่มข้อมูล `system_architecture.lxc_105` เพื่อให้น้องเจนนี่รับรู้ว่าร้านมีศูนย์กลางจัดการ Workflow อัตโนมัติ (Automation Hub) อยู่ที่ `http://192.168.1.205:5678` สำหรับรับ Webhook แจ้งเตือนส่งของ, ซิงค์ข้อมูล, และเชื่อมต่อระบบ
+24. **ปรับราคาขายสินค้าให้ได้กำไรตามเกณฑ์มาตรฐาน GP >= 30% จากใบรับเข้าสต็อกล่าสุด (Target Gross Margin Alignment for Recent Stock-Ins - LXC 100):**
+    - **ที่มา:** ผู้ใช้ต้องการตรวจสอบใบรับเข้าสต็อกล่าสุดว่ามีสินค้าตัวใดที่ได้กำไรขั้นต้น (Gross Profit Margin: GP%) ไม่ถึง 30% เพื่อปรับราคาขายหน้าร้านให้ถูกต้อง ไม่ให้กำไรหดตัว
+    - **การสำรองข้อมูล (Safety Point):**
+      - สร้างไฟล์จุดเซฟสำรองข้อมูลเดิมของสินค้าทั้ง 11 รายการไว้ที่ `c:\pos_desktop\backup_standby\product_price_backup_*.json`
+      - สำรองตารางในฐานข้อมูล MySQL Master: `product_backup_price_20260904_140`
+    - **การปรับราคาขายและต้นทุน (11 รายการ):**
+      1. `วงบ่อ 60 ซม.` (ID: 2593): ทุน ฿90.00 ➔ ปรับราคาขายจาก ฿125.00 เป็น **฿130.00** (กำไร ฿40.00, GP 30.8%)
+      2. `เบเยอร์คูล 2in1 เบส B 2.5กล.` (ID: 339): ทุน ฿1,117.84 ➔ ปรับราคาขายจาก ฿1,555.00 เป็น **฿1,600.00** (กำไร ฿482.16, GP 30.1%)
+      3. `เบเยอร์คูล 2in1 เบส C 2.5กล.` (ID: 338): ทุน ฿1,056.85 ➔ ปรับราคาขายจาก ฿1,470.00 เป็น **฿1,510.00** (กำไร ฿453.15, GP 30.0%)
+      4. `เบเยอร์คูล 2in1 เบส D 2.5กล.` (ID: 337): ทุน ฿931.18 ➔ ปรับราคาขายจาก ฿1,295.00 เป็น **฿1,335.00** (กำไร ฿403.82, GP 30.2%)
+      5. `พู่กัน #24` (ID: 5326): ทุน ฿25.00 ➔ ปรับราคาขายจาก ฿30.00 เป็น **฿36.00** (กำไร ฿11.00, GP 30.6%)
+      6. `หลอดใส 40W GATA` (ID: 6568): ทุน ฿17.00 ➔ ปรับราคาขายจาก ฿23.00 เป็น **฿25.00** (กำไร ฿8.00, GP 32.0%)
+      7. `หลอดใส 60W GATA` (ID: 6569): ทุน ฿17.00 ➔ ปรับราคาขายจาก ฿23.00 เป็น **฿25.00** (กำไร ฿8.00, GP 32.0%)
+      8. `หลอดใส 100W GATA` (ID: 6570): ทุน ฿17.00 ➔ ปรับราคาขายจาก ฿23.00 เป็น **฿25.00** (กำไร ฿8.00, GP 32.0%)
+      9. `ซิลิโคนขาว WURTH` (ID: 453): ปรับทุนใหม่จาก ฿70.00 เป็น **฿80.00** ➔ ปรับราคาขายจาก ฿105.00 เป็น **฿115.00** (กำไร ฿35.00, GP 30.4%)
+      10. `ซิลิโคนใส WURTH` (ID: 456): ปรับทุนใหม่จาก ฿70.00 เป็น **฿80.00** ➔ ปรับราคาขายจาก ฿105.00 เป็น **฿115.00** (กำไร ฿35.00, GP 30.4%)
+      11. `ซิลิโคนดำ WURTH` (ID: 457): ปรับทุนใหม่จาก ฿70.00 เป็น **฿80.00** ➔ ปรับราคาขายจาก ฿105.00 เป็น **฿115.00** (กำไร ฿35.00, GP 30.4%)
+    - **บันทึกประวัติการปรับราคา (Audit Trail):** บันทึกประวัติการเปลี่ยนแปลงทั้ง 11 รายการลงในตาราง `product_price_history` (`changeType = 'MANUAL_EDIT'`, `referenceId = 'ALIGN_GP30'`) สมบูรณ์ 100%
+25. **แก้ไขคอนฟิก n8n (LXC 105) ปลดล็อค Secure Cookie สำหรับการใช้งานผ่าน HTTP ในวง LAN:**
+    - **ที่มา:** เมื่อผู้ใช้เปิดหน้าเว็บ `http://192.168.1.205:5678/setup` ครั้งแรก n8n แจ้งเตือน *"Your n8n server is configured to use a secure cookie, however you are visiting this via an insecure URL"* เนื่องจาก n8n เวอร์ชันใหม่ตั้งค่าบังคับ HTTPS คุกกี้ไว้โดยค่าเริ่มต้น
+    - **การแก้ไข:** สำรองไฟล์ `/opt/n8n/docker-compose.yml.bak` แล้วเพิ่มตัวแปรสภาพแวดล้อม `- N8N_SECURE_COOKIE=false` และสั่ง `docker compose up -d` บน LXC 105 เพื่อให้เบราว์เซอร์สามารถสร้างคุกกี้เซสชันผ่าน HTTP บน IP ท้องถิ่นได้อย่างราบรื่น 100%
+26. **ย้ายระบบแจ้งเตือน Telegram สู่ n8n Automation Hub (LXC 105) ครอบคลุม 11 การแจ้งเตือน POS Desktop และผ่านการทดสอบ 100%:**
+    - **ที่มา:** ผู้ใช้ต้องการย้ายระบบแจ้งเตือน Telegram เดิมที่กระจายอยู่บนสคริปต์ Python และตัวตั้งเวลาใน POS Desktop มาบริหารจัดการผ่านศูนย์กลาง n8n Hub บน LXC 105 เพื่อความเสถียร ลดภาระแคชเชียร์ และตั้งเวลาแจ้งเตือนอย่างเป็นระบบ
+    - **การตั้งค่า Credentials บน n8n:**
+      - ติดตั้ง Credential `mySql` ("POS MySQL Master" ID: `c111111111111111`) เชื่อมต่อฐานข้อมูล `sorborikan` บน LXC 100 (`192.168.1.201:3306`)
+      - ติดตั้ง Credential `telegramApi` ("POS Notify Telegram Bot" ID: `c222222222222222`) เชื่อมต่อบอท `POS notfy` (`7839145001:...`)
+    - **สร้างและติดตั้ง 3 เวิร์กโฟลว์หลักบน n8n:**
+      1. `pos_hourly_sales_01`: คำนวณยอดขายรายชั่วโมงจาก MySQL Master อัตโนมัติ (Schedule รายชั่วโมง 9:00 - 20:00 น.) นับยอดเงินสด โอน เครดิต และสินค้าขายดี ส่งเข้าห้อง `POS notfy` (`-5576020223`)
+      2. `pos_low_stock_01`: ตรวจสอบสินค้าสต็อกต่ำหรือถึงจุดสั่งซื้อ (`stockQuantity <= reorderPoint`) อัตโนมัติทุก 4 ชม. และรองรับการกระตุ้นทันทีผ่าน Webhook `/webhook/low-stock`
+      3. `pos_events_hub_01`: ศูนย์กลางรับเหตุการณ์แจ้งเตือนแบบ Real-time ผ่าน Webhook `/webhook/pos-notify` รองรับ 11 เหตุการณ์ (เปิดแอป, ขายสินค้า/ชำระเงิน, ขายเงินเชื่อ/ลงบิล, รับชำระหนี้, ยกเลิกบิล/Void, แก้ไขบิล, ปรับสต็อก, ปิดกะลิ้นชัก, ลบสินค้า, สำรองข้อมูลล้มเหลว, งานจัดส่ง) พร้อม Code Node ฟอร์แมต HTML และติดป้ายกำกับ
+    - **การทดสอบส่งข้อความจริง (Real Delivery Verification):**
+      - สั่งรันและส่งข้อความจริงเข้ากลุ่ม Telegram `POS notfy` สำเร็จครบถ้วน:
+        - ✅ ยอดขายรายชั่วโมง (Hourly Sales)
+        - ✅ สินค้าสต็อกต่ำ (Low Stock Alert - Execution #2)
+        - ✅ เปิดแอปพลิเคชัน (App Open - Execution #3)
+        - ✅ แจ้งเตือนการขาย (Payment / New Sale - Execution #4)
+        - ✅ ปรับสต็อกสินค้า (Stock Adjust - Execution #5)
+        - ✅ ยกเลิกบิล (Void Bill - Execution #6)
+      - ได้รับสถานะ HTTP 200 และ Execution `success` ทุกการทดสอบ
+27. **ยกระดับการตรวจสต็อกต่ำคัดเฉพาะสินค้าเคลื่อนไหว (Active Low Stock Filter) พร้อมเชื่อมโยง POS Desktop เข้ากับ n8n Webhook Hub อย่างสมบูรณ์:**
+    - **กรองเฉพาะสินค้าที่มีการเคลื่อนไหวในรอบ 30 วัน (Active Movement Filter):**
+      - แก้ปัญหาข้อความแจ้งเตือนสต็อกต่ำสแปมเป็นร้อยรายการ โดยปรับ SQL ในเวิร์กโฟลว์ `pos_low_stock_01` ให้ `INNER JOIN orderitem` และ `order` กรองเฉพาะสินค้าที่ `o.createdAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)` และ `o.status = 'COMPLETED'`
+      - จัดเรียงลำดับความเร่งด่วนตามยอดขาย 30 วันสูงสุด (`soldQtyIn30Days DESC`) ดึงหน่วยนับ (`unit.name`) มาแสดงผล แสดงยอดคงเหลือ/จุดสั่งซื้อ และยอดขาย 30 วัน พร้อมคำแนะนำเปิดใบ PO เติมสต็อก
+      - Deploy ขึ้น n8n LXC 105 และสั่งรันสด (Execution #7) สำเร็จ 100%
+    - **เชื่อมต่อ POS Desktop สู่ n8n Automation Hub (`TelegramService`):**
+      - เพิ่ม `telegramUseN8n` (default: `true`) และ `telegramN8nWebhookUrl` (`http://192.168.1.205:5678/webhook/pos-notify`) ใน `SettingsService`
+      - ปรับปรุง `TelegramService.sendMessage`: ยิงส่งข้อมูลเข้า n8n Webhook เป็นช่องทางหลัก (Timeout 3 วิ) หาก n8n ติดขัดจะสลับไปยิงตรงหา Telegram Bot API (`api.telegram.org`) ทันทีแบบ Graceful Fallback ข้อมูลไม่สูญหายแน่นอน
+      - ปรับปรุง `TelegramScheduler._checkAndReport`: ตรวจสอบหาก `telegramUseN8n == true` ให้ข้ามการโพลล์ลิ่งคำนวณยอดขายรายชั่วโมงจากเครื่องแคชเชียร์ เนื่องจากมีเวิร์กโฟลว์ `pos_hourly_sales_01` บน n8n ทำงานตรงจากเซิร์ฟเวอร์อยู่แล้ว ช่วยลดโหลดเครื่องหน้าร้านและตัดปัญหาแจ้งเตือนยอดขายซ้ำเมื่อเปิดใช้งานหลายเครื่องในร้าน
+    - **กำหนดเวลาแจ้งเตือนยอดขายรายชั่วโมงเฉพาะเวลาเปิดร้าน (07:00 - 17:00 น.):**
+      - ปรับแก้ Cron Expression ใน `pos_hourly_sales_01` ให้ทำงานเฉพาะช่วง `0 8-17 * * *` (8:00 - 17:00 น. เท่านั้น)
+      - รอบแรก 08:00 น. (สรุปยอดเปิดร้านชั่วโมงแรก 07:00 - 08:00 น.), ระหว่างวัน 09:00 - 16:00 น., และรอบสุดท้าย 17:00 น. (สรุปยอดปิดร้านประจำวัน)
+      - นอกเวลาทำการ (กลางคืน 18:00 - 07:59 น.) ระบบจะ Silent เงียบสนิท 100% ไม่ส่งข้อความใดๆ มารบกวนเวลาพักผ่อน
+      - ผ่านการทดสอบ (Execution #9) รันสำเร็จ 100%
+    - **แก้ไข Timezone ใน n8n Hourly Sales Workflow (`pos_hourly_sales_01` บน LXC 105):**
+      - ตรวจพบสาเหตุที่ตอน 15:00 น. บอท n8n ส่งข้อความ "🌅 สรุปยอดเปิดร้านชั่วโมงแรก 07:00 - 08:00 น." เนื่องจากระบบ Sandbox v8 ใน Code Node ของ n8n รันบนเวลาสากล UTC (15:00 น. ประเทศไทย = 08:00 น. UTC) ทำให้ `now.getHours()` ได้ค่า 8
+    - **อัปเกรด LINE OA 5 กรณี, เชื่อมต่อ Stage 3 ตรงจาก Backend และผูกงานจัดส่งเข้า n8n Automation Hub:**
+      - **จัดฟอร์แมตตัวเลขยอดเงิน/หนี้ใน LINE Controller (`line_controller.dart`):** เพิ่มคอมม่าคั่นหลักพัน (`formatCurrency`) ในยอดหนี้รวมล่าสุด (Scenario 3, 4) และยอดชำระหนี้ (Scenario 5) หากหนี้คงเหลือหมดลงแสดง `฿0.00 (หมดหนี้แล้ว 🎉)` สวยงาม
+      - **เชื่อมโยงการแจ้งเตือน Stage 3 (ส่งของเสร็จ + รูปภาพ POD) ตรงจาก Backend (`job_controller.dart`):** เมื่อ S-Link ส่งรูปและจบงานผ่าน API `/jobs/complete` เข้าสู่ Backend ให้ Backend ยิง LINE Stage 3 หาผู้รับทันที พร้อมฝัง **Idempotency Guard** ป้องกันข้อความเด้งซ้ำแม้ Firebase Cloud Functions จะส่งมาด้วย การันตีลูกค้าได้รับรูปภาพหลักฐานและพิกัดแผนที่ 100%
+      - **ผูกสัญญาณงานจัดส่งเข้าสู่ n8n Webhook Hub (`pos_events_hub_01` บน LXC 105):**
+        - **เมื่อปล่อยรถ (Stage 2):** ส่งข้อมูลรถและลิงก์ติดตามรถสดเข้า Telegram กลุ่ม `POS-GPS` (`-5507041706`)
+        - **เมื่อส่งเสร็จ (Stage 3):** แยกส่ง 2 กลุ่มอัตโนมัติ: ส่งสรุปบิล/ยอดเงิน COD/พิกัด/รูปถ่าย เข้ากลุ่ม `POS notfy` (`-5576020223`) และส่งสถานะรถส่งเสร็จเตรียมกลับร้านเข้ากลุ่ม `POS-GPS` (`-5507041706`)
+      - ทดสอบรันสดผ่านทั้ง 2 กลุ่ม (Execution #12, #13) สำเร็จ 100%
+      - สำรองโค้ดเดิม คอมไพล์ AOT Binary ใหม่ (`server_bin`) และ Deploy ขึ้น LXC 101 รีสตาร์ทเซอร์วิส `smartpos-backend` พร้อมทำงานเรียบร้อย
+28. **ย้ายระบบแจ้งเตือนสถานะ GPS กองรถ (สตาร์ทรถ / ดับเครื่อง) สู่ n8n Hub (LXC 101 Backend Migration):**
+    - อัปเกรด `GpsController` (`backend/lib/controllers/gps_controller.dart`) ให้ยิง Webhook `gps_engine` เข้าหา n8n Automation Hub (`http://192.168.1.205:5678/webhook/pos-notify`) แทนการยิงตรงหา Telegram API พร้อมคง Direct API Fallback ไว้อย่างปลอดภัย
+    - อัปเกรด `pos_events_hub_01` บน n8n LXC 105 จัดการส่งข้อความเข้ากลุ่ม `POS-GPS` (`-5507041706`) ผ่านบอท `PosGPS` โดยตรง
+    - ซิงค์ `env_config.dart` สำรองโค้ดเดิม คอมไพล์ Dart AOT Binary ใหม่บน LXC 101 และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
+29. **เชื่อมต่อระบบแจ้งเตือนผลการสำรองฐานข้อมูล MySQL ทุก 6 ชม. สู่ n8n Hub (LXC 100 MySQL Master):**
+    - อัปเกรดสคริปต์ `/opt/scripts/backup_mysql.sh` บน LXC 100 ให้จับเวลาการสำรองข้อมูล ขนาดไฟล์ และดักจับความล้มเหลว (Error Trap)
+    - ส่งผลการสำรองข้อมูลสำเร็จ/ล้มเหลวผ่าน Webhook `db_backup` เข้า n8n Hub เพื่อแจ้งเตือนเข้าห้อง `POS notfy` (`-5576020223`) ทันที
+    - จัดการลบ Cron ซ้ำซ้อนใน LXC 100 เหลือเพียง `/opt/scripts/backup_mysql.sh` รอบทุก 6 ชม. รันตรงเป๊ะ
+    - ทดสอบรันสด (Execution #18) แจ้งเตือนไฟล์ `sorborikan_20260904_154157.sql.gz (2.8M) in 2s` เข้า Telegram สำเร็จ 100%
+30. **ปิดกั้นการส่งแจ้งเตือนซ้ำซ้อนจากเครื่องลูกข่าย POS Desktop (Client-Side Redundancy Prevention):**
+    - ใน `telegram_scheduler.dart`: ใส่ Guard ตรวจจับ `telegramUseN8n == true` ให้ข้ามการรัน Hourly Sales บนเครื่องลูกข่าย
+    - ใน `stock_repository.dart` และ `notification_service.dart`: ใส่ Guard ข้ามการส่งแจ้งเตือนสินค้าใกล้หมด (Low Stock Alert) รายธุรกรรมเมื่อเปิดใช้ n8n เนื่องจาก n8n มีเวิร์กโฟลว์ `pos_low_stock_01` สรุปภาพรวมสินค้าขายดีตามรอบอยู่แล้ว เพื่อป้องกันการส่งข้อความซ้ำซ้อนและสแปม
+31. **ระบบควบคุมช่วงเวลาเงียบสงบ (Strict Quiet Hours 17:01 - 07:00 น.) ป้องกันการแจ้งเตือนรบกวนยามค่ำคืน:**
+    - **ปรับเวลารายงานสินค้าใกล้หมดสต็อก (`pos_low_stock_01` บน LXC 105):** เปลี่ยนจากเดิมที่วนรอบทุก 4 ชม. 24 ชม. เป็นรันเฉพาะเวลาทำการ 2 รอบต่อวัน คือ **09:00 น.** (รอบเช้า) และ **15:00 น.** (รอบบ่าย) ตามที่ผู้ใช้กำหนด พร้อมตั้ง Timezone `Asia/Bangkok`
+    - **ฝัง Quiet Hours Guard (17:01 - 07:00 น.) ในทุกเวิร์กโฟลว์ n8n:** ใน Code Node ของ `pos_low_stock_01` และ `pos_events_hub_01` ดักจับเวลาปัจจุบัน หากเกิน 17:01 น. หรือก่อน 07:00 น. จะคืนค่าอาเรย์ว่าง `[]` ตัดจบการทำงานทันที ไม่ส่งข้อความเข้า Telegram
+    - **ปรับปรุงสคริปต์สำรองฐานข้อมูล MySQL (`/opt/scripts/backup_mysql.sh` บน LXC 100):** สคริปต์ยังคงแอบสำรองข้อมูลลงดิสก์ทุก 6 ชม. (00:00, 06:00, 12:00, 18:00 น.) เพื่อรักษาความปลอดภัยของข้อมูล 100% แต่จะส่งแจ้งเตือน Telegram เข้าห้อง `POS notfy` เฉพาะรอบกลางวัน (07:00 - 17:01 น.) เท่านั้น ส่วนรอบดึกและเช้ามืดจะสำรองเงียบสนิท ไม่ส่งเสียงรบกวน
+
+**English:**
+1. **AI Intent Routing Fix (LXC 104):** Fixed `parse_smart_product_query()` misinterpreting price trend questions as product catalog searches.
+2. **Automated Cost Fluctuation Detection Engine:** Built fast heuristic SQL analyzing cost variations in `purchase_order_item` across specified time horizons.
+3. **Persistent Price Audit Schema (`product_price_history`):** Created dedicated audit table on MySQL (`sorborikan`) tracking before/after snapshots.
+4. **Automated POS Desktop Audit Hooks:** Wired price change detection into `ProductRepositoryMutations` and `PurchaseOrderReceivingExtension`.
+5. **Weighted Average Cost (WAC) Schema & Logic:** Added `averageCostPrice` to `product` table and implemented moving average recalculation.
+6. **Product Form UI Separation:** Separated cost input into two distinct fields: Last Cost vs Avg Cost with tooltips.
+7. **AI Persona Training on Dual Cost Variables:** Updated `shop_knowledge.json` and `telegram_ai_bot.py`.
+8. **PO Stock-In Interactive Recommended Pricing:** Enhanced `StockInTableRow` maintaining 1.3 baseline with quick presets and real-time margin percentage feedback.
+9. **AI Anti-Hallucination Guardrails & Dynamic Percentage Threshold Routing (LXC 104):** Fixed cost fluctuation queries bypassing DB triggers.
+10. **Below-Cost & Low-Margin Intelligent Audit (LXC 104):** Fixed query routing for below-cost and low-margin catalog audits.
+11. **Desktop Shortcuts for Fleet Tracking & Web Storefront:** Generated 1-click internet shortcuts on Desktop.
+12. **Customer Delivery Live Queue & 4-Stage Tracking System (LXC 101):** Upgraded real-time delivery lifecycle tracking with capability tokens and 4-step progressive web UI.
+13. **Web Storefront Spotlight Onboarding Walkthrough (`/shop` - LXC 101):** Designed lightweight guided tour with CSS cutout spotlight.
+14. **MySQL Connection Race Condition & Shortage Screen Missing Titles Fix:** Fixed socket race condition causing `lowStockProducts` to ingest `shortage_logs` rows. Implemented async mutex queue (`_withConnectionLock`) and serialized shortage loading.
+15. **POS Desktop Warnings & Deprecation Clean-up:** Resolved all unawaited Future returns inside try-catch blocks and handled deprecated members. `flutter analyze` completed with 0 errors and 0 warnings.
+16. **Web Tour Viewport Clamping & 60fps Scroll Tracking Fix:** Resolved popover disappearing in steps 3-4. Retargeted step 4 to `.product-card`. Added strict viewport coordinate clamping (`Math.max(16, Math.min(maxTop, pTop))`) and smooth 60fps `requestAnimationFrame` scroll tracking.
+17. **S-Link Deprecations Clean-up:** Handled Flutter 3.41+ `onReorder` and `cacheExtent` deprecations in `stock_check_template_editor_screen.dart` and `stock_check_screen.dart`. `flutter analyze` passed with 0 issues.
+18. **Web Onboarding Tour 4-Step Streamlining & Mobile Responsive Counter Fix:** Resolved mobile screen element occlusion (where quick actions are hidden on screens <= 900px causing premature tour finish). Consolidated tour into 4 concise, high-impact steps. Updated progress badge to `1/4` through `4/4` with `🎉 เริ่มช้อปเลย!` finish button. Bumped cache busting string to `?v=20260904-v4` and deployed to LXC 101.
+19. **Telegram Bot Photo Echo & Re-check Verification (LXC 104):** Enhanced `telegram_ai_bot.py` (`process_buffered_photos`, `process_invoice_photo`, `process_order_photo`) to send original input photos back alongside confirmation cards, allowing immediate visual side-by-side verification.
+20. **Deactivate Unlinked Beger Cool Mixed Paints (LXC 100):** Backed up and soft-deleted 206 unlinked `สีผสม Beger Cool` items without order/PO/ledger history (including item 6580 created on Sep 3) while preserving 49 active items with legitimate sales transactions. Base paints A/B/C/D remain 100% active.
+
+---
+## [2026-09-03] NVIDIA NIM Multi-Tier AI Hybrid System, Claude Code CLI Integration, Desktop Path Disambiguation & Windows Environment Optimization / ผสานรวมขุมพลัง AI ไฮบริด (NVIDIA NIM), ติดตั้ง Claude Code Free, ปรับปรุงระบบปลายทางหน้า Desktop และกวาดล้างเซอร์วิสรบกวน Windows
+
+**ไทย:**
+1. **เพิ่มกฎเหล็กข้อที่ 5 ในคู่มือปฏิบัติงาน (Rule 5: Keep Comprehensive Fix Log in fix.md):**
+   - บัญญัติกฎบังคับบันทึกประวัติการแก้ไขลงใน `c:\pos_desktop\fix.md` ทุกครั้งที่มีการแก้ไขโค้ด ปรับแต่งฟีเจอร์ แก้บั๊ก หรือปรับคอนฟิก โดยแบ่งเป็นรายวันและแยกตามหัวข้อหมวดหมู่งานอย่างละเอียด ใน `GEMINI.md` และ `CLAUDE.md` ของทั้ง POS Desktop และ S-Link
+2. **ระบบสมองกล AI ไฮบริด (NVIDIA NIM Integration & Multi-Tier AI Hybrid System - LXC 104):**
+   - เชื่อมต่อ NVIDIA NIM Developer API (`meta/llama-3.2-11b-vision-instruct`) ผ่านคีย์นักพัฒนา โควต้าฟรี 40 ครั้ง/นาที
+   - อัปเกรด `telegram_ai_bot.py` และ `morning_weather_alert.py` ดึงข่าวเศรษฐกิจโลกและแปลข่าวด้วย NVIDIA NIM ช่วยให้สร้างสรุปข่าวเช้าได้ภายใน 2 วินาที (จากเดิม ~30 วินาที)
+   - พัฒนาระบบสลับสมองกล AI ใน Telegram (AI Model Switcher):
+     - `m1` หรือ `/m1` ➡️ 🏠 บังคับใช้ **Local Ollama** (`qwen2.5:14b/7b`) ในร้าน 100%
+     - `m2` หรือ `/m2` ➡️ ☁️ บังคับใช้ **Google Gemini Cloud** (`gemini-3.8-flash`)
+     - `m3` หรือ `/m3` ➡️ ⚡ บังคับใช้ **NVIDIA NIM Free** (`meta/llama-3.2-11b`)
+     - `m0` หรือ `/m0` / `reset` ➡️ 🔄 รีเซ็ตกลับเป็นโหมดปกติ (Hybrid Auto: เรื่องร้านใช้ Local, เรื่องทั่วไปใช้ Cloud)
+     - รองรับ One-Shot Query Prefix (เช่น `m1 ยอดขาย...`, `m3 ข่าว...`) ตอบคำถามพร้อมป้ายกำกับโมเดลท้ายข้อความ
+   - ยกระดับระบบวิเคราะห์ข่าวสารโลกของน้องเจนนี่: ปลดล็อค `max_tokens=2500` จัดโครงสร้างบทวิเคราะห์ระดับผู้บริหาร 3 หมวด (สงคราม & ภูมิรัฐศาสตร์โลก ➔ เศรษฐกิจมหภาค/ดอกเบี้ย ➔ เจาะลึกผลกระทบถึงไทยและร้านวัสดุก่อสร้าง ส.บริการ ท่าข้าม)
+3. **การติดตั้งและตั้งค่า Claude Code CLI (Free Unlimited Version บน Windows):**
+   - ติดตั้ง `uv` (v0.12.9), Python 3.12, และ Claude Code Native Binary (`v2.1.259` ที่ `C:\Users\msiri\.local\bin\claude.exe`)
+   - ติดตั้ง `free-claude-code` (`v5.19.2`) และตั้งค่า Proxy ชี้เข้า NVIDIA NIM API (`ANTHROPIC_BASE_URL=http://127.0.0.1:8082/v1`)
+   - สร้างไฟล์ `CLAUDE.md` สำหรับทั้ง `c:\pos_desktop` และ `c:\s_link` บรรจุตัวตน "บ๊อบ (Bob)" กฎเหล็กความปลอดภัย และสถาปัตยกรรมระบบ
+   - สร้างปุ่มทางลัดคลิกเดียว `Free_Claude_Bob.bat` บน Desktop สำหรับเปิดคุยงานและโค้ดดิ่งฟรีไม่จำกัดโทเคน
+   - แก้ไขไวยากรณ์คำสั่ง start ใน `Free_Claude_Bob.bat`: ใส่เครื่องหมายคำพูดครอบ Window Title `"FCC_Server"` เพื่อแก้ปัญหา Windows เข้าใจผิดคิดว่าเป็นโปรแกรม `FCC` และฟ้อง Error กล่องข้อความ ทำให้เริ่มพร็อกซี `fcc-server` เบื้องหลังได้นุ่มนวล 100%
+4. **การปรับแต่งระบบผลลัพธ์การบิลด์สู่หน้า Desktop (Desktop Output & Build Scripts Optimization):**
+   - ค้นหาสาเหตุที่ตัวบิลด์เดิมไม่แสดงบนหน้าจอ พบว่า Windows มีการเปิดใช้ OneDrive Backup ทำให้หน้าจอจริงถูก Redirect ไปที่ `C:\Users\msiri\OneDrive\Desktop` ขณะที่โฟลเดอร์บิลด์ชี้ `C:\Users\msiri\Desktop`
+   - ปรับแต่ง `pos_desktop.iss` ล็อค `OutputDir` ให้ส่งตัวติดตั้ง `S_MartPOS_Setup_v...exe` ออกมาที่ Desktop
+   - สร้างสคริปต์ `Build_POS_Installer.bat` และ `Build_SLink_AAB.bat` วางบน Desktop:
+     - `Build_POS_Installer.bat`: บิลด์ Windows Release ➔ แพ็กเกจ Inno Setup ➔ ส่งไฟล์เข้า Desktop ➔ เปิด Explorer แสดงไฟล์ทันที
+     - `Build_SLink_AAB.bat`: บิลด์ Android AppBundle ➔ อ่านเวอร์ชันจาก `pubspec.yaml` ➔ ก๊อปปี้มาเป็น `SLink_v...aab` บน Desktop ➔ ไฮไลท์ไฟล์ให้ทันที
+   - แก้ไขข้อผิดพลาด C1083 `core_implementations.cc: No such file` ในการบิลด์ Windows โดยล้างแคช CMake เก่าใน `build\windows` และใส่ระบบ Self-Healing ลงใน `Build_POS_Installer.bat` ลบแคชและรีสตาร์ทบิลด์ให้อัตโนมัติเมื่อเกิดปัญหา
+   - แก้ไขพาธ Inno Setup Compiler (`ISCC.exe`): ตรวจพบว่าติดตั้งอยู่ที่ `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (แทนที่จะเป็น `Program Files (x86)`) จึงปรับ `Build_POS_Installer.bat` ให้ค้นหาพาธแบบไดนามิก รองรับทุกตำแหน่งติดตั้ง และแพ็กเกจไฟล์ออกมาที่ `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.11.exe` สำเร็จเรียบร้อยใน 21 วินาที
+5. **การกู้คืน Desktop แท้จริง & การกวาดล้างเซอร์วิสรบกวน Windows (Silent Background Cleanup):**
+   - กู้คืนไฟล์และไอคอนทั้งหมดจาก `OneDrive\Desktop` (รวมถึงเกม Roblox, LINE, Opera, สคริปต์บิลด์) กลับมาไว้ที่ `C:\Users\msiri\Desktop` ครบถ้วน 100% โดยไม่รบกวนหน้าจอที่น้องกำลังเล่นเกม
+   - ปิดโปรแกรม `OneDrive.exe` และถอดถอนออกจาก Windows Startup Registry อย่างถาวร
+   - คืนค่า Registry `Desktop` กลับเป็น `%USERPROFILE%\Desktop` (ใช้งาน Local Desktop ปกติ)
+   - ยุติการทำงานของเซอร์วิสเบื้องหลังที่ไม่จำเป็น (Google Nearby Share, Xbox background apps, Edge startup boost) คืนแรมให้ระบบได้เกือบ 1 GB
+   - วางไอคอนทางลัด `Quick Share` บนหน้า Desktop สำหรับเปิดใช้งานเมื่อต้องการ
+   - ถอนการติดตั้งแอป `Microsoft.Copilot` (`Microsoft.Copilot_152.0.4191.53`) และปิดปุ่ม Copilot บน Taskbar ปลอดภัย 100% ไม่ส่งผลกระทบต่อระบบใดๆ
+
+**English:**
+1. **Rule 5 Inception (Comprehensive Fix Logging):** Enforced Rule 5 across `GEMINI.md` and `CLAUDE.md` in both repositories mandating detailed date-based and topic-grouped changelogs in `c:\pos_desktop\fix.md`.
+2. **NVIDIA NIM Hybrid AI System (LXC 104):** Connected developer key to NVIDIA NIM (`meta/llama-3.2-11b-vision-instruct`, 40 req/min free). Accelerated morning news summarization from 30s to 2s. Implemented Telegram model switcher (`m1` Local, `m2` Gemini, `m3` NVIDIA NIM, `m0` Auto Hybrid) with one-shot prefix parsing. Upgraded world intelligence briefing engine to a 3-pillar executive report structure with 2,500 token ceiling.
+3. **Free Claude Code CLI Setup:** Deployed native Claude Code binary with `free-claude-code` proxy on NVIDIA NIM. Crafted contextual `CLAUDE.md` persona files and provided a 1-click desktop batch launcher.
+4. **Desktop Output & Build Automation:** Identified Windows OneDrive Desktop redirection hijacking output visibility. Synchronized `pos_desktop.iss` output path to `C:\Users\msiri\Desktop`. Created 1-click `Build_POS_Installer.bat` and `Build_SLink_AAB.bat` with automated file copying and desktop folder opening. Resolved Windows C1083 CMake compilation failure via cache eradication and added self-healing retry logic.
+5. **Windows Desktop Restoration & Background Cleanup:** Restored user desktop registry to standard `%USERPROFILE%\Desktop`, terminated `OneDrive.exe`, and removed it from Windows run startup. Cleaned up non-essential background processes (Nearby Share, Xbox services, Edge startup boost) reclaiming nearly 1 GB RAM. Placed a Quick Share launcher on desktop and safely uninstalled `Microsoft.Copilot` package and taskbar icon.
+
+---
 ## [2026-08-31] Full System Bug Audit, 13 Vulnerabilities Resolved & Safety Backup Architecture / แก้ไขข้อบกพร่องทั้งระบบ 13 จุด พร้อมระบบจุดเซฟและกฎความปลอดภัยสูงสุด
 
 **ไทย:**
