@@ -484,12 +484,8 @@
         </button>
 
         <!-- กลุ่มรถส่งของหลัก (Road Logistics) -->
-        <div class="panel-label">🚚 รถจัดส่งหลัก (วิ่งภายนอก)</div>
+        <div class="panel-label">🚚 รถจัดส่งหลัก (3 คัน)</div>
         <div id="roadVehiclesContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
-
-        <!-- กลุ่มยานพาหนะประจำร้าน (Yard Machinery) -->
-        <div class="panel-label" style="margin-top:8px;">🏗️ ยานพาหนะประจำร้าน</div>
-        <div id="yardVehiclesContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
     </div>
 
     <!-- Map Container -->
@@ -529,14 +525,11 @@
     const STORE_LNG  = 100.802407;
     const STORE_NAME = 'ร้านส.บริการ ท่าข้าม';
 
-    // กองรถประจำร้าน 6 คัน
+    // กองรถจัดส่งหลัก 3 คัน (ติดตั้งระบบ GPS Real-time)
     const FLEET_ROSTER = {
-        'รถเครน':    { plate: '82-0686', color: '#10b981', category: 'road', type: 'รถบรรทุกติดเครน' },
-        'ดั้มเล็ก':  { plate: '81-2812', color: '#3b82f6', category: 'road', type: 'รถกระบะดั้ม 4 ล้อ' },
-        'ดั้มใหญ่':  { plate: '81-3250', color: '#f59e0b', category: 'road', type: 'รถหกล้อดั้ม' },
-        'รถตู้':     { plate: '1104',    color: '#a855f7', category: 'road', type: 'รถตู้ส่งของ' },
-        'โฟล์คลิฟท์':{ plate: '0001',    color: '#06b6d4', category: 'yard', type: 'รถยกสินค้าในลาน' },
-        'รถตัก':     { plate: '0002',    color: '#f97316', category: 'yard', type: 'รถตักหินทราย' }
+        'รถเครน':    { plate: '82-0686', color: '#10b981', type: 'รถบรรทุกติดเครน' },
+        'ดั้มเล็ก':  { plate: '81-2812', color: '#3b82f6', type: 'รถกระบะดั้ม 4 ล้อ' },
+        'ดั้มใหญ่':  { plate: '81-3250', color: '#f59e0b', type: 'รถหกล้อดั้ม' }
     };
 
     const FALLBACK_COLORS = ['#ec4899', '#14b8a6', '#6366f1', '#e11d48'];
@@ -940,6 +933,8 @@
     function updateVehicle(data) {
         const name = (data.vehicle || '').trim();
         if (!name || !data.lat || !data.lng) return;
+        // กรองแสดงเฉพาะ 3 คันหลักตามคำสั่งร้าน (รถเครน, ดั้มเล็ก, ดั้มใหญ่)
+        if (name.includes('โฟล์ค') || name.includes('ตัก') || name.includes('ตู้') || name.includes('1104')) return;
 
         if (vehicles[name] && data.time && vehicles[name].lastReceivedTime) {
             if (new Date(data.time) <= new Date(vehicles[name].lastReceivedTime)) return;
@@ -1014,21 +1009,19 @@
     // ══════════════════════════════════════════════════════════════
     function initPredefinedVehicles() {
         Object.entries(FLEET_ROSTER).forEach(([name, meta]) => {
-            createVehicleBtn(name, meta.color, meta.category, meta.plate);
+            createVehicleBtn(name, meta.color, meta.plate);
             const spd = document.getElementById(`vspd-${name}`);
             if (spd) spd.textContent = '–';
         });
     }
 
-    function createVehicleBtn(name, color, category, plate) {
+    function createVehicleBtn(name, color, plate) {
         if (document.getElementById(`vbtn-${name}`)) return;
 
         const roster = FLEET_ROSTER[name];
-        const cat = category || roster?.category || 'road';
         const plateStr = plate || roster?.plate || '';
-
-        const containerId = cat === 'yard' ? 'yardVehiclesContainer' : 'roadVehiclesContainer';
-        const container = document.getElementById(containerId) || document.getElementById('roadVehiclesContainer');
+        const container = document.getElementById('roadVehiclesContainer');
+        if (!container) return;
 
         const btn = document.createElement('button');
         btn.className = 'vehicle-btn';
