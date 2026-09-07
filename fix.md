@@ -120,7 +120,7 @@
       - ลดขนาดจาก 1,181 เหลือ 986 บรรทัด
     - **6. POS Desktop Excel Export Service (`excel_export_service.dart`):**
       - สกัด `vehicle_maintenance_sheet_builder.dart` ยุบรวมโค้ดสร้าง A4 Sheet ซ้ำซ้อน 150 บรรทัด
-      - สกัด `vehicle_normalizer.dart` สำหรับแปลงทะเบียนและชื่อเล่นรถ 6 คันถ้วน
+      - สกัด `vehicle_normalizer.dart` สำหรับแปลงทะเบียนและชื่อเล่นรถ 5 คันถ้วน
       - ลดขนาดจาก 673 เหลือ 365 บรรทัด (-46%)
     - **7. POS Backend Shop Controller (`shop_controller.dart`):**
       - สกัดเซอร์วิสกลาง `shop_catalog_service.dart` (460 บรรทัด)

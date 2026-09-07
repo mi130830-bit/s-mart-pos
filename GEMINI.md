@@ -122,7 +122,7 @@
 
 ### 2.4 🚚 Delivery & Logistics Flow
 - [x] **Firestore Auto-Cleanup & MySQL Archiving**: บันทึกประวัติงานลง `delivery_history` อัตโนมัติและลบตั๋วออกจาก Firestore หลังงานสำเร็จ
-- [x] **Bidirectional Vehicle Normalization**: ระบบจับคู่ชื่อเล่นรถและเลขทะเบียน (6 คันถ้วน) ออกรายงาน Excel แยก Sheet ได้อย่างแม่นยำ
+- [x] **Bidirectional Vehicle Normalization**: ระบบจับคู่ชื่อเล่นรถและเลขทะเบียน (5 คันถ้วน: ดั้มใหญ่, รถเครน, ดั้มเล็ก, โฟล์คลิฟท์, รถตัก - ลบรถตู้ออกแล้ว) ออกรายงาน Excel แยก Sheet ได้อย่างแม่นยำ
 - [x] **COD Debt Clearance**: ตัดหนี้ปลายทางเข้าระบบ POS อัตโนมัติเมื่อคนขับปิดงานสำเร็จ
 
 ### 2.5 🛒 Streamlined Online Orders (POS Desktop)

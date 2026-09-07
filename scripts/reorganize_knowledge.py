@@ -26,8 +26,7 @@ new_knowledge = {
             {"plate": "82-0686", "type": "รถเครน", "description": "รถบรรทุกติดเครน ยกสินค้าหนัก เสารั้ว แผ่นพื้น"},
             {"plate": "81-2812", "type": "ดั้มเล็ก", "description": "รถบรรทุกดั้มพ์เล็ก เข้าซอยแคบ ส่งงานด่วน"},
             {"plate": "0001", "type": "โฟล์คลิฟท์", "description": "รถยกโฟล์คลิฟท์ประจำโกดัง"},
-            {"plate": "0002", "type": "รถตัก", "description": "รถตักหินตักทรายหน้าร้าน"},
-            {"plate": "1104", "type": "รถตู้", "description": "รถตู้ประจำร้าน"}
+            {"plate": "0002", "type": "รถตัก", "description": "รถตักหินตักทรายหน้าร้าน"}
         ],
         "employees": [
             {"nickname": "เอ็ม", "role": "DRIVER", "description": "คนขับรถส่งของหลัก วิ่งส่งมากที่สุดอันดับ 1"},
@@ -145,12 +144,12 @@ new_knowledge = {
         },
 
         "LOGISTICS": {
-            "name": "งานจัดส่งสินค้า กองรถ 6 คัน และการเก็บเงินปลายทาง (COD)",
+            "name": "งานจัดส่งสินค้า กองรถ 5 คัน และการเก็บเงินปลายทาง (COD)",
             "keywords": ["ส่งของ", "จัดส่ง", "คิวรถ", "คนขับ", "รถ", "ทะเบียน", "ขนส่ง", "cod", "ปลายทาง", "วิ่ง", "รอบวิ่ง", "ส่งที่ไหน", "ค่าน้ำมัน"],
             "tables": {
                 "delivery_jobs": "รายการคิวงานจัดส่งสินค้าปัจจุบัน (id, orderId, driverId, status['PENDING','APPROVED','IN_TRANSIT','DELIVERED','CANCELLED'], createdAt)",
                 "delivery_history": "ประวัติงานจัดส่งที่ปิดงานสำเร็จแล้ว (id, orderId, driverName, vehiclePlate, customerName, totalAmount, status, completedAt, distanceKm, slipImageUrl, note)",
-                "vehicle_settings": "ข้อมูลรถประจำร้าน 6 คัน (id, vehicle_plate, vehicle_type, fuel_efficiency, note)"
+                "vehicle_settings": "ข้อมูลรถประจำร้าน 5 คัน (id, vehicle_plate, vehicle_type, fuel_efficiency, note)"
             }
         },
 
@@ -338,7 +337,7 @@ new_knowledge = {
         },
         {
             "domain": "LOGISTICS",
-            "intent": "สรุปสถิติการวิ่งส่งของแยกตามทะเบียนรถ 6 คัน",
+            "intent": "สรุปสถิติการวิ่งส่งของแยกตามทะเบียนรถ 5 คัน",
             "example_question": "รถแต่ละคันวิ่งส่งของไปกี่รอบแล้ว",
             "sql": "SELECT vehiclePlate, COUNT(id) as total_trips, SUM(totalAmount) as total_delivered_amount FROM delivery_history GROUP BY vehiclePlate ORDER BY total_trips DESC;"
         },
