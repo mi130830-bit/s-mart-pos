@@ -3,6 +3,10 @@ import '../../services/integration/fingerprint_network_service.dart';
 import '../../services/hr/fingerprint_attendance_service.dart';
 import '../../repositories/hr/employee_repository.dart';
 import '../../models/hr/employee_profile.dart';
+import 'widgets/fingerprint/fingerprint_connection_card.dart';
+import 'widgets/fingerprint/fingerprint_enroll_card.dart';
+import 'widgets/fingerprint/fingerprint_employee_tile.dart';
+import 'widgets/fingerprint/fingerprint_dialogs.dart';
 
 /// หน้าตั้งค่าและจัดการระบบแสกนลายนิ้วมือ
 ///
@@ -217,79 +221,11 @@ class _FingerprintSettingsScreenState
     final name = emp.displayName ?? 'พนักงาน #${emp.id}';
     final alreadyEnrolled = _baseSlotMap[emp.id] != null;
 
-    // ───── Dialog ยืนยันก่อนลงทะเบียน ─────
-    final confirmed = await showDialog<bool>(
+    final confirmed = await FingerprintDialogs.showEnrollConfirmation(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.fingerprint, color: Colors.blue),
-            const SizedBox(width: 8),
-            Text(alreadyEnrolled ? 'ลงทะเบียนใหม่' : 'ลงทะเบียนลายนิ้วมือ'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (alreadyEnrolled)
-              Container(
-                padding: const EdgeInsets.all(10),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.shade200),
-                ),
-                child: const Text(
-                  '⚠️ พนักงานคนนี้มีลายนิ้วมือในระบบแล้ว\nการลงทะเบียนใหม่จะเขียนทับข้อมูลเดิมในฐานข้อมูล',
-                  style: TextStyle(color: Colors.orange),
-                ),
-              ),
-            _infoRow(Icons.person, 'พนักงาน', name),
-            _infoRow(Icons.storage, 'Slot ที่จะใช้',
-                '#$baseSlot – #${baseSlot + 2} (รวม 3 slots)'),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('📋 ขั้นตอนการลงทะเบียน:',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(height: 6),
-                  Text('สแกนนิ้วเดียวกัน 3 มุม (มุมตรง, เอียงซ้าย, เอียงขวา)'),
-                  Text('แต่ละมุมต้องแตะนิ้ว 2 ครั้ง'),
-                  SizedBox(height: 4),
-                  Text('รวมวางนิ้วทั้งหมด: 6 ครั้ง',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold, color: Colors.blue)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก'),
-          ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.fingerprint),
-            label: const Text('เริ่มลงทะเบียน'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+      name: name,
+      baseSlot: baseSlot,
+      alreadyEnrolled: alreadyEnrolled,
     );
 
     if (confirmed != true || !mounted) return;
@@ -383,133 +319,17 @@ class _FingerprintSettingsScreenState
   // Delete - มี Dialog ยืนยัน 2 ชั้น
   // ---------------------------------------------------------------------------
   Future<void> _removeFingerprint(EmployeeProfile emp) async {
-    // ชั้นที่ 1: Dialog แจ้งเตือนว่าจะลบ
-    final step1 = await showDialog<bool>(
+    final name = emp.displayName ?? 'พนักงาน #${emp.id}';
+    final step1 = await FingerprintDialogs.showDeleteStep1(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.orange),
-            SizedBox(width: 8),
-            Text('ลบลายนิ้วมือ'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            RichText(
-              text: TextSpan(
-                style: DefaultTextStyle.of(ctx).style,
-                children: [
-                  const TextSpan(text: 'ต้องการลบลายนิ้วมือของ\n'),
-                  TextSpan(
-                    text: '"${emp.displayName}"',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const TextSpan(text: '\nออกจากระบบหรือไม่?'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.shade200),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('⚠️ ผลที่จะเกิดขึ้น:',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(height: 4),
-                  Text('• ลบ 4 Slots ออกจากฐานข้อมูล POS'),
-                  Text('• พนักงานจะไม่สามารถสแกนเข้างานได้'),
-                  Text('• ข้อมูลใน Sensor ยังอยู่จนกว่าจะ Enroll ใหม่'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
-                foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ดำเนินการต่อ'),
-          ),
-        ],
-      ),
+      name: name,
     );
-
     if (step1 != true || !mounted) return;
 
-    // ชั้นที่ 2: ยืนยันซ้ำอีกครั้งด้วยชื่อพนักงาน
-    final step2 = await showDialog<bool>(
+    final step2 = await FingerprintDialogs.showDeleteStep2(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.delete_forever, color: Colors.red),
-            SizedBox(width: 8),
-            Text('ยืนยันการลบ', style: TextStyle(color: Colors.red)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.red.shade200),
-              ),
-              child: Column(
-                children: [
-                  const Icon(Icons.fingerprint, size: 48, color: Colors.red),
-                  const SizedBox(height: 8),
-                  Text(
-                    emp.displayName ?? 'ไม่ระบุชื่อ',
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'การลบนี้ไม่สามารถย้อนกลับได้',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก ไม่ลบ'),
-          ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.delete_forever),
-            label: const Text('ยืนยัน ลบออกเลย'),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+      name: name,
     );
-
     if (step2 != true || !mounted) return;
 
     // ลบออกจากฐานข้อมูล (ลบทุก slots ที่ผูกกับพนักงานคนนี้)
@@ -595,180 +415,35 @@ class _FingerprintSettingsScreenState
   // ---------------------------------------------------------------------------
 
   Widget _buildConnectionCard() {
-    final isConnected = _network.isConnected;
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.wifi,
-                    color: isConnected ? Colors.green : Colors.grey, size: 28),
-                const SizedBox(width: 12),
-                Text('สถานะการเชื่อมต่อ ESP32 (WiFi)',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        )),
-                const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isConnected
-                        ? Colors.green.withValues(alpha: 0.15)
-                        : Colors.grey.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    isConnected
-                        ? '🟢 เชื่อมต่อแล้ว (${_network.connectedAddress})'
-                        : '🔴 ยังไม่ได้เชื่อมต่อ',
-                    style: TextStyle(
-                      color: isConnected ? Colors.green : Colors.grey,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _hostController,
-                    decoration: InputDecoration(
-                      labelText: 'IP Address / Hostname',
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.router),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.search),
-                  label: const Text('ค้นหาอัตโนมัติ'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('กำลังส่งสัญญาณค้นหาเครื่องสแกนในวง LAN...')),
-                    );
-                    _network.startAutoDiscovery();
-                  },
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.wifi_tethering),
-                  label: const Text('เชื่อมต่อ'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: _connectToHost,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return FingerprintConnectionCard(
+      isConnected: _network.isConnected,
+      connectedAddress: _network.connectedAddress,
+      hostController: _hostController,
+      onAutoDiscovery: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('กำลังส่งสัญญาณค้นหาเครื่องสแกนในวง LAN...'),
+          ),
+        );
+        _network.startAutoDiscovery();
+      },
+      onConnect: _connectToHost,
     );
   }
 
   Widget _buildEnrollProgressCard() {
-    // Progress 0-6: 3 มุม x 2 ครั้ง
-    final progress = _enrollStep / 6.0;
-    return Card(
-      color: Colors.blue.shade50,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.blue.shade200)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 3),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('กำลังลงทะเบียนลายนิ้วมือ...',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      Text(_enrollStatus,
-                          style: TextStyle(color: Colors.blue.shade700)),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    _network.sendCommand('ENROLL_CANCEL');
-                    setState(() {
-                      _isEnrolling = false;
-                      _enrollingEmployeeId = null;
-                      _enrollStep = 0;
-                      _enrollStatus = '';
-                    });
-                  },
-                  child:
-                      const Text('ยกเลิก', style: TextStyle(color: Colors.red)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            // Progress bar
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 8,
-                backgroundColor: Colors.blue.shade100,
-                valueColor: const AlwaysStoppedAnimation<Color>(Colors.blue),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _enrollStep > 0 ? 'ขั้นตอนที่ $_enrollStep/6' : '',
-                  style: TextStyle(
-                      fontSize: 12, color: Colors.blue.shade600),
-                ),
-                Text(
-                  '${(_enrollStep / 6 * 100).round()}%',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.blue.shade700),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return FingerprintEnrollProgressCard(
+      enrollStep: _enrollStep,
+      enrollStatus: _enrollStatus,
+      onCancel: () {
+        _network.sendCommand('ENROLL_CANCEL');
+        setState(() {
+          _isEnrolling = false;
+          _enrollingEmployeeId = null;
+          _enrollStep = 0;
+          _enrollStatus = '';
+        });
+      },
     );
   }
 
@@ -782,11 +457,13 @@ class _FingerprintSettingsScreenState
       children: [
         Row(
           children: [
-            Text('รายชื่อพนักงาน',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Text(
+              'รายชื่อพนักงาน',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
             const SizedBox(width: 8),
             Text(
               '(${_employees.length} คน)',
@@ -807,109 +484,20 @@ class _FingerprintSettingsScreenState
             itemBuilder: (ctx, i) {
               final emp = _employees[i];
               final baseSlot = _baseSlotMap[emp.id];
-              final hasFingerprint = baseSlot != null;
               final isCurrentlyEnrolling = _enrollingEmployeeId == emp.id;
 
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                leading: CircleAvatar(
-                  backgroundColor: hasFingerprint
-                      ? Colors.green.shade100
-                      : Colors.grey.shade200,
-                  child: Icon(
-                    Icons.fingerprint,
-                    color: hasFingerprint ? Colors.green : Colors.grey,
-                  ),
-                ),
-                title: Text(emp.displayName ?? 'ไม่ระบุชื่อ',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: hasFingerprint
-                    ? Text(
-                        '✅ ลงทะเบียนแล้ว  |  Slots #$baseSlot–#${baseSlot + 3}',
-                        style: const TextStyle(color: Colors.green),
-                      )
-                    : const Text('❌ ยังไม่ได้ลงทะเบียน',
-                        style: TextStyle(color: Colors.grey)),
-                trailing: isCurrentlyEnrolling
-                    ? const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // ปุ่มลงทะเบียน / ลงทะเบียนใหม่
-                          ElevatedButton.icon(
-                            icon: Icon(
-                                hasFingerprint
-                                    ? Icons.refresh
-                                    : Icons.fingerprint,
-                                size: 15),
-                            label: Text(
-                                hasFingerprint ? 'ลงทะเบียนใหม่' : 'ลงทะเบียน'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: hasFingerprint
-                                  ? Colors.blue.shade50
-                                  : Colors.blue,
-                              foregroundColor: hasFingerprint
-                                  ? Colors.blue
-                                  : Colors.white,
-                              elevation: hasFingerprint ? 0 : 2,
-                              side: hasFingerprint
-                                  ? BorderSide(color: Colors.blue.shade200)
-                                  : null,
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: _isEnrolling
-                                ? null
-                                : () => _startEnroll(emp),
-                          ),
-
-                          // ปุ่มลบ (แสดงเฉพาะเมื่อลงทะเบียนแล้ว)
-                          if (hasFingerprint) ...[
-                            const SizedBox(width: 8),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline,
-                                  color: Colors.red),
-                              tooltip: 'ลบลายนิ้วมือ',
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.red.shade50,
-                              ),
-                              onPressed: _isEnrolling
-                                  ? null
-                                  : () => _removeFingerprint(emp),
-                            ),
-                          ],
-                        ],
-                      ),
+              return FingerprintEmployeeTile(
+                employee: emp,
+                baseSlot: baseSlot,
+                isCurrentlyEnrolling: isCurrentlyEnrolling,
+                isEnrollingGlobal: _isEnrolling,
+                onEnroll: () => _startEnroll(emp),
+                onRemove: () => _removeFingerprint(emp),
               );
             },
           ),
         ),
       ],
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helper Widgets
-  // ---------------------------------------------------------------------------
-  Widget _infoRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Colors.grey),
-          const SizedBox(width: 8),
-          Text('$label: ', style: const TextStyle(color: Colors.grey)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ],
-      ),
     );
   }
 }
