@@ -79,16 +79,17 @@
      - **แก้ต้นเหตุถาวรในโค้ด (`job_provider.dart`):** ปรับให้วนลูปส่งสัญญาณ GPS สำหรับรถทุกคันในทีมจัดส่ง (`for (final vehicle in vehicleEntries)`) ทั้งตอนปล่อยรถและตอนส่งของเสร็จกลับร้าน
      - ตรวจสอบความถูกต้องด้วย `dart analyze` และ `flutter analyze`: ผ่านฉลุย 100% ไร้ข้อผิดพลาด (`No issues found!`)
 
-9. **บังคับอัปเดตแอป S-Link ทุก Role เป็นเวอร์ชันปัจจุบัน (Enforce S-Link Minimum Version to Build 135 / v5.1.0):**
+9. **บังคับอัปเดตแอป S-Link ทุก Role เป็นเวอร์ชันปัจจุบัน (Enforce S-Link Minimum Version to Build 136 / v5.1.0+136):**
    - **อัปเดตเกณฑ์เวอร์ชันขั้นต่ำบน Cloud Firestore (`fir-link-a8266`):**
-     - ปรับปรุงข้อมูลทั้งเอกสาร `config/mobile_app` และ `app_settings/version_control`
-     - ตั้งค่า `latest_version`: `"5.1.0"`, `latest_build_number`: `135`
-     - ตั้งค่าบังคับขั้นต่ำของทุก Role ให้เป็น `135` เท่ากันทั้งหมด: `min_required_build_number: 135`, `min_admin_version: 135`, `min_requester_version: 135`, `min_driver_version: 135`, `min_hr_version: 135`, `min_gas_station_version: 135`
-     - ส่งผลให้เครื่องพนักงานทุกแผนก (คนขับรถ, จัดส่ง, หน้าร้าน, HR, แอดมิน, ปั๊มน้ำมัน) ที่ยังเปิดใช้งานแอปเวอร์ชันเก่ากว่า 135 (เช่น build 133 หรือ 134) จะถูกบังคับแสดงหน้าต่างอัปเดตทันทีเมื่อเปิดแอป
+     - ปรับปรุงข้อมูลเอกสาร `config/mobile_app`
+     - ตั้งค่า `latest_version`: `"5.1.0"`, `latest_build_number`: `136`
+     - ตั้งค่าบังคับขั้นต่ำของทุก Role ให้เป็น `136` เท่ากันทั้งหมด: `min_required_build_number: 136`, `min_admin_version: 136`, `min_requester_version: 136`, `min_driver_version: 136`, `min_hr_version: 136`, `min_gas_station_version: 136`
+     - ส่งผลให้เครื่องพนักงานทุกแผนกที่ยังเปิดใช้งานแอปเวอร์ชันเก่ากว่า 136 จะถูกบังคับแสดงหน้าต่างอัปเดตทันทีเมื่อเปิดแอป
    - **ปรับค่า Fallback ในซอร์สโค้ด S-Link (`lib/core/services/version_check_service.dart`):**
-     - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `135` (เวอร์ชัน `5.1.0`)
-   - **สำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
-     - ตรวจสอบไฟล์ Bundle ที่บิลด์สำเร็จ (`app-release.aab` versionCode 135) และคัดลอกไฟล์ `SLink_v5.1.0+135.aab` ไปวางไว้ที่หน้า Desktop (`C:\Users\msiri\Desktop\` และ OneDrive Desktop) ขนาด 117.78 MB พร้อมสำหรับการอัปโหลดขึ้น Play Console ทันที
+     - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `136` (เวอร์ชัน `5.1.0`)
+   - **คอมไพล์และสำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
+     - รันคำสั่ง `flutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 136)
+     - สำเนาไฟล์ `SLink_v5.1.0+136.aab` (112.3 MB) ไปวางไว้ที่หน้า Desktop (`C:\Users\msiri\Desktop\` และ OneDrive Desktop) พร้อมอัปโหลดขึ้น Play Console ทันที
 
 10. **การรีแฟคเตอร์โค้ดระบบขนาดใหญ่ (Comprehensive Multi-Repository God-File Refactoring - 8 Modules):**
     - ตามคำสั่งปรับปรุงโครงสร้างโค้ดที่มีขนาดยาวเกินไปและสะสมตรรกะซับซ้อน (God Files) ให้เป็นระเบียบ เป็นโมดูลาร์ (Decoupled & Single Responsibility) บำรุงรักษาง่าย และป้องกันผลกระทบข้างเคียง (Zero Regression 100%):
