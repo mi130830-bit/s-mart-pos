@@ -286,9 +286,9 @@ function calcWall() {
     document.getElementById('cc-res-wall-area').innerText = netArea.toFixed(2) + ' ตร.ม.';
     const type = document.getElementById('cc-wall-type')?.value || 'block';
 
-    let brickFactor = (type === 'block') ? 13 : (type === 'red' ? 135 : 8.5);
-    let mortarDiv = (type === 'red') ? 3 : (type === 'block' ? 12 : 16);
-    let brickName = (type === 'block') ? 'อิฐบล็อก 7 ซม.' : (type === 'red' ? 'อิฐมอญแดง' : 'อิฐมวลเบา 7.5 ซม.');
+    let brickFactor = (type === 'block') ? 13 : 135;
+    let mortarDiv = (type === 'red') ? 3 : 12;
+    let brickName = (type === 'block') ? 'อิฐบล็อก 7 ซม.' : 'อิฐมอญแดง';
 
     const brickCount = Math.ceil(netArea * brickFactor);
     const mortarBags = Math.ceil(netArea / mortarDiv);
