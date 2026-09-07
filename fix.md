@@ -79,17 +79,17 @@
      - **แก้ต้นเหตุถาวรในโค้ด (`job_provider.dart`):** ปรับให้วนลูปส่งสัญญาณ GPS สำหรับรถทุกคันในทีมจัดส่ง (`for (final vehicle in vehicleEntries)`) ทั้งตอนปล่อยรถและตอนส่งของเสร็จกลับร้าน
      - ตรวจสอบความถูกต้องด้วย `dart analyze` และ `flutter analyze`: ผ่านฉลุย 100% ไร้ข้อผิดพลาด (`No issues found!`)
 
-9. **บังคับอัปเดตแอป S-Link ทุก Role เป็นเวอร์ชันปัจจุบัน (Enforce S-Link Minimum Version to Build 136 / v5.1.0+136):**
+9. **บังคับอัปเดตแอป S-Link ทุก Role เป็นเวอร์ชันปัจจุบัน (Enforce S-Link Minimum Version to Build 137 / v5.1.0+137):**
    - **อัปเดตเกณฑ์เวอร์ชันขั้นต่ำบน Cloud Firestore (`fir-link-a8266`):**
      - ปรับปรุงข้อมูลทั้งเอกสาร `config/mobile_app` และ `app_settings/version_control`
-     - ตั้งค่า `latest_version`: `"5.1.0"`, `latest_build_number`: `136`
-     - ตั้งค่าบังคับขั้นต่ำของทุก Role ให้เป็น `136` เท่ากันทั้งหมด: `min_required_build_number: 136`, `min_admin_version: 136`, `min_requester_version: 136`, `min_driver_version: 136`, `min_hr_version: 136`, `min_gas_station_version: 136`
-     - **เปิดสถานะ `force_update_all: true`:** บังคับให้ทุกเครื่องทุก Role ที่เปิดแอป S-Link เข้าใช้งาน หากยังไม่ได้อัปเดตเป็นเวอร์ชัน 136 จะขึ้นหน้าต่างบังคับอัปเดตทันที ไม่สามารถกดข้ามได้
+     - ตั้งค่า `latest_version`: `"5.1.0"`, `latest_build_number`: `137`
+     - ตั้งค่าบังคับขั้นต่ำของทุก Role ให้เป็น `137` เท่ากันทั้งหมด: `min_required_build_number: 137`, `min_admin_version: 137`, `min_requester_version: 137`, `min_driver_version: 137`, `min_hr_version: 137`, `min_gas_station_version: 137`
+     - **เปิดสถานะ `force_update_all: true`:** บังคับให้ทุกเครื่องทุก Role ที่เปิดแอป S-Link เข้าใช้งาน หากยังไม่ได้อัปเดตเป็นเวอร์ชัน 137 จะขึ้นหน้าต่างบังคับอัปเดตทันที ไม่สามารถกดข้ามได้
    - **ปรับค่า Fallback ในซอร์สโค้ด S-Link (`lib/core/services/version_check_service.dart`):**
-     - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `136` (เวอร์ชัน `5.1.0`)
+     - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `137` (เวอร์ชัน `5.1.0`)
    - **คอมไพล์และสำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
-     - รันคำสั่ง `flutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 136)
-     - สำเนาไฟล์ `SLink_v5.1.0+136.aab` (112.3 MB) ไปวางไว้ที่หน้า Desktop (`C:\Users\msiri\Desktop\` และ OneDrive Desktop) พร้อมอัปโหลดขึ้น Play Console ทันที
+     - รันคำสั่ง `flutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 137, ขนาด 112.35 MB)
+     - สำเนาไฟล์ `SLink_v5.1.0+137.aab` ไปวางไว้ที่โฟลเดอร์กลาง `C:\Users\msiri\Desktop\SmartPOS_Builds\` และ OneDrive Desktop พร้อมอัปโหลดขึ้น Play Console ทันที
 
 10. **คอมไพล์และสร้างชุดติดตั้ง POS Desktop Windows Release (v1.8.12):**
     - ปรับเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `v1.8.12`
@@ -164,6 +164,13 @@
     - **ข้อความแจ้งเตือน:** *"📢 แจ้งเตือนพนักงานหลังร้าน: วันนี้วันเสาร์ บ่าย 3 แล้ว อย่าลืมนับยอดสต็อก \"ฝาบ่อ\" และ \"เสารั้ว\" ประจำสัปดาห์ด้วยนะครับ 🧱📊"*
     - **ระบบเสียงและการแจ้งเตือนบนแอป S-Link:** แจ้งเตือนผ่าน `_showChatHeadsUpNotification` แบบ High Priority Heads-up Banner พร้อมเสียงเตือนทันที (`bypassWorkingHours: true`) ไม่ส่งเข้า Telegram หรือ LINE OA ตามที่ร้านกำหนด
     - **การทดสอบจริง (Live Test):** ยืนยันชื่อผู้ส่ง `"ระบบแจ้งเตือนสต็อก"` พร้อมข้อความปรับปรุงล่าสุดเรียบร้อย ปิดการทดสอบยิงตามคำสั่งร้าน
+
+14. **ยกระดับระบบเสียงและป๊อปอัปแจ้งเตือนแชททีมงาน S-Link (Direct Speaker Audio Playback, In-App Floating Banner & Android 13+ Permissions):**
+    - **ระบบเสียงเตือนตรงผ่านลำโพงมือถือ (Direct Speaker Audio Playback):** ปรับจูนให้ใช้วิธีการเดียวกับระบบงานจัดส่ง โดยผูกคำสั่ง `SoundService.playCurrentNotificationSound()` ใน `_showChatHeadsUpNotification` เมื่อมีข้อความแชทใหม่เข้า บังคับส่งเสียง MP3 (`sounda.mp3` หรือเสียงที่เลือกไว้) ออกลำโพงเครื่องทันทีผ่านไลบรารี `audioplayers` เสียงดังชัดเจน 100% ไม่ถูกระบบ Android Notification Channel ปิดกั้น
+    - **ระบบป้ายแจ้งเตือนลอยในแอป (In-App Floating Notification Banner):** เพิ่ม `RootAppSetup.showInAppNotification` พร้อม `scaffoldMessengerKey` และ `navigatorKey` บน `MaterialApp` แสดงป้ายลอย Floating Banner สีน้ำเงินครามด้านล่างหน้าจอ พร้อมชื่อผู้ส่ง ข้อความตัวอย่าง และปุ่มลัด `[เปิดดู]` กดพุ่งตรงเข้าห้องแชทได้ทันทีจากทุกหน้าจอ
+    - **รองรับสิทธิ์การแจ้งเตือน Android 13+ (POST_NOTIFICATIONS):** เพิ่มคำสั่งขอสิทธิ์แจ้งเตือนใน `NotificationService.initialize()` ผ่าน `requestNotificationsPermission()` และสร้าง Channel แบบบังคับ `Importance.max` + `Priority.high` + `channelAction: createIfNotExists` เพื่อให้ระบบ Android ยอมรับการแสดง Heads-up Banner
+    - **ซิงก์ข้อมูลผู้ใช้และ Role ทันที (Immediate User Sync on Login):** เพิ่มการอัปเดต `chatProvider.updateCurrentUser(userId: user.uid, role: user.role)` ใน `AppStateManager.manageDataListeners` เพื่อให้ระบบแชทจดจำ `userId` และ `role` ตั้งแต่วินาทีแรกที่เปิดแอป
+    - **การตรวจสอบความถูกต้องและคอมไพล์:** ผ่านการตรวจสอบด้วย `dart analyze lib/` 0 issues (No errors / No warnings) 100% และคอมไพล์เป็น Release AAB Build `137` สำเร็จสมบูรณ์
 
 ## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
 
