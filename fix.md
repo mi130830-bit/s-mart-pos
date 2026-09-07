@@ -170,7 +170,14 @@
     - **ระบบป้ายแจ้งเตือนลอยในแอป (In-App Floating Notification Banner):** เพิ่ม `RootAppSetup.showInAppNotification` พร้อม `scaffoldMessengerKey` และ `navigatorKey` บน `MaterialApp` แสดงป้ายลอย Floating Banner สีน้ำเงินครามด้านล่างหน้าจอ พร้อมชื่อผู้ส่ง ข้อความตัวอย่าง และปุ่มลัด `[เปิดดู]` กดพุ่งตรงเข้าห้องแชทได้ทันทีจากทุกหน้าจอ
     - **รองรับสิทธิ์การแจ้งเตือน Android 13+ (POST_NOTIFICATIONS):** เพิ่มคำสั่งขอสิทธิ์แจ้งเตือนใน `NotificationService.initialize()` ผ่าน `requestNotificationsPermission()` และสร้าง Channel แบบบังคับ `Importance.max` + `Priority.high` + `channelAction: createIfNotExists` เพื่อให้ระบบ Android ยอมรับการแสดง Heads-up Banner
     - **ซิงก์ข้อมูลผู้ใช้และ Role ทันที (Immediate User Sync on Login):** เพิ่มการอัปเดต `chatProvider.updateCurrentUser(userId: user.uid, role: user.role)` ใน `AppStateManager.manageDataListeners` เพื่อให้ระบบแชทจดจำ `userId` และ `role` ตั้งแต่วินาทีแรกที่เปิดแอป
-    - **การตรวจสอบความถูกต้องและคอมไพล์:** ผ่านการตรวจสอบด้วย `dart analyze lib/` 0 issues (No errors / No warnings) 100% และคอมไพล์เป็น Release AAB Build `137` สำเร็จสมบูรณ์
+    - **แก้ปัญหาการเชื่อมต่อ Real-time SSE และ DNS Resolution สำหรับแชท (SSE Stream & .local Hostname Fix):**
+      - **DNS Resolution ผ่าน `buildUri` (`pos_api_service.dart`, `chat_api_service.dart`):** ปรับแก้เมธอด `_buildUri` ให้เป็น public `buildUri` ใน `PosApiService` และปรับปรุง `ChatApiService.connectSseStream` ให้เรียกใช้ `buildUri` แทน `Uri.parse('$baseUrl/...')` ตรงๆ ช่วยให้ระบบทำการค้นหาและ Resolve Hostname เครือข่าย LAN ท้องถิ่น (`.local`) ไปยัง IP เครื่องแม่ได้ถูกต้อง 100% เช่นเดียวกับ API ปกติ ป้องกันปัญหา SSE Stream ต่อไม่ติดเมื่อใช้งานในร้าน
+      - **เปิดการทำงาน ChatProvider ทันทีโดยไม่รอเปิดหน้าจอ (`lazy: false` ใน `main.dart`):** ปรับ `ChangeNotifierProvider(create: (_) => ChatProvider(), lazy: false)` ใน `main.dart` เพื่อให้ตัวดักฟัง SSE Stream เริ่มต้นทำงานและเชื่อมต่อกับเซิร์ฟเวอร์ทันทีที่เปิดแอป/ล็อกอิน โดยผู้ใช้ไม่จำเป็นต้องกดเข้าไปที่หน้าห้องแชทก่อน ทำให้สามารถรับฟังข้อความใหม่และส่งเสียงแจ้งเตือนพร้อมป้ายลอยได้จากทุกหน้าจอ
+    - **การตรวจสอบความถูกต้องและคอมไพล์ (Release Build 138):**
+      - ผ่านการตรวจสอบความถูกต้องด้วย `flutter analyze lib/` สะอาด 100% 0 issues (No errors / No warnings)
+      - ปรับอัปเกรดเวอร์ชันใน `pubspec.yaml` และ `version_check_service.dart` เป็นเวอร์ชัน `5.1.0+138`
+      - คอมไพล์เป็น Release App Bundle (AAB) ขนาด 112.4 MB สำเร็จเรียบร้อย: `C:\Users\msiri\Desktop\SmartPOS_Builds\SLink_v5.1.0+138.aab`
+      - ซิงค์อัปเดตการควบคุมเวอร์ชันขั้นต่ำใน Firestore (`config/mobile_app` และ `app_settings/version_control`) เป็น Build `138` (พร้อม `force_update_all: true`) ครบทุก Role เรียบร้อย
 
 ## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
 
