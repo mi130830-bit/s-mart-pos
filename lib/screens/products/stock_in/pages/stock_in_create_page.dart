@@ -12,26 +12,19 @@ import '../../../../repositories/supplier_repository.dart';
 import '../../../../repositories/unit_repository.dart';
 import '../../product_multi_selection_dialog.dart';
 import '../../dialogs/product_form/product_form_dialog.dart';
-import '../../../../widgets/common/custom_buttons.dart';
 import '../../../../widgets/common/confirm_dialog.dart';
 import '../../../../utils/barcode_utils.dart';
 import '../models/stock_in_item.dart';
+import '../models/stock_in_totals.dart';
 import '../dialogs/partial_receive_dialog.dart';
 import 'widgets/stock_in_table_row.dart';
+import 'widgets/stock_in_table_header.dart';
+import 'widgets/stock_in_header_bar.dart';
+import 'widgets/ai_draft_banner.dart';
 import 'widgets/stock_in_settings_panel.dart';
 import 'widgets/stock_in_summary_panel.dart';
 
-class StockInTotals {
-  final double subtotal;
-  final double vatAmount;
-  final double grandTotal;
-
-  StockInTotals({
-    required this.subtotal,
-    required this.vatAmount,
-    required this.grandTotal,
-  });
-}
+export '../models/stock_in_totals.dart';
 
 class StockInCreatePage extends StatefulWidget {
   final int? existingPoId;
@@ -238,12 +231,11 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               quantity: qty,
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
               vatType: effectiveProduct.vatType,
-              receivedQuantity: received, // ✅ Added
+              receivedQuantity: received,
             );
             _stockInItems.add(newItem);
             _itemControllers[p.id] = _createControllersForItem(newItem);
           } else {
-            // ✅ Fallback for Deleted Product
             final dummyProduct = Product(
               id: prodId,
               name: 'สินค้าที่ถูกลบ (ID: ${item['productId']})',
@@ -260,7 +252,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               quantity: qty,
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
               vatType: 0,
-              receivedQuantity: received, // ✅ Added
+              receivedQuantity: received,
             );
             _stockInItems.add(newItem);
             _itemControllers[dummyProduct.id] =
@@ -276,11 +268,10 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   Future<void> _addProductToStockIn() async {
     if (!mounted) return;
 
-    // Use Multi Selection Dialog
     final List<Product>? pickedList = await showDialog<List<Product>>(
       context: context,
       builder: (context) => ProductMultiSelectionDialog(
-        initialSelectedIds: [], // No pre-selection for new add
+        initialSelectedIds: [],
         repo: _productRepo,
       ),
     );
@@ -296,18 +287,16 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       barrierDismissible: false,
       builder: (context) => ProductFormDialog(
         repo: _productRepo,
-        disableStockInput: true, // ✅ Force stock to 0, save instantly
+        disableStockInput: true,
       ),
     );
 
     if (newProduct != null && mounted) {
-      // Product is already saved with a real ID > 0.
       _addOrIncrementProducts([newProduct]);
     }
   }
 
   /// Adds scanned, manually selected, and newly created products consistently.
-  /// This only changes the in-memory purchase-order draft; it never writes stock.
   void _addOrIncrementProducts(Iterable<Product> products) {
     if (!mounted) return;
     setState(() {
@@ -339,7 +328,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
   void _onBarcodeChanged(String _) {
     if (_ignoreBarcodeChange) return;
-    // Invalidate any result that belongs to the previous contents immediately.
     _barcodeRequestId++;
     _scheduleBarcodeLookup();
   }
@@ -353,7 +341,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
   void _submitBarcodeLookup() {
     _barcodeDebounce?.cancel();
-    // A submit may race the idle timer; it always becomes the newest request.
     _barcodeRequestId++;
     _handleBarcodeScan();
   }
@@ -382,8 +369,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     if (barcode.isEmpty) return;
 
     if (_isBarcodeLookupInProgress) {
-      // Keep only the most recent complete scan. The active request has already
-      // been invalidated by _onBarcodeChanged/_submitBarcodeLookup.
       _hasPendingBarcode = true;
       return;
     }
@@ -426,14 +411,11 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       final hasPendingBarcode = _hasPendingBarcode;
       _hasPendingBarcode = false;
       if (mounted && hasPendingBarcode) {
-        // Re-read the field so an even newer scan cannot be replaced by a
-        // result that was still running when its input changed.
         unawaited(_handleBarcodeScan());
       }
     }
   }
 
-  // ✅ New Method: Edit Product Details from Stock In Screen
   Future<void> _editProductDetail(StockInItem item) async {
     final Product? updatedProduct = await showDialog<Product>(
       context: context,
@@ -447,7 +429,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         final oldId = item.product.id;
         final newId = updatedProduct.id;
 
-        // Find all items with this product ID and update them
         for (var i = 0; i < _stockInItems.length; i++) {
           if (_stockInItems[i].product.id == oldId) {
             final oldItem = _stockInItems[i];
@@ -483,7 +464,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   void _processAction(String targetStatus) async {
     if (_stockInItems.isEmpty) return;
 
-    // ✅ Validation: Check Supplier
     if (_selectedSupplierId == null || _selectedSupplierId == 0) {
       AlertService.show(
         context: context,
@@ -493,8 +473,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       return;
     }
 
-    // ✅ 0. Auto-Save Pending Products (Delayed Save)
-    // Find items with ID <= 0 and save them now
     final pendingItems = _stockInItems.where((i) => i.product.id <= 0).toList();
     if (pendingItems.isNotEmpty) {
       setState(() => _isLoading = true);
@@ -504,7 +482,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           final oldId = item.product.id;
           int newId = await _productRepo.saveProduct(item.product);
           if (newId > 0) {
-            // Update item with new ID
             setState(() {
               item.product = item.product.copyWith(id: newId);
               if (oldId != newId) {
@@ -519,7 +496,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                 'ไม่สามารถบันทึกสินค้า "${item.product.name}" ลงฐานข้อมูลได้');
           }
         }
-        if (mounted) setState(() => _isLoading = false); // Close loading
+        if (mounted) setState(() => _isLoading = false);
       } catch (e) {
         if (mounted) {
           setState(() => _isLoading = false);
@@ -533,14 +510,12 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       }
     }
 
-    // ✅ 2. Partial Receive Logic Switch
     if (widget.existingPoId != null &&
         (_poStatus == 'ORDERED' ||
             _poStatus == 'PARTIAL' ||
             _poStatus == 'DRAFT') &&
         targetStatus == 'RECEIVED') {
       if (!mounted) return;
-      // Ask User: Full or Partial
       final choice = await showDialog<String>(
         context: context,
         builder: (context) => AlertDialog(
@@ -578,7 +553,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
     if (!mounted) return;
 
-    // Confirmation (Normal Flow)
     final bool isEditingReceived =
         widget.existingPoId != null && _poStatus == 'RECEIVED';
 
@@ -601,11 +575,10 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     if (confirm != true) return;
     if (!mounted) return;
 
-    // Process
     setState(() => _isLoading = true);
 
     try {
-      _calculateTotals(); // Ensure latest retail/cost prices from all controllers are synced
+      _calculateTotals();
       final itemsMap = _stockInItems
           .map((item) => {
                 'productId': item.product.id,
@@ -628,9 +601,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           isPaid: _isPaid,
         );
       } else {
-        // Create the PO first, then receive through the same guarded receipt
-        // path used by existing POs. Both keys survive a retry, so a lost
-        // response cannot create stock/ledger records twice.
         final poId = await _stockRepo.createPurchaseOrder(
           idempotencyKey: _purchaseOrderIdempotencyKey,
           supplierId: _selectedSupplierId!,
@@ -659,7 +629,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               'บันทึก ${targetStatus == 'ORDERED' ? 'ใบสั่งซื้อ' : 'รับสินค้า'} เรียบร้อยแล้ว',
           type: 'success',
         );
-        Navigator.pop(context, targetStatus); // Return status string
+        Navigator.pop(context, targetStatus);
       }
     } catch (e) {
       if (mounted) {
@@ -673,7 +643,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     }
   }
 
-  // ✅ UI สำหรับเลือกรับบางรายการ (Partial Receive)
   Future<void> _handleFullReceive() async {
     if (widget.existingPoId == null || !mounted) return;
     final bool? confirm = await ConfirmDialog.show(
@@ -687,7 +656,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     if (confirm != true || !mounted) return;
     setState(() => _isLoading = true);
     try {
-      // ✅ 1. Sync latest on-screen inputs (Quantity, Cost, Retail Price)
       _calculateTotals();
       final itemsMap = _stockInItems
           .map((item) => {
@@ -700,7 +668,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               })
           .toList();
 
-      // ✅ 2. Update PO items in DB so latest on-screen retailPrice and costPrice are stored
       await _stockRepo.updatePurchaseOrder(
         poId: widget.existingPoId!,
         totalAmount: _totalCost,
@@ -711,7 +678,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         isPaid: _isPaid,
       );
 
-      // ✅ 3. Receive remaining purchase order
       _fullReceiptOperationKey ??= const Uuid().v4();
       await _stockRepo.receiveRemainingPurchaseOrder(
         poId: widget.existingPoId!,
@@ -735,31 +701,23 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   }
 
   Future<void> _handlePartialReceive() async {
-    // ✅ Sync latest on-screen inputs first before showing selection dialog
     _calculateTotals();
 
-    // 1. Show Selection Dialog
     final List<Map<String, dynamic>>? selectedItems =
         await showDialog<List<Map<String, dynamic>>>(
       context: context,
-      barrierDismissible: false, // Prevent accidental close
+      barrierDismissible: false,
       builder: (context) => PartialReceiveDialog(items: _stockInItems),
     );
 
     if (selectedItems == null || selectedItems.isEmpty) return;
-
-    // 2. Validate
     if (!mounted) return;
 
-    // Give UI time to close the previous dialog completely
     await Future.delayed(const Duration(milliseconds: 300));
-
-    // 3. Process
     if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
-      // ✅ Update PO items with on-screen inputs (including new retailPrice)
       final itemsMap = _stockInItems
           .map((item) => {
                 'productId': item.product.id,
@@ -790,19 +748,16 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
       if (mounted) {
         setState(() => _isLoading = false);
-
         AlertService.show(
           context: context,
           message: '✅ บันทึกยอดรับสินค้าเรียบร้อยแล้ว (Updated Received Qty)',
           type: 'success',
         );
 
-        // Wait slightly before closing page to let SnackBar appear logic settle (optional but safe)
         await Future.delayed(const Duration(milliseconds: 100));
 
         if (mounted) {
-          Navigator.of(context)
-              .pop('RECEIVED'); // Return 'RECEIVED' to force tab switch
+          Navigator.of(context).pop('RECEIVED');
         }
       }
     } catch (e) {
@@ -835,76 +790,29 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
   @override
   Widget build(BuildContext context) {
+    final showActions = _poStatus == 'NEW' ||
+        _poStatus == 'DRAFT' ||
+        _poStatus == 'RECEIVED' ||
+        _poStatus == 'PARTIAL';
+
+    final title = widget.existingPoId != null
+        ? 'จัดการใบสั่งซื้อ #${widget.existingPoId} (${_getThaiStatus(_poStatus)})'
+        : 'สร้างใบรับสินค้า (Goods Receipt)';
+
     return Stack(
       children: [
         Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.existingPoId != null
-                          ? 'จัดการใบสั่งซื้อ #${widget.existingPoId} (${_getThaiStatus(_poStatus)})'
-                          : 'สร้างใบรับสินค้า (Goods Receipt)',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                  ),
-                  if (_poStatus == 'NEW' ||
-                      _poStatus == 'DRAFT' ||
-                      _poStatus == 'RECEIVED' ||
-                      _poStatus == 'PARTIAL') ...[
-                    SizedBox(
-                      width: 360,
-                      child: TextField(
-                        key: const Key('stock-in-barcode-input'),
-                        controller: _barcodeCtrl,
-                        focusNode: _barcodeFocusNode,
-                        autofocus: true,
-                        textInputAction: TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: 'สแกนบาร์โค้ดเพื่อเพิ่มสินค้า',
-                          hintText: 'สแกนแล้วเพิ่มรายการทันที',
-                          prefixIcon: const Icon(Icons.qr_code_scanner),
-                          suffixIcon: _isBarcodeLookupInProgress
-                              ? const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        onChanged: _onBarcodeChanged,
-                        onSubmitted: (_) => _submitBarcodeLookup(),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    CustomButton(
-                      onPressed: _createNewProduct,
-                      icon: Icons.add_box,
-                      label: 'สร้างสินค้าใหม่',
-                      backgroundColor: Colors.teal,
-                      foregroundColor: Colors.white,
-                    ),
-                    const SizedBox(width: 10),
-                    CustomButton(
-                      onPressed: _addProductToStockIn,
-                      icon: Icons.add_shopping_cart,
-                      label: 'เพิ่มสินค้า (F1)',
-                      backgroundColor: Colors.indigo,
-                      foregroundColor: Colors.white,
-                    ),
-                  ]
-                ],
-              ),
+            StockInHeaderBar(
+              title: title,
+              showActionControls: showActions,
+              barcodeCtrl: _barcodeCtrl,
+              barcodeFocusNode: _barcodeFocusNode,
+              isBarcodeLookupInProgress: _isBarcodeLookupInProgress,
+              onBarcodeChanged: _onBarcodeChanged,
+              onSubmitBarcode: _submitBarcodeLookup,
+              onCreateNewProduct: _createNewProduct,
+              onAddProduct: _addProductToStockIn,
             ),
 
             // Horizontal Scroll wrapper for Table Header and List View
@@ -919,103 +827,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                       width: tableWidth,
                       child: Column(
                         children: [
-                          if (_isFromAi)
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 8, horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: Colors.purple.shade50,
-                                borderRadius: BorderRadius.circular(8),
-                                border:
-                                    Border.all(color: Colors.purple.shade200),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.smart_toy_rounded,
-                                      color: Colors.purple.shade700, size: 20),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'รายการนี้สร้างจากรูปถ่ายบิลโดย AI (น้องเจนนี่) - สามารถคลิกแก้ไข "จำนวน", "ราคาทุน" และ "ราคาขาย" ได้ตามจริงก่อนกดรับสินค้า',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.purple.shade900,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          // Header Row
-                          Container(
-                            decoration: const BoxDecoration(
-                              color: Colors.indigo, // Use app primary color
-                              borderRadius: BorderRadius.only(
-                                topLeft: Radius.circular(8),
-                                topRight: Radius.circular(8),
-                              ),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 12, horizontal: 16),
-                            child: const Row(
-                              children: [
-                                SizedBox(
-                                    width: 40,
-                                    child: Text('#',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 3,
-                                    child: Text('ชื่อสินค้า',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 1,
-                                    child: Text('จำนวน',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 1,
-                                    child: Text('หน่วย',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 2,
-                                    child: Text('ทุน/หน่วย',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 2,
-                                    child: Text('ราคาปลีก',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                Expanded(
-                                    flex: 1,
-                                    child: Text('รวม',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white))),
-                                SizedBox(
-                                    width: 50,
-                                    child: Center(
-                                        child: Text('ลบ',
-                                            style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white)))),
-                              ],
-                            ),
-                          ),
+                          if (_isFromAi) const AiDraftBanner(),
+                          const StockInTableHeader(),
 
                           // List View
                           Expanded(
