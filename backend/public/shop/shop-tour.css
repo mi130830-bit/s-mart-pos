@@ -1,0 +1,225 @@
+/* ─── SmartPOS Shop Spotlight Onboarding Tour ─── */
+
+#tourOverlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 99990;
+    pointer-events: auto;
+    display: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+#tourOverlay.active {
+    display: block;
+    opacity: 1;
+}
+
+/* Spotlight Element (Cutout box with massive box-shadow) */
+#tourSpotlight {
+    position: fixed;
+    z-index: 99992;
+    border: 2.5px solid #10b981;
+    border-radius: 14px;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.78), 0 0 25px rgba(16, 185, 129, 0.5);
+    transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1), height 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+    pointer-events: none;
+    animation: tourPulse 2s infinite ease-in-out;
+}
+
+@keyframes tourPulse {
+    0%, 100% {
+        border-color: #10b981;
+        box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.78), 0 0 20px rgba(16, 185, 129, 0.4);
+    }
+    50% {
+        border-color: #34d399;
+        box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.78), 0 0 32px rgba(52, 211, 153, 0.75);
+    }
+}
+
+/* Tooltip Popover Card */
+#tourPopover {
+    position: fixed;
+    z-index: 99995;
+    background: #ffffff;
+    border-radius: 20px;
+    padding: 20px;
+    width: 320px;
+    max-width: calc(100vw - 32px);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(16, 185, 129, 0.15);
+    transition: opacity 0.2s ease;
+    animation: tourPopIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.2);
+    font-family: 'Noto Sans Thai', 'Outfit', sans-serif;
+    color: #0f172a;
+}
+
+@keyframes tourPopIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Popover Header */
+.tour-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.tour-step-badge {
+    background: #ecfdf5;
+    color: #059669;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid #a7f3d0;
+}
+
+.tour-skip-btn {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    transition: color 0.2s, background 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.tour-skip-btn:hover, .tour-skip-btn:active {
+    color: #e11d48;
+    background: #fff1f2;
+}
+
+/* Popover Content */
+.tour-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tour-desc {
+    font-size: 13.5px;
+    color: #475569;
+    line-height: 1.55;
+    margin-bottom: 16px;
+}
+
+/* Popover Footer */
+.tour-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid #f1f5f9;
+    padding-top: 14px;
+    gap: 8px;
+}
+
+.tour-dots {
+    display: flex;
+    gap: 4px;
+}
+
+.tour-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #e2e8f0;
+    transition: all 0.3s ease;
+}
+
+.tour-dot.active {
+    width: 16px;
+    border-radius: 10px;
+    background: #059669;
+}
+
+.tour-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.tour-btn {
+    border: none;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+}
+
+.tour-btn-prev {
+    background: #f8fafc;
+    color: #64748b;
+    border: 1px solid #e2e8f0;
+}
+
+.tour-btn-prev:active {
+    background: #e2e8f0;
+}
+
+.tour-btn-next {
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+    color: white;
+    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25);
+}
+
+.tour-btn-next:active {
+    transform: scale(0.97);
+    background: #065f46;
+}
+
+.tour-btn-finish {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: white;
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+}
+
+/* Pointer arrow */
+.tour-arrow {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background: white;
+    transform: rotate(45deg);
+    border: 1px solid rgba(16, 185, 129, 0.15);
+    z-index: -1;
+}
+
+.tour-arrow.top {
+    top: -6px;
+    left: calc(50% - 6px);
+    border-bottom: none;
+    border-right: none;
+}
+
+.tour-arrow.bottom {
+    bottom: -6px;
+    left: calc(50% - 6px);
+    border-top: none;
+    border-left: none;
+}

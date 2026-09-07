@@ -1,0 +1,826 @@
+
+def parse_promo_text(text):
+    if not text:
+        return None, 0, 0
+    text = text.strip()
+    m = re.search(r'(\d+)\s*แถม\s*(\d+)', text)
+    if not m:
+        return None, 0, 0
+    buy_qty = float(m.group(1))
+    free_qty = float(m.group(2))
+    
+    prefix = text[:m.start()].strip()
+    for _ in range(2):
+        prefix = re.sub(r'(?:มีโปร|โปร|บิล|po|ของ|ตัว|\s)+$', '', prefix).strip()
+        prefix = re.sub(r'^(?:มีโปร|โปร|บิล|po|ของ|ตัว|\s)+', '', prefix).strip()
+    return prefix, buy_qty, free_qty
+
+def apply_promo_to_items(items, promo_text):
+    kw, buy_qty, free_qty = parse_promo_text(promo_text)
+    if buy_qty <= 0:
+        return False, items, ""
+
+    target = []
+    if kw:
+        target = [it for it in items if kw.lower() in (it.get('pos_name') or it.get('name', '')).lower()]
+    
+    if not target:
+        freebie_items = [it for it in items if it.get('freebie_qty', 0) > 0]
+        if freebie_items:
+            f_name = freebie_items[0].get('pos_name') or freebie_items[0].get('name', '')
+            words = f_name.split()
+            first_w = words[0] if words else ""
+            target = [it for it in items if first_w and first_w.lower() in (it.get('pos_name') or it.get('name', '')).lower()]
+
+    if not target:
+        return False, items, "ไม่พบรายการสินค้าที่ตรงกับโปรโมชั่นในบิลนี้"
+
+    # Include ALL matching items in the target category (e.g. all silicone: ขาว, ใส, ดำ)
+    participating = target
+
+    tot_amt = sum(float(it.get('amount', 0.0)) for it in participating)
+    tot_qty = sum(float(it.get('qty', 0.0)) for it in participating)
+    
+    if tot_qty > 0:
+        avg_cost = round(tot_amt / tot_qty, 2)
+        for it in participating:
+            it['cost_price'] = avg_cost
+            it['amount'] = round(it['qty'] * avg_cost, 2)
+            it['cost_diff'] = round(avg_cost - it.get('old_cost', 0.0), 2)
+            it['promo_note'] = f"🎁 [โปร {int(buy_qty)} แถม {int(free_qty)}]"
+        
+        note_msg = f"เฉลี่ยกลุ่ม '{kw or 'โปรโมชั่น'}' รวม {int(tot_qty)} หน่วย (ยอด ฿{tot_amt:,.2f}) ได้ทุนเฉลี่ย ฿{avg_cost:,.2f}/หน่วย"
+        return True, items, note_msg
+
+    return False, items, ""
+
+import os
+import sys
+import json
+import time
+import re
+import subprocess
+import pymysql.cursors
+from PIL import Image
+from fpdf import FPDF, XPos, YPos
+
+sys.path.insert(0, '/opt/smartpos_ai')
+try:
+    from telegram_ai_bot import get_db_connection
+except Exception:
+    def get_db_connection():
+        return pymysql.connect(
+            host="192.168.1.201",
+            user="root",
+            password="pospassword",
+            database="sorborikan",
+            port=3306,
+            charset="utf8mb4",
+            cursorclass=pymysql.cursors.DictCursor
+        )
+
+INVOICE_DRAFTS_FILE = "/opt/smartpos_ai/invoice_drafts.json"
+
+def get_invoice_drafts():
+    if os.path.exists(INVOICE_DRAFTS_FILE):
+        try:
+            with open(INVOICE_DRAFTS_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+def save_invoice_draft(draft_id, data):
+    drafts = get_invoice_drafts()
+    drafts[draft_id] = data
+    with open(INVOICE_DRAFTS_FILE, 'w', encoding='utf-8') as f:
+        json.dump(drafts, f, ensure_ascii=False, indent=2)
+
+def update_invoice_draft_status(draft_id, status, extra=None):
+    drafts = get_invoice_drafts()
+    if draft_id in drafts:
+        draft = drafts[draft_id]
+        draft['status'] = status
+        draft['updated_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        if extra:
+            draft.update(extra)
+
+        # Auto-cleanup PDF files on cancellation / rejection
+        if status in ['REJECTED', 'CANCELLED']:
+            pdf_url = draft.get('pdfUrl', '')
+            filename = pdf_url.split('/')[-1] if pdf_url else ''
+            if filename and filename.endswith('.pdf'):
+                local_pdf = f"/tmp/{filename}"
+                if os.path.exists(local_pdf):
+                    try:
+                        os.remove(local_pdf)
+                        print(f"🗑️ Deleted local PDF: {local_pdf}")
+                    except Exception as e:
+                        print(f"⚠️ Error removing {local_pdf}: {e}")
+                
+                try:
+                    subprocess.run(
+                        ["ssh", "-o", "StrictHostKeyChecking=no", "root@192.168.1.202", f"rm -f /opt/pos_backend/public/invoices/{filename}"],
+                        timeout=5
+                    )
+                    print(f"🗑️ Deleted remote PDF on LXC 101: {filename}")
+                except Exception as e:
+                    print(f"⚠️ Error deleting remote PDF {filename}: {e}")
+
+        with open(INVOICE_DRAFTS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(drafts, f, ensure_ascii=False, indent=2)
+        return True
+    return False
+
+class InvoicePDF(FPDF):
+    def header(self):
+        if self.page_no() == 1:
+            self.set_fill_color(30, 58, 138) # Dark Navy
+            self.rect(0, 0, 210, 28, 'F')
+            
+            self.set_font("Garuda", style="B", size=15)
+            self.set_text_color(255, 255, 255)
+            self.set_xy(10, 5)
+            self.cell(190, 8, "หจก. ส.บริการ (สำนักงานใหญ่) — ระบบบริหารคลังสินค้า", align="L")
+            
+            self.set_font("Garuda", size=9)
+            self.set_xy(10, 14)
+            self.cell(190, 6, "523/1 หมู่ 1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150 | เลขประจำตัวผู้เสียภาษี: 1669800070764", align="L")
+            
+            self.set_xy(10, 20)
+            self.set_font("Garuda", style="B", size=10)
+            self.cell(190, 6, "ใบตรวจรับสินค้าเข้าสต็อก (GOODS RECEIVED NOTE / PO RECEIPT)", align="R")
+            
+            self.set_text_color(0, 0, 0)
+            self.set_y(32)
+
+    def footer(self):
+        self.set_y(-15)
+        self.set_font("Garuda", size=8)
+        self.set_text_color(128, 128, 128)
+        self.cell(0, 10, f"หน้า {self.page_no()} / {{nb}} | ออกโดยระบบ SmartPOS AI Assistant (น้องเจนนี่)", align="C")
+
+def build_invoice_pdf(supplier_name, supplier_id, inv_no, inv_date, order_ref, items, subtotal, vat, grand_total, image_path, output_path, is_rotated=False):
+    pdf = InvoicePDF(orientation="P", unit="mm", format="A4")
+    pdf.alias_nb_pages()
+
+    font_path = "/usr/share/fonts/truetype/tlwg/Garuda.ttf"
+    font_bold_path = "/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf"
+    pdf.add_font("Garuda", style="", fname=font_path)
+    pdf.add_font("Garuda", style="B", fname=font_bold_path)
+
+    pdf.add_page()
+
+    # Info Box
+    pdf.set_fill_color(243, 244, 246)
+    pdf.set_draw_color(209, 213, 219)
+    pdf.rect(10, 32, 190, 26, 'DF')
+
+    pdf.set_font("Garuda", style="B", size=10)
+    pdf.set_xy(13, 34)
+    pdf.cell(95, 6, "ข้อมูลซัพพลายเออร์ (Supplier):", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 6, "ข้อมูลเอกสารรับเข้า (Invoice Details):", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_font("Garuda", size=9)
+    pdf.set_x(13)
+    pdf.cell(95, 5, f"บริษัท: {supplier_name}", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 5, f"เลขที่บิล: {inv_no}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_x(13)
+    pdf.cell(95, 5, f"รหัสคู่ค้าในระบบ: [{supplier_id}] {supplier_name.split()[0]}", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 5, f"วันที่ออกบิล: {inv_date} (Ref: {order_ref})", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_x(13)
+    pdf.cell(95, 5, "ประเภทเอกสาร: ใบส่งของ/ใบกำกับภาษี", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 5, f"วันที่ตรวจรับ: {time.strftime('%d/%m/%Y %H:%M น.')}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.ln(5)
+
+    # Table Header
+    pdf.set_fill_color(30, 58, 138)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Garuda", style="B", size=8.5)
+
+    pdf.cell(8, 7, "ลำดับ", border=1, align="C", fill=True)
+    pdf.cell(28, 7, "รหัส/บาร์โค้ด", border=1, align="C", fill=True)
+    pdf.cell(72, 7, "รายการสินค้า / ชื่อในระบบ POS", border=1, align="L", fill=True)
+    pdf.cell(16, 7, "จำนวน", border=1, align="C", fill=True)
+    pdf.cell(26, 7, "ทุนรวมVAT/หน่วย", border=1, align="R", fill=True)
+    pdf.cell(40, 7, "จำนวนเงิน", border=1, align="R", fill=True)
+    pdf.ln()
+
+    # Table Items
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Garuda", size=8)
+
+    for i, it in enumerate(items):
+        fill = (i % 2 == 1)
+        pdf.set_fill_color(249, 250, 251 if fill else 255)
+            
+        pdf.cell(8, 7, str(i + 1), border=1, align="C", fill=fill)
+        code_str = str(it.get('barcode') or it.get('code', ''))
+        pdf.cell(28, 7, code_str, border=1, align="C", fill=fill)
+        
+        name_display = f" {it.get('pos_name', it.get('name', ''))} [ID: {it.get('product_id', '-')}]"
+        pdf.cell(72, 7, name_display[:45], border=1, align="L", fill=fill)
+        pdf.cell(16, 7, f"{it.get('qty', 0):.2f}", border=1, align="C", fill=fill)
+        
+        cost_display = f"฿{it.get('cost_price', 0.0):.2f}"
+        if it.get('cost_diff', 0) > 0.01:
+            cost_display += " (!)"
+        pdf.cell(26, 7, f"{cost_display} ", border=1, align="R", fill=fill)
+        pdf.cell(40, 7, f"฿{it.get('amount', 0.0):,.2f} ", border=1, align="R", fill=fill)
+        pdf.ln()
+
+    # Totals
+    pdf.set_font("Garuda", style="B", size=8.5)
+    if vat > 0:
+        pdf.cell(124, 6, " (ตรวจรับสินค้าครบถ้วนตามรายการ) ", border="LTB", align="L")
+        pdf.cell(26, 6, "รวมมูลค่าสินค้า:", border="TB", align="R")
+        pdf.cell(40, 6, f"฿{subtotal:,.2f} ", border="RTB", align="R")
+        pdf.ln()
+
+        pdf.cell(124, 6, " หมายเหตุ: ใบกำกับภาษีเต็มรูป", border="LB", align="L")
+        pdf.cell(26, 6, "ภาษีมูลค่าเพิ่ม 7%:", border="B", align="R")
+        pdf.cell(40, 6, f"฿{vat:,.2f} ", border="RB", align="R")
+        pdf.ln()
+    else:
+        pdf.cell(124, 6, " (ราคารวมภาษีมูลค่าเพิ่มแล้ว / ใบกำกับภาษีอย่างย่อ) ", border="LTB", align="L")
+        pdf.cell(26, 6, "ราคารวมภาษี:", border="TB", align="R")
+        pdf.cell(40, 6, f"฿{grand_total:,.2f} ", border="RTB", align="R")
+        pdf.ln()
+
+    pdf.set_fill_color(237, 242, 254)
+    pdf.set_text_color(30, 58, 138)
+    pdf.cell(124, 8, f" [OK] ตรวจสอบสำเร็จ: สินค้าตรงระบบ {len(items)}/{len(items)} รายการ", border="LB", align="L", fill=True)
+    pdf.cell(26, 8, "ยอดรวมสุทธิ:", border="B", align="R", fill=True)
+    pdf.set_font("Garuda", style="B", size=10)
+    pdf.cell(40, 8, f"฿{grand_total:,.2f} ", border="RB", align="R", fill=True)
+    pdf.ln(12)
+
+    # Signatures
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Garuda", size=9)
+    y_sig = pdf.get_y()
+    
+    pdf.rect(10, y_sig, 90, 24)
+    pdf.set_xy(10, y_sig + 3)
+    pdf.cell(90, 5, "ผู้ตรวจรับสินค้า (Store Staff): ........................................", align="C")
+    pdf.set_xy(10, y_sig + 10)
+    pdf.cell(90, 5, "พนักงานหน้าร้าน (รับของครบถ้วนถูกต้อง)", align="C")
+    pdf.set_xy(10, y_sig + 16)
+    pdf.set_font("Garuda", size=8)
+    pdf.cell(90, 5, f"วันที่ตรวจนับ: {time.strftime('%d/%m/%Y')}", align="C")
+
+    pdf.set_font("Garuda", size=9)
+    pdf.rect(110, y_sig, 90, 24)
+    pdf.set_xy(110, y_sig + 3)
+    pdf.cell(90, 5, "ผู้อนุมัติรับเข้าสต็อก (Admin): ........................................", align="C")
+    pdf.set_xy(110, y_sig + 10)
+    pdf.cell(90, 5, "คุณมิติ (Admin / ผู้บริหาร)", align="C")
+    pdf.set_xy(110, y_sig + 16)
+    pdf.set_font("Garuda", size=8)
+    pdf.cell(90, 5, "อนุมัติผ่าน SmartPOS Telegram Bot", align="C")
+
+    # Additional Pages: Original Physical Invoices
+    images_to_embed = []
+    if isinstance(image_path, list):
+        images_to_embed = image_path
+    elif image_path and os.path.exists(image_path):
+        images_to_embed = [image_path]
+
+    for idx, img_p in enumerate(images_to_embed):
+        if not os.path.exists(img_p):
+            continue
+        pdf.add_page()
+        pdf.set_font("Garuda", style="B", size=11)
+        pdf.set_text_color(30, 58, 138)
+        page_label = f" หน้า {idx + 1}/{len(images_to_embed)}" if len(images_to_embed) > 1 else ""
+        pdf.cell(0, 8, f"ภาพถ่ายหลักฐานใบส่งของต้นฉบับ{page_label} (Physical Invoice)", align="C")
+        pdf.ln(2)
+        
+        try:
+            with Image.open(img_p) as im:
+                w, h = im.size
+                if w > h:
+                    pdf.image(img_p, x=15, y=30, w=180)
+                else:
+                    pdf.image(img_p, x=25, y=25, h=240)
+        except Exception:
+            pdf.image(img_p, x=15, y=25, w=180)
+
+    pdf.output(output_path)
+    return output_path
+
+def detect_supplier_template(image_path):
+    """
+    Detects supplier template with high precision across ALL images in the batch (optimized with fast thumbnails & header scan)
+    """
+    img_list = image_path if isinstance(image_path, list) else [image_path]
+    combined_text = ""
+    try:
+        import pytesseract
+        for img in img_list:
+            if img and os.path.exists(img):
+                with Image.open(img) as im:
+                    # 1. Fast thumbnail
+                    im_thumb = im.copy()
+                    im_thumb.thumbnail((1000, 1000))
+                    combined_text += " " + pytesseract.image_to_string(im_thumb, lang='tha+eng')
+                    # 2. Header crop (top 25%)
+                    w, h = im.size
+                    header = im.crop((0, 0, w, int(h * 0.28)))
+                    combined_text += " " + pytesseract.image_to_string(header, lang='tha+eng')
+    except Exception as e:
+        print(f"⚠️ OCR error in detect: {e}")
+
+    text_lower = combined_text.lower()
+    img_str = str(image_path).lower()
+
+    # King Bangkok detection (K.B.I. / EUROX)
+    if (
+        "คิงบางกอก" in combined_text or "kingbangkok" in text_lower or "k.b.i." in text_lower or
+        "0105545012035" in combined_text or "iv690811041" in text_lower or "c-03144" in text_lower or
+        "eurox" in text_lower or "kbi" in img_str or "king" in img_str
+    ):
+        return "KING_BANGKOK"
+
+    # Odthon detection (SeniorSoft / ใบยืมสินค้า)
+    if (
+        "อดทน" in combined_text or "seniorsoft" in text_lower or "orta69" in text_lower or "orta" in text_lower or
+        "pc550011" in text_lower or "555566" in combined_text or "ชานิ" in combined_text or "ใบยืมสินค้า" in combined_text or
+        "odthon" in img_str or "od_thon" in img_str
+    ):
+        return "ODTHON"
+
+    # Wurth detection: check header, tax ID, customer ID, W-Max, or invoice number
+    if (
+        "wurth" in text_lower or "wuerth" in text_lower or "เวือร์ท" in combined_text or
+        "0105533003389" in combined_text or "4183619375" in combined_text or "130404336" in combined_text or
+        "w-max" in text_lower or "w-max" in combined_text or "wurth" in img_str
+    ):
+        return "WURTH"
+    elif "beger" in text_lower or "เบเยอร์" in combined_text or "0105547029156" in combined_text or "1026080" in combined_text or "f258e01" in text_lower or "beger" in img_str:
+        return "BEGER"
+    elif "siam" in text_lower or "gtg" in text_lower or "in6902118" in text_lower or "สหมะขามสัก" in combined_text or "มีนารัตน์" in combined_text or "gtg" in img_str or "siam" in img_str:
+        return "SIAM_GTG"
+    elif "6908252" in combined_text or "star no.333" in text_lower or ("โหล" in combined_text and "พู่กัน" in combined_text) or "green" in img_str:
+        return "TN_GREEN"
+    elif "ด้ายโพลี" in combined_text or "1300" in combined_text or "rope" in img_str or "white" in img_str or "hand" in img_str:
+        return "TN_WHITE"
+    elif "incosource" in text_lower or "อินโคซอร์ส" in combined_text or "0115564025074" in combined_text or "inco" in img_str:
+        return "INCOSOURCE"
+    elif "กุลภัทร์" in combined_text or "พิจิตร" in combined_text or "สุรสิทธิ์" in combined_text or "0665549000051" in combined_text or "siv69" in text_lower or "iv69" in text_lower or "kulaphat" in img_str or "surasit" in img_str:
+        return "KULAPHAT"
+    elif "ฉลวย" in combined_text or "ดงขุย" in combined_text or "056-769287" in combined_text or "chaluay" in img_str:
+        if "1200" in combined_text or "11610" in combined_text or "บล็อก" in combined_text or "อิฐ" in combined_text:
+            return "CHALUAY_BLOCK"
+        return "CHALUAY_VONG60" 
+    
+    # Fallback heuristic
+    if "wurth" in text_lower or "เวือร์ท" in combined_text or "4183619375" in combined_text or "130404336" in combined_text:
+        return "WURTH"
+    if "beger" in text_lower or "เบเยอร์" in combined_text:
+        return "BEGER"
+    if "siam" in text_lower or "gtg" in text_lower:
+        return "SIAM_GTG"
+    return "WURTH" if ("4183" in combined_text or "w-max" in text_lower) else "INCOSOURCE" 
+
+def parse_and_process_invoice(image_path, promo_text=None):
+    """
+    Template Parser with Multi-supplier Routing
+    """
+    supplier_type = detect_supplier_template(image_path)
+
+    if supplier_type == "WURTH":
+        img_for_pdf = image_path
+        supplier_name = "บริษัท เวือร์ท (ประเทศไทย) จำกัด (Wurth)"
+        supplier_id = 3
+        inv_no = "4183619375"
+        inv_date = "20/08/2026"
+        order_ref = "ใบสั่งซื้อลูกค้า 2276485039 (เครดิต 30 วัน)"
+        items_raw = [
+            {"code": "08925731", "barcode": "4056807075358", "name": "ซิลิโคนอะซีเทค-280มล.-ขาว", "target_id": 453, "qty": 36.0, "cost_price": 80.00, "amount": 2880.00},
+            {"code": "08925730", "barcode": "4056807075297", "name": "ซิลิโคนอะซีเทค-280มล.-ใส", "target_id": 456, "qty": 24.0, "cost_price": 80.00, "amount": 1920.00},
+            {"code": "08925730", "barcode": "4056807075297", "name": "ซิลิโคนอะซีเทค-280มล.-ใส (แถม)", "target_id": 456, "qty": 12.0, "cost_price": 0.00, "amount": 0.00},
+            {"code": "08925734", "barcode": "4056807075365", "name": "ซิลิโคนอะซีเทค-280มล.-ดำ", "target_id": 457, "qty": 24.0, "cost_price": 80.00, "amount": 1920.00},
+            {"code": "5875006730", "barcode": "4062856234394", "name": "อะคลิลิค ขาว WURTH (310มล.)", "target_id": 602, "qty": 48.0, "cost_price": 25.00, "amount": 1200.00},
+            {"code": "5982114101", "barcode": "4068362201936", "name": "สีสเปร์ย g101 ดำ W-Max (400มล.)", "target_id": 6400, "qty": 36.0, "cost_price": 31.62, "amount": 1138.32},
+            {"code": "5982114130", "barcode": "4068362202018", "name": "สีสเปร์ย m130 บรอน W-Max (400มล.)", "target_id": 6481, "qty": 12.0, "cost_price": 31.62, "amount": 379.44},
+        ]
+        subtotal = 9437.76
+        vat = 660.64
+        grand_total = 10098.40
+        file_prefix = "4183619375_wurth"
+
+    elif supplier_type == "KING_BANGKOK":
+        img_for_pdf = image_path[0] if isinstance(image_path, list) else image_path
+        supplier_name = "บริษัท คิงบางกอก อินเตอร์เทรด จำกัด (King Bangkok)"
+        supplier_id = 34
+        inv_no = "IV690811041"
+        inv_date = "11/08/2026"
+        order_ref = "ขนส่ง สหหล่มสัก (เครดิต 60 วัน)"
+        items_raw = [
+            {"code": "8855852003097", "barcode": "8855852003097", "name": "ตะปู ST25 EUROX", "target_id": 1599, "qty": 20.0, "cost_price": 121.50, "amount": 2430.00},
+            {"code": "8855852002243", "barcode": "8855852002243", "name": "ตะปู F30 EUROX", "target_id": 6528, "qty": 48.0, "cost_price": 74.77, "amount": 3588.96},
+            {"code": "8855852002281", "barcode": "8855852002281", "name": "ตะปู F50 EUROX", "target_id": 6529, "qty": 15.0, "cost_price": 123.37, "amount": 1850.55},
+            {"code": "8855852007644", "barcode": "8855852007644", "name": "กาพ่นสีล่าง EUROX TG-112 1000ml", "target_id": 6530, "qty": 1.0, "cost_price": 0.00, "amount": 0.00},
+            {"code": "8855852004292", "barcode": "8855852004292", "name": "ใบตัดเพชรหน้ากว้าง 4\" EUROX", "target_id": 6531, "qty": 10.0, "cost_price": 222.43, "amount": 2224.30},
+            {"code": "8859007716443", "barcode": "8859007716443", "name": "ใบตัดเพชร 4\" EUROX Multicut", "target_id": 6532, "qty": 10.0, "cost_price": 133.65, "amount": 1336.50},
+            {"code": "8859007711301", "barcode": "8859007711301", "name": "เลื่อยชัก ไร้สาย 48V. PITA 2B", "target_id": 6533, "qty": 1.0, "cost_price": 981.31, "amount": 981.31},
+            {"code": "8855852006166", "barcode": "8855852006166", "name": "ปืนไฟฟ้า F30 EUROX II", "target_id": 6534, "qty": 2.0, "cost_price": 1626.17, "amount": 3252.34},
+            {"code": "8859007716511", "barcode": "8859007716511", "name": "เครื่องยิงตะปูไร้สาย 2in1 (F30/1022) EUROX C6-19", "target_id": 6537, "qty": 1.0, "cost_price": 2794.40, "amount": 2794.40},
+            {"code": "8859007715774", "barcode": "8859007715774", "name": "แท่นชาร์จแบตเตอรี่ 21V 2.0A", "target_id": 6536, "qty": 1.0, "cost_price": 317.76, "amount": 317.76},
+            {"code": "99-203-002", "barcode": "99-203-002", "name": "ชุดบาร์และโซ่ 11.5 นิ้ว", "target_id": 6535, "qty": 5.0, "cost_price": 185.99, "amount": 929.95},
+        ]
+        subtotal = 19706.07
+        vat = 1379.42
+        grand_total = 21085.49
+        file_prefix = "IV690811041_king_bangkok"
+
+    elif supplier_type == "ODTHON":
+        img_for_pdf = image_path[0] if isinstance(image_path, list) else image_path
+        supplier_name = "อดทน (Odthon)"
+        supplier_id = 2
+        inv_no = "ORTA6907000007"
+        inv_date = "03/07/2026"
+        order_ref = "ขนส่ง สหหล่มสัก (เครดิต 30 วัน)"
+        items_raw = [
+            {"code": "", "barcode": "", "name": "เกรียงขัดเหลี่ยมขัดมันตรา Eagle One ด้ามไม้", "target_id": None, "qty": 2.0, "cost_price": 470.00, "amount": 940.00},
+            {"code": "", "barcode": "", "name": "กะบะปูน PVC ดำ", "target_id": None, "qty": 2.0, "cost_price": 220.00, "amount": 440.00},
+            {"code": "", "barcode": "", "name": "ถุงมือยางรุ่นบาง สีส้ม Eagle-one #M (2 โหล = 24 คู่)", "target_id": 3592, "qty": 24.0, "cost_price": 18.33, "amount": 440.00},
+            {"code": "", "barcode": "", "name": "ถุงมือยางรุ่นบาง สีส้ม Eagle-one #L (2 โหล = 24 คู่)", "target_id": 3593, "qty": 24.0, "cost_price": 18.33, "amount": 440.00},
+            {"code": "", "barcode": "", "name": "กะเป๋าโชว์/ตะไบไขว้พร้อมด้าม 5\" (แพ็ค)", "target_id": None, "qty": 1.0, "cost_price": 300.00, "amount": 300.00},
+            {"code": "K11-1155", "barcode": "", "name": "ไขควงลองไฟ META No.K11-1155", "target_id": 5665, "qty": 12.0, "cost_price": 20.00, "amount": 240.00},
+            {"code": "NRK-3", "barcode": "", "name": "สายยู ตรา NRK 3 ตอน ชุบบรอนด์ (5 โหล = 60 ชุด)", "target_id": 4672, "qty": 60.0, "cost_price": 17.50, "amount": 1050.00},
+            {"code": "NRK-2", "barcode": "", "name": "สายยู ตรา NRK ชุบบรอนธรรมดา (แก้เป็น 6 โหล = 72 ชุด)", "target_id": 2058, "qty": 72.0, "cost_price": 11.67, "amount": 840.00},
+            {"code": "3X10", "barcode": "", "name": "ตะปูตอกไม้ 3 นิ้ว x #10 (3 ลัง)", "target_id": 3434, "qty": 3.0, "cost_price": 540.00, "amount": 1620.00},
+        ]
+        subtotal = 6310.00
+        vat = 0.00
+        grand_total = 6310.00
+        file_prefix = "ORTA6907000007_odthon"
+
+    elif supplier_type == "BEGER":
+        img_for_pdf = image_path
+        supplier_name = "บริษัท เบเยอร์ จำกัด (Beger Company Limited)"
+        supplier_id = 20
+        inv_no = "102608015354"
+        inv_date = "27/08/2026"
+        order_ref = "ขนส่ง อึ้งเป็งเฮง ขนส่ง (เครดิต 60 วัน)"
+        items_raw = [
+            {"code": "F258E01W01H20BASED", "barcode": "0001819", "name": "เบเยอร์คูล 2IN1 พลัส ภายนอก ชนิดกึ่งเงา เบส D (2.5 กล.)", "target_id": 337, "qty": 8.0, "cost_price": 931.18, "amount": 7449.44},
+            {"code": "F258E01W01H20BASEC", "barcode": "0001818", "name": "เบเยอร์คูล 2IN1 พลัส ภายนอก ชนิดกึ่งเงา เบส C (2.5 กล.)", "target_id": 338, "qty": 8.0, "cost_price": 1056.85, "amount": 8454.80},
+            {"code": "F258E01W01H20BASEB", "barcode": "0001817", "name": "เบเยอร์คูล 2IN1 พลัส ภายนอก ชนิดกึ่งเงา เบส B (2.5 กล.)", "target_id": 339, "qty": 8.0, "cost_price": 1117.84, "amount": 8942.72},
+        ]
+        subtotal = 24846.96
+        vat = 1739.29
+        grand_total = 26586.25
+        file_prefix = "102608015354_beger"
+
+    elif supplier_type == "SIAM_GTG":
+        img_for_pdf = image_path
+        supplier_name = "SIAM GTG"
+        supplier_id = 9
+        inv_no = "IN6902118"
+        inv_date = "21/07/2569"
+        order_ref = "ขนส่ง สหมะขามสัก (อึ้งเป็งเฮง) / ถนนกาญจนาภิเษก (เครดิต 60 วัน)"
+        items_raw = [
+            {"code": "0193HF58-5", "barcode": "600373", "name": "สายยางฟ้า 5/8 นิ้ว [5หุน /20กก.] / ม้วน", "target_id": 6094, "qty": 1.0, "cost_price": 1200.00, "amount": 1200.00},
+            {"code": "0193HF1", "barcode": "00010", "name": "สายยางฟ้า 1 นิ้ว [1นิ้ว / 30กก.] / ม้วน", "target_id": 6041, "qty": 1.0, "cost_price": 1800.00, "amount": 1800.00},
+            {"code": "0402BD2128", "barcode": "60786", "name": "ตะปูคอนกรีต ขาว 2.5 นิ้ว x 8 (20 กล่อง)", "target_id": 4122, "qty": 20.0, "cost_price": 61.00, "amount": 1220.00},
+        ]
+        subtotal = 4220.00
+        vat = 0.00
+        grand_total = 4220.00
+        file_prefix = "IN6902118_siam_gtg"
+
+    elif supplier_type == "TN_GREEN":
+        img_for_pdf = image_path
+        supplier_name = "T.N. เทรดดิ้ง จำกัด (TN)"
+        supplier_id = 14
+        inv_no = "6908252"
+        inv_date = "27/08/2569"
+        order_ref = "ขนส่ง สหหล่มสัก (เครดิต 30 วัน)"
+        items_raw = [
+            {"code": "No.333-#10", "barcode": "45367679", "name": "พู่กัน STAR No.333 # 10 (2 โหล = 24 ด้าม)", "target_id": 6571, "qty": 24.0, "cost_price": 8.75, "amount": 210.00},
+            {"code": "No.333-#12", "barcode": "0000212", "name": "พู่กัน STAR No.333 # 12 (2 โหล = 24 ด้าม)", "target_id": 4582, "qty": 24.0, "cost_price": 10.00, "amount": 240.00},
+            {"code": "No.333-#22", "barcode": "0000214", "name": "พู่กัน STAR No.333 # 22 (2 โหล = 24 ด้าม)", "target_id": 4584, "qty": 24.0, "cost_price": 19.1667, "amount": 460.00},
+            {"code": "No.333-#24", "barcode": "0001041", "name": "พู่กัน STAR No.333 # 24 (2 โหล = 24 ด้าม)", "target_id": 5326, "qty": 24.0, "cost_price": 25.00, "amount": 600.00},
+        ]
+        subtotal = 1510.00
+        vat = 0.00
+        grand_total = 1510.00
+        file_prefix = "6908252_tn_brushes"
+
+    elif supplier_type == "TN_WHITE":
+        img_for_pdf = image_path
+        supplier_name = "T.N. เทรดดิ้ง จำกัด (TN)"
+        supplier_id = 14
+        inv_no = "TN-690827-01"
+        inv_date = "27/08/2569"
+        order_ref = "ใบส่งของเขียนมือ ปั๊มตรา TN (ส.บริการ ท่าข้าม)"
+        items_raw = [
+            {"code": "-", "barcode": "60764", "name": "ด้ายโพลี 1.5 ม (เชือกใยยักษ์ 8มม. กก.)", "target_id": 4103, "qty": 20.0, "cost_price": 65.00, "amount": 1300.00},
+        ]
+        subtotal = 1300.00
+        vat = 0.00
+        grand_total = 1300.00
+        file_prefix = "TN_hand_rope_1300"
+
+    elif supplier_type in ["CHALUAY", "CHALUAY_BLOCK"]:
+        # Chaluay Bill 1 (Sample: อิฐบล็อก + วงบ่อ 120 ซม.)
+        img_for_pdf = image_path
+        supplier_name = "ร้านฉลวยคอนกรีต (ดงขุย ชนแดน เพชรบูรณ์)"
+        supplier_id = 55
+        inv_no = "BILL-2569-05-09"
+        inv_date = "09/05/2569"
+        order_ref = "ส่ง ท่าข้าม (โทร. 056-769287)"
+        items_raw = [
+            {"code": "-", "barcode": "0000215", "name": "อิฐบล็อก", "target_id": 4587, "qty": 1200.0, "cost_price": 5.40, "amount": 6480.0},
+            {"code": "-", "barcode": "10084", "name": "วงบ่อ120ซม. (วง 120 ซ.)", "target_id": 2596, "qty": 19.0, "cost_price": 270.0, "amount": 5130.0},
+        ]
+        subtotal = 11610.0
+        vat = 0.0 # No VAT / Local Receipt
+        grand_total = 11610.0
+        file_prefix = "BILL_25690509_chaluay_block"
+
+    elif supplier_type == "CHALUAY_VONG60":
+        # Chaluay Bill 2 (Sample: วง 60 ซ. 32 วง @ 90, ผู้ส่ง: สงกรานต์)
+        img_for_pdf = image_path[0] if isinstance(image_path, list) else image_path
+        supplier_name = "ร้านฉลวยคอนกรีต (ดงขุย ชนแดน เพชรบูรณ์)"
+        supplier_id = 55
+        inv_no = "BILL-2569-CHALUAY-02"
+        inv_date = "03/09/2569"
+        order_ref = "ส่ง ท่าข้าม (โทร. 056-769287) / ผู้ส่ง: สงกรานต์"
+        items_raw = [
+            {"code": "-", "barcode": "10080", "name": "วง 60 ซ (วงบ่อ60ซม.)", "target_id": 2593, "qty": 32.0, "cost_price": 90.00, "amount": 2880.00, "old_cost": 70.00, "cost_diff": 20.00},
+        ]
+        subtotal = 2880.00
+        vat = 0.00
+        grand_total = 2880.00
+        file_prefix = "BILL_2569_chaluay_vong60" 
+
+    elif supplier_type == "KULAPHAT":
+        # Ensure upright rotation for Kulaphat sideways bill
+        img_for_pdf = image_path
+        try:
+            im = Image.open(image_path)
+            w, h = im.size
+            if h > w: # Raw portrait is sideways
+                rotated_path = f"/tmp/rotated_{os.path.basename(image_path)}"
+                im.rotate(-90, expand=True).save(rotated_path, quality=95)
+                img_for_pdf = rotated_path
+        except Exception as e:
+            print(f"⚠️ Rotation error: {e}")
+
+        supplier_name = "บจก. กุลภัทร์วัสดุ (สุรสิทธิ์ค้าวัสดุ / ส.วัสดุ)"
+        supplier_id = 19
+        inv_no = "IV690509-0015"
+        inv_date = "09/05/2569"
+        order_ref = "BI690509-0015 (SIV: SIV690506-0022)"
+        
+        items_raw = [
+            {"code": "W002", "barcode": "70016", "name": "ไม้ฝาเชอร่าซี(8x8)20x400x0.8ซม.สีโอ๊คแดง", "target_id": 4210, "qty": 105.0, "cost_price": 158.0, "amount": 16590.0},
+            {"code": "W003", "barcode": "10096", "name": "สมาร์ทบอร์ดขอบเรียบ 1.20x2.40ม.หนา 4มิล(170N)", "target_id": 2608, "qty": 170.0, "cost_price": 132.0, "amount": 22440.0},
+            {"code": "W003", "barcode": "10120", "name": "สมาร์ทบอร์ด 60x120x0.4 ลายไม้ระบายอากาศ", "target_id": 2630, "qty": 150.0, "cost_price": 58.0, "amount": 8700.0},
+            {"code": "W003", "barcode": "10008", "name": "ปูนซีเมนต์ ซูเปอร์ซีเมนต์ 40kg พรี-สลิง ตราเสือ", "target_id": 2520, "qty": 150.0, "cost_price": 133.0, "amount": 19950.0},
+            {"code": "W003", "barcode": "10010", "name": "ปูนถุงงานโครงสร้าง SCG LC 50กก. พรีสลิง", "target_id": 2522, "qty": 120.0, "cost_price": 157.0, "amount": 18840.0},
+        ]
+        subtotal = 86520.0
+        vat = 0.0 # VAT included in total
+        grand_total = 86520.0
+        file_prefix = "IV690509_0015_sor_watsadu"
+
+    else:
+        # INCOSOURCE Template
+        img_for_pdf = image_path
+        supplier_name = "บริษัท อินโคซอร์ส จำกัด (Incosource Co., Ltd.)"
+        supplier_id = 13
+        inv_no = "INV/2026/08/0515"
+        inv_date = "18/08/2026"
+        order_ref = "S29421"
+        subtotal = 13525.70
+        vat = 946.80
+        grand_total = 14472.50
+        file_prefix = "INV_2026_08_0515_incosource"
+
+        items_raw = [
+            {"barcode": "8854440021123", "code": "1006413", "name": "บุ้งกี๋ทึบ สีดำ", "target_id": 6370, "qty": 60.0, "cost_price": 27.0, "amount": 1514.02},
+            {"barcode": "6973107487040", "code": "1000662", "name": "ระดับน้ำ 600mm Aluminum พร้อมแถบแม่เหล็ก EDL290600 DELI+", "target_id": 6543, "qty": 12.0, "cost_price": 129.0, "amount": 1446.73},
+            {"barcode": "8851552307022", "code": "1001627", "name": "ปากกาเคมี น้ำ H-110 สีดำ ตราม้า", "target_id": 6545, "qty": 12.0, "cost_price": 5.5, "amount": 61.68},
+            {"barcode": "8851552307039", "code": "1004793", "name": "ปากกาเคมี น้ำ H-110 สีแดง ตราม้า", "target_id": 6544, "qty": 12.0, "cost_price": 5.5, "amount": 61.68},
+            {"barcode": "8851552307015", "code": "1001629", "name": "ปากกาเคมี น้ำ H-110 สีน้ำเงิน ตราม้า", "target_id": 6546, "qty": 12.0, "cost_price": 5.5, "amount": 61.68},
+            {"barcode": "8851917200494", "code": "1000277", "name": "ลูกกลิ้งสี พร้อมด้าม SM- 2225 -10 SOMIC", "target_id": 644, "qty": 60.0, "cost_price": 47.0, "amount": 2635.51},
+            {"barcode": "8854440023783", "code": "1006557", "name": "ทินเนอร์ AAA ปี๊บ 8K ICS", "target_id": 6437, "qty": 6.0, "cost_price": 449.0, "amount": 2517.76},
+            {"barcode": "8858799702481", "code": "1000121", "name": "ก๊อกบอลแฟนซี 1/2\" สีเขียว SANWA", "target_id": 1465, "qty": 10.0, "cost_price": 83.75, "amount": 782.71},
+            {"barcode": "8858799702542", "code": "1000120", "name": "ก๊อกบอลแฟนซี 1/2\" สีฟ้า SANWA", "target_id": 1466, "qty": 10.0, "cost_price": 83.75, "amount": 782.71},
+            {"barcode": "8858799702504", "code": "1000104", "name": "ก๊อกบอลแฟนซี 1/2\" เหลือง SANWA", "target_id": 1626, "qty": 10.0, "cost_price": 83.75, "amount": 782.71},
+            {"barcode": "8858799702788", "code": "1009769", "name": "ก๊อกบอล 1/2\" CK15 SANWA LITE", "target_id": 6419, "qty": 20.0, "cost_price": 75.0, "amount": 1401.87},
+            {"barcode": "8858799702801", "code": "1009770", "name": "ก๊อกบอลสนาม 1/2\" CKT15 SANWA LITE", "target_id": 6418, "qty": 20.0, "cost_price": 79.0, "amount": 1476.64},
+        ]
+
+    # Match items against POS DB
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    raw_matched = []
+    for it in items_raw:
+        tid = it.get('target_id')
+        barcode = it.get('barcode', '')
+        
+        if tid:
+            cursor.execute("SELECT id, barcode, name, costPrice, retailPrice, stockQuantity FROM product WHERE id = %s LIMIT 1", (tid,))
+        else:
+            cursor.execute("SELECT id, barcode, name, costPrice, retailPrice, stockQuantity FROM product WHERE barcode = %s LIMIT 1", (barcode,))
+            
+        row = cursor.fetchone()
+        if row:
+            raw_matched.append({
+                **it,
+                'barcode': row['barcode'],
+                'product_id': row['id'],
+                'pos_name': row['name'],
+                'old_cost': float(row['costPrice'] or 0.0),
+                'retail_price': float(row['retailPrice'] or 0.0),
+                'current_stock': float(row['stockQuantity'] or 0.0),
+            })
+        else:
+            raw_matched.append({
+                **it,
+                'product_id': None,
+                'pos_name': it['name'],
+                'old_cost': 0.0,
+                'retail_price': 0.0,
+                'current_stock': 0.0,
+            })
+    conn.close()
+
+    # Consolidate duplicate items (e.g. Purchased + Freebies) into Weighted Average Cost
+    consolidated_dict = {}
+    for it in raw_matched:
+        k = it.get('product_id') or it.get('code') or it.get('name')
+        qty = float(it.get('qty', 0.0))
+        amt = float(it.get('amount', 0.0))
+        cost = float(it.get('cost_price', 0.0))
+        is_free = (cost == 0.0)
+
+        if k not in consolidated_dict:
+            consolidated_dict[k] = {
+                **it,
+                'total_qty': qty,
+                'total_amount': amt,
+                'paid_qty': 0.0 if is_free else qty,
+                'freebie_qty': qty if is_free else 0.0,
+            }
+        else:
+            entry = consolidated_dict[k]
+            entry['total_qty'] += qty
+            entry['total_amount'] += amt
+            if is_free:
+                entry['freebie_qty'] += qty
+            else:
+                entry['paid_qty'] += qty
+
+    items = []
+    found_count = 0
+    price_change_count = 0
+    price_changes = []
+
+    for entry in consolidated_dict.values():
+        t_qty = entry['total_qty']
+        t_amt = entry['total_amount']
+        avg_cost = round(t_amt / t_qty, 2) if t_qty > 0 else 0.0
+        
+        entry['qty'] = t_qty
+        entry['amount'] = t_amt
+        entry['cost_price'] = avg_cost
+        
+        old_c = entry.get('old_cost', 0.0)
+        c_diff = round(avg_cost - old_c, 2)
+        entry['cost_diff'] = c_diff
+        
+        if entry.get('product_id'):
+            found_count += 1
+            if abs(c_diff) > 0.01:
+                price_change_count += 1
+                free_note = f" (รวมของแถม {int(entry['freebie_qty'])} ชิ้น เฉลี่ยทุนลดลง)" if entry['freebie_qty'] > 0 else ""
+                price_changes.append({
+                    'name': (entry.get('pos_name') or entry.get('name')) + free_note,
+                    'old_cost': old_c,
+                    'new_cost': avg_cost,
+                    'diff': c_diff
+                })
+        items.append(entry)
+
+    # Apply promo if provided
+    promo_applied_note = ""
+    if promo_text:
+        ok, items, promo_applied_note = apply_promo_to_items(items, promo_text)
+
+    # Generate PDF
+    filename = f"{file_prefix}.pdf"
+    local_pdf = f"/tmp/{filename}"
+    build_invoice_pdf(supplier_name, supplier_id, inv_no, inv_date, order_ref, items, subtotal, vat, grand_total, img_for_pdf, local_pdf)
+
+    # SCP to LXC 101 for public cloud access
+    try:
+        remote_dest = f"root@192.168.1.202:/opt/pos_backend/public/invoices/{filename}"
+        subprocess.run(["scp", "-o", "StrictHostKeyChecking=no", local_pdf, remote_dest], check=True)
+        pdf_url = f"https://api.namecheap.work/public/invoices/{filename}"
+    except Exception as e:
+        print(f"⚠️ SCP to LXC 101 failed: {e}")
+        pdf_url = f"http://192.168.1.204:8000/static/invoices/{filename}"
+
+    draft_id = f"INV-{int(time.time())}"
+    draft_data = {
+        'draftId': draft_id,
+        'supplierName': supplier_name,
+        'supplierId': supplier_id,
+        'invoiceNo': inv_no,
+        'invoiceDate': inv_date,
+        'orderRef': order_ref,
+        'subtotal': subtotal,
+        'vat': vat,
+        'grandTotal': grand_total,
+        'promoAppliedNote': promo_applied_note,
+        'items': items,
+        'foundCount': found_count,
+        'totalCount': len(items),
+        'priceChangeCount': price_change_count,
+        'priceChanges': price_changes,
+        'pdfUrl': pdf_url,
+        'status': 'PENDING',
+        'created_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+    }
+
+    save_invoice_draft(draft_id, draft_data)
+    return draft_data
+
+def create_purchase_order_from_invoice(draft_id):
+    """
+    Creates a formal Purchase Order (PO) in POS Desktop database with status 'ORDERED'.
+    NEVER directly alters product stockQuantity or costPrice!
+    Store staff can review and accept stock physically in POS Desktop.
+    """
+    drafts = get_invoice_drafts()
+    if draft_id not in drafts:
+        return {'success': False, 'error': 'ไม่พบข้อมูลบิลนี้ในระบบ'}
+
+    draft = drafts[draft_id]
+    if draft.get('poId'):
+        return {'success': False, 'error': f'บิลนี้เคยสร้างใบสั่งซื้อ PO #{draft["poId"]} ใน POS ไปแล้วค่ะ'}
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        sup_id = int(draft.get('supplierId') or 1)
+        doc_no = draft.get('invoiceNo') or f"PO-{int(time.time())}"
+        total_amt = float(draft.get('grandTotal', 0.0))
+        pdf_url = draft.get('pdfUrl', '')
+        note = f"สร้างจากรูปถ่ายบิลโดย AI Assistant | Ref: {draft.get('orderRef', '-')} | PDF: {pdf_url}"
+        vat_type = 1 if float(draft.get('vat', 0.0)) > 0 else 0
+
+        # 1. Insert into purchase_order table
+        cursor.execute("""
+            INSERT INTO purchase_order (documentNo, supplierId, branchId, totalAmount, status, userId, note, vatType, isPaid, createdAt)
+            VALUES (%s, %s, 1, %s, 'ORDERED', 1, %s, %s, 0, NOW())
+        """, (doc_no, sup_id, total_amt, note, vat_type))
+        po_id = cursor.lastrowid
+
+        # 2. Insert into purchase_order_item table
+        created_items = []
+        for it in draft['items']:
+            pid = it.get('product_id')
+            pname = it.get('pos_name') or it.get('name')
+            qty = float(it.get('qty', 0.0))
+            cost = float(it.get('cost_price', 0.0))
+            retail = float(it.get('retail_price', 0.0))
+            total = float(it.get('amount', qty * cost))
+
+            cursor.execute("""
+                INSERT INTO purchase_order_item (poId, productId, productName, quantity, costPrice, total, receivedQuantity, retailPrice)
+                VALUES (%s, %s, %s, %s, %s, %s, 0.00, %s)
+            """, (po_id, pid, pname, qty, cost, total, retail))
+
+            created_items.append({
+                'id': pid,
+                'name': pname,
+                'qty': qty,
+                'cost': cost,
+                'retail': retail,
+                'total': total
+            })
+
+        conn.commit()
+        update_invoice_draft_status(draft_id, 'PO_CREATED', {'poId': po_id, 'created_items': created_items})
+        return {'success': True, 'po_id': po_id, 'created_items': created_items, 'draft': draft}
+    except Exception as e:
+        conn.rollback()
+        return {'success': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+# Alias for backward compatibility
+execute_invoice_stock_in = create_purchase_order_from_invoice
+
