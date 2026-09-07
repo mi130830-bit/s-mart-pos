@@ -20,6 +20,8 @@
     <link rel="stylesheet" href="/shop/shop.css?v=20260829-v22">
     <link rel="stylesheet" href="/shop/paint-studio.css?v=20260829-v22">
     <link rel="stylesheet" href="/shop/metalsheet-studio.css?v=20260829-v22">
+    <link rel="stylesheet" href="/shop/concal-calculator.css?v=20260907-v1">
+    <link rel="stylesheet" href="/shop/shop-tour.css?v=20260904-v4">
 
     <!-- Embedded White-Green Theme Stylesheet -->
     <style>
@@ -1372,6 +1374,10 @@
                 <div class="announcement-item">
                     <span>📍 ปักหมุด GPS นำทางแม่นยำ</span>
                 </div>
+                <div class="announcement-divider">•</div>
+                <div class="announcement-item" onclick="if(window.startShopTour) window.startShopTour(true)" style="cursor: pointer; color: var(--primary); font-weight: 600;">
+                    <span>💡 แนะนำการสั่งซื้อ</span>
+                </div>
             </div>
             <button type="button" id="membershipBanner" class="membership-banner hidden">🔗 สมัครหรือผูกสมาชิกเพื่อรับแต้มและสิทธิพิเศษ</button>
         </header>
@@ -1408,10 +1414,24 @@
                 </nav>
 
                 <div class="shop-quick-actions">
+                    <button class="quick-action-button" type="button" onclick="openConCalModal()">📐 คำนวณวัสดุ V19</button>
+                    <button class="quick-action-button" type="button" onclick="openBundlesModal()">📦 ชุดเซ็ตจบงาน</button>
                     <button class="quick-action-button" type="button" onclick="openPaintStudio()">🎨 สั่งผสมสี Beger 2in1</button>
                     <button class="quick-action-button" type="button" onclick="openMetalSheetStudio()">🔨 สั่งตัดเมทัลชีท</button>
                     <button class="quick-action-button" type="button" onclick="openFeaturedSheet()">✨ สินค้าแนะนำ</button>
                     <button class="quick-action-button" type="button" onclick="openCartSheet()">🛒 ตะกร้าของฉัน</button>
+                </div>
+
+                <!-- ConCal V19 Studio Banner -->
+                <div id="concalStudioBanner" class="paint-studio-banner concal-studio-banner" style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border: 1.5px solid #6ee7b7; margin-bottom: 12px; display: flex;">
+                    <div class="paint-banner-info">
+                        <div class="paint-banner-badge" style="background: #047857; color: #fff;">📐</div>
+                        <div class="paint-banner-text">
+                            <h3 style="color: #065f46;">คำนวณวัสดุก่อสร้าง ConCal V19</h3>
+                            <p style="color: #047857;">คำนวณฝ้า, หลังคา, คอนกรีต, ผนัง, สี พร้อม 1-Click ใส่ตะกร้าทันที</p>
+                        </div>
+                    </div>
+                    <button type="button" class="paint-open-btn" style="background: #047857; color: #fff;" onclick="openConCalModal()">คำนวณเลย</button>
                 </div>
 
                 <!-- Beger Cool 2in1 Paint Studio Banner -->
@@ -1561,6 +1581,53 @@
                                 <a id="gpsMapLink" class="btn-view-map hidden" target="_blank" title="เปิดดูบน Google Maps" rel="noopener">🗺️ ดูแผนที่</a>
                             </div>
                             <div id="gpsStatusNotice" class="gps-status-notice hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- สภาพทางเข้าหน้างานสำหรับการจัดส่ง -->
+                    <div class="site-access-group" id="siteAccessGroup">
+                        <label class="checkout-field-label">🚛 สภาพทางเข้าหน้างาน (สำหรับการจัดส่ง)</label>
+                        <div class="site-access-options">
+                            <label class="site-access-card">
+                                <input type="radio" name="siteAccess" value="ถนนกว้าง รถสิบล้อ/รถเครน เข้า-ลงของสะดวก" checked>
+                                <span class="site-access-content">
+                                    <span class="site-access-icon">🚛</span>
+                                    <span class="site-access-text">
+                                        <strong>ถนนกว้าง เข้า-ลงของสะดวก</strong>
+                                        <small>รถสิบล้อ / รถเครน เข้าได้สบาย</small>
+                                    </span>
+                                </span>
+                            </label>
+                            <label class="site-access-card">
+                                <input type="radio" name="siteAccess" value="ซอยแคบ/ถนนหมู่บ้าน (แนะนำรถ 6 ล้อ / ห้ามรถใหญ่)">
+                                <span class="site-access-content">
+                                    <span class="site-access-icon">🚚</span>
+                                    <span class="site-access-text">
+                                        <strong>ซอยแคบ / ถนนหมู่บ้าน</strong>
+                                        <small>แนะนำรถ 6 ล้อ (ห้ามรถสิบล้อ)</small>
+                                    </span>
+                                </span>
+                            </label>
+                            <label class="site-access-card">
+                                <input type="radio" name="siteAccess" value="ทางแคบมาก/ซอยตัน (แนะนำรถกระบะ/4ล้อ)">
+                                <span class="site-access-content">
+                                    <span class="site-access-icon">🛻</span>
+                                    <span class="site-access-text">
+                                        <strong>ทางแคบมาก / ซอยตัน</strong>
+                                        <small>แนะนำรถกระบะ / 4 ล้อ</small>
+                                    </span>
+                                </span>
+                            </label>
+                            <label class="site-access-card">
+                                <input type="radio" name="siteAccess" value="ต้องการให้ใช้รถเครนยกของข้ามรั้ว/ขึ้นชั้น 2">
+                                <span class="site-access-content">
+                                    <span class="site-access-icon">🏗️</span>
+                                    <span class="site-access-text">
+                                        <strong>ต้องการรถเครนยกของ</strong>
+                                        <small>ยกข้ามรั้ว / ขึ้นชั้น 2</small>
+                                    </span>
+                                </span>
+                            </label>
                         </div>
                     </div>
 
@@ -1905,6 +1972,404 @@
             </div>
         </div>
 
+        <!-- ConCal V19 Materials Calculator Modal -->
+        <div id="concalModal" class="concal-modal-backdrop hidden" onclick="if(event.target===this) closeConCalModal()">
+            <div class="concal-modal-card">
+                <div class="concal-header">
+                    <div class="concal-title-box">
+                        <span class="icon">📐</span>
+                        <div>
+                            <h3>ConCal V19 | โปรแกรมคำนวณวัสดุ</h3>
+                            <p>คำนวณแม่นยำ · สูตรช่างมาตรฐาน · กดใส่ตะกร้าได้ในคลิกเดียว</p>
+                        </div>
+                    </div>
+                    <button type="button" class="concal-close-btn" onclick="closeConCalModal()" aria-label="ปิด">✕</button>
+                </div>
+
+                <div class="concal-tabs-bar">
+                    <button type="button" class="concal-tab-btn active" data-tab="ceiling" onclick="switchConCalTab('ceiling')">1. ฝ้าเพดาน</button>
+                    <button type="button" class="concal-tab-btn" data-tab="roof" onclick="switchConCalTab('roof')">2. หลังคา</button>
+                    <button type="button" class="concal-tab-btn" data-tab="concrete" onclick="switchConCalTab('concrete')">3. คอนกรีต</button>
+                    <button type="button" class="concal-tab-btn" data-tab="wall" onclick="switchConCalTab('wall')">4. ผนังก่อฉาบ</button>
+                    <button type="button" class="concal-tab-btn" data-tab="paint" onclick="switchConCalTab('paint')">5. งานสี</button>
+                    <button type="button" class="concal-tab-btn summary-tab" data-tab="summary" onclick="switchConCalTab('summary')">📊 สรุป (BOQ)</button>
+                </div>
+
+                <div class="concal-body">
+                    <!-- 1. Ceiling -->
+                    <div id="concal-section-ceiling" class="concal-section active">
+                        <div class="concal-grid">
+                            <div class="concal-input-card">
+                                <h4 style="margin:0 0 12px 0;font-size:15px;color:#047857;font-weight:700;">🏠 ขนาดห้องฝ้าเพดาน</h4>
+                                <div class="concal-row">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>กว้าง (เมตร)</label>
+                                        <input type="number" id="cc-ceil-w" class="concal-input" placeholder="เช่น 4" step="0.1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ยาว (เมตร)</label>
+                                        <input type="number" id="cc-ceil-l" class="concal-input" placeholder="เช่น 5" step="0.1">
+                                    </div>
+                                </div>
+                                <div class="concal-field-group">
+                                    <label>รูปแบบฝ้า</label>
+                                    <select id="cc-ceil-type" class="concal-select">
+                                        <option value="smooth">ฝ้าฉาบเรียบ (ยิปซัม 9 มม. + ซีไลน์)</option>
+                                        <option value="tbar">ฝ้าทีบาร์ (แผ่น 60x60 ซม.)</option>
+                                    </select>
+                                </div>
+                                <button type="button" class="concal-calc-btn" onclick="calcCeiling()">⚡ คำนวณฝ้าเพดาน</button>
+                            </div>
+                            <div class="concal-result-card">
+                                <div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:13px;color:#64748b;">พื้นที่ฝ้า</span>
+                                        <strong id="cc-res-ceil-area" style="font-size:18px;color:#047857;">0.00 ตร.ม.</strong>
+                                    </div>
+                                    <div id="cc-res-ceil-list" style="margin-top:8px;">
+                                        <p style="font-size:13px;color:#94a3b8;text-align:center;padding:20px 0;">กรอกขนาดแล้วกดคำนวณ</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="cc-btn-add-ceil" class="concal-add-boq-btn" style="display:none;" onclick="addSectionToBoq('ceiling')">+ บันทึกเข้าสรุป BOQ</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Roof -->
+                    <div id="concal-section-roof" class="concal-section">
+                        <div class="concal-grid">
+                            <div class="concal-input-card">
+                                <h4 style="margin:0 0 12px 0;font-size:15px;color:#047857;font-weight:700;">🏗️ ขนาดโครงหลังคา</h4>
+                                <div class="concal-row">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>กว้าง/หน้ากว้าง (ม.)</label>
+                                        <input type="number" id="cc-roof-w" class="concal-input" placeholder="เช่น 6" step="0.1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ยาวตามลาดชัน (ม.)</label>
+                                        <input type="number" id="cc-roof-l" class="concal-input" placeholder="เช่น 8" step="0.1">
+                                    </div>
+                                </div>
+                                <div class="concal-row">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ระยะชายคายื่น (ม.)</label>
+                                        <input type="number" id="cc-roof-add" class="concal-input" placeholder="0.5" step="0.1" value="0.5">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ชนิดวัสดุมุง</label>
+                                        <select id="cc-roof-type" class="concal-select">
+                                            <option value="metal">เมทัลชีท ลอน 760</option>
+                                            <option value="tile_cpac">กระเบื้องหลังคา ซีแพค</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="button" class="concal-calc-btn" onclick="calcRoof()">⚡ คำนวณหลังคา & โครงเหล็ก</button>
+                            </div>
+                            <div class="concal-result-card">
+                                <div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:13px;color:#64748b;">พื้นที่หลังคา</span>
+                                        <strong id="cc-res-roof-area" style="font-size:18px;color:#047857;">0.00 ตร.ม.</strong>
+                                    </div>
+                                    <div id="cc-res-roof-list" style="margin-top:8px;">
+                                        <p style="font-size:13px;color:#94a3b8;text-align:center;padding:20px 0;">กรอกขนาดแล้วกดคำนวณ</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="cc-btn-add-roof" class="concal-add-boq-btn" style="display:none;" onclick="addSectionToBoq('roof')">+ บันทึกเข้าสรุป BOQ</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Concrete -->
+                    <div id="concal-section-concrete" class="concal-section">
+                        <div class="concal-grid">
+                            <div class="concal-input-card">
+                                <h4 style="margin:0 0 12px 0;font-size:15px;color:#047857;font-weight:700;">🧱 พื้นที่เทคอนกรีต</h4>
+                                <div class="concal-row">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>กว้าง (ม.)</label>
+                                        <input type="number" id="cc-conc-w" class="concal-input" placeholder="เช่น 4" step="0.1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ยาว (ม.)</label>
+                                        <input type="number" id="cc-conc-l" class="concal-input" placeholder="เช่น 6" step="0.1">
+                                    </div>
+                                </div>
+                                <div class="concal-row">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>หนา (ซม.)</label>
+                                        <input type="number" id="cc-conc-h" class="concal-input" value="10" step="1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>สูตรผสม</label>
+                                        <select id="cc-conc-type" class="concal-select">
+                                            <option value="standard">มาตรฐาน (1:2:4)</option>
+                                            <option value="lean">คอนกรีตหยาบ</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:8px;margin:10px 0;">
+                                    <input type="checkbox" id="cc-conc-mesh" checked style="accent-color:#047857;width:18px;height:18px;">
+                                    <label for="cc-conc-mesh" style="font-size:13px;font-weight:600;color:#334155;cursor:pointer;">คำนวณตะแกรงเหล็ก Wire Mesh อัตโนมัติ</label>
+                                </div>
+                                <button type="button" class="concal-calc-btn" onclick="calcConcrete()">⚡ คำนวณคอนกรีต</button>
+                            </div>
+                            <div class="concal-result-card">
+                                <div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:13px;color:#64748b;">ปริมาตรคอนกรีต</span>
+                                        <strong id="cc-res-conc-vol" style="font-size:18px;color:#047857;">0.00 คิว</strong>
+                                    </div>
+                                    <div id="cc-res-conc-list" style="margin-top:8px;">
+                                        <p style="font-size:13px;color:#94a3b8;text-align:center;padding:20px 0;">กรอกขนาดแล้วกดคำนวณ</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="cc-btn-add-conc" class="concal-add-boq-btn" style="display:none;" onclick="addSectionToBoq('concrete')">+ บันทึกเข้าสรุป BOQ</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4. Wall -->
+                    <div id="concal-section-wall" class="concal-section">
+                        <div class="concal-grid">
+                            <div class="concal-input-card">
+                                <h4 style="margin:0 0 12px 0;font-size:15px;color:#047857;font-weight:700;">🧱 ขนาดผนัง (กว้าง x สูง)</h4>
+                                <div class="concal-row" style="margin-bottom:8px;">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>ด้านที่ 1: ยาว (ม.)</label>
+                                        <input type="number" id="cc-wall-l-1" class="concal-input" placeholder="เช่น 4" step="0.1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>สูง (ม.)</label>
+                                        <input type="number" id="cc-wall-h-1" class="concal-input" placeholder="เช่น 2.8" step="0.1">
+                                    </div>
+                                </div>
+                                <div class="concal-field-group">
+                                    <label>ชนิดอิฐก่อ</label>
+                                    <select id="cc-wall-type" class="concal-select">
+                                        <option value="block">อิฐบล็อก 7 ซม. (มาตรฐาน)</option>
+                                        <option value="red">อิฐมอญแดง</option>
+                                        <option value="light">อิฐมวลเบา 7.5 ซม.</option>
+                                    </select>
+                                </div>
+                                <!-- หักช่องเปิดประตู/หน้าต่าง -->
+                                <div style="background:#fffbeb;border:1px solid #fef3c7;border-radius:10px;padding:10px;margin:10px 0;">
+                                    <span style="font-size:12px;font-weight:700;color:#b45309;">หักช่องเปิดประตู/หน้าต่าง</span>
+                                    <div class="concal-row" style="margin-top:6px;">
+                                        <input type="number" id="cc-wall-void-w" class="concal-input" placeholder="กว้าง" style="flex:1;padding:6px 8px;font-size:12px;">
+                                        <input type="number" id="cc-wall-void-h" class="concal-input" placeholder="สูง" style="flex:1;padding:6px 8px;font-size:12px;">
+                                        <input type="number" id="cc-wall-void-q" class="concal-input" placeholder="จำนวน" value="1" style="width:60px;padding:6px 8px;font-size:12px;">
+                                        <button type="button" onclick="addConcalVoid('wall')" style="background:#d97706;color:#fff;border:none;border-radius:8px;padding:0 12px;cursor:pointer;font-size:12px;">+ เพิ่ม</button>
+                                    </div>
+                                    <div id="cc-wall-void-list" style="margin-top:6px;"></div>
+                                    <div style="text-align:right;font-size:11px;color:#92400e;margin-top:4px;">รวมหัก: <span id="cc-wall-void-total">0.00</span> ตร.ม.</div>
+                                </div>
+                                <button type="button" class="concal-calc-btn" onclick="calcWall()">⚡ คำนวณผนัง & ปูนก่อฉาบ</button>
+                            </div>
+                            <div class="concal-result-card">
+                                <div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:13px;color:#64748b;">พื้นที่สุทธิ</span>
+                                        <strong id="cc-res-wall-area" style="font-size:18px;color:#047857;">0.00 ตร.ม.</strong>
+                                    </div>
+                                    <div id="cc-res-wall-list" style="margin-top:8px;">
+                                        <p style="font-size:13px;color:#94a3b8;text-align:center;padding:20px 0;">กรอกขนาดแล้วกดคำนวณ</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="cc-btn-add-wall" class="concal-add-boq-btn" style="display:none;" onclick="addSectionToBoq('wall')">+ บันทึกเข้าสรุป BOQ</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 5. Paint -->
+                    <div id="concal-section-paint" class="concal-section">
+                        <div class="concal-grid">
+                            <div class="concal-input-card">
+                                <h4 style="margin:0 0 12px 0;font-size:15px;color:#047857;font-weight:700;">🎨 คำนวณพื้นที่ทาสี</h4>
+                                <div class="concal-row" style="margin-bottom:8px;">
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>กว้าง (ม.)</label>
+                                        <input type="number" id="cc-paint-w-1" class="concal-input" placeholder="เช่น 4" step="0.1">
+                                    </div>
+                                    <div class="concal-field-group" style="flex:1;">
+                                        <label>สูง (ม.)</label>
+                                        <input type="number" id="cc-paint-h-1" class="concal-input" placeholder="เช่น 2.8" step="0.1">
+                                    </div>
+                                </div>
+                                <div style="background:#f5f3ff;border:1px solid #ede9fe;border-radius:10px;padding:10px;margin:10px 0;">
+                                    <span style="font-size:12px;font-weight:700;color:#6d28d9;">หักช่องเปิดประตู/หน้าต่าง</span>
+                                    <div class="concal-row" style="margin-top:6px;">
+                                        <input type="number" id="cc-paint-void-w" class="concal-input" placeholder="กว้าง" style="flex:1;padding:6px 8px;font-size:12px;">
+                                        <input type="number" id="cc-paint-void-h" class="concal-input" placeholder="สูง" style="flex:1;padding:6px 8px;font-size:12px;">
+                                        <input type="number" id="cc-paint-void-q" class="concal-input" placeholder="จำนวน" value="1" style="width:60px;padding:6px 8px;font-size:12px;">
+                                        <button type="button" onclick="addConcalVoid('paint')" style="background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:0 12px;cursor:pointer;font-size:12px;">+ เพิ่ม</button>
+                                    </div>
+                                    <div id="cc-paint-void-list" style="margin-top:6px;"></div>
+                                    <div style="text-align:right;font-size:11px;color:#5b21b6;margin-top:4px;">รวมหัก: <span id="cc-paint-void-total">0.00</span> ตร.ม.</div>
+                                </div>
+                                <button type="button" class="concal-calc-btn" onclick="calcPaint()">⚡ คำนวณปริมาณสี</button>
+                            </div>
+                            <div class="concal-result-card">
+                                <div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:13px;color:#64748b;">พื้นที่ทาสีสุทธิ</span>
+                                        <strong id="cc-res-paint-area" style="font-size:18px;color:#047857;">0.00 ตร.ม.</strong>
+                                    </div>
+                                    <div id="cc-res-paint-list" style="margin-top:8px;">
+                                        <p style="font-size:13px;color:#94a3b8;text-align:center;padding:20px 0;">กรอกขนาดแล้วกดคำนวณ</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="cc-btn-add-paint" class="concal-add-boq-btn" style="display:none;" onclick="addSectionToBoq('paint')">+ บันทึกเข้าสรุป BOQ</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 6. Summary BOQ -->
+                    <div id="concal-section-summary" class="concal-section">
+                        <div class="boq-table-wrapper">
+                            <table class="boq-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:100px;">หมวด</th>
+                                        <th>รายการวัสดุ</th>
+                                        <th style="text-align:right;width:80px;">จำนวน</th>
+                                        <th style="text-align:right;width:70px;">หน่วย</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cc-summary-table-body">
+                                    <tr>
+                                        <td colspan="4" style="padding:24px;text-align:center;color:#94a3b8;">ยังไม่มีรายการวัสดุที่คำนวณ</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="concal-footer">
+                    <button type="button" class="concal-btn-clear-boq" onclick="clearBoqSummary()">ล้างรายการ</button>
+                    <button type="button" class="concal-btn-add-all-cart" onclick="addAllBoqToCart()">
+                        <span>🛒 นำรายการทั้งหมดใส่ตะกร้า</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Smart Bundles Modal -->
+        <div id="bundlesModal" class="concal-modal-backdrop hidden" onclick="if(event.target===this) closeBundlesModal()">
+            <div class="concal-modal-card">
+                <div class="concal-header">
+                    <div class="concal-title-box">
+                        <span class="icon">📦</span>
+                        <div>
+                            <h3>ชุดเซ็ตจบงาน ไม่ลืมของชิ้นเล็ก</h3>
+                            <p>จับคู่วัสดุหลักและอุปกรณ์เสริมครบชุด ไม่ต้องวิ่งซื้อเพิ่ม</p>
+                        </div>
+                    </div>
+                    <button type="button" class="concal-close-btn" onclick="closeBundlesModal()" aria-label="ปิด">✕</button>
+                </div>
+
+                <div class="concal-body">
+                    <div class="bundles-grid">
+                        <!-- Bundle 1: Wall -->
+                        <div class="bundle-card">
+                            <div>
+                                <div class="bundle-card-header">
+                                    <span class="emoji">🧱</span>
+                                    <div>
+                                        <h4>ชุดงานก่อผนัง 10 ตร.ม.</h4>
+                                        <p>จบงานก่อฉาบได้ทันทีในชุดเดียว</p>
+                                    </div>
+                                </div>
+                                <ul class="bundle-items-list">
+                                    <li><span>อิฐบล็อก 7 ซม.</span><strong>130 ก้อน</strong></li>
+                                    <li><span>ปูนก่อสำเร็จรูป 40 กก.</span><strong>2 ถุง</strong></li>
+                                    <li><span>ปูนฉาบสำเร็จรูป 40 กก.</span><strong>5 ถุง</strong></li>
+                                    <li><span>เหล็กหนวดกุ้ง / เสาเอ็น</span><strong>4 เส้น</strong></li>
+                                    <li><span>เกรียงใบโพธิ์ช่างปูน 6"</span><strong>1 อัน</strong></li>
+                                </ul>
+                            </div>
+                            <div class="bundle-card-footer">
+                                <span class="bundle-status-badge">✨ ครบเซ็ตช่าง</span>
+                                <button type="button" class="bundle-add-btn" onclick="addBundleToCart('bundle_wall_10sqm')">🛒 ใส่ตะกร้าทั้งชุด</button>
+                            </div>
+                        </div>
+
+                        <!-- Bundle 2: Ceiling -->
+                        <div class="bundle-card">
+                            <div>
+                                <div class="bundle-card-header">
+                                    <span class="emoji">🏠</span>
+                                    <div>
+                                        <h4>ชุดฝ้าเพดานฉาบเรียบ 12 ตร.ม.</h4>
+                                        <p>สำหรับห้องนอนขนาด 3x4 เมตร</p>
+                                    </div>
+                                </div>
+                                <ul class="bundle-items-list">
+                                    <li><span>แผ่นยิปซัม 9 มม. (1.2x2.4ม.)</span><strong>5 แผ่น</strong></li>
+                                    <li><span>โครงคร่าว C-Line (4 ม.)</span><strong>9 เส้น</strong></li>
+                                    <li><span>ฉากริมผนัง (2.4 ม.)</span><strong>6 เส้น</strong></li>
+                                    <li><span>สกรูดำยิงยิปซัม 1"</span><strong>1 กล่อง</strong></li>
+                                    <li><span>ปูนฉาบยิปซัม + ผ้าเทป</span><strong>1 ชุด</strong></li>
+                                </ul>
+                            </div>
+                            <div class="bundle-card-footer">
+                                <span class="bundle-status-badge">✨ ครบเซ็ตช่าง</span>
+                                <button type="button" class="bundle-add-btn" onclick="addBundleToCart('bundle_ceiling_smooth_12sqm')">🛒 ใส่ตะกร้าทั้งชุด</button>
+                            </div>
+                        </div>
+
+                        <!-- Bundle 3: Concrete -->
+                        <div class="bundle-card">
+                            <div>
+                                <div class="bundle-card-header">
+                                    <span class="emoji">🏗️</span>
+                                    <div>
+                                        <h4>ชุดเทพื้นคอนกรีต 10 ตร.ม.</h4>
+                                        <p>หนา 10 ซม. ปูน ทราย หิน ตะแกรง</p>
+                                    </div>
+                                </div>
+                                <ul class="bundle-items-list">
+                                    <li><span>ปูนแดงโครงสร้าง 50 กก.</span><strong>7 ถุง</strong></li>
+                                    <li><span>ทรายหยาบ</span><strong>1 คิว</strong></li>
+                                    <li><span>หิน 3/4 คอนกรีต</span><strong>1 คิว</strong></li>
+                                    <li><span>ตะแกรง Wire Mesh (2x30ม.)</span><strong>1 ม้วน</strong></li>
+                                    <li><span>น้ำยากันซึมคอนกรีต</span><strong>1 แกลลอน</strong></li>
+                                </ul>
+                            </div>
+                            <div class="bundle-card-footer">
+                                <span class="bundle-status-badge">✨ ครบเซ็ตช่าง</span>
+                                <button type="button" class="bundle-add-btn" onclick="addBundleToCart('bundle_concrete_slab_10sqm')">🛒 ใส่ตะกร้าทั้งชุด</button>
+                            </div>
+                        </div>
+
+                        <!-- Bundle 4: Roof Repair -->
+                        <div class="bundle-card">
+                            <div>
+                                <div class="bundle-card-header">
+                                    <span class="emoji">🌧️</span>
+                                    <div>
+                                        <h4>ชุดซ่อมแซมรอยรั่วหลังคา</h4>
+                                        <p>เทปกันซึม ซีลแลนท์ และอะครีลิก</p>
+                                    </div>
+                                </div>
+                                <ul class="bundle-items-list">
+                                    <li><span>เทปบิวทิลกันรั่วซึม (10ซม.x3ม.)</span><strong>2 ม้วน</strong></li>
+                                    <li><span>PU Sealant โพลียูรีเทน</span><strong>2 หลอด</strong></li>
+                                    <li><span>ปืนยิงซิลิโคน/พียูแกนคู่</span><strong>1 อัน</strong></li>
+                                    <li><span>อะครีลิกกันซึมดาดฟ้า/หลังคา</span><strong>1 แกลลอน</strong></li>
+                                </ul>
+                            </div>
+                            <div class="bundle-card-footer">
+                                <span class="bundle-status-badge">✨ ครบเซ็ตช่าง</span>
+                                <button type="button" class="bundle-add-btn" onclick="addBundleToCart('bundle_roof_leak_repair')">🛒 ใส่ตะกร้าทั้งชุด</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -1912,7 +2377,9 @@
     <script src="/shop/cart.js?v=20260901-v3"></script>
     <script src="/shop/paint-studio.js?v=20260901-v3"></script>
     <script src="/shop/metalsheet-studio.js?v=20260901-v3"></script>
+    <script src="/shop/concal-calculator.js?v=20260907-v1"></script>
     <script src="/shop/shop.js?v=20260901-v3"></script>
+    <script src="/shop/shop-tour.js?v=20260904-v4"></script>
 </body>
 
 </html>

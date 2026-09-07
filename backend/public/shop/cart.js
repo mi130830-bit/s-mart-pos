@@ -535,6 +535,12 @@ async function submitOrder() {
     const custNote = noteInp ? noteInp.value.trim() : "";
     const custGps = gpsInp ? gpsInp.value.trim() : "";
 
+    const siteAccessEl = document.querySelector('input[name="siteAccess"]:checked');
+    const siteAccessVal = siteAccessEl ? siteAccessEl.value.trim() : "";
+    const finalNote = siteAccessVal 
+        ? (custNote ? `${custNote} [สภาพหน้างาน: ${siteAccessVal}]` : `[สภาพหน้างาน: ${siteAccessVal}]`)
+        : custNote;
+
     if (!custName) {
         Swal.fire("กรุณาระบุชื่อ", "โปรดระบุชื่อผู้ติดต่อสำหรับการจัดส่งครับ", "warning");
         return;
@@ -568,7 +574,7 @@ async function submitOrder() {
         deliveryAddress: selectedDeliveryType === 'pickup' ? 'รับเองที่หน้าร้าน' : custAddress,
         deliveryFee: deliv.fee,
         gpsLocation: custGps,
-        notes: custNote,
+        notes: finalNote,
         totalAmount: totalNet,
         ...(couponCode ? { couponCode: couponCode } : {}),
         items: items.map(it => ({

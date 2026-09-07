@@ -26,6 +26,7 @@ import 'controllers/membership_controller.dart';
 import 'controllers/tier_settings_controller.dart';
 import 'controllers/paint_controller.dart';
 import 'controllers/chat_controller.dart';
+import 'controllers/cashier_feed_controller.dart';
 import 'package:shelf/shelf.dart';
 import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
@@ -63,6 +64,7 @@ class ApiRouter {
           .addHandler(lineController.internalRouter.call),
     );
     router.mount('/payment', PaymentController().router.call);
+    router.mount('/cashier-feed', CashierFeedController().router.call);
     final shopController = ShopController();
     router.mount('/shop', shopController.publicRouter.call);
     router.mount(
