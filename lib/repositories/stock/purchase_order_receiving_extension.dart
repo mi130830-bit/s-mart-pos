@@ -36,15 +36,73 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           await _adjustRecursive(productId, remaining, 'PURCHASE_IN',
               'Ref: $docNo | Cost: $cost | PO: #$poId', null,
               maxDepth: 10);
+          // Audit log price/cost changes from PO into product_price_history
+          try {
+            final oldRows = await _dbService.query(
+              'SELECT costPrice, retailPrice FROM product WHERE id = :id LIMIT 1',
+              {'id': productId},
+            );
+            if (oldRows.isNotEmpty) {
+              final oldCost = double.tryParse(oldRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
+              final oldRetail = double.tryParse(oldRows.first['retailPrice']?.toString() ?? '0') ?? 0.0;
+              final newRetail = retail > 0 ? retail : oldRetail;
+              if ((cost - oldCost).abs() > 0.001 || (newRetail - oldRetail).abs() > 0.001) {
+                await _dbService.execute(
+                  '''
+                  INSERT INTO product_price_history (
+                    productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice,
+                    changeType, referenceId, note
+                  ) VALUES (
+                    :pId, :oldCost, :newCost, :oldRetail, :newRetail,
+                    'PO_STOCK_IN', :refId, :note
+                  )
+                  ''',
+                  {
+                    'pId': productId,
+                    'oldCost': oldCost,
+                    'newCost': cost,
+                    'oldRetail': oldRetail,
+                    'newRetail': newRetail,
+                    'refId': 'PO #$poId',
+                    'note': 'รับเข้าสินค้าตามใบสั่งซื้อ $docNo',
+                  },
+                );
+              }
+            }
+          } catch (e) {
+            debugPrint('Non-fatal error logging PO price history: $e');
+          }
+
+          // Calculate Weighted Average Cost (WAC)
+          double newAvgCost = cost;
+          try {
+            final prodRows = await _dbService.query(
+              'SELECT stockQuantity, costPrice, averageCostPrice FROM product WHERE id = :id LIMIT 1',
+              {'id': productId},
+            );
+            if (prodRows.isNotEmpty) {
+              final currentStock = double.tryParse(prodRows.first['stockQuantity']?.toString() ?? '0') ?? 0.0;
+              final currentCost = double.tryParse(prodRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
+              final currentAvg = double.tryParse(prodRows.first['averageCostPrice']?.toString() ?? '') ?? currentCost;
+              if (currentStock > 0 && (currentStock + remaining) > 0) {
+                newAvgCost = ((currentStock * currentAvg) + (remaining * cost)) / (currentStock + remaining);
+              } else {
+                newAvgCost = cost;
+              }
+            }
+          } catch (e) {
+            debugPrint('Error calculating weighted average cost: $e');
+          }
+
           if (retail > 0) {
             await _dbService.execute(
-              'UPDATE product SET costPrice = :cost, retailPrice = :retail WHERE id = :id',
-              {'cost': cost, 'retail': retail, 'id': productId},
+              'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost, retailPrice = :retail WHERE id = :id',
+              {'cost': cost, 'avgCost': newAvgCost, 'retail': retail, 'id': productId},
             );
           } else {
             await _dbService.execute(
-              'UPDATE product SET costPrice = :cost WHERE id = :id',
-              {'cost': cost, 'id': productId},
+              'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost WHERE id = :id',
+              {'cost': cost, 'avgCost': newAvgCost, 'id': productId},
             );
           }
           notifyQueue.add({

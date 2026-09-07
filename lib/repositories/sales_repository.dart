@@ -96,8 +96,19 @@ class SalesRepository {
     LoggerService.info(
         'SalesRepository', 'Triggering Telegram Notify for Order #$orderId...');
     try {
-      if (await TelegramService()
-          .shouldNotify(TelegramService.keyNotifyPayment)) {
+      final bool isCredit = method.toUpperCase().contains('CREDIT') ||
+          method.contains('เงินเชื่อ') ||
+          method.contains('ลงบัญชี');
+
+      final bool canNotify = isCredit
+          ? (await TelegramService()
+                  .shouldNotify(TelegramService.keyNotifyDebt) ||
+              await TelegramService()
+                  .shouldNotify(TelegramService.keyNotifyPayment))
+          : await TelegramService()
+              .shouldNotify(TelegramService.keyNotifyPayment);
+
+      if (canNotify) {
         final time = DateTime.now().toString().substring(11, 16); // HH:mm
 
         // Format Items List
@@ -109,18 +120,42 @@ class SalesRepository {
           itemsList = '${itemsList.substring(0, 500)}... (มีต่อ)';
         }
 
-        final msg = '💰 *แจ้งเตือนการขาย* (New Sale)\n'
-            '━━━━━━━━━━━━━━━━━━\n'
-            '🧾 *บิล:* #$orderId\n'
-            '⏰ *เวลา:* $time\n'
-            '💵 *ยอดเงิน:* ${amount.toStringAsFixed(2)} บาท\n'
-            '📥 *รับเงิน:* ${amount.toStringAsFixed(2)} บาท\n'
-            '💸 *เงินทอน:* 0.00 บาท\n'
-            '💳 *ชำระโดย:* $method\n'
-            '📦 *รายการสินค้า:* ${items.length} รายการ\n'
-            '$itemsList'
-            '━━━━━━━━━━━━━━━━━━';
-        TelegramService().sendMessage(msg);
+        String msg;
+        if (isCredit) {
+          msg = '📝 *แจ้งเตือนขายเชื่อ/ลงบัญชี* (Credit Sale)\n'
+              '━━━━━━━━━━━━━━━━━━\n'
+              '🧾 *บิล:* #$orderId\n'
+              '⏰ *เวลา:* $time\n'
+              '💵 *ยอดเงินรวม:* ${amount.toStringAsFixed(2)} บาท\n'
+              '📌 *สถานะ:* ลงบัญชี (ยังไม่ชำระเงิน)\n'
+              '💳 *การชำระ:* ตั้งหนี้ค้างชำระ\n'
+              '📦 *รายการสินค้า:* ${items.length} รายการ\n'
+              '$itemsList'
+              '━━━━━━━━━━━━━━━━━━';
+        } else {
+          msg = '💰 *แจ้งเตือนการขาย* (New Sale)\n'
+              '━━━━━━━━━━━━━━━━━━\n'
+              '🧾 *บิล:* #$orderId\n'
+              '⏰ *เวลา:* $time\n'
+              '💵 *ยอดเงิน:* ${amount.toStringAsFixed(2)} บาท\n'
+              '📥 *รับเงิน:* ${amount.toStringAsFixed(2)} บาท\n'
+              '💸 *เงินทอน:* 0.00 บาท\n'
+              '💳 *ชำระโดย:* $method\n'
+              '📦 *รายการสินค้า:* ${items.length} รายการ\n'
+              '$itemsList'
+              '━━━━━━━━━━━━━━━━━━';
+        }
+
+        TelegramService().sendMessage(
+          msg,
+          event: isCredit ? 'credit_sale' : 'payment_received',
+          data: {
+            'orderId': orderId,
+            'amount': amount,
+            'method': method,
+            'isCredit': isCredit,
+          },
+        );
       }
     } catch (e) {
       LoggerService.error('SalesRepository', 'Telegram Notify Error', e);

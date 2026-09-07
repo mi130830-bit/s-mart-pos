@@ -156,7 +156,7 @@ class BackupService {
         return const BackupValidationResult.invalid(
             'รูปแบบไฟล์สำรองข้อมูลไม่ถูกต้อง');
       }
-      return _validateDecodedBackup(decoded);
+      return await _validateDecodedBackup(decoded);
     } catch (e) {
       return BackupValidationResult.invalid('ตรวจสอบไฟล์ไม่ผ่าน: $e');
     }

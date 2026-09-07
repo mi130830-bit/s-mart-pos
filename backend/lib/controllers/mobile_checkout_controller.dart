@@ -7,6 +7,7 @@ import 'package:shelf_router/shelf_router.dart';
 
 import '../db_config.dart';
 import '../services/loyalty_award_service.dart';
+import '../services/notification_dispatcher.dart';
 
 /// Server-authoritative checkout for S-Link.  It intentionally accepts only
 /// product IDs and quantities; price, discounts, VAT and loyalty balances are
@@ -275,6 +276,32 @@ class MobileCheckoutController {
           source: 'MOBILE_CHECKOUT',
         );
         await conn.execute('COMMIT');
+
+        // 🚀 แจ้งเตือนการขายจาก S-Link ไปยัง n8n Automation Hub
+        String? cName;
+        if (customerId != null) {
+          try {
+            final cRes = await conn.execute(
+              'SELECT firstName, lastName FROM customer WHERE id = :id',
+              {'id': customerId},
+            );
+            if (cRes.numOfRows > 0) {
+              final row = cRes.rows.first;
+              final fn = row.colAt(0)?.toString() ?? '';
+              final ln = row.colAt(1)?.toString() ?? '';
+              cName = '$fn $ln'.trim();
+            }
+          } catch (_) {}
+        }
+        NotificationDispatcher.dispatchSale(
+          orderId: orderId,
+          grandTotal: totals['grandTotal'] as double,
+          paymentMethod: paymentMethod,
+          customerName: cName,
+          itemsCount: (calculated['lines'] as List).length,
+          source: 'SLINK_CHECKOUT',
+        );
+
         return Response.ok(
           jsonEncode({
             'success': true,

@@ -183,15 +183,38 @@ extension ProductFormLeftColumnExtension on _ProductFormDialogState {
                 child: CustomTextField(
                   controller: _costCtrl,
                   keyboardType: TextInputType.number,
-                  label: '* ต้นทุนสินค้า',
+                  label: '* ต้นทุนล่าสุด (Last Cost)',
                   prefixText: '฿ ',
                   selectAllOnFocus: true, // ✅ Auto-select
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                   ],
+                  onChanged: (val) {
+                    if (widget.product == null || (double.tryParse(_avgCostCtrl.text) ?? 0) == 0) {
+                      _avgCostCtrl.text = val;
+                    }
+                  },
                 ),
               ),
-              const SizedBox(width: 24), // Spacer
+              const SizedBox(width: 12),
+              Expanded(
+                child: CustomTextField(
+                  controller: _avgCostCtrl,
+                  keyboardType: TextInputType.number,
+                  label: 'ต้นทุนเฉลี่ย (Avg Cost)',
+                  prefixText: '฿ ',
+                  filled: true,
+                  fillColor: Colors.blue.withValues(alpha: 0.06),
+                  selectAllOnFocus: true,
+                  suffixIcon: const Tooltip(
+                    message: 'ต้นทุนเฉลี่ยถ่วงน้ำหนัก (Moving WAC)\nคำนวณอัตโนมัติเมื่อรับสินค้าเข้าสต็อก',
+                    child: Icon(Icons.info_outline, size: 18, color: Colors.blueGrey),
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),

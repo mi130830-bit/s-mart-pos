@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../repositories/shift_repository.dart';
 import '../../services/printing/receipt_service.dart';
 import '../../services/alert_service.dart';
+import '../../services/notification_service.dart';
 import '../../state/auth_provider.dart';
 
 class CloseShiftDialog extends ConsumerStatefulWidget {
@@ -142,6 +143,9 @@ class _CloseShiftDialogState extends ConsumerState<CloseShiftDialog> {
       final success = await _shiftRepo.closeShift(summary);
 
       if (success) {
+        // แจ้งเตือน Telegram ปิดกะ
+        NotificationService().sendCloseShiftNotification(summary);
+
         // พิมพ์สลิป
         await ReceiptService().printShiftClosingSlip(
           shift: summary,

@@ -28,12 +28,24 @@ extension PosDeliveryExtension on PosStateNotifier {
         (pm.toUpperCase().contains('CREDIT') ||
             pm.contains('เงินเชื่อ') || pm.contains('ลงบัญชี'));
 
-    String deliveryNote = !isCredit && received >= gTotal - 0.01
-        ? '✅ จ่ายเงินแล้ว (Paid)'
-        : '📝 ลงบัญชี/เก็บปลายทาง (COD/Credit)';
+    final bool isPickup = jobType == 'customer_pickup' || jobType == 'pickup';
+    final bool isPaid = !isCredit && (received >= gTotal - 0.01);
 
-    if (jobType == 'customer_pickup' || jobType == 'pickup') {
-      deliveryNote += ' (รับเองที่ร้าน)';
+    String deliveryNote;
+    if (isPickup) {
+      deliveryNote = isCredit
+          ? '📝 ลูกค้ารับเองที่ร้าน (ลงบัญชี)'
+          : (isPaid
+              ? '📦 ลูกค้ารับเองที่ร้าน (ชำระเงินแล้ว)'
+              : '📦 ลูกค้ารับเองที่ร้าน (รอชำระเงิน)');
+    } else {
+      if (isPaid) {
+        deliveryNote = '🟢 จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)';
+      } else if (isCredit) {
+        deliveryNote = '📝 จัดส่งถึงที่ - ลูกค้าลงบัญชี/เก็บปลายทาง (ยอด ฿${gTotal.toStringAsFixed(2)})';
+      } else {
+        deliveryNote = '🔴 จัดส่งถึงที่ - เก็บเงินปลายทาง (COD ฿${gTotal.toStringAsFixed(2)})';
+      }
     }
 
     final billPdfData = await ReceiptService().generateDeliveryNoteData(
@@ -59,7 +71,7 @@ extension PosDeliveryExtension on PosStateNotifier {
         orderId: orderId, customer: effectiveCustomer, items: items,
         grandTotal: gTotal, isManual: true, note: deliveryNote,
         billPdfData: billPdfData, jobType: jobType,
-        paymentMethod: isCredit ? 'credit' : 'cash',
+        paymentMethod: isPaid ? 'paid' : (isCredit ? 'credit' : 'cod'),
         vatAmount: double.tryParse(orderData['vatAmount']?.toString() ?? '0') ?? 0.0);
   }
 
@@ -96,11 +108,25 @@ extension PosDeliveryExtension on PosStateNotifier {
           p.method.toUpperCase().contains('CREDIT') ||
           p.method.contains('เงินเชื่อ') || p.method.contains('ลงบัญชี'));
 
-      String note = !isCredit && received >= grandTotal - 0.01
-          ? '✅ จ่ายเงินแล้ว (Paid)'
-          : '📝 ลงบัญชี/เก็บปลายทาง (COD/Credit)';
+      final bool isPickup = deliveryType == DeliveryType.pickup;
+      final bool isPaid = !isCredit && (received >= grandTotal - 0.01);
 
-      if (deliveryType == DeliveryType.pickup) note = '$note (รับเองที่ร้าน)';
+      String note;
+      if (isPickup) {
+        note = isCredit
+            ? '📝 ลูกค้ารับเองที่ร้าน (ลงบัญชี)'
+            : (isPaid
+                ? '📦 ลูกค้ารับเองที่ร้าน (ชำระเงินแล้ว)'
+                : '📦 ลูกค้ารับเองที่ร้าน (รอชำระเงิน)');
+      } else {
+        if (isPaid) {
+          note = '🟢 จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)';
+        } else if (isCredit) {
+          note = '📝 จัดส่งถึงที่ - ลูกค้าลงบัญชี/เก็บปลายทาง (ยอด ฿${grandTotal.toStringAsFixed(2)})';
+        } else {
+          note = '🔴 จัดส่งถึงที่ - เก็บเงินปลายทาง (COD ฿${grandTotal.toStringAsFixed(2)})';
+        }
+      }
       if (manualNote != null && manualNote.isNotEmpty) {
         note += '\nหมายเหตุ: $manualNote';
       }
@@ -109,7 +135,7 @@ extension PosDeliveryExtension on PosStateNotifier {
         orderId: orderId, customer: effectiveCustomer, items: currentItems,
         grandTotal: grandTotal, isManual: false, note: note,
         billPdfData: pdfData, vatAmount: vatAmount,
-        paymentMethod: isCredit ? 'credit' : 'cash',
+        paymentMethod: isPaid ? 'paid' : (isCredit ? 'credit' : 'cod'),
         jobType: deliveryType == DeliveryType.pickup ? 'pickup' : 'delivery',
       );
       debugPrint('✅ [Background] Delivery Job #$orderId created.');

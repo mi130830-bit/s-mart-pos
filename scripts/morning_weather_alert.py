@@ -207,6 +207,38 @@ def fetch_system_health_and_errors():
     except Exception as e:
         logging.warning(f"Error reading bug reports: {e}")
 
+    # 4. Check POS Desktop Errors recorded in MySQL activity_log in past 24h
+    try:
+        import pymysql
+        conn = pymysql.connect(
+            host='192.168.1.201',
+            user='admin',
+            password='1234',
+            database='sorborikan',
+            charset='utf8mb4',
+            cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=3
+        )
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT details, createdAt 
+                FROM activity_log 
+                WHERE action = 'APP_ERROR' 
+                  AND createdAt >= NOW() - INTERVAL 1 DAY 
+                ORDER BY createdAt DESC 
+                LIMIT 5;
+            """)
+            pos_errors = cur.fetchall()
+            for pe in pos_errors:
+                dt = str(pe.get('createdAt', ''))[:16]
+                det = pe.get('details', '')
+                if len(det) > 150:
+                    det = det[:150] + "..."
+                error_items.append(f"• 🔴 POS หน้าร้าน ({dt}): {det}")
+        conn.close()
+    except Exception as e:
+        logging.warning(f"Could not query activity_log for POS errors: {e}")
+
     return health_items, error_items
 
 def build_morning_message(weather_data, news_summary, health_data=None, error_data=None):

@@ -7,6 +7,8 @@ import 'package:dotenv/dotenv.dart';
 
 import 'package:backend/api_router.dart';
 import 'package:backend/middlewares/cors_middleware.dart';
+import 'package:backend/middlewares/jwt_middleware.dart';
+import 'package:backend/controllers/paint_controller.dart';
 import 'package:backend/services/print_bridge_service.dart';
 import 'package:backend/services/database_migration_service.dart';
 import 'package:backend/env_config.dart';
@@ -100,9 +102,13 @@ void main(List<String> args) async {
     return Response.notFound('shop/index.html not found');
   }
 
+  final securedPipeline = Pipeline().addMiddleware(jwtMiddleware());
+  final paintHandler = securedPipeline.addHandler(PaintController().router.call);
+
   // Main Router
   final router = Router()
     ..mount('/api/v1', ApiRouter().router.call)
+    ..mount('/paint', paintHandler)
     ..mount('/shop/', (Request req) {
       return shopStaticHandler(req);
     })

@@ -453,7 +453,7 @@ function addAllBoqToCart() {
             // Add as custom BOQ item
             cart[cartKey] = {
                 id: 0,
-                name: `[ประมาณการ ConCal] ${boqItem.item}`,
+                name: `[ประมาณการคำนวณ] ${boqItem.item}`,
                 price: 0,
                 isPricePending: true,
                 unit: boqItem.unit,

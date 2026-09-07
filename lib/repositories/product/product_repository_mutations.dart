@@ -21,13 +21,13 @@ extension ProductRepositoryMutations on ProductRepository {
         const sql = '''
           INSERT INTO product (
             barcode, name, alias, productType, categoryId, unitId, supplierId,
-            costPrice, retailPrice, wholesalePrice, memberRetailPrice, memberWholesalePrice,
+            costPrice, averageCostPrice, retailPrice, wholesalePrice, memberRetailPrice, memberWholesalePrice,
             vatType, allowPriceEdit, stockQuantity, trackStock,
             reorderPoint, overstockPoint, purchaseLimit, shelfLocation, warehousePattern,
             points, imageUrl, expiryDate, isActive, isWarehouseItem
           ) VALUES (
             :barcode, :name, :alias, :type, :catId, :unitId, :supId,
-            :cost, :retail, :wholesale, :memRetail, :memWholesale,
+            :cost, :avgCost, :retail, :wholesale, :memRetail, :memWholesale,
             :vat, :allowEdit, :stock, :track,
             :reorder, :overstock, :limit, :shelf, :pattern,
             :points, :img, :expiry, :active, :warehouse
@@ -54,11 +54,53 @@ extension ProductRepositoryMutations on ProductRepository {
 
   Future<int> _updateProduct(Product product) async {
     try {
+      // Audit log: track costPrice and retailPrice changes in product_price_history
+      try {
+        final oldRows = await _dbService.query(
+          'SELECT costPrice, retailPrice, wholesalePrice FROM product WHERE id = :id LIMIT 1',
+          {'id': product.id},
+        );
+        if (oldRows.isNotEmpty) {
+          final oldCost = double.tryParse(oldRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
+          final oldRetail = double.tryParse(oldRows.first['retailPrice']?.toString() ?? '0') ?? 0.0;
+          final oldWholesale = double.tryParse(oldRows.first['wholesalePrice']?.toString() ?? '0');
+          final newCost = product.costPrice;
+          final newRetail = product.retailPrice;
+          final newWholesale = product.wholesalePrice;
+
+          if ((newCost - oldCost).abs() > 0.001 || (newRetail - oldRetail).abs() > 0.001) {
+            await _dbService.execute(
+              '''
+              INSERT INTO product_price_history (
+                productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice,
+                oldWholesalePrice, newWholesalePrice, changeType, note
+              ) VALUES (
+                :pId, :oldCost, :newCost, :oldRetail, :newRetail,
+                :oldWholesale, :newWholesale, 'MANUAL_EDIT', :note
+              )
+              ''',
+              {
+                'pId': product.id,
+                'oldCost': oldCost,
+                'newCost': newCost,
+                'oldRetail': oldRetail,
+                'newRetail': newRetail,
+                'oldWholesale': oldWholesale,
+                'newWholesale': newWholesale,
+                'note': 'ปรับราคาหน้าร้าน (POS Desktop)',
+              },
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('Non-fatal error logging price history: $e');
+      }
+
       const sql = '''
         UPDATE product SET 
           barcode = :barcode, name = :name, alias = :alias, productType = :type,
           categoryId = :catId, unitId = :unitId, supplierId = :supId,
-          costPrice = :cost, retailPrice = :retail, wholesalePrice = :wholesale,
+          costPrice = :cost, averageCostPrice = :avgCost, retailPrice = :retail, wholesalePrice = :wholesale,
           memberRetailPrice = :memRetail, memberWholesalePrice = :memWholesale,
           vatType = :vat, allowPriceEdit = :allowEdit, stockQuantity = :stock,
           trackStock = :track, reorderPoint = :reorder, overstockPoint = :overstock,
@@ -103,6 +145,7 @@ extension ProductRepositoryMutations on ProductRepository {
       'unitId': (product.unitId ?? 0) == 0 ? null : product.unitId,
       'supId': (product.supplierId ?? 0) == 0 ? null : product.supplierId,
       'cost': product.costPrice,
+      'avgCost': product.averageCostPrice > 0 ? product.averageCostPrice : product.costPrice,
       'retail': product.retailPrice,
       'wholesale': product.wholesalePrice,
       'memRetail': product.memberRetailPrice,

@@ -18,6 +18,9 @@ class ConnectionSettingsState {
   final bool tgNotifyStockAdjust;
   final bool tgNotifyAppOpen;
   final bool tgNotifyHourlySales;
+  final bool tgNotifyShiftClose;
+  final bool tgNotifyDeleteProduct;
+  final bool tgNotifyBackup;
 
   const ConnectionSettingsState({
     this.isLoading = true,
@@ -30,6 +33,9 @@ class ConnectionSettingsState {
     this.tgNotifyStockAdjust = true,
     this.tgNotifyAppOpen = false,
     this.tgNotifyHourlySales = false,
+    this.tgNotifyShiftClose = true,
+    this.tgNotifyDeleteProduct = true,
+    this.tgNotifyBackup = true,
   });
 
   ConnectionSettingsState copyWith({
@@ -43,6 +49,9 @@ class ConnectionSettingsState {
     bool? tgNotifyStockAdjust,
     bool? tgNotifyAppOpen,
     bool? tgNotifyHourlySales,
+    bool? tgNotifyShiftClose,
+    bool? tgNotifyDeleteProduct,
+    bool? tgNotifyBackup,
   }) {
     return ConnectionSettingsState(
       isLoading: isLoading ?? this.isLoading,
@@ -55,6 +64,9 @@ class ConnectionSettingsState {
       tgNotifyStockAdjust: tgNotifyStockAdjust ?? this.tgNotifyStockAdjust,
       tgNotifyAppOpen: tgNotifyAppOpen ?? this.tgNotifyAppOpen,
       tgNotifyHourlySales: tgNotifyHourlySales ?? this.tgNotifyHourlySales,
+      tgNotifyShiftClose: tgNotifyShiftClose ?? this.tgNotifyShiftClose,
+      tgNotifyDeleteProduct: tgNotifyDeleteProduct ?? this.tgNotifyDeleteProduct,
+      tgNotifyBackup: tgNotifyBackup ?? this.tgNotifyBackup,
     );
   }
 }
@@ -113,6 +125,9 @@ class ConnectionSettingsNotifier extends AutoDisposeNotifier<ConnectionSettingsS
       tgNotifyStockAdjust: _settings.telegramNotifyStockAdjust,
       tgNotifyAppOpen: _settings.telegramNotifyAppOpen,
       tgNotifyHourlySales: _settings.telegramNotifyHourlySales,
+      tgNotifyShiftClose: _settings.telegramNotifyShiftClose,
+      tgNotifyDeleteProduct: _settings.telegramNotifyDeleteProduct,
+      tgNotifyBackup: _settings.telegramNotifyBackup,
     );
   }
 
@@ -129,6 +144,9 @@ class ConnectionSettingsNotifier extends AutoDisposeNotifier<ConnectionSettingsS
       tgNotifyStockAdjust: _settings.telegramNotifyStockAdjust,
       tgNotifyAppOpen: _settings.telegramNotifyAppOpen,
       tgNotifyHourlySales: _settings.telegramNotifyHourlySales,
+      tgNotifyShiftClose: _settings.telegramNotifyShiftClose,
+      tgNotifyDeleteProduct: _settings.telegramNotifyDeleteProduct,
+      tgNotifyBackup: _settings.telegramNotifyBackup,
     );
 
     telegramTokenCtrl.text = _settings.telegramToken;
@@ -159,6 +177,9 @@ class ConnectionSettingsNotifier extends AutoDisposeNotifier<ConnectionSettingsS
     await _settings.set('telegram_notify_stock_adjust', state.tgNotifyStockAdjust);
     await _settings.set('telegram_notify_app_open', state.tgNotifyAppOpen);
     await _settings.set('telegram_notify_hourly_sales', state.tgNotifyHourlySales);
+    await _settings.set('telegram_notify_shift_close', state.tgNotifyShiftClose);
+    await _settings.set('telegram_notify_delete_product', state.tgNotifyDeleteProduct);
+    await _settings.set('telegram_notify_backup', state.tgNotifyBackup);
 
     await _settings.set('firebase_auth_email', firebaseEmailCtrl.text);
     await _settings.set('firebase_auth_password', firebasePasswordCtrl.text);
@@ -217,6 +238,15 @@ class ConnectionSettingsNotifier extends AutoDisposeNotifier<ConnectionSettingsS
         break;
       case 'hourlySales':
         state = state.copyWith(tgNotifyHourlySales: val);
+        break;
+      case 'shiftClose':
+        state = state.copyWith(tgNotifyShiftClose: val);
+        break;
+      case 'deleteProduct':
+        state = state.copyWith(tgNotifyDeleteProduct: val);
+        break;
+      case 'backup':
+        state = state.copyWith(tgNotifyBackup: val);
         break;
     }
     saveSettings(); // Auto save

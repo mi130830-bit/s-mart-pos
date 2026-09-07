@@ -13,6 +13,7 @@ class StockInTableRow extends StatefulWidget {
   final TextEditingController retailCtrl;
   final TextEditingController totalCtrl;
   final int vatType;
+  final bool isFromAi;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final ValueChanged<String> onQtyChanged;
@@ -31,6 +32,7 @@ class StockInTableRow extends StatefulWidget {
     required this.retailCtrl,
     required this.totalCtrl,
     required this.vatType,
+    this.isFromAi = false,
     required this.onEdit,
     required this.onDelete,
     required this.onQtyChanged,
@@ -93,6 +95,25 @@ class _StockInTableRowState extends State<StockInTableRow> {
                       ),
                     ),
                     const SizedBox(width: 4),
+                    if (widget.isFromAi) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Colors.purple.shade100,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '🤖 AI',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.purple.shade900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     // ✏️ Edit Product Button
                     InkWell(
                       onTap: widget.onEdit,
@@ -164,8 +185,8 @@ class _StockInTableRowState extends State<StockInTableRow> {
                       selectAllOnFocus: true,
                       enabled: widget.poStatus == 'NEW' ||
                           widget.poStatus == 'DRAFT' ||
-                          widget.poStatus ==
-                              'RECEIVED', // Enable edit if NEW, DRAFT, or RECEIVED (editing mode)
+                          widget.poStatus == 'RECEIVED' ||
+                          widget.isFromAi, // ✅ Allow editing quantity for AI-drafted POs
                     ),
             ),
           ),
@@ -206,33 +227,42 @@ class _StockInTableRowState extends State<StockInTableRow> {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    'ราคาแนะนำ: ${NumberFormat('#,##0.00').format(widget.item.costPrice * (widget.vatType == 2 ? 1.3 : 1.391))} (ทุน × ${widget.vatType == 2 ? '1.3' : '1.391'})',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                  ),
+                  _buildRecommendedPriceSection(),
                 ],
               ),
             ),
           ),
           Expanded(
             flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: CustomTextField(
-                controller: widget.retailCtrl,
-                focusNode: _retailFocusNode,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.green,
-                ),
-                onChanged: widget.onRetailChanged,
-                onSubmitted: (_) =>
-                    widget.onRetailChanged(widget.retailCtrl.text),
-                selectAllOnFocus: true,
+            child: Transform.translate(
+              offset: const Offset(0, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: CustomTextField(
+                      controller: widget.retailCtrl,
+                      focusNode: _retailFocusNode,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green,
+                      ),
+                      onChanged: (val) {
+                        setState(() {});
+                        widget.onRetailChanged(val);
+                      },
+                      onSubmitted: (_) =>
+                          widget.onRetailChanged(widget.retailCtrl.text),
+                      selectAllOnFocus: true,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  _buildMarginIndicator(),
+                ],
               ),
             ),
           ),
@@ -265,6 +295,182 @@ class _StockInTableRowState extends State<StockInTableRow> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  double _getVatMultiplier() => widget.vatType == 2 ? 1.0 : 1.07;
+
+  double _calculateMarkupPrice(double markupPct) {
+    final cost = widget.item.costPrice;
+    final vatMult = _getVatMultiplier();
+    return cost * (1.0 + markupPct) * vatMult;
+  }
+
+  void _applyMarkupPrice(double markupPct) {
+    final price = _calculateMarkupPrice(markupPct);
+    final formatted = price.toStringAsFixed(2);
+    widget.retailCtrl.text = formatted;
+    widget.onRetailChanged(formatted);
+    setState(() {});
+  }
+
+  Widget _buildRecommendedPriceSection() {
+    final primaryMultiplier = widget.vatType == 2 ? 1.3 : 1.391;
+    final primaryPrice = widget.item.costPrice * primaryMultiplier;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Tooltip(
+          message: 'คลิกเพื่อใช้ราคาแนะนำหลัก 1.3 (+30%${widget.vatType == 2 ? '' : ' + VAT 7%'}) ทันที',
+          child: InkWell(
+            onTap: widget.item.costPrice > 0 ? () => _applyMarkupPrice(0.30) : null,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.touch_app, size: 12, color: Colors.indigo.shade600),
+                  const SizedBox(width: 2),
+                  Text(
+                    'แนะนำ: ฿${NumberFormat('#,##0.00').format(primaryPrice)} (${widget.vatType == 2 ? '×1.3' : '×1.391'})',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo.shade700,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        _buildPresetPopupMenu(primaryPrice),
+      ],
+    );
+  }
+
+  Widget _buildPresetPopupMenu(double primaryPrice) {
+    final vatLabel = widget.vatType == 2 ? '1.3' : '1.391';
+    final vatMult = _getVatMultiplier();
+    final cost = widget.item.costPrice;
+
+    // Check existing product margin
+    double? oldMarkup;
+    if (widget.item.product.costPrice > 0 && widget.item.product.retailPrice > 0) {
+      final oldBaseCost = widget.item.product.costPrice * vatMult;
+      if (oldBaseCost > 0) {
+        oldMarkup = (widget.item.product.retailPrice - oldBaseCost) / oldBaseCost;
+      }
+    }
+
+    final presets = <Map<String, dynamic>>[
+      {
+        'label': '⭐ กำไร 30% (หลัก)',
+        'markup': 0.30,
+        'note': 'ทุน × $vatLabel',
+      },
+      {
+        'label': 'กำไร 5% (ปูน/เหล็ก)',
+        'markup': 0.05,
+        'note': 'ทุน × ${(1.05 * vatMult).toStringAsFixed(4)}',
+      },
+      {
+        'label': 'กำไร 10% (ทราย/หิน)',
+        'markup': 0.10,
+        'note': 'ทุน × ${(1.10 * vatMult).toStringAsFixed(4)}',
+      },
+      {
+        'label': 'กำไร 15% (สี/ฝ้า/ท่อ)',
+        'markup': 0.15,
+        'note': 'ทุน × ${(1.15 * vatMult).toStringAsFixed(4)}',
+      },
+      {
+        'label': 'กำไร 20% (ช่าง/ไฟฟ้า)',
+        'markup': 0.20,
+        'note': 'ทุน × ${(1.20 * vatMult).toStringAsFixed(4)}',
+      },
+      {
+        'label': 'กำไร 50% (น็อต/ข้อต่อ)',
+        'markup': 0.50,
+        'note': 'ทุน × ${(1.50 * vatMult).toStringAsFixed(4)}',
+      },
+    ];
+
+    if (oldMarkup != null && (oldMarkup - 0.30).abs() > 0.02) {
+      final oldPctStr = (oldMarkup * 100).toStringAsFixed(1);
+      presets.add({
+        'label': '🔄 กำไรเดิม ($oldPctStr%)',
+        'markup': oldMarkup,
+        'note': 'อิงสัดส่วนเดิม',
+      });
+    }
+
+    return SizedBox(
+      width: 20,
+      height: 18,
+      child: PopupMenuButton<double>(
+        icon: const Icon(Icons.arrow_drop_down, size: 18, color: Colors.indigo),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        tooltip: 'เลือกเปอร์เซ็นต์กำไรอื่นๆ',
+        onSelected: _applyMarkupPrice,
+        itemBuilder: (ctx) => presets.map((p) {
+          final m = p['markup'] as double;
+          final calcPrice = cost * (1.0 + m) * vatMult;
+          return PopupMenuItem<double>(
+            value: m,
+            height: 36,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(p['label'] as String,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 8),
+                Text(
+                  '฿${NumberFormat('#,##0.00').format(calcPrice)}',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.green.shade800,
+                      fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildMarginIndicator() {
+    final retail =
+        double.tryParse(widget.retailCtrl.text.replaceAll(',', '')) ?? 0.0;
+    final cost = widget.item.costPrice;
+    final vatMult = _getVatMultiplier();
+    final effectiveCost = cost * vatMult;
+
+    if (retail <= 0 || effectiveCost <= 0) {
+      return const SizedBox(height: 14);
+    }
+
+    final profit = retail - effectiveCost;
+    final marginPct = (profit / effectiveCost) * 100;
+    final isPositive = profit >= 0;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 4.0),
+      child: Text(
+        'กำไร: ${isPositive ? '+' : ''}${marginPct.toStringAsFixed(1)}% (${isPositive ? '+' : ''}฿${NumberFormat('#,##0.00').format(profit)})',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: isPositive ? Colors.green.shade700 : Colors.red.shade700,
+        ),
       ),
     );
   }

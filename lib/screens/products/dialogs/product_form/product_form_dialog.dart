@@ -83,6 +83,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   final TextEditingController _typeNameCtrl = TextEditingController();
 
   late TextEditingController _costCtrl;
+  late TextEditingController _avgCostCtrl;
   late TextEditingController _retailPriceCtrl;
   late TextEditingController _wholesalePriceCtrl;
   late TextEditingController _memberRetailPriceCtrl;
@@ -145,6 +146,8 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
 
     // Prices
     _costCtrl = TextEditingController(text: p?.costPrice.toString() ?? '0');
+    final avgVal = p != null && p.averageCostPrice > 0 ? p.averageCostPrice : (p?.costPrice ?? 0.0);
+    _avgCostCtrl = TextEditingController(text: avgVal.toStringAsFixed(2));
     _retailPriceCtrl =
         TextEditingController(text: p?.retailPrice.toString() ?? '0');
     _wholesalePriceCtrl =
@@ -182,6 +185,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     _barcodeCtrl.dispose();
     _aliasCtrl.dispose();
     _costCtrl.dispose();
+    _avgCostCtrl.dispose();
     _retailPriceCtrl.dispose();
     _wholesalePriceCtrl.dispose();
     _memberRetailPriceCtrl.dispose();

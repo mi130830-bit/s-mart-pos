@@ -7,6 +7,7 @@ import '../services/local_db_service.dart';
 import '../models/schema/product_collection.dart';
 import '../services/idempotency_payload.dart';
 import '../services/telegram_service.dart';
+import '../services/settings_service.dart';
 import './activity_repository.dart';
 
 part 'stock/stock_ledger_extension.dart';
@@ -238,7 +239,8 @@ class StockRepository {
         }
 
         // 2. แจ้งเตือนสินค้าใกล้หมด (Low Stock)
-        if (track && stock <= reorder) {
+        // ถ้าเปิด n8n Hub (pos_low_stock_01) ตัว n8n จะรวบรวมแจ้งเตือนสรุปสินค้าขายดีที่ใกล้หมดตามรอบ เพื่อไม่ให้แจ้งเตือนยิบย่อยซ้ำซ้อน
+        if (track && stock <= reorder && !SettingsService().telegramUseN8n) {
           if (await telegram.shouldNotify(TelegramService.keyNotifyLowStock)) {
             final msg = '⚠️ *สินค้าใกล้หมด* (Low Stock)\n'
                 '━━━━━━━━━━━━━━━━━━\n'

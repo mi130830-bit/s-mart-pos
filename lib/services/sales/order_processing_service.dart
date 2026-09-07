@@ -808,10 +808,12 @@ class OrderProcessingService {
           // ✅ แยก Scenario ตามวิธีชำระและประเภทการส่ง
           final bool isDelivery = deliveryType != DeliveryType.none;
 
-          if (debtAmt > 0.01 &&
+          final bool isCreditSale = (debtAmt > 0.01 || hasCreditPayment) &&
               currentCustomer != null &&
-              currentCustomer.id != 0) {
-            // Case 3 (เงินเชื่ออย่างเดียว) หรือ Case 4 (เงินเชื่อ+ส่งของ)
+              currentCustomer.id != 0;
+
+          if (isCreditSale) {
+            // Case 3 (เงินเชื่อ/จ่ายผสม) หรือ Case 4 (เงินเชื่อ/จ่ายผสม+ส่งของ)
             final totalDebt = updatedDebtBalance ?? debtAmt;
             _notificationService.sendCreditSaleNotification(
               orderId: orderId,

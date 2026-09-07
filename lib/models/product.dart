@@ -11,6 +11,7 @@ class Product {
   final int? unitId;
   final int? supplierId;
   final double costPrice;
+  final double averageCostPrice;
   final double retailPrice;
   final double? wholesalePrice;
   final double? memberRetailPrice;
@@ -39,6 +40,8 @@ class Product {
 
   // ✅ Decimal Helpers for Precise Calculation
   Decimal get costPriceDecimal => Decimal.parse(costPrice.toString());
+  Decimal get averageCostPriceDecimal =>
+      Decimal.parse((averageCostPrice > 0 ? averageCostPrice : costPrice).toString());
   Decimal get retailPriceDecimal => Decimal.parse(retailPrice.toString());
   Decimal get wholesalePriceDecimal =>
       Decimal.parse((wholesalePrice ?? 0.0).toString());
@@ -57,6 +60,7 @@ class Product {
     this.unitId,
     this.supplierId,
     required this.costPrice,
+    this.averageCostPrice = 0.0,
     required this.retailPrice,
     this.wholesalePrice,
     this.memberRetailPrice,
@@ -129,6 +133,7 @@ class Product {
           json['supplierId'] != null ? parseInt(json['supplierId']) : null,
 
       costPrice: parseDouble(json['costPrice']),
+      averageCostPrice: parseDouble(json['averageCostPrice'] ?? json['costPrice']),
       retailPrice: parseDouble(json['retailPrice']),
       wholesalePrice: parseDouble(json['wholesalePrice']),
       memberRetailPrice: parseDouble(json['memberRetailPrice']),
@@ -169,6 +174,7 @@ class Product {
     int? unitId,
     int? supplierId,
     double? costPrice,
+    double? averageCostPrice,
     double? retailPrice,
     double? wholesalePrice,
     double? memberRetailPrice,
@@ -203,6 +209,7 @@ class Product {
       unitId: unitId ?? this.unitId,
       supplierId: supplierId ?? this.supplierId,
       costPrice: costPrice ?? this.costPrice,
+      averageCostPrice: averageCostPrice ?? this.averageCostPrice,
       retailPrice: retailPrice ?? this.retailPrice,
       wholesalePrice: wholesalePrice ?? this.wholesalePrice,
       memberRetailPrice: memberRetailPrice ?? this.memberRetailPrice,
@@ -240,6 +247,7 @@ class Product {
       'unitId': unitId,
       'supplierId': supplierId,
       'costPrice': costPrice,
+      'averageCostPrice': averageCostPrice,
       'retailPrice': retailPrice,
       'wholesalePrice': wholesalePrice,
       'memberRetailPrice': memberRetailPrice,

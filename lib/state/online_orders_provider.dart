@@ -108,6 +108,22 @@ class OnlineOrdersNotifier extends StateNotifier<OnlineOrdersState> {
     }
     return success;
   }
+
+  Future<bool> deleteOrder(int orderId) async {
+    final success = await _repo.deleteOrder(orderId);
+    if (success) {
+      await fetchOrders();
+    }
+    return success;
+  }
+
+  Future<bool> clearAllOrders() async {
+    final success = await _repo.clearAllOrders();
+    if (success) {
+      await fetchOrders();
+    }
+    return success;
+  }
 }
 
 final onlineOrdersProvider =

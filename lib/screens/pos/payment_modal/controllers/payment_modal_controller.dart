@@ -210,26 +210,19 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     try {
       if (!db.isConnected()) await db.connect();
 
-      bool hasCash = payments?.any((p) =>
-              p.method.toUpperCase().contains('CASH') ||
-              p.method.toUpperCase().contains('TRANSFER') ||
-              p.method.toUpperCase().contains('QR') ||
-              p.method == 'เงินสด' ||
-              p.method.contains('โอน')) ??
-          false;
-
-      bool isCreditOnly = !hasCash &&
-          (payments?.any((p) =>
-                  p.method.toUpperCase().contains('CREDIT') ||
-                  p.method == 'เงินเชื่อ' ||
-                  p.method == 'Credit') ??
-              false);
+      // ✅ ถ้ามีรายการเงินเชื่อ หรือมียอดค้างชำระ (รวมถึงกรณีจ่ายผสม) ให้ออกเป็นใบส่งของชั่วคราว
+      final bool hasCredit = (payments?.any((p) =>
+              p.method.toUpperCase().contains('CREDIT') ||
+              p.method == 'เงินเชื่อ' ||
+              p.method == 'Credit') ??
+          false) ||
+          ((grandTotal - received) > 0.01);
 
       LoggerService.info('PaymentModal',
-          '📤 [Line] Capturing receipt/delivery image for #$orderId');
+          '📤 [Line] Capturing receipt/delivery image for #$orderId (hasCredit=$hasCredit)');
 
       Uint8List? imageBytes;
-      if (isCreditOnly) {
+      if (hasCredit) {
         imageBytes = await receiptService.captureDeliveryNoteImage(
           orderId: orderId,
           items: items,

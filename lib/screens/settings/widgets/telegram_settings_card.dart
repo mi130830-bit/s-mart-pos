@@ -68,6 +68,27 @@ class TelegramSettingsCard extends ConsumerWidget {
                   },
                 ),
                 CheckboxListTile(
+                  title: const Text('แจ้งเตือนปิดกะ (Close Shift)'),
+                  value: ref.watch(connectionSettingsProvider).tgNotifyShiftClose,
+                  onChanged: (val) {
+                    ref.read(connectionSettingsProvider.notifier).updateNotifySetting('shiftClose', val!);
+                  },
+                ),
+                CheckboxListTile(
+                  title: const Text('แจ้งเตือนลบสินค้า (Delete Product)'),
+                  value: ref.watch(connectionSettingsProvider).tgNotifyDeleteProduct,
+                  onChanged: (val) {
+                    ref.read(connectionSettingsProvider.notifier).updateNotifySetting('deleteProduct', val!);
+                  },
+                ),
+                CheckboxListTile(
+                  title: const Text('แจ้งเตือนสำรองข้อมูล (Backup)'),
+                  value: ref.watch(connectionSettingsProvider).tgNotifyBackup,
+                  onChanged: (val) {
+                    ref.read(connectionSettingsProvider.notifier).updateNotifySetting('backup', val!);
+                  },
+                ),
+                CheckboxListTile(
                   title: const Text('แจ้งเตือนเปิดแอป (App Open)'),
                   value: ref.watch(connectionSettingsProvider).tgNotifyAppOpen,
                   onChanged: (val) {

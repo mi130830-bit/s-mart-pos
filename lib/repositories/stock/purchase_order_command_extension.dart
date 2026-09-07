@@ -78,6 +78,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           for (var item in items) {
             final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
             final retail = double.tryParse(item['retailPrice']?.toString() ?? '') ?? 0.0;
+            final pId = item['productId'];
             await _dbService.execute(
               '''
           INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
@@ -85,7 +86,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           ''',
               {
                 'poId': poId,
-                'pId': item['productId'],
+                'pId': pId,
                 'pName': item['productName'],
                 'qty': qty,
                 'recvQty': 0,
@@ -94,6 +95,12 @@ extension PurchaseOrderCommandExtension on StockRepository {
                 'total': item['total'],
               },
             );
+            if (retail > 0 && pId != null && (pId is int ? pId > 0 : int.tryParse(pId.toString()) != null && int.parse(pId.toString()) > 0)) {
+              await _dbService.execute(
+                'UPDATE product SET retailPrice = :retail, updatedAt = NOW() WHERE id = :id',
+                {'retail': retail, 'id': pId},
+              );
+            }
           }
 
           await _writePurchaseOrderAudit(
@@ -175,6 +182,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
           final recvQty = (status == 'RECEIVED') ? qty : 0.0;
           final retail = double.tryParse(item['retailPrice']?.toString() ?? '') ?? 0.0;
+          final pId = item['productId'];
           await _dbService.execute(
             '''
           INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
@@ -182,7 +190,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           ''',
             {
               'poId': poId,
-              'pId': item['productId'],
+              'pId': pId,
               'pName': item['productName'],
               'qty': qty,
               'recvQty': recvQty,
@@ -191,6 +199,12 @@ extension PurchaseOrderCommandExtension on StockRepository {
               'total': item['total'],
             },
           );
+          if (retail > 0 && pId != null && (pId is int ? pId > 0 : int.tryParse(pId.toString()) != null && int.parse(pId.toString()) > 0)) {
+            await _dbService.execute(
+              'UPDATE product SET retailPrice = :retail, updatedAt = NOW() WHERE id = :id',
+              {'retail': retail, 'id': pId},
+            );
+          }
         }
 
         await _writePurchaseOrderAudit(

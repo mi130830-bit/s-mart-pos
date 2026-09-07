@@ -178,6 +178,26 @@ class OnlineOrderRepository {
     }
   }
 
+  Future<bool> deleteOrder(int orderId) async {
+    try {
+      await _db.execute('DELETE FROM online_orders WHERE id = :id', {'id': orderId});
+      return true;
+    } catch (e) {
+      LoggerService.error('OnlineOrderRepo', 'Failed to delete order: $e');
+      return false;
+    }
+  }
+
+  Future<bool> clearAllOrders() async {
+    try {
+      await _db.execute('DELETE FROM online_orders');
+      return true;
+    } catch (e) {
+      LoggerService.error('OnlineOrderRepo', 'Failed to clear all orders: $e');
+      return false;
+    }
+  }
+
   Future<bool> _supportsCouponReservation() async {
     final rows = await _db.query('''
       SELECT COUNT(*) AS count

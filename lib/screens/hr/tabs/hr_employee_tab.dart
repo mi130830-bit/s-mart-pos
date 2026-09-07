@@ -79,6 +79,7 @@ class _HrEmployeeTabState extends ConsumerState<HrEmployeeTab> {
                         ? const HrEmptyState(icon: Icons.people_outline, message: 'ไม่พบข้อมูลพนักงาน')
                         : ReorderableListView.builder(
                             itemCount: state.employees.length,
+                            // ignore: deprecated_member_use
                             onReorder: (oldIndex, newIndex) {
                               if (_searchController.text.isNotEmpty) {
                                 // Ignore reorder while searching to avoid index mismatch

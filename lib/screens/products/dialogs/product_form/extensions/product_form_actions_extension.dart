@@ -536,6 +536,7 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
           alias: _aliasCtrl.text.isEmpty ? null : _aliasCtrl.text,
           productType: _selectedTypeId ?? 0, // Dynamic Type
           costPrice: double.tryParse(_costCtrl.text) ?? 0.0,
+          averageCostPrice: double.tryParse(_avgCostCtrl.text) ?? (double.tryParse(_costCtrl.text) ?? 0.0),
           retailPrice: double.tryParse(_retailPriceCtrl.text) ?? 0.0,
           wholesalePrice: double.tryParse(_wholesalePriceCtrl.text),
           memberRetailPrice: double.tryParse(_memberRetailPriceCtrl.text),

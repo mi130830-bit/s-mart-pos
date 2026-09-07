@@ -342,11 +342,11 @@ class FirebaseService {
         return docId;
       } else {
         // 4. ไม่เจอ -> สร้างใหม่
-        return _createNewFirestoreCustomer(customer, dbService);
+        return await _createNewFirestoreCustomer(customer, dbService);
       }
     } catch (e) {
       LoggerService.error('FirebaseService', 'Find Customer Error', e);
-      return _createNewFirestoreCustomer(customer, dbService);
+      return await _createNewFirestoreCustomer(customer, dbService);
     }
   }
 

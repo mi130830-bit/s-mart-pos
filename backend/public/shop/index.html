@@ -1414,7 +1414,7 @@
                 </nav>
 
                 <div class="shop-quick-actions">
-                    <button class="quick-action-button" type="button" onclick="openConCalModal()">📐 คำนวณวัสดุ V19</button>
+                    <button class="quick-action-button" type="button" onclick="openConCalModal()">📐 ตัวช่วยคำนวณอัจฉริยะ</button>
                     <button class="quick-action-button" type="button" onclick="openBundlesModal()">📦 ชุดเซ็ตจบงาน</button>
                     <button class="quick-action-button" type="button" onclick="openPaintStudio()">🎨 สั่งผสมสี Beger 2in1</button>
                     <button class="quick-action-button" type="button" onclick="openMetalSheetStudio()">🔨 สั่งตัดเมทัลชีท</button>
@@ -1422,13 +1422,14 @@
                     <button class="quick-action-button" type="button" onclick="openCartSheet()">🛒 ตะกร้าของฉัน</button>
                 </div>
 
-                <!-- ConCal V19 Studio Banner -->
+                <!-- Smart Calculator Banner -->
                 <div id="concalStudioBanner" class="paint-studio-banner concal-studio-banner" style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border: 1.5px solid #6ee7b7; margin-bottom: 12px; display: flex;">
                     <div class="paint-banner-info">
                         <div class="paint-banner-badge" style="background: #047857; color: #fff;">📐</div>
                         <div class="paint-banner-text">
-                            <h3 style="color: #065f46;">คำนวณวัสดุก่อสร้าง ConCal V19</h3>
+                            <h3 style="color: #065f46;">ตัวช่วยคำนวณอัจฉริยะ</h3>
                             <p style="color: #047857;">คำนวณฝ้า, หลังคา, คอนกรีต, ผนัง, สี พร้อม 1-Click ใส่ตะกร้าทันที</p>
+                            <small style="color: #047857; font-size: 11.5px; display: block; margin-top: 4px; opacity: 0.85;">⚠️ *เป็นการประมาณการเบื้องต้นตามสูตรช่าง โปรดตรวจสอบหน้างานจริงก่อนสั่งซื้อ</small>
                         </div>
                     </div>
                     <button type="button" class="paint-open-btn" style="background: #047857; color: #fff;" onclick="openConCalModal()">คำนวณเลย</button>
@@ -1972,15 +1973,15 @@
             </div>
         </div>
 
-        <!-- ConCal V19 Materials Calculator Modal -->
+        <!-- Smart Materials Calculator Modal -->
         <div id="concalModal" class="concal-modal-backdrop hidden" onclick="if(event.target===this) closeConCalModal()">
             <div class="concal-modal-card">
                 <div class="concal-header">
                     <div class="concal-title-box">
                         <span class="icon">📐</span>
                         <div>
-                            <h3>ConCal V19 | โปรแกรมคำนวณวัสดุ</h3>
-                            <p>คำนวณแม่นยำ · สูตรช่างมาตรฐาน · กดใส่ตะกร้าได้ในคลิกเดียว</p>
+                            <h3>ตัวช่วยคำนวณอัจฉริยะ</h3>
+                            <p>คำนวณแม่นยำตามสูตรช่างมาตรฐาน · กดใส่ตะกร้าได้ในคลิกเดียว</p>
                         </div>
                     </div>
                     <button type="button" class="concal-close-btn" onclick="closeConCalModal()" aria-label="ปิด">✕</button>
@@ -1996,6 +1997,12 @@
                 </div>
 
                 <div class="concal-body">
+                    <!-- Warning Notice -->
+                    <div style="background: #fffbeb; border: 1.5px solid #fde68a; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #92400e; box-shadow: 0 1px 4px rgba(217, 119, 6, 0.08);">
+                        <span style="font-size: 18px; flex-shrink: 0;">⚠️</span>
+                        <span><strong>คำแนะนำ:</strong> ปริมาณวัสดุเป็นการคำนวณเบื้องต้นตามสูตรช่างมาตรฐาน ทั้งนี้อาจแตกต่างตามสภาพหน้างานจริง โปรดตรวจสอบและยืนยันอีกครั้งก่อนสั่งซื้อครับ</span>
+                    </div>
+
                     <!-- 1. Ceiling -->
                     <div id="concal-section-ceiling" class="concal-section active">
                         <div class="concal-grid">

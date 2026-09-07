@@ -3,13 +3,14 @@
 
 ; --- กำหนดชื่อแอปและเวอร์ชัน ---
 #define MyAppName "S_Mart POS"
-#define MyAppVersion "1.8.10" 
+#define MyAppVersion "1.8.11" 
 #define MyAppPublisher "S_Mart"
 #define MyAppExeName "pos_desktop.exe"
 
 ; --- ✅ ใช้ Path แบบระบุตรง (Absolute Paths) ตามที่รันได้ในเครื่อง USER ---
 #define BuildPath "C:\pos_desktop\build\windows\x64\runner\Release"
 #define ProjectPath "C:\pos_desktop"
+#define DesktopPath "C:\Users\msiri\Desktop"
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
@@ -21,8 +22,8 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; ป้องกันการติดตั้งทับขณะโปรแกรมเปิดอยู่
 CloseApplications=yes
-; ไฟล์ Setup output จะไปอยู่ที่โฟลเดอร์นี้
-OutputDir={#ProjectPath}\Output_Installer
+; ไฟล์ Setup output จะไปอยู่ที่หน้า Desktop โดยตรง
+OutputDir={#DesktopPath}
 OutputBaseFilename=S_MartPOS_Setup_v{#MyAppVersion}
 
 Compression=lzma

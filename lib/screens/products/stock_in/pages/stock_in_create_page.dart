@@ -70,6 +70,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   int _vatType = 2; // 0=Included, 1=Excluded, 2=NoVAT
   bool _isPaid = false;
   bool _isLoading = false;
+  bool _isFromAi = false; // ✅ Track if PO was drafted by AI (Nong Jennie)
   Timer? _barcodeDebounce;
   int _barcodeRequestId = 0;
   bool _isBarcodeLookupInProgress = false;
@@ -199,6 +200,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         _poStatus = header['status'] ?? 'NEW';
         _vatType = int.tryParse(header['vatType'].toString()) ?? 0;
         _isPaid = (int.tryParse(header['isPaid'].toString()) ?? 0) == 1;
+        final note = header['note']?.toString() ?? '';
+        _isFromAi = note.contains('AI Assistant') || note.contains('เจนนี่');
 
         // ✅ Batch Load Products (Optimized)
         final List<int> productIds = items
@@ -683,8 +686,33 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     );
     if (confirm != true || !mounted) return;
     setState(() => _isLoading = true);
-    _fullReceiptOperationKey ??= const Uuid().v4();
     try {
+      // ✅ 1. Sync latest on-screen inputs (Quantity, Cost, Retail Price)
+      _calculateTotals();
+      final itemsMap = _stockInItems
+          .map((item) => {
+                'productId': item.product.id,
+                'productName': item.product.name,
+                'quantity': item.quantity,
+                'costPrice': item.costPrice,
+                'retailPrice': item.product.retailPrice,
+                'total': item.total,
+              })
+          .toList();
+
+      // ✅ 2. Update PO items in DB so latest on-screen retailPrice and costPrice are stored
+      await _stockRepo.updatePurchaseOrder(
+        poId: widget.existingPoId!,
+        totalAmount: _totalCost,
+        items: itemsMap,
+        documentNo: _docNoCtrl.text,
+        status: 'ORDERED',
+        vatType: _vatType,
+        isPaid: _isPaid,
+      );
+
+      // ✅ 3. Receive remaining purchase order
+      _fullReceiptOperationKey ??= const Uuid().v4();
       await _stockRepo.receiveRemainingPurchaseOrder(
         poId: widget.existingPoId!,
         operationKey: _fullReceiptOperationKey!,
@@ -707,6 +735,9 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   }
 
   Future<void> _handlePartialReceive() async {
+    // ✅ Sync latest on-screen inputs first before showing selection dialog
+    _calculateTotals();
+
     // 1. Show Selection Dialog
     final List<Map<String, dynamic>>? selectedItems =
         await showDialog<List<Map<String, dynamic>>>(
@@ -726,9 +757,30 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     // 3. Process
     if (!mounted) return;
     setState(() => _isLoading = true);
-    _partialReceiptOperationKey ??= const Uuid().v4();
 
     try {
+      // ✅ Update PO items with on-screen inputs (including new retailPrice)
+      final itemsMap = _stockInItems
+          .map((item) => {
+                'productId': item.product.id,
+                'productName': item.product.name,
+                'quantity': item.quantity,
+                'costPrice': item.costPrice,
+                'retailPrice': item.product.retailPrice,
+                'total': item.total,
+              })
+          .toList();
+      await _stockRepo.updatePurchaseOrder(
+        poId: widget.existingPoId!,
+        totalAmount: _totalCost,
+        items: itemsMap,
+        documentNo: _docNoCtrl.text,
+        status: 'ORDERED',
+        vatType: _vatType,
+        isPaid: _isPaid,
+      );
+
+      _partialReceiptOperationKey ??= const Uuid().v4();
       await _stockRepo.receivePartialPurchaseOrder(
         originalPoId: widget.existingPoId!,
         receivedItems: selectedItems,
@@ -867,6 +919,33 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                       width: tableWidth,
                       child: Column(
                         children: [
+                          if (_isFromAi)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 8, horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: Colors.purple.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                                border:
+                                    Border.all(color: Colors.purple.shade200),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.smart_toy_rounded,
+                                      color: Colors.purple.shade700, size: 20),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'รายการนี้สร้างจากรูปถ่ายบิลโดย AI (น้องเจนนี่) - สามารถคลิกแก้ไข "จำนวน", "ราคาทุน" และ "ราคาขาย" ได้ตามจริงก่อนกดรับสินค้า',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.purple.shade900,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           // Header Row
                           Container(
                             decoration: const BoxDecoration(
@@ -972,6 +1051,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                                         index: index,
                                         unitName: unitName,
                                         poStatus: _poStatus,
+                                        isFromAi: _isFromAi,
                                         qtyCtrl: qtyCtrl,
                                         costCtrl: costCtrl,
                                         retailCtrl: retailCtrl,

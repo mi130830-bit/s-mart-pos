@@ -82,18 +82,17 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
     _pollingTimer = null;
   }
 
+  bool _isLoadingShortages = false;
+
   Future<void> loadShortages({bool silent = false}) async {
+    if (_isLoadingShortages) return;
+    _isLoadingShortages = true;
     if (!silent) {
       state = state.copyWith(isLoading: true);
     }
     try {
-      final results = await Future.wait([
-        _repo.getOpenShortages(),
-        _repo.getOrderedShortages(),
-      ]);
-      final openShortages = results[0];
-      final orderedShortages = results[1];
-      // Load low stock products from system
+      final openShortages = await _repo.getOpenShortages();
+      final orderedShortages = await _repo.getOrderedShortages();
       final lowStockProducts = await _productRepo.getLowStockProducts();
 
       // Reset suggestions cache each cycle so new PO data is picked up
@@ -110,6 +109,7 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
     } catch (e) {
       debugPrint('Error loading shortages: $e');
     } finally {
+      _isLoadingShortages = false;
       state = state.copyWith(isLoading: false);
     }
   }

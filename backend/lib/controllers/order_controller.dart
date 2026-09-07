@@ -5,6 +5,7 @@ import '../db_config.dart';
 import 'dart:io';
 import '../services/line_service.dart';
 import '../firebase_config.dart';
+import '../services/notification_dispatcher.dart';
 
 class OrderController {
   Router get router {
@@ -153,17 +154,23 @@ class OrderController {
         stdout.writeln('✅ API: Order #$newOrderId created successfully.');
 
         // ---------------------------------------------------------
-        // 🚀 [Line CRM] Send E-Receipt
+        // 🚀 [Line CRM] Send E-Receipt & n8n Sale Notification
         // ---------------------------------------------------------
+        String? resolvedCustomerName = payload['customerName']?.toString();
         if (customerId != null) {
           try {
             final custRes = await conn.execute(
-              'SELECT line_user_id FROM customer WHERE id = :id',
+              'SELECT firstName, lastName, line_user_id FROM customer WHERE id = :id',
               {'id': customerId},
             );
 
             if (custRes.numOfRows > 0) {
-              final lineUserId = custRes.rows.first.colAt(0); // line_user_id
+              final row = custRes.rows.first;
+              final fn = row.colAt(0)?.toString() ?? '';
+              final ln = row.colAt(1)?.toString() ?? '';
+              final fullName = '$fn $ln'.trim();
+              if (fullName.isNotEmpty) resolvedCustomerName = fullName;
+              final lineUserId = row.colAt(2); // line_user_id
 
               if (lineUserId != null && lineUserId.toString().isNotEmpty) {
                 final receiptText =
@@ -184,6 +191,16 @@ class OrderController {
             stderr.writeln('⚠️ Failed to send E-Receipt: $e');
           }
         }
+
+        // 🚀 แจ้งเตือนการขายไปยัง n8n Automation Hub บน LXC 105
+        NotificationDispatcher.dispatchSale(
+          orderId: newOrderId,
+          grandTotal: grandTotal,
+          paymentMethod: paymentMethod,
+          customerName: resolvedCustomerName,
+          itemsCount: items.length,
+          source: 'SLINK_API',
+        );
         // ---------------------------------------------------------
 
         // ---------------------------------------------------------

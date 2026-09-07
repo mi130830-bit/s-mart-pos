@@ -245,6 +245,16 @@ class SettingsService {
   String get telegramChatId => getString('telegram_chat_id') ?? '';
   set telegramChatId(String value) => set('telegram_chat_id', value);
 
+  // --- n8n Automation Hub (LXC 105) ---
+  bool get telegramUseN8n => getBool('telegram_use_n8n', defaultValue: true);
+  set telegramUseN8n(bool value) => set('telegram_use_n8n', value);
+
+  String get telegramN8nWebhookUrl =>
+      getString('telegram_n8n_webhook_url') ??
+      'http://192.168.1.205:5678/webhook/pos-notify';
+  set telegramN8nWebhookUrl(String value) =>
+      set('telegram_n8n_webhook_url', value);
+
   bool get telegramNotifyPayment =>
       getBool('telegram_notify_payment', defaultValue: true);
   set telegramNotifyPayment(bool value) =>
@@ -283,6 +293,21 @@ class SettingsService {
       getBool('telegram_notify_hourly_sales', defaultValue: false);
   set telegramNotifyHourlySales(bool value) =>
       set('telegram_notify_hourly_sales', value);
+
+  bool get telegramNotifyShiftClose =>
+      getBool('telegram_notify_shift_close', defaultValue: true);
+  set telegramNotifyShiftClose(bool value) =>
+      set('telegram_notify_shift_close', value);
+
+  bool get telegramNotifyDeleteProduct =>
+      getBool('telegram_notify_delete_product', defaultValue: true);
+  set telegramNotifyDeleteProduct(bool value) =>
+      set('telegram_notify_delete_product', value);
+
+  bool get telegramNotifyBackup =>
+      getBool('telegram_notify_backup', defaultValue: true);
+  set telegramNotifyBackup(bool value) =>
+      set('telegram_notify_backup', value);
 
   // --- Firebase Settings (Global) ---
   String get firebaseAuthEmail => getString('firebase_auth_email') ?? '';

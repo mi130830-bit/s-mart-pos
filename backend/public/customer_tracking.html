@@ -4,78 +4,679 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>ติดตามการจัดส่ง | ร้าน ส.บริการ ท่าข้าม</title>
+  <title>ติดตามการจัดส่งแบบ Real-time | ร้าน ส.บริการ ท่าข้าม</title>
+  <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Google Fonts Kanit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
   <style>
-    * { box-sizing: border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif; background:#f8fafc; color:#172554; }
-    header { padding:16px 20px; background:#0f766e; color:white; font-weight:700; display:flex; justify-content:space-between; align-items:center; }
-    #map { height:calc(100vh - 212px); min-height:320px; }
-    #card { position:fixed; z-index:1000; left:16px; right:16px; bottom:16px; padding:16px 20px; border-radius:16px; background:white; box-shadow:0 10px 28px #0f172a33; border: 1px solid #e2e8f0; }
-    #status { font-weight:700; font-size:18px; color:#0f766e; }
-    #detail { margin-top:6px; color:#475569; font-size:14px; line-height:1.4; }
-    .call-btn { display:inline-block; margin-top:10px; padding:8px 16px; background:#0f766e; color:white; text-decoration:none; border-radius:8px; font-weight:bold; font-size:14px; }
-    .call-btn:active { background:#115e59; }
-    .expired { display:grid; min-height:80vh; place-items:center; text-align:center; padding:32px; }
-    .expired div { max-width:360px; }
-    .expired h1 { color:#0f766e; font-size:22px; margin-bottom:8px; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Kanit', system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      padding: 14px 20px;
+      background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+      color: white;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.2);
+      position: sticky;
+      top: 0;
+      z-index: 1100;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .header-sub {
+      font-size: 12px;
+      opacity: 0.9;
+      font-weight: 400;
+      background: rgba(255,255,255,0.18);
+      padding: 3px 10px;
+      border-radius: 20px;
+    }
+
+    /* ── Stepper / Progress Bar ── */
+    .stepper-container {
+      background: white;
+      padding: 14px 16px;
+      border-bottom: 1px solid #e2e8f0;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+    }
+    .stepper {
+      display: flex;
+      justify-content: space-between;
+      position: relative;
+      max-width: 440px;
+      margin: 0 auto;
+    }
+    .stepper::before {
+      content: '';
+      position: absolute;
+      top: 14px;
+      left: 24px;
+      right: 24px;
+      height: 3px;
+      background: #e2e8f0;
+      z-index: 1;
+    }
+    .stepper-progress {
+      position: absolute;
+      top: 14px;
+      left: 24px;
+      height: 3px;
+      background: #0f766e;
+      z-index: 2;
+      transition: width 0.4s ease;
+      width: 0%;
+    }
+    .step-item {
+      position: relative;
+      z-index: 3;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex: 1;
+    }
+    .step-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: white;
+      border: 2px solid #cbd5e1;
+      color: #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+    }
+    .step-label {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .step-item.done .step-circle {
+      background: #0f766e;
+      border-color: #0f766e;
+      color: white;
+    }
+    .step-item.active .step-circle {
+      background: white;
+      border-color: #0f766e;
+      color: #0f766e;
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.2);
+    }
+    .step-item.active .step-label {
+      color: #0f766e;
+      font-weight: 700;
+    }
+
+    /* ── Main Content Area ── */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* ── STAGE 1: QUEUED VIEW ── */
+    #queueView {
+      display: none;
+      padding: 24px 16px;
+      max-width: 480px;
+      margin: 0 auto;
+      width: 100%;
+      animation: fadeIn 0.4s ease;
+    }
+    .queue-card {
+      background: white;
+      border-radius: 20px;
+      padding: 28px 20px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+    }
+    .queue-badge-container {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%);
+      border: 4px solid #0f766e;
+      margin-bottom: 16px;
+      box-shadow: 0 8px 20px rgba(15, 118, 110, 0.15);
+    }
+    .queue-badge-num {
+      font-size: 42px;
+      font-weight: 800;
+      color: #0f766e;
+      line-height: 1;
+    }
+    .queue-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 6px;
+    }
+    .queue-subtitle {
+      font-size: 15px;
+      color: #475569;
+      margin-bottom: 20px;
+    }
+    .queue-highlight {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+    }
+    .queue-stat {
+      text-align: center;
+    }
+    .queue-stat-val {
+      font-size: 24px;
+      font-weight: 700;
+      color: #0f766e;
+    }
+    .queue-stat-lbl {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .queue-stat-divider {
+      width: 1px;
+      height: 32px;
+      background: #e2e8f0;
+    }
+    .next-alert {
+      background: #ecfdf5;
+      border: 1px solid #6ee7b7;
+      color: #065f46;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .live-pulse {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #0f766e;
+      background: #f0fdfa;
+      padding: 4px 12px;
+      border-radius: 20px;
+      margin-bottom: 16px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      background: #10b981;
+      border-radius: 50%;
+      box-shadow: 0 0 0 rgba(16, 185, 129, 0.4);
+      animation: pulse 1.8s infinite;
+    }
+
+    /* ── STAGE 2: EN ROUTE (MAP) VIEW ── */
+    #mapView {
+      display: none;
+      flex: 1;
+      height: calc(100vh - 120px);
+      min-height: 400px;
+      position: relative;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+    .floating-card {
+      position: absolute;
+      z-index: 1000;
+      left: 16px;
+      right: 16px;
+      bottom: 20px;
+      max-width: 480px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 18px;
+      padding: 18px 20px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
+      border: 1px solid #e2e8f0;
+    }
+    .vehicle-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #0f766e;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .vehicle-detail {
+      font-size: 13px;
+      color: #475569;
+      margin-top: 6px;
+    }
+
+    /* ── STAGE 3: COMPLETED VIEW ── */
+    #completedView {
+      display: none;
+      padding: 24px 16px;
+      max-width: 480px;
+      margin: 0 auto;
+      width: 100%;
+      animation: fadeIn 0.4s ease;
+    }
+    .completed-card {
+      background: white;
+      border-radius: 20px;
+      padding: 28px 20px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+    }
+    .check-icon-circle {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: #ecfdf5;
+      color: #059669;
+      font-size: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+    .pod-image-preview {
+      width: 100%;
+      max-height: 220px;
+      object-fit: cover;
+      border-radius: 12px;
+      margin: 16px 0;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* ── STAGE 4: EXPIRED VIEW ── */
+    #expiredView {
+      display: none;
+      padding: 40px 20px;
+      text-align: center;
+      max-width: 440px;
+      margin: 0 auto;
+    }
+
+    /* ── Reusable Buttons ── */
+    .call-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      margin-top: 14px;
+      padding: 12px 20px;
+      background: #0f766e;
+      color: white;
+      text-decoration: none;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 15px;
+      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+      transition: background 0.2s;
+    }
+    .call-btn:active { background: #115e59; }
+
+    /* ── Animations ── */
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+      70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
   </style>
 </head>
 <body>
+
+  <!-- Header -->
   <header>
-    <span>🚚 ติดตามการจัดส่ง</span>
-    <span style="font-size:13px; font-weight:normal; opacity:0.9;">ร้าน ส.บริการ ท่าข้าม</span>
+    <div class="header-brand">
+      <span>🚚</span>
+      <span>ร้าน ส.บริการ ท่าข้าม</span>
+    </div>
+    <div class="header-sub">ระบบติดตามคิวจัดส่ง</div>
   </header>
-  <div id="map"></div>
-  <section id="card">
-    <div id="status">กำลังเชื่อมต่อข้อมูลรถ…</div>
-    <div id="detail">กรุณารอสักครู่ ระบบกำลังค้นหาพิกัดรถ</div>
-    <a href="tel:0851377402" class="call-btn">📞 โทรสอบถามร้าน (085-1377402)</a>
-  </section>
+
+  <!-- Stepper Progress Bar -->
+  <div class="stepper-container">
+    <div class="stepper">
+      <div id="progressLine" class="stepper-progress"></div>
+      
+      <div id="step1" class="step-item done">
+        <div class="step-circle">✓</div>
+        <div class="step-label">รับออเดอร์</div>
+      </div>
+      
+      <div id="step2" class="step-item active">
+        <div class="step-circle">2</div>
+        <div class="step-label">รอคิวจัดส่ง</div>
+      </div>
+      
+      <div id="step3" class="step-item">
+        <div class="step-circle">3</div>
+        <div class="step-label">รถกำลังมา</div>
+      </div>
+      
+      <div id="step4" class="step-item">
+        <div class="step-circle">4</div>
+        <div class="step-label">ส่งสำเร็จ</div>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <!-- ── STAGE 1: QUEUED (ในคิวจัดส่ง) ── -->
+    <section id="queueView">
+      <div class="queue-card">
+        <div class="live-pulse">
+          <div class="pulse-dot"></div>
+          <span>ระบบคิวสด (อัปเดตอัตโนมัติ)</span>
+        </div>
+
+        <div class="queue-badge-container">
+          <div id="queueNum" class="queue-badge-num">-</div>
+        </div>
+
+        <h1 class="queue-title">ออเดอร์อยู่ในคิวจัดส่ง</h1>
+        <p id="orderIdText" class="queue-subtitle">กำลังเตรียมสินค้าเพื่อจัดขึ้นรถ</p>
+
+        <div id="nextBanner" class="next-alert" style="display: none;">
+          <span>🎉</span>
+          <span>คุณคือคิวถัดไป! รถเตรียมเดินทางเร็วๆ นี้</span>
+        </div>
+
+        <div class="queue-highlight">
+          <div class="queue-stat">
+            <div id="pendingAhead" class="queue-stat-val">-</div>
+            <div class="queue-stat-lbl">งานก่อนหน้าคุณ</div>
+          </div>
+          <div class="queue-stat-divider"></div>
+          <div class="queue-stat">
+            <div id="orderTotal" class="queue-stat-val">เตรียมของ</div>
+            <div class="queue-stat-lbl">สถานะการจัด</div>
+          </div>
+        </div>
+
+        <p style="font-size: 13px; color: #64748b; line-height: 1.5;">
+          เมื่อรถออกจากร้าน หน้าจอนี้จะสลับเป็นแผนที่แสดงพิกัด GPS แบบ Real-time ทันทีครับ
+        </p>
+
+        <a href="tel:0851377402" class="call-btn">📞 โทรสอบถามร้าน (085-1377402)</a>
+      </div>
+    </section>
+
+    <!-- ── STAGE 2: EN ROUTE (แผนที่ GPS) ── -->
+    <section id="mapView">
+      <div id="map"></div>
+      <div class="floating-card">
+        <div id="vehicleTitle" class="vehicle-title">
+          <span>🚚</span>
+          <span>รถกำลังเดินทางมาหาคุณ</span>
+        </div>
+        <div id="vehicleDetail" class="vehicle-detail">กำลังค้นหาสัญญาณพิกัดรถ...</div>
+        <a href="tel:0851377402" class="call-btn" style="padding: 10px 16px; margin-top: 10px; font-size: 14px;">
+          📞 โทรติดต่อหน้าร้าน (085-1377402)
+        </a>
+      </div>
+    </section>
+
+    <!-- ── STAGE 3: COMPLETED (ส่งสำเร็จภายใน 30 นาที) ── -->
+    <section id="completedView">
+      <div class="completed-card">
+        <div class="check-icon-circle">✓</div>
+        <h1 style="font-size: 22px; font-weight: 700; color: #0f766e; margin-bottom: 8px;">
+          การจัดส่งเสร็จสมบูรณ์แล้ว
+        </h1>
+        <p id="completedTimeText" style="color: #475569; font-size: 14px; margin-bottom: 12px;">
+          สินค้าจัดส่งถึงที่หมายเรียบร้อยแล้ว
+        </p>
+
+        <img id="podImage" class="pod-image-preview" src="" alt="หลักฐานการจัดส่ง" style="display: none;">
+
+        <div style="background: #f8fafc; border-radius: 12px; padding: 12px; margin: 16px 0; font-size: 13px; color: #64748b;">
+          ขอบคุณที่ไว้วางใจร้าน ส.บริการ ท่าข้าม ครับ 🙏<br>
+          <span style="font-size: 11px; color: #94a3b8;">(หน้านี้จะเปิดดูสรุปได้อีกประมาณ 30 นาที)</span>
+        </div>
+
+        <a href="tel:0851377402" class="call-btn">📞 ติดต่อหน้าร้าน: 085-1377402</a>
+      </div>
+    </section>
+
+    <!-- ── STAGE 4: EXPIRED (หมดอายุ) ── -->
+    <section id="expiredView">
+      <div style="font-size: 48px; margin-bottom: 12px;">⏱️</div>
+      <h1 style="font-size: 20px; font-weight: 700; color: #0f766e; margin-bottom: 8px;">
+        ลิงก์นี้หมดอายุการเข้าถึงแล้ว
+      </h1>
+      <p style="color: #64748b; font-size: 14px; line-height: 1.5; margin-bottom: 20px;">
+        งานจัดส่งนี้เสร็จสิ้นเรียบร้อยแล้ว ขอบคุณที่เลือกใช้บริการร้าน ส.บริการ ท่าข้าม หากมีข้อสอบถามเพิ่มเติมสามารถติดต่อหน้าร้านได้ทันทีครับ
+      </p>
+      <a href="tel:0851377402" class="call-btn">📞 โทรสอบถามร้าน (085-1377402)</a>
+    </section>
+  </main>
+
+  <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const token = location.hash.slice(1);
-    let map, marker, first = true;
-    const status = document.getElementById('status');
-    const detail = document.getElementById('detail');
-    function ended() {
-      document.body.innerHTML = '<main class="expired"><div><h1>✅ การจัดส่งเสร็จสมบูรณ์แล้ว</h1><p style="color:#475569; margin-bottom:20px;">งานจัดส่งนี้ถูกปิดเรียบร้อยแล้ว ขอบคุณที่ให้ความไว้วางใจร้าน ส.บริการ ท่าข้าม ครับ 🙏</p><a href="tel:0851377402" class="call-btn">📞 ติดต่อร้าน: 085-1377402</a></div></main>';
-    }
-    function init(lat, lng) {
-      map = L.map('map').setView([lat,lng], 15);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-      marker = L.marker([lat,lng]).addTo(map);
-    }
-    async function refresh() {
-      if (!token) return ended();
-      try {
-        const res = await fetch('/api/v1/tracking/' + encodeURIComponent(token), { cache:'no-store' });
-        if (!res.ok) return ended();
-        const data = await res.json();
-        const point = data.location;
-        if (!point) {
-          status.textContent = 'รถกำลังเดินทางมาหาคุณ';
-          detail.textContent = 'กำลังรอสัญญาณพิกัดล่าสุด ระบบจะอัปเดตให้อัตโนมัติ';
-          return;
-        }
-        const at = new Date(point.time);
-        const age = Math.max(0, Math.round((Date.now() - at.getTime()) / 1000));
-        status.textContent = point.status === 'ONLINE' ? '🚚 รถกำลังเดินทางมาหาคุณ' : '⏳ รถกำลังเดินทาง (สัญญาณขาดหายชั่วคราว)';
-        detail.textContent = 'อัปเดตล่าสุด ' + (age < 60 ? age + ' วินาทีที่แล้ว' : Math.floor(age/60) + ' นาทีที่แล้ว');
-        if (!map) {
-          init(point.lat, point.lng);
+    let map = null, marker = null, firstMapCenter = true;
+    let currentStage = '';
+
+    const queueView = document.getElementById('queueView');
+    const mapView = document.getElementById('mapView');
+    const completedView = document.getElementById('completedView');
+    const expiredView = document.getElementById('expiredView');
+
+    const progressLine = document.getElementById('progressLine');
+    const step1 = document.getElementById('step1');
+    const step2 = document.getElementById('step2');
+    const step3 = document.getElementById('step3');
+    const step4 = document.getElementById('step4');
+
+    const queueNum = document.getElementById('queueNum');
+    const pendingAhead = document.getElementById('pendingAhead');
+    const orderIdText = document.getElementById('orderIdText');
+    const nextBanner = document.getElementById('nextBanner');
+
+    const vehicleTitle = document.getElementById('vehicleTitle');
+    const vehicleDetail = document.getElementById('vehicleDetail');
+
+    function updateStepper(step) {
+      // 1: Order, 2: Queued, 3: En route, 4: Completed
+      const steps = [step1, step2, step3, step4];
+      const pct = [0, 33, 66, 100];
+      progressLine.style.width = pct[step - 1] + '%';
+
+      steps.forEach((el, idx) => {
+        el.className = 'step-item';
+        if (idx + 1 < step) {
+          el.classList.add('done');
+          el.querySelector('.step-circle').textContent = '✓';
+        } else if (idx + 1 === step) {
+          el.classList.add('active');
+          el.querySelector('.step-circle').textContent = (idx + 1);
         } else {
-          marker.setLatLng([point.lat, point.lng]);
-          if (first) map.setView([point.lat, point.lng], 15);
+          el.querySelector('.step-circle').textContent = (idx + 1);
         }
-        first = false;
-      } catch (_) {
-        status.textContent = '⏳ รถกำลังเดินทางมาหาคุณ';
-        detail.textContent = 'กำลังพยายามเชื่อมต่อใหม่ หรือโทรสอบถามหน้าร้านได้ทันที';
+      });
+    }
+
+    function showStage(stage) {
+      if (currentStage === stage) return;
+      currentStage = stage;
+
+      queueView.style.display = 'none';
+      mapView.style.display = 'none';
+      completedView.style.display = 'none';
+      expiredView.style.display = 'none';
+
+      if (stage === 'QUEUED') {
+        queueView.style.display = 'block';
+        updateStepper(2);
+      } else if (stage === 'EN_ROUTE') {
+        mapView.style.display = 'flex';
+        updateStepper(3);
+        setTimeout(() => { if (map) map.invalidateSize(); }, 300);
+      } else if (stage === 'COMPLETED') {
+        completedView.style.display = 'block';
+        updateStepper(4);
+      } else if (stage === 'EXPIRED') {
+        expiredView.style.display = 'block';
       }
     }
-    refresh();
-    setInterval(refresh, 5000);
+
+    function initMap(lat, lng) {
+      if (map) return;
+      map = L.map('map', { zoomControl: true }).setView([lat, lng], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+
+      // Custom Car/Truck Icon
+      const truckIcon = L.divIcon({
+        html: '<div style="font-size:28px; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));">🚚</div>',
+        className: 'truck-marker',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      });
+
+      marker = L.marker([lat, lng], { icon: truckIcon }).addTo(map);
+    }
+
+    async function poll() {
+      if (!token) {
+        showStage('EXPIRED');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/v1/tracking/' + encodeURIComponent(token), { cache: 'no-store' });
+        if (!res.ok) {
+          showStage('EXPIRED');
+          return;
+        }
+
+        const data = await res.json();
+
+        if (data.status === 'EXPIRED' || (!data.active && data.status !== 'COMPLETED')) {
+          showStage('EXPIRED');
+          return;
+        }
+
+        // ── 1. COMPLETED ──────────────────────────────────
+        if (data.status === 'COMPLETED') {
+          showStage('COMPLETED');
+          if (data.completedAt) {
+            const d = new Date(data.completedAt);
+            const timeStr = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+            document.getElementById('completedTimeText').textContent =
+              `จัดส่งสำเร็จเมื่อเวลา ${timeStr} น. ${data.driverName ? '(โดย ' + data.driverName + ')' : ''}`;
+          }
+          if (data.proofImageUrl) {
+            const podImg = document.getElementById('podImage');
+            podImg.src = data.proofImageUrl;
+            podImg.style.display = 'block';
+          }
+          return;
+        }
+
+        // ── 2. EN ROUTE (Shipping) ────────────────────────
+        if (data.status === 'EN_ROUTE') {
+          showStage('EN_ROUTE');
+          const point = data.location;
+          const vName = data.vehicle ? ` (${data.vehicle})` : '';
+
+          if (!point) {
+            vehicleTitle.innerHTML = `<span>🚚</span><span>รถกำลังเดินทาง${vName}</span>`;
+            vehicleDetail.textContent = 'กำลังรอสัญญาณพิกัดล่าสุด ระบบจะอัปเดตให้อัตโนมัติ';
+            return;
+          }
+
+          const at = new Date(point.time);
+          const age = Math.max(0, Math.round((Date.now() - at.getTime()) / 1000));
+          const isOnline = point.status === 'ONLINE' || age < 180;
+
+          vehicleTitle.innerHTML = `<span>🚚</span><span>${isOnline ? 'รถกำลังเดินทางมาหาคุณ' : 'รถกำลังเดินทาง (สัญญาณพัก)'}${vName}</span>`;
+          vehicleDetail.textContent = `อัปเดตล่าสุด ${age < 60 ? age + ' วินาทีที่แล้ว' : Math.floor(age/60) + ' นาทีที่แล้ว'} • ความเร็ว ${Math.round(point.speed || 0)} กม./ชม.`;
+
+          if (!map) {
+            initMap(point.lat, point.lng);
+          } else {
+            marker.setLatLng([point.lat, point.lng]);
+            if (firstMapCenter) {
+              map.setView([point.lat, point.lng], 15);
+              firstMapCenter = false;
+            }
+          }
+          return;
+        }
+
+        // ── 3. QUEUED (รอจัดส่งในคิว) ─────────────────────
+        if (data.status === 'QUEUED') {
+          showStage('QUEUED');
+          queueNum.textContent = data.queueNumber || '1';
+          pendingAhead.textContent = data.pendingAhead !== undefined ? data.pendingAhead : '0';
+          orderIdText.textContent = `ออเดอร์เลขที่ #${data.orderId || ''} กำลังเตรียมสินค้าเพื่อจัดขึ้นรถ`;
+
+          if (data.pendingAhead === 0) {
+            nextBanner.style.display = 'flex';
+          } else {
+            nextBanner.style.display = 'none';
+          }
+          return;
+        }
+
+      } catch (err) {
+        console.warn('Tracking poll error:', err);
+      }
+    }
+
+    // Start Polling immediately & every 5 seconds
+    poll();
+    setInterval(poll, 5000);
   </script>
 </body>
 </html>

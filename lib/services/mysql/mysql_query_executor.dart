@@ -33,24 +33,31 @@ class MySqlQueryExecutor {
 
   bool get _ownsExclusiveAccess => Zone.current[_transactionZoneKey] != null;
 
-  Future<T> runExclusiveTransaction<T>(Future<T> Function() action) async {
+  Future<T> _withConnectionLock<T>(Future<T> Function() action) async {
     if (_ownsExclusiveAccess) {
-      throw StateError('Nested MySQL transaction scopes are not supported.');
+      return await action();
     }
     final release = Completer<void>();
     final previous = _queueTail;
     _queueTail = release.future;
     await previous;
     try {
-      return await runZoned(action,
-          zoneValues: {_transactionZoneKey: Object()});
+      return await action();
     } finally {
       release.complete();
     }
   }
 
-  Future<void> _waitForConnectionAccess() async {
-    if (!_ownsExclusiveAccess) await _queueTail;
+  Future<T> runExclusiveTransaction<T>(Future<T> Function() action) async {
+    if (_ownsExclusiveAccess) {
+      throw StateError('Nested MySQL transaction scopes are not supported.');
+    }
+    return _withConnectionLock(() async {
+      return await runZoned(
+        action,
+        zoneValues: {_transactionZoneKey: Object()},
+      );
+    });
   }
 
   /// ตรวจว่า error นี้ควร retry โดยการ reset + reconnect หรือไม่
@@ -77,72 +84,74 @@ class MySqlQueryExecutor {
   /// stock records. Callers receive [MySqlWriteOutcomeUnknownException] and
   /// must reconcile the operation before a user retries it.
   Future<IResultSet> execute(String sql, [Map<String, dynamic>? params]) async {
-    await _waitForConnectionAccess();
-    if (!_pool.isConnected()) {
-      if (_ownsExclusiveAccess) {
-        throw MySqlWriteOutcomeUnknownException(StateError(
-            'MySQL connection is unavailable inside a transaction scope'));
+    return _withConnectionLock(() async {
+      if (!_pool.isConnected()) {
+        if (_ownsExclusiveAccess) {
+          throw MySqlWriteOutcomeUnknownException(StateError(
+              'MySQL connection is unavailable inside a transaction scope'));
+        }
+        await _pool.connect();
       }
-      await _pool.connect();
-    }
-    final conn = _pool.connection;
-    if (conn == null) throw Exception('Database connection failed');
+      final conn = _pool.connection;
+      if (conn == null) throw Exception('Database connection failed');
 
-    try {
-      return await conn
-          .execute(sql, params)
-          .timeout(const Duration(seconds: 15));
-    } catch (e) {
-      LoggerService.error('MySQLQuery', 'Error executing statement: $e');
-      if (_isRetryableError(e)) {
-        LoggerService.warning(
-          'MySQLQuery',
-          'Connection lost during write (${e.runtimeType}); not retrying because '
-              'the write outcome is unknown and requires reconciliation.',
-        );
-        throw MySqlWriteOutcomeUnknownException(e);
+      try {
+        return await conn
+            .execute(sql, params)
+            .timeout(const Duration(seconds: 15));
+      } catch (e) {
+        LoggerService.error('MySQLQuery', 'Error executing statement: $e');
+        if (_isRetryableError(e)) {
+          LoggerService.warning(
+            'MySQLQuery',
+            'Connection lost during write (${e.runtimeType}); not retrying because '
+                'the write outcome is unknown and requires reconciliation.',
+          );
+          throw MySqlWriteOutcomeUnknownException(e);
+        }
+        rethrow;
       }
-      rethrow;
-    }
+    });
   }
 
   /// Executes a SELECT query, returning maps of row column associations. Reconnects and retries once if connection is lost.
   Future<List<Map<String, dynamic>>> query(String sql,
       [Map<String, dynamic>? params]) async {
-    await _waitForConnectionAccess();
-    if (!_pool.isConnected()) {
-      if (_ownsExclusiveAccess) {
-        throw StateError(
-            'MySQL connection is unavailable inside a transaction scope');
-      }
-      await _pool.connect();
-      if (!_pool.isConnected()) return [];
-    }
-    final conn = _pool.connection;
-    if (conn == null) return [];
-
-    try {
-      final results =
-          await conn.execute(sql, params).timeout(const Duration(seconds: 15));
-      return results.rows.map((row) => row.assoc()).toList();
-    } catch (e) {
-      LoggerService.error('MySQLQuery', 'Error executing query: $e');
-      if (_isRetryableError(e)) {
+    return _withConnectionLock(() async {
+      if (!_pool.isConnected()) {
         if (_ownsExclusiveAccess) {
-          // Reconnecting would silently abandon the active transaction.
-          rethrow;
+          throw StateError(
+              'MySQL connection is unavailable inside a transaction scope');
         }
-        LoggerService.warning('MySQLQuery',
-            'Connection lost (${e.runtimeType}). Resetting and retrying query...');
-        await _pool.resetAndReconnect();
-        final newConn = _pool.connection;
-        if (newConn == null || !newConn.connected) return [];
-        final retryResults = await newConn
-            .execute(sql, params)
-            .timeout(const Duration(seconds: 15));
-        return retryResults.rows.map((row) => row.assoc()).toList();
+        await _pool.connect();
+        if (!_pool.isConnected()) return [];
       }
-      rethrow;
-    }
+      final conn = _pool.connection;
+      if (conn == null) return [];
+
+      try {
+        final results =
+            await conn.execute(sql, params).timeout(const Duration(seconds: 15));
+        return results.rows.map((row) => row.assoc()).toList();
+      } catch (e) {
+        LoggerService.error('MySQLQuery', 'Error executing query: $e');
+        if (_isRetryableError(e)) {
+          if (_ownsExclusiveAccess) {
+            // Reconnecting would silently abandon the active transaction.
+            rethrow;
+          }
+          LoggerService.warning('MySQLQuery',
+              'Connection lost (${e.runtimeType}). Resetting and retrying query...');
+          await _pool.resetAndReconnect();
+          final newConn = _pool.connection;
+          if (newConn == null || !newConn.connected) return [];
+          final retryResults = await newConn
+              .execute(sql, params)
+              .timeout(const Duration(seconds: 15));
+          return retryResults.rows.map((row) => row.assoc()).toList();
+        }
+        rethrow;
+      }
+    });
   }
 }

@@ -36,9 +36,11 @@ class WorkLogController {
           final delivererId = logData['deliverer_id']?.toString().trim() ?? '';
           final loggedAt = logData['logged_at'];
           final items = logData['items'] as List<dynamic>? ?? [];
+          final parsedDate = DateTime.tryParse(loggedAt?.toString() ?? '');
           if (!_isValidSyncId(syncId) ||
               delivererId.isEmpty ||
               loggedAt == null ||
+              parsedDate == null ||
               items.any((item) => item is! Map)) {
             await conn.execute('ROLLBACK');
             return Response.badRequest(
@@ -53,6 +55,11 @@ class WorkLogController {
               }),
             );
           }
+
+          final localDate = parsedDate.toLocal();
+          final formattedLoggedAt =
+              '${localDate.year.toString().padLeft(4, '0')}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')} '
+              '${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}:${localDate.second.toString().padLeft(2, '0')}';
 
           // A checked sheet is immutable.  A network retry of the exact same
           // payload succeeds as a no-op; any changed payload is rejected.
@@ -106,7 +113,7 @@ class WorkLogController {
             {
               'syncId': syncId,
               'delivererId': delivererId,
-              'loggedAt': loggedAt,
+              'loggedAt': formattedLoggedAt,
             },
           );
 

@@ -92,7 +92,7 @@ class DeliveryReminderScheduler {
     try {
       final telegram = TelegramService();
       final isEnabled =
-          await telegram.shouldNotify(TelegramService.keyNotifyHourlySales);
+          await telegram.shouldNotify(TelegramService.keyNotifyDelivery);
       if (!isEnabled) return;
 
       final monthName = _thaiMonth(now.month);

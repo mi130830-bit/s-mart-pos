@@ -476,7 +476,7 @@ class ExcelExportService {
         return false;
       }
 
-      return exportDeliveryReport(records, start, end);
+      return await exportDeliveryReport(records, start, end);
     } catch (e, stack) {
       debugPrint('⚠️ [ExcelExport] exportDeliveryHistory error: $e\n$stack');
       return false;
