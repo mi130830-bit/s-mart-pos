@@ -60,7 +60,7 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating config/mobile_app in Firestore to 5.0.14+132 (all roles updated)...');
+        stdout.writeln('\nUpdating config/mobile_app in Firestore to 5.1.0+135 (all roles forced)...');
         final firestoreUrl = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/config/mobile_app?updateMask.fieldPaths=latest_version&updateMask.fieldPaths=latest_build_number&updateMask.fieldPaths=min_required_build_number&updateMask.fieldPaths=min_admin_version&updateMask.fieldPaths=min_requester_version&updateMask.fieldPaths=min_driver_version&updateMask.fieldPaths=min_hr_version&updateMask.fieldPaths=min_gas_station_version';
 
         final updateRes = await http.patch(
@@ -71,14 +71,14 @@ Future<void> main() async {
           },
           body: jsonEncode({
             'fields': {
-              'latest_version': {'stringValue': '5.0.15'},
-              'latest_build_number': {'integerValue': '133'},
-              'min_required_build_number': {'integerValue': '133'},
-              'min_admin_version': {'integerValue': '133'},
-              'min_requester_version': {'integerValue': '133'},
-              'min_driver_version': {'integerValue': '133'},
-              'min_hr_version': {'integerValue': '133'},
-              'min_gas_station_version': {'integerValue': '133'},
+              'latest_version': {'stringValue': '5.1.0'},
+              'latest_build_number': {'integerValue': '135'},
+              'min_required_build_number': {'integerValue': '135'},
+              'min_admin_version': {'integerValue': '135'},
+              'min_requester_version': {'integerValue': '135'},
+              'min_driver_version': {'integerValue': '135'},
+              'min_hr_version': {'integerValue': '135'},
+              'min_gas_station_version': {'integerValue': '135'},
             }
           }),
         );
