@@ -2158,6 +2158,19 @@
                                         <option value="red">อิฐมอญแดง</option>
                                     </select>
                                 </div>
+                                <div class="concal-field-group">
+                                    <label>รูปแบบปูนก่อ-ฉาบ</label>
+                                    <div style="display:flex;gap:8px;margin-top:4px;">
+                                        <label style="flex:1;display:flex;align-items:center;gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;font-size:12px;font-weight:600;">
+                                            <input type="radio" name="cc-wall-mortar-mode" value="ready" checked onchange="if (concalState && concalState.lastCalculated && concalState.lastCalculated.wall) calcWall();">
+                                            <span>ปูนสำเร็จรูป (มอร์ตาร์)</span>
+                                        </label>
+                                        <label style="flex:1;display:flex;align-items:center;gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;font-size:12px;font-weight:600;">
+                                            <input type="radio" name="cc-wall-mortar-mode" value="mix" onchange="if (concalState && concalState.lastCalculated && concalState.lastCalculated.wall) calcWall();">
+                                            <span>ผสมทรายเองหน้างาน</span>
+                                        </label>
+                                    </div>
+                                </div>
                                 <!-- หักช่องเปิดประตู/หน้าต่าง -->
                                 <div style="background:#fffbeb;border:1px solid #fef3c7;border-radius:10px;padding:10px;margin:10px 0;">
                                     <span style="font-size:12px;font-weight:700;color:#b45309;">หักช่องเปิดประตู/หน้าต่าง</span>

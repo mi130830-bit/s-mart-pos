@@ -299,7 +299,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
     );
   }
 
-  double _getVatMultiplier() => widget.vatType == 2 ? 1.0 : 1.07;
+  double _getVatMultiplier() => widget.vatType == 1 ? 1.07 : 1.0;
 
   double _calculateMarkupPrice(double markupPct) {
     final cost = widget.item.costPrice;
@@ -316,14 +316,14 @@ class _StockInTableRowState extends State<StockInTableRow> {
   }
 
   Widget _buildRecommendedPriceSection() {
-    final primaryMultiplier = widget.vatType == 2 ? 1.3 : 1.391;
+    final primaryMultiplier = widget.vatType == 1 ? 1.391 : 1.3;
     final primaryPrice = widget.item.costPrice * primaryMultiplier;
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         Tooltip(
-          message: 'คลิกเพื่อใช้ราคาแนะนำหลัก 1.3 (+30%${widget.vatType == 2 ? '' : ' + VAT 7%'}) ทันที',
+          message: 'คลิกเพื่อใช้ราคาแนะนำหลัก 1.3 (+30%${widget.vatType == 1 ? ' + VAT 7%' : ''}) ทันที',
           child: InkWell(
             onTap: widget.item.costPrice > 0 ? () => _applyMarkupPrice(0.30) : null,
             borderRadius: BorderRadius.circular(4),
@@ -335,7 +335,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
                   Icon(Icons.touch_app, size: 12, color: Colors.indigo.shade600),
                   const SizedBox(width: 2),
                   Text(
-                    'แนะนำ: ฿${NumberFormat('#,##0.00').format(primaryPrice)} (${widget.vatType == 2 ? '×1.3' : '×1.391'})',
+                    'แนะนำ: ฿${NumberFormat('#,##0.00').format(primaryPrice)} (${widget.vatType == 1 ? '×1.391' : '×1.3'})',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -354,7 +354,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
   }
 
   Widget _buildPresetPopupMenu(double primaryPrice) {
-    final vatLabel = widget.vatType == 2 ? '1.3' : '1.391';
+    final vatLabel = widget.vatType == 1 ? '1.391' : '1.3';
     final vatMult = _getVatMultiplier();
     final cost = widget.item.costPrice;
 

@@ -64,6 +64,208 @@
      - **ระบบการเรียนรู้อัตโนมัติ (Continuous Self-Learning & Synonym Memory):** ทุกครั้งที่ผู้บริหารกด 'อนุมัติ PO' ใน Telegram ระบบจะบันทึกคู่คำศัพท์บนบิลคู่กับรหัสสินค้า POS ลงใน `supplier_synonyms.json` ของคู่ค้ารายนั้นอัตโนมัติ ทำให้ยิ่งรับบิลเข้ามาบ่อย น้องยิ่งจดจำชื่อเรียกของแต่ละบริษัทได้แม่นยำ 100% ขึ้นเรื่อยๆ โดยอัตโนมัติ
      - **แก้บิลจริงของ บจก. สุรสิทธิ์ค้าวัสดุ (IV690907-0009):** บันทึกยอดจริง 48,270.00 บาท (ปูนเสือซูเปอร์ 250 ถุง @ 123 บ. = 30,750 บ. และ ปูนช้าง 120 ถุง @ 146 บ. = 17,520 บ. ราคาทุนเท่าเดิม 100%) พร้อมสร้าง PO #333 ในระบบ POS รองรับการตรวจนับหน้าร้านอย่างปลอดภัย
 
+7. **ปรับปรุงสูตรคำนวณกำไรและราคาแนะนำในหน้ารับสินค้าเข้าสต็อก (`stock_in_table_row.dart`):**
+   - **สูตรคำนวณกำไรตามประเภทภาษี:** ปรับแก้ `_getVatMultiplier()` ให้คูณภาษี `1.07` (vat out) เฉพาะกรณีบิลแบบ **แยกภาษี (VAT Excluded - vatType == 1)** เท่านั้น
+   - **กรณีบิลรวมภาษี (vatType == 0) หรือไม่มีภาษี (vatType == 2):** กำไรคิดตรงไปตรงมาจาก `ราคาขายปลีก - ราคาทุน` ทันที เช่น ปูนเสือซูเปอร์ $155 - 123 =$ `+฿32.00` (`+26.0%`) ไม่โดนคิดบวกภาษี 7% ซ้ำซ้อน
+   - **ราคาแนะนำ (Recommended Price):** ปรับตัวคูณให้ใช้ `×1.3` สำหรับบิลรวมภาษี/ไม่มีภาษี และใช้ `×1.391` เฉพาะบิลแยกภาษี (vat out)
+   - **คงระบบยืนยันรับสินค้าคงเหลือ (Mindfulness Check):** คงหน้าต่างยืนยัน `ยืนยันการรับสินค้าคงเหลือทั้งหมด?` ไว้ตามความต้องการของร้านเพื่อความรอบคอบและมีสติก่อนบันทึกสต็อกจริง
+
+## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
+
+**ไทย:**
+1. **ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง (S-Link, POS Desktop & Backend LXC 101):**
+   - **ฐานข้อมูล MySQL (LXC 100):** เพิ่มคอลัมน์ `slipImageUrl TEXT NULL AFTER billImageUrl` ในตาราง `delivery_history`
+   - **Backend API (LXC 101 - `job_controller.dart`):** ปรับแก้ให้รับ `slipImageUrl` จาก Mobile payload บันทึกลง MySQL และส่งต่อไปยัง n8n webhook (`delivery_completed` event) พร้อมคอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` สมบูรณ์
+   - **POS Desktop (`delivery_history_repository.dart`, `delivery_report_data_table.dart`):** เพิ่ม Auto-migration ตรวจสอบคอลัมน์ และแสดงปุ่ม **"สลิป" (สีเขียว)** คู่กับ **"รูปส่ง" (สีฟ้า)** ในตารางรายงานการจัดส่ง
+   - **S-Link Client (`local_db_service.dart`, `sync_service.dart`, `complete_job_form.dart`):** อัปเกรด SQLite ออฟไลน์เป็นเวอร์ชัน 7 เพิ่มช่องถ่ายสลิปโอนเงินแบบ **ไม่บังคับถ่าย** (มีปุ่มกล้อง, คลังภาพ, พรีวิว และปุ่มลบรูป) รองรับการปิดงานแม้กล้องมีปัญหา
+   - ตรวจสอบผ่าน `flutter analyze lib/` และ `dart analyze backend/`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (No issues found)**
+
+2. **ระบบจัดการและหมุนเวียนไฟล์สำรอง 14 วัน (Backup Rotation & Cleanup Engine - `rotate_backups.ps1`):**
+   - สร้างสคริปต์อัตโนมัติ [`scripts/rotate_backups.ps1`](file:///c:/pos_desktop/scripts/rotate_backups.ps1) กวาดไฟล์สำรอง `.bak*` ทั้งหมดใน `c:\pos_desktop` และ `c:\s_link`
+   - จัดหมวดหมู่ย้ายไฟล์สำรอง 135 รายการ เข้าสู่โฟลเดอร์ตามวันที่ `c:\pos_desktop\backup_archive\YYYY-MM-DD\` ช่วยให้โครงสร้างโฟลเดอร์ Source code สะอาดและเป็นระเบียบ
+   - กำหนดเกณฑ์ลบไฟล์เก่าเกิน 14 วันอัตโนมัติ โดยมีกลไกป้องกัน **รักษาไฟล์สำรอง 2 เวอร์ชันล่าสุดของแต่ละไฟล์ไว้เสมอ (Minimum Keep: 2 copies)** ป้องกันโค้ดสูญหาย
+
+3. **ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime (S-Link Team Chat & Leave Approval Engine):**
+   - **ฐานข้อมูล MySQL Master (LXC 100):** สร้างตาราง `chat_messages` (ฟิลด์: `id`, `channel_id`, `sender_id`, `sender_name`, `sender_role`, `message_type`, `content`, `metadata`, `created_at`) รองรับทั้งข้อความ, รูปภาพ, และการ์ดข้อมูล
+   - **Backend API (LXC 101 - `chat_controller.dart`, `api_router.dart`):**
+     - พัฒนา Server-Sent Events Stream (`GET /api/v1/chat/stream`) บรอดแคสต์ข้อความสดทันทีผ่าน Shelf Hijack Connection และ Cloudflare Single Tunnel
+     - รองรับส่งข้อความและรูปภาพ (`POST /api/v1/chat/messages`, `POST /api/v1/chat/upload-image`)
+     - รองรับการอนุมัติการลา (`POST /api/v1/chat/messages/:id/action-leave`): อัปเดตสถานะในตาราง `leave_request` และ metadata ของห้องแชท พร้อมส่งสัญญาณ SSE เปลี่ยนสถานะการ์ดของทุกคนแบบ Real-time
+     - คอมไพล์เป็น Native AOT Binary และ Deploy ขึ้น LXC 101 รันสถานะ `active (running)`
+   - **S-Link Mobile Client (`lib/features/chat/`):**
+     - สร้างโครงสร้างโมดูลอิสระ ไม่กระทบระบบเดิม (Rule 6 Zero Regression):
+       - `models/chat_message.dart`: โมเดลข้อความแชท รองรับ text, image, leave_request, system
+       - `services/chat_api_service.dart`: สื่อสาร REST API และเชื่อมต่อ SSE Stream รับอีเวนต์สด
+       - `providers/chat_provider.dart`: จัดการ State ข้อความ, นับ Badge ข้อความที่ยังไม่ได้อ่าน, Auto-reconnect SSE เมื่อเน็ตหลุด
+       - `widgets/leave_request_dialog.dart`: ฟอร์มยื่นขอลางาน ระบุประเภท (ป่วย/กิจ/พักร้อน), รูปแบบ (เต็มวัน/ครึ่งวันเช้า/ครึ่งวันบ่าย), วันที่ และเหตุผล
+       - `widgets/leave_request_card.dart`: การ์ดแสดงผลในห้องแชท พร้อมปุ่ม **[อนุมัติ]** และ **[ปฏิเสธ]** สำหรับ Admin/HR
+       - `screens/team_chat_screen.dart`: หน้าต่างห้องแชทหลัก ดีไซน์โมเดิร์น แยกสี Role, ซูมดูรูปภาพเต็มจอ, มีปุ่มลัด [ขอลางาน 📝]
+     - เพิ่มปุ่มเข้าห้องแชทและ Badge ตัวเลขนับข้อความใหม่บน AppBar ของ `MainDashboard` และ `DriverView` พร้อมการ์ดเมนูหลักสำหรับทุกคน
+     - สงวนสิทธิ์การเบิกเงินล่วงหน้าให้ Admin/HR ทำรายการผ่านระบบ HR เท่านั้นตามคำสั่ง
+     - ตรวจสอบผ่าน `flutter analyze lib/`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (No issues found)**
+
+4. **การบิลด์ Release Package ส่งมอบงาน (Release Artifacts Generation):**
+   - **S-Link Mobile App (`v5.0.15+133`):**
+     - ปรับเวอร์ชันใน `pubspec.yaml` และ `version_check_service.dart` เป็น `5.0.15+133`
+     - ซิงค์อัปเดตเวอร์ชันขั้นต่ำใน Firestore (`config/mobile_app`) ทุก Role เป็น `5.0.15` และ Build `133` สำเร็จ (HTTP 200 OK)
+     - รันคำสั่งบิลด์ `flutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
+     - คัดลอกไฟล์ไปยัง Desktop: `C:\Users\msiri\Desktop\SLink_v5.0.15+133.aab`
+   - **POS Desktop (`v1.8.11`):**
+     - คงเวอร์ชันเดิม `v1.8.11` ตามคำสั่ง
+     - รันคำสั่งบิลด์ `flutter build windows --release`
+     - คอมไพล์ตัวติดตั้งผ่าน Inno Setup สำเร็จ: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.11.exe` (27 MB)
+     - ซิงค์ไฟล์พร้อมใช้งานบน Desktop ทั้งในเครื่องและ OneDrive ทันที
+
+5. **ปิดการแจ้งเตือนยอดขายรายชั่วโมงในวันอาทิตย์ที่ร้านปิด (`pos_hourly_sales_01` บน n8n LXC 105):**
+   - **สาเหตุ:** ร้านปิดทำการทุกวันอาทิตย์ แต่ระบบ Cron เดิมตั้งไว้ `0 8-17 * * *` ส่งผลให้ทุกชั่วโมงมีข้อความรายงานยอดขายเด้งเข้ากลุ่ม Telegram
+   - **การแก้ไข:**
+     - สำรองไฟล์เวิร์กโฟลว์เดิม `/tmp/pos_hourly_sales_01.bak_sunday.json`
+     - ปรับ Schedule Trigger Cron Expression เป็น `0 8-17 * * 1-6` (ให้ทำงานเฉพาะวันจันทร์ - เสาร์ เวลา 08:00 - 17:00 น. ข้ามวันอาทิตย์)
+     - เพิ่มตัวกรองความปลอดภัยในโหนด Code ตรวจสอบ Timezone ไทย หากตรงกับวันอาทิตย์ (`currentDay === 'Sun'`) จะส่งคืน `[]` ตัดการยิงข้อความทิ้งทันที 100%
+     - ปรับปรุงข้อความเวลาทำการท้ายสลิปให้แสดงว่า *"จันทร์ - เสาร์ 07:00 - 17:00 น. (วันอาทิตย์ปิดทำการ)"*
+     - อิมพอร์ตเข้า n8n และรีสตาร์ทคอนเทนเนอร์เรียบร้อย ระบบเริ่มมีผลทันทีตั้งแต่วันนี้
+
+6. **แก้ไขปัญหากดส่งคำขอลางานเข้าห้องแชทไม่ได้ (`leave_request_dialog.dart`, `chat_provider.dart` ใน S-Link และ `chat_controller.dart` บน Backend LXC 101):**
+   - **สาเหตุของปัญหา:**
+     1. ในฟอร์มแจ้งขอลางาน (`leave_request_dialog.dart`) กำหนดเงื่อนไขดักจับเหตุผลการลา `if (_reasonController.text.trim().isEmpty)` หากผู้ใช้เว้นว่างไว้ ระบบจะสั่ง `return` ตัดการทำงานทันที
+     2. คำสั่งแจ้งเตือน `SnackBar('กรุณาระบุเหตุผลการลา')` ถูกเรียกใต้ `showModalBottomSheet` ทำให้ตัวแจ้งเตือนไปแสดงผลด้านล่างของหน้าจอหลักหลังแผ่น Bottom Sheet (ถูกบังมิด 100%) ผู้ใช้จึงไม่เห็นข้อความเตือนใดๆ และรู้สึกเหมือนกดปุ่มไม่ติด
+     3. เมื่อคีย์บอร์ดเด้งขึ้นมา อาจดันหรือบังปุ่มกดยื่นคำขอ
+   - **การแก้ไข:**
+     - **S-Link Client (`leave_request_dialog.dart`, `chat_provider.dart`):**
+       - ปรับช่อง "เหตุผลการลา" ให้เป็น **ไม่บังคับ (Optional)** โดยหากผู้ใช้เว้นว่างไว้ ระบบจะ Auto-fill เหตุผลตามประเภทการลาให้อัตโนมัติทันที (เช่น "ลากิจส่วนตัว", "ลาป่วย", "ลาพักร้อน") ผู้ใช้สามารถเลือกประเภท/วันที่ แล้วกดส่งคำลาได้ทันที 100%
+       - ปรับข้อความ Label เป็น `เหตุผลการลา (ไม่บังคับ)` และ Hint ชัดเจน
+       - แก้ไข Bottom Sheet ให้ห่อด้วย `SafeArea` และคำนวณ `viewInsets.bottom` ยืดหยุ่น รองรับคีย์บอร์ดทุกขนาดหน้าจอ ปุ่มยื่นคำขอไม่โดนบัง
+       - แคปเจอร์ `ScaffoldMessenger` และ `Navigator` ก่อนปิดหน้าต่าง และใช้ `SnackBarBehavior.floating` แจ้งผลส่งคำขออย่างชัดเจน
+       - เพิ่ม Fallback ดึงข้อมูล Sender ID, Name และ Role จาก Local Storage และ JWT เผื่อกรณี Auth State ยังโหลดไม่สมบูรณ์
+     - **Backend API (`chat_controller.dart` บน LXC 101):**
+       - ปรับปรุงการค้นหา `employee_id` และ `approver_id` ในตาราง `employee_profile` ให้รองรับทั้ง `firebase_uid`, `user_id`, `id` และ `display_name` ป้องกันการจับคู่พลาด
+       - ส่งโค้ดขึ้น LXC 101 คอมไพล์เป็น Native AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย (`active running`)
+       - ทดสอบส่งคำขอลางานจริงผ่าน API สำเร็จ (`HTTP 200 OK`, บันทึกลงทั้ง `chat_messages` และ `leave_request` ถูกต้อง)
+
+7. **แก้ไขการซิงค์สถานะการลาจากแชทไปยังตารางลงเวลาใน POS Desktop ไม่ตรง (`chat_controller.dart`):**
+   - **สาเหตุของปัญหา:**
+     - ในตาราง `employee_profile` มีแถวข้อมูลเก่า/ไม่ได้ใช้งาน (`is_active = 0`) ที่มีชื่อซ้ำกันอยู่ (เช่น ชื่อ "ติ" มี id 8, 13, 14, 15, 20 ที่ `is_active = 0` และมี id 22 เพียงแถวเดียวที่ `is_active = 1` และผูกกับ `user_id = 10`)
+     - โค้ดบันทึกคำขอลางานใน `chat_controller.dart` เดิมใช้ `LIMIT 1` โดยไม่ได้กรอง `is_active = 1` และไม่ได้จัดลำดับความสำคัญของ `user_id`
+     - ส่งผลให้ระบบไปจับคู่กับแถว id เก่า (`employee_id = 8`) แทนที่จะเป็น id ปัจจุบัน (`employee_id = 22`)
+     - ฝั่งโปรแกรม POS Desktop ดึงเฉพาะพนักงานที่ใช้งานอยู่ (`WHERE is_active = 1`) ทำให้เมื่อตรวจเช็ค `todayLeave.employeeId == emp.id` (`8 != 22`) ข้อมูลจึงไม่ตรงกัน และแสดงสถานะเป็น *"ยังไม่เข้างาน"* แทนที่จะเป็น *"วันนี้ลา (ลาป่วย)"*
+   - **การแก้ไข:**
+     - ปรับปรุง Query ใน `chat_controller.dart` ให้จัดลำดับความสำคัญสูงสุดแก่แถวที่ `is_active = 1` และตรงกับ `user_id` ของผู้ส่ง (`ORDER BY is_active DESC, (user_id = :uid) DESC, (id = :uid) DESC, id DESC LIMIT 1`) ทั้งตอนสร้างคำขอและตอนอนุมัติ
+     - แก้ไขข้อมูลย้อนหลังของใบลา #58 ในตาราง `leave_request` ให้ชี้ไปยัง `employee_id = 22` และ `approved_by = 10` ให้ถูกต้องสมบูรณ์
+     - คอมไพล์และ Deploy บน LXC 101 เรียบร้อย
+
+8. **คลีนข้อมูลและจัดระเบียบตารางโปรไฟล์พนักงาน โยกย้ายประวัติเก่าและลบแถวซ้ำอย่างปลอดภัย (`employee_profile`, `attendance_log`, `advance_payment`, `leave_request`):**
+   - **สำรองฐานข้อมูล (Backup Point):** สำรองข้อมูลฐานข้อมูล MySQL `sorborikan` เก็บใน `c:\pos_desktop\backup_archive\2026-09-06\sorborikan_pre_employee_cleanup_20260906_184010.sql` (34.69 MB) ตามกฎเหล็ก Rule 1
+   - **ล้างข้อมูลเทส (Advance Payment):** ลบรายการเบิกเงินทดสอบระบบ 5 รายการใน `advance_payment` (ยอด 5, 500, 5,000, 50,000 บาท เหตุผล "หิว / หิวข้าว" จากการทดสอบตอนพัฒนาระบบ HR เมื่อเดือนมิถุนายน) ทำให้ในระบบ HR ไม่มียอดเงินเบิกค้างหลอกตา 100%
+   - **โยกย้ายประวัติเดิม (Remap Historical Records):**
+     - โยกย้ายประวัติสแกนนิ้วและ GPS เข้างานใน `attendance_log` ของ ติ/Miti (id 15, 20, 21) เข้าหา **`id: 22` (ติ ตัวจริง)**
+     - โยกย้ายประวัติของ โก่ย (id 2) เข้าหา **`id: 16` (โก่ย ตัวจริง)**
+     - โยกย้ายประวัติของ กิ๊ก (id 11) เข้าหา **`id: 23` (กิ๊ก ตัวจริง)**
+     - เคลียร์แถววันเวลาชนกัน (Duplicate date check-ins) และลบ log เช็คอินของยูสเซอร์ทดสอบ (`r`, `d`, `พนักงานขาย`)
+     - โยกย้ายประวัติใบลาใน `leave_request` ของ โก่ย (id 2 -> 16) และ กิ๊ก (id 11 -> 23)
+     - ตรวจสอบความถูกต้อง: ตาราง `attendance_log`, `leave_request`, `payroll_record`, `advance_payment`, `employee_fingerprint` ไม่มีแถวกำพร้าหลงเหลืออยู่เลยแม้แต่รายการเดียว (Orphaned count = 0)
+   - **ลบแถวซ้ำออกจากฐานข้อมูล (Hard Delete):** ลบแถวที่ไม่ได้ใช้และแถวซ้ำ 13 แถว (`id: 2, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21`) ออกจาก `employee_profile` ทำให้ในตารางเหลือเฉพาะพนักงานตัวจริง 10 คน (ID: 1, 3, 4, 5, 6, 7, 16, 17, 22, 23) ผูก 1-to-1 กับ `user` สะอาดหมดจด 100%
+   - **ป้องกันปัญหาซ้ำด้วย Unique Constraint:** รันคำสั่ง `ALTER TABLE employee_profile ADD UNIQUE INDEX uq_employee_user_id (user_id)` ป้องกันไม่ให้ระบบเผลอสร้างโปรไฟล์พนักงานซ้ำกับ `user` เดิมได้อีกในอนาคต
+10. **พัฒนาระบบ 3 กลุ่มงานแชท (แชทรวม / แชทหลังบ้าน / แชทหน้าบ้าน) พร้อมการแจ้งเตือน Heads-up Banner มีเสียงเหมือน LINE (`team_chat_screen.dart`, `chat_provider.dart`, `notification_service.dart`, `chat_api_service.dart` ใน S-Link และ `chat_controller.dart` บน Backend LXC 101):**
+    - **โครงสร้าง 3 กลุ่มงานตามบทบาท (Role-based Channel Access):**
+      - `[ 📢 แชทรวม ]` (`general`): สมาชิกทุกคนทั้ง 10 คนในร้าน (ติ, กิ๊ก, เอ็ม, เต้ย, โก่ย, แรม, เบน, เตี้ย, ลุงอู๊ด, ทูล) สำหรับประกาศ แจ้งข่าว และเรื่องที่ทุกคนต้องรู้
+      - `[ 🚚 แชทหลังบ้าน ]` (`logistics`): ติ, กิ๊ก + คนขับรถทุกคน (เอ็ม, เต้ย, โก่ย) สำหรับสั่งงานกองรถ คิวส่งของ ค่าน้ำมัน
+      - `[ 🏪 แชทหน้าบ้าน ]` (`storefront`): ติ, กิ๊ก + พนักงานหน้าร้านทุกคน (แรม, เบน, เตี้ย, ลุงอู๊ด) สำหรับสั่งงานหน้าร้าน งานขาย สต็อก บริการลูกค้า
+    - **หน้าจอ S-Link (`team_chat_screen.dart`):**
+      - เพิ่มแถบเลือกห้อง (Channel Tabs Bar) ด้านบนตามสิทธิ์ของผู้ใช้งานแต่ละคนแบบไดนามิก (Admin/HR เห็นครบ 3 ห้อง, Driver เห็น 2 ห้อง, Requester เห็น 2 ห้อง, ปั๊มน้ำมันเห็น 1 ห้อง)
+      - แสดงตัวเลข Badge ข้อความใหม่อ่าน/ยังไม่ได้อ่านแยกรายห้อง
+      - ปรับชื่อหัวเรื่องบน AppBar และ Hint ข้อความในกล่องพิมพ์ให้ระบุห้องที่คุยอยู่ชัดเจน
+    - **ระบบแจ้งเตือน Heads-up Notification พร้อมเสียงเหมือน LINE (`chat_provider.dart`, `notification_service.dart`):**
+      - ปรับปรุง `showLocalNotification` ให้รองรับ `bypassWorkingHours: true` เพื่อให้มีเสียงเตือนแม้ทดสอบหรือใช้งานนอกเวลาทำงานหรือวันอาทิตย์
+      - เมื่อมีข้อความใหม่เข้ามาจากคนอื่น หน้าจอจะเด้งแถบแจ้งเตือน (Heads-up banner) ลงมาจากขอบจอด้านบนพร้อมเสียงและสั่น ระบุห้องและชื่อผู้ส่งชัดเจน (เช่น `📢 [แชทรวม] กิ๊ก: ...` หรือ `🚚 [แชทหลังบ้าน] เอ็ม: ...`)
+      - ป้องกันการแจ้งเตือนตัวเองซ้ำ และไม่เด้งแถบรบกวนหากกำลังเปิดแชทห้องนั้นคุยอยู่แล้ว
+    - **Backend API (LXC 101 - `chat_controller.dart`):**
+      - ปรับ SSE Stream ให้รองรับการรับอีเวนต์ทุกห้อง (`channel=all`) ผ่านการเชื่อมต่อเดียว
+      - คอมไพล์เป็น Dart AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
+    - ตรวจสอบผ่าน `flutter analyze`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+
+11. **การบิลด์ Release Package S-Link `v5.0.16+134` และการล้างข้อมูลทดสอบ (Release & Database Cleanup):**
+    - **ฐานข้อมูล MySQL Master (LXC 100):**
+      - ลบข้อความทดสอบทั้งหมดออกจากตาราง `chat_messages` คงเหลือเฉพาะข้อความต้อนรับของระบบร้าน (`id = 1`)
+      - ลบประวัติคำขอลางานทดสอบของวันนี้ทั้งหมด (`id IN (56, 57, 58, 59, 60)`) ออกจากตาราง `leave_request` สะอาดเอี่ยม
+    - **S-Link Mobile App (`v5.0.16+134`):**
+      - ปรับเลขเวอร์ชันใน `pubspec.yaml` เป็น `v5.0.16+134`
+      - คอมไพล์ด้วยคำสั่ง `flutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
+      - คัดลอกไฟล์ AAB ขนาด 112.3 MB ไปยัง Desktop และ OneDrive Desktop:
+        - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
+        - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
+
+12. **พัฒนายกระดับความฉลาดของน้องเจนนี่ AI Assistant ทั้งระบบ (Jenny AI Attendance, Incident Dispatcher, Customer Lookup & Server Monitoring Engine):**
+    - **12.1 ระบบสถิติเข้างาน-วันลาของน้องเจนนี่ (HR Attendance & Leave Heuristic):**
+      - **สาเหตุ:** คลังความรู้ `shop_knowledge.json` ขาดตัวอย่าง SQL และ Keywords ฝ่ายบุคคล (HR) เช่น "มาครบ", "วันทำงาน", "ไม่ลา" และในฟังก์ชันสกัดโดเมนไม่ได้ใส่ `HR` เป็น Fallback ส่งผลให้ LLM สับสนและสร้างคำสั่ง SQL ไม่ถูกต้อง
+      - **การแก้ไข:**
+        - เพิ่มชุดคำศัพท์และตัวอย่าง Golden SQL หมวด `HR` ใน [`scripts/shop_knowledge.json`](file:///c:/pos_desktop/scripts/shop_knowledge.json)
+        - พัฒนา Fast Heuristic SQL ใน [`scripts/telegram_ai_bot.py`](file:///c:/pos_desktop/scripts/telegram_ai_bot.py) คำนวณวันทำงานสัปดาห์ (จันทร์ - เสาร์) เชื่อม `attendance_log` กับ `leave_request` ด้วย Subquery ป้องกัน Join Multiplying บิดเบือนยอดวันลา
+        - สร้างตัวจัดรูปแบบคำตอบภาษาไทย `WEEKLY_ATTENDANCE` สรุปรายชื่อพนักงานที่มาครบ 6 วันเต็มและไม่ลา พร้อมสรุปสถานะพนักงานทุกคนอย่างแม่นยำ 100%
+    - **12.2 ระบบส่งมอบรายงานปัญหาอัตโนมัติจากเจนนี่ถึงนาย (Bug Report & Handoff to Antigravity):**
+      - พัฒนาฟังก์ชัน `create_incident_report_for_antigravity` ดักจับคำสั่ง เช่น "แจ้งนาย", "ส่งงานให้นาย", "แจ้งบั๊ก", "/bug", "/report"
+      - ระบบจะวิเคราะห์หมวดหมู่ (POS Desktop, S-Link, Backend, Database) คัดแยกพาธไฟล์ พร้อมร่าง Actionable Prompt สำหรับ Antigravity
+      - บันทึกไฟล์ Markdown ลงใน `/opt/smartpos_ai/bug_reports/` และแสดงกล่องข้อความให้ผู้บริหารก๊อปปี้ส่งให้นายได้ในคลิกเดียว หรือเพียงพิมพ์สั่ง Antigravity ว่า *"เช็คการบ้านเจนนี่หน่อย"*
+    - **12.3 สอนน้องเจนนี่ค้นหาข้อมูลลูกค้าตามชื่อ/เบอร์โทร และป้องกัน AI เดาคอลัมน์ผิด (Customer Profile & Single Customer Lookup Engine):**
+      - **สาเหตุ:** ตารางลูกค้า (`customer`) ในระบบ POS ไม่มีคอลัมน์ชื่อ `name` โดยจัดเก็บแยกเป็น `firstName` และ `lastName` คลังความรู้เดิมมีเฉพาะตัวอย่างสรุปลูกหนี้ภาพรวม เมื่อผู้บริหารสอบถามข้อมูลลูกค้า (เช่น *"ขอรายละเอียดลูกค้าชื่อเจ๊สี่หน่อย"*) AI (Qwen 7B) จึงใช้สัญชาตญาณเดิมสร้างเงื่อนไข `WHERE name LIKE '%เจ๊สี่%'` ทำให้ MySQL ปฏิเสธด้วย Error 1054 (`Unknown column 'name' in 'where clause'`) และเข้าใจผิดว่าไม่พบข้อมูล
+      - **การแก้ไข:**
+        - ปรับปรุงคลังความรู้ (`shop_knowledge.json` บน LXC 104) ระบุคำเตือนกำกับตาราง `customer` ให้ชัดเจนว่าไม่มีคอลัมน์ `name` พร้อมเพิ่ม Golden SQL Examples 3 ข้อ สำหรับค้นหาข้อมูลลูกค้าตามชื่อ, ตามเบอร์โทร, และบิลซื้อล่าสุด
+        - เพิ่มกฎเหล็กล็อคคอ AI ใน Prompt (`telegram_ai_bot.py`) ข้อ Rule 7 ห้ามใช้ `WHERE name LIKE ...` กับตาราง `customer` เด็ดขาด
+        - เพิ่ม Fast Heuristic & Thai Formatter ค้นหาลูกค้าทันทีภายใน 0.05 วินาที แสดงการ์ดสรุปสวยงาม (ชื่อ-สกุล, รหัสสมาชิก, เบอร์โทร, ที่อยู่, ยอดซื้อสะสม, แต้ม, ยอดหนี้, วงเงินเครดิต) ทดสอบ "เจ๊สี่" ผ่านฉลุย 100%
+    - **12.4 สอนน้องเจนนี่รู้จักระบบ Server ของร้านทั้งระบบ พร้อมอ่านค่าพื้นที่ว่าง (Free Disk & RAM) แบบ Realtime (Server Infrastructure & Live Hardware Monitoring Engine):**
+      - **สาเหตุ:** เมื่อผู้บริหารสอบถามเกี่ยวกับเครื่อง Server (เช่น *"เครื่อง server พื้นที่ว่างที่ยังไม่ได้ใช้งานเหลือเท่าไหร่"*) ระบบดักจับคำว่า *"เหลือ", "เท่าไหร่"* แล้วส่งไปรัน Text-to-SQL บนฐานข้อมูล MySQL หน้าร้าน ซึ่งไม่มีตารางสำหรับ Server Hardware ส่งผลให้น้องเข้าใจผิดและตอบว่าไม่พบข้อมูล
+      - **การแก้ไข:**
+        - ฝังข้อมูลสถาปัตยกรรม Server ใน `shop_knowledge.json` (เครื่องแม่ Host GMKtec M5 Ultra AMD Ryzen 7 7730U 8C/16T, RAM 32GB, 1TB NVMe SSD), ระบบจัดสรรพื้นที่ดิสก์รวม 816 GB บน Proxmox VE, คอนเทนเนอร์ 5 ตัว (LXC 100, 101, 102, 104, 105), USB UPS `apcupsd`, และ Cold Standby Server PC "ms"
+        - พัฒนาฟังก์ชัน `get_live_server_infrastructure_report` ใน `telegram_ai_bot.py` ดึงค่าดิสก์จริงจาก `shutil.disk_usage('/')`, RAM จริงจาก `/proc/meminfo`, Uptime จริงจาก `/proc/uptime`, และเช็คสถานะพอร์ต MySQL 3306 + Backend 8080 แบบ Realtime
+        - สร้าง Router ดักจับคำถามเกี่ยวกับ Server ก่อนส่งเข้า SQL เพื่อรายงานสถานะฮาร์ดแวร์จริงทันที รายงานพื้นที่ว่างกว่า 760 GB (ว่างกว่า 93%) ไม่หลุดไปรัน SQL ขายของอีกต่อไป
+      - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
+    - **12.5 การจัดระเบียบและสอนสมองกลน้องเจนนี่ AI Assistant ใหม่ทั้งระบบ (Clean AI Architecture, Master Knowledge Reorganization & 3 Specialized Engines):**
+      - **สาเหตุ:** คลังความรู้เดิมและการดักจับคำใน `telegram_ai_bot.py` เริ่มบวมและซับซ้อนเกินไป (5,400+ บรรทัด) ทำให้ Heuristics และคีย์เวิร์ดชนกันเอง คำถามถามสต็อกปนกับเซิร์ฟเวอร์, Schema ถูกตัดทิ้งบางส่วนจน AI มโนคอลัมน์, และพบจุดบั๊กสำคัญใน `handle_photo_message` ที่เรียกใช้ `temp_path` ก่อนกำหนดค่าเมื่อเป็นรูปออเดอร์ รวมถึงรูปที่ไม่มีแคปชันถูกส่งไปประมวลผลเป็นหน้าจอผสมสีทั้งหมด
+      - **การแก้ไข:**
+        - **จุดเซฟความปลอดภัย (Rule 1):** สำรองไฟล์เดิมบน LXC 104 (`telegram_ai_bot.py.bak_clean_reorg_20260907`, `shop_knowledge.json.bak_clean_reorg_20260907`) และบนเครื่องพีซี
+        - **จัดระเบียบคลังความรู้ Master Knowledge Base ([`scripts/shop_knowledge.json`](file:///c:/pos_desktop/scripts/shop_knowledge.json)):**
+          - รวบรวม 7 โดเมนธุรกิจหลักของร้าน (`SALES`, `INVENTORY`, `CUSTOMERS`, `PROCUREMENT`, `LOGISTICS`, `HR`, `FINANCIAL`) กำกับกฎเหล็กป้องกัน AI เดาคอลัมน์ผิด 100%
+          - บรรจุ 3 ระบบงานเฉพาะทาง (Specialized Modules):
+            1. `paint_tinting`: กฎการเชื่อมโยงสต็อกถังเบสหลัก Base A/B/C/D และรหัสเบส 10 รายการ
+            2. `po_stock_in`: การสแกนบิลรับเข้า, การคำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก Moving WAC
+            3. `order_extractor`: การแกะกระดาษจดลายมือช่าง, ข้อความแชทลูกค้า, จับคู่สินค้า และสร้างปุ่มส่งเข้าหน้าขาย POS Desktop ในคลิกเดียว
+          - แยกพจนานุกรมคำช่าง (`vernacular_terms`) ออกเป็นอิสระ เพื่อให้ทยอยเติมคำศัพท์แปลกๆ เพิ่มเติมได้เรื่อยๆ โดยไม่กระทบระบบเดิม
+        - **ปรับปรุงโค้ดบอท ([`scripts/telegram_ai_bot.py`](file:///c:/pos_desktop/scripts/telegram_ai_bot.py)):**
+          - ปรับฟังก์ชัน `select_relevant_schema_and_examples` ให้ส่ง Master Schema ทั้ง 7 โดเมนครบถ้วนเสมอ (ขนาดกะทัดรัด ~5,900 ตัวอักษร) ป้องกันปัญหา AI หลงลืมตาราง
+          - จัดลำดับชั้นการตัดสินใจ (Cascading Priority Layers): แยกชั้น Hardware & Server Sentinel ให้จบก่อน SQL 100%
+          - แก้ไข `handle_photo_message`: ดาวน์โหลดไฟล์รูปภาพลง `temp_path` เสมอตั้งแต่ขั้นตอนแรก และรองรับ Auto-classification ด้วย Gemini Vision แยกรูปออเดอร์กระดาษลายมือ, บิล PO, และหน้าจอผสมสีออกจากกันอัตโนมัติ พร้อมมีปุ่มตัวเลือกสำรอง
+          - เพิ่ม Callback Handlers (`proc_ord:`, `proc_inv:`, `proc_paint:`) รองรับการกดปุ่มจากรูปภาพทันที
+      - **การทดสอบจริง (Live Verification - LXC 104):**
+        - รันสคริปต์ทดสอบอัตโนมัติ [`scripts/verify_jennie_reorg.py`](file:///c:/pos_desktop/scripts/verify_jennie_reorg.py) ผ่านฉลุย 100% ครบทุกด้าน:
+          1. ข้อมูลร้าน สเปก Server และฮาร์ดดิสก์ว่าง 760 GB (93.1%)
+          2. Master Schema Injection สมบูรณ์ครบ 7 โดเมน
+          3. คำสั่ง SQL สำหรับยอดขาย, สต็อก, ลูกค้า (เจ๊สี่) ถูกต้อง 100% ไม่มีหลุด `WHERE name LIKE`
+          4. ระบบถอดข้อความสั่งของสร้างใบเสนอราคา QT-20260907104440 ยอด ฿2,100.00 ถูกต้องครบถ้วน
+        - รีสตาร์ทเซอร์วิส `smartpos-telegram-ai.service` บน LXC 104 ทำงานสถานะ `active (running)` เรียบร้อย
+
+13. **พัฒนาระบบตรวจเช็คสุขภาพเซิร์ฟเวอร์และสรุป Error ยามเช้า 05:00 น. (Morning System Health & 24h Error Digest Engine):**
+    - **ฟังก์ชัน `fetch_system_health_and_errors` ใน [`scripts/morning_weather_alert.py`](file:///c:/pos_desktop/scripts/morning_weather_alert.py):**
+      - ตรวจเช็คสถานะการเชื่อมต่อพอร์ตบริการหลัก: MySQL Master LXC 100 (พอร์ต 3306) และ Dart Shelf Backend API LXC 101 (พอร์ต 8080)
+      - สแกนดึง Error Log ย้อนหลัง 24 ชั่วโมงจาก `journalctl -u smartpos-backend -p err` บน LXC 101 อัตโนมัติ
+      - สแกนรวบรวมรายงานปัญหาที่บันทึกไว้ใน `/opt/smartpos_ai/bug_reports/` รอบ 24 ชั่วโมง
+    - **รูปแบบรายงานยามเช้า:**
+      - วันที่พบ Error: สรุปหัวข้อปัญหาและระบบที่เกี่ยวข้อง พร้อมแจ้งเตือนให้ผู้บริหารทราบว่าเจนนี่จดไว้แล้ว สายๆ ค่อยสั่ง Antigravity ช่วยตรวจแก้
+      - วันที่ระบบปกติ: แสดงสถานะสีเขียว `🛡️ เซิร์ฟเวอร์และระบบร้านทำงานราบรื่น 100% (MySQL Master, Backend API ปกติ ไม่พบ Error บันทึกค่ะ)`
+    - ทดสอบการคอมไพล์และรัน Dry-run บน LXC 104 ผ่านฉลุย 100% พร้อมทำงานร่วมกับ Cron 05:00 น. ทันที
+
+14. **พัฒนาระบบดักจับ Error ประจำเครื่อง POS Desktop และเชื่อมต่อไปยังรายงานยามเช้าของเจนนี่ (POS Global Error Sentinel & Morning Sync Engine):**
+    - **POS Desktop Client (`lib/services/system_error_logger.dart`, `lib/main.dart`):**
+      - พัฒนาคลาส `SystemErrorLogger` เชื่อมต่อดักจับข้อผิดพลาดทั่วทั้งแอปผ่าน `FlutterError.onError`, `PlatformDispatcher.instance.onError`, และ `runZonedGuarded`
+      - มีระบบ Throttle & Deduplication ป้องกันการบันทึก Error เดิมซ้ำๆ ถี่เกินไป (จำกัด 60 วินาที/ข้อผิดพลาดเดิม)
+      - ส่งข้อผิดพลาดพร้อมชื่อเครื่องคอมพิวเตอร์และบรรทัดโค้ดที่เกิดปัญหา (Short Stack) ไปบันทึกยังตาราง `activity_log` ใน MySQL Master (LXC 100) ทันที (action: `'APP_ERROR'`)
+      - มีกลไกสำรองบันทึกลงไฟล์ออฟไลน์ `logs/pos_error.log` ในเครื่อง Windows เสมอแม้เน็ตหลุด
+      - ปลอดภัย 100% (Non-blocking async พร้อม Timeout 3 วินาที) ไม่กระทบความเร็วในการขายหน้าร้าน
+      - ตรวจสอบผ่าน `dart analyze lib/services/system_error_logger.dart lib/main.dart`: **ผ่านฉลุย 100% ไม่พบปัญหาใดๆ (`No issues found!`)**
+    - **การเชื่อมต่อกับรายงานยามเช้าของเจนนี่ (LXC 104 - `morning_weather_alert.py`):**
+      - เพิ่มฟังก์ชันดึง Error หน้าร้านจากตาราง `activity_log` ย้อนหลัง 24 ชั่วโมง
+      - ทดสอบการดึงข้อมูลและตัดรอบแบบ End-to-End ผ่านฉลุย 100%
+
+---
+
 ## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
 
 **ไทย:**

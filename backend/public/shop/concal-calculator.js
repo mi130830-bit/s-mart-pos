@@ -267,6 +267,58 @@ function calcConcrete() {
 }
 
 // --- 4. WALL ---
+// --- SAND QUANTITY FORMATTER (สูตร 70 บุ้งกี๋/คิว ตามเกณฑ์ร้าน ส.บริการ) ---
+function formatSandQuantity(exactCuM, sandType) {
+    if (exactCuM <= 0) {
+        return {
+            qty: 0,
+            unit: 'บุ้งกี๋',
+            display: '0 บุ้งกี๋',
+            productName: sandType === 'coarse' ? 'ทรายหยาบ(บุ้งกี๋)' : 'ทรายละเอียด(บุ้งกี๋)',
+            productId: sandType === 'coarse' ? 5716 : 6220
+        };
+    }
+
+    // งานเล็ก ต่ำกว่า 0.4 คิว -> คิดเป็น บุ้งกี๋ (เด็กตักไหว ไม่หลังหัก)
+    if (exactCuM < 0.4) {
+        const buckets = Math.ceil(exactCuM * 70);
+        return {
+            qty: buckets,
+            unit: 'บุ้งกี๋',
+            display: `${buckets} บุ้งกี๋ (~${exactCuM.toFixed(2)} คิว)`,
+            productName: sandType === 'coarse' ? 'ทรายหยาบ(บุ้งกี๋)' : 'ทรายละเอียด(บุ้งกี๋)',
+            productId: sandType === 'coarse' ? 5716 : 6220
+        };
+    }
+
+    // ตั้งแต่ 0.4 คิวขึ้นไป -> คิดเป็น คิว (ใช้รถตัก/ส่งรถดั้ม)
+    let whole = Math.floor(exactCuM);
+    let fraction = exactCuM - whole;
+    let finalCue = 1;
+
+    if (whole === 0) {
+        // 0.4 <= exactCuM < 1.0 -> ปัดเป็น 1 คิว
+        finalCue = 1;
+    } else {
+        // whole >= 1
+        // ส่วนที่เลยคิวไปถ้าไม่ถึง 1.3 (fraction <= 0.3) ก็ปัดลง, ถ้าเกิน 0.3 ปัดขึ้น
+        if (fraction <= 0.3) {
+            finalCue = whole;
+        } else {
+            finalCue = whole + 1;
+        }
+    }
+
+    return {
+        qty: finalCue,
+        unit: 'คิว',
+        display: `${finalCue} คิว (~${exactCuM.toFixed(2)} คิวจริง)`,
+        productName: sandType === 'coarse' ? 'ทรายหยาบ(คิว)' : 'ทรายละเอียด(คิว)',
+        productId: sandType === 'coarse' ? 2517 : 2518
+    };
+}
+
+// --- 4. WALL (ผนังก่อฉาบ) ---
 function calcWall() {
     let totalArea = 0;
     for (let i = 1; i <= 4; i++) {
@@ -285,26 +337,59 @@ function calcWall() {
 
     document.getElementById('cc-res-wall-area').innerText = netArea.toFixed(2) + ' ตร.ม.';
     const type = document.getElementById('cc-wall-type')?.value || 'block';
+    const mortarMode = document.querySelector('input[name="cc-wall-mortar-mode"]:checked')?.value || 'ready';
 
     let brickFactor = (type === 'block') ? 13 : 135;
-    let mortarDiv = (type === 'red') ? 3 : 12;
     let brickName = (type === 'block') ? 'อิฐบล็อก 7 ซม.' : 'อิฐมอญแดง';
+    let brickProductId = (type === 'block') ? 4587 : 4590; // 4587 = อิฐบล็อก, 4590 = อิฐแดง2รู
 
     const brickCount = Math.ceil(netArea * brickFactor);
-    const mortarBags = Math.ceil(netArea / mortarDiv);
-    const plasterBags = Math.ceil((netArea * 2) / 2.0);
 
     let html = `
         <div class="concal-res-item"><span class="name">🧱 ${brickName}</span><span class="val">${brickCount.toLocaleString()} ก้อน</span></div>
-        <div class="concal-res-item"><span class="name">ปูนก่อ (40 กก.)</span><span class="val">${mortarBags} ถุง</span></div>
-        <div class="concal-res-item"><span class="name">ปูนฉาบ (40 กก.) ฉาบ 2 ด้าน</span><span class="val">${plasterBags} ถุง</span></div>
     `;
 
     let items = [
-        { category: 'ผนัง', item: brickName, qty: brickCount, unit: 'ก้อน' },
-        { category: 'ผนัง', item: 'ปูนก่อสำเร็จรูป 40 กก.', qty: mortarBags, unit: 'ถุง' },
-        { category: 'ผนัง', item: 'ปูนฉาบสำเร็จรูป 40 กก.', qty: plasterBags, unit: 'ถุง' }
+        { category: 'ผนัง', item: brickName, qty: brickCount, unit: 'ก้อน', productId: brickProductId }
     ];
+
+    if (mortarMode === 'ready') {
+        // --- สายปูนสำเร็จรูป (มอร์ตาร์) ---
+        let mortarDiv = (type === 'red') ? 3 : 10;
+        const mortarBags = Math.ceil(netArea / mortarDiv);
+        const plasterBags = Math.ceil((netArea * 2) / 2.5);
+
+        html += `
+            <div class="concal-res-item"><span class="name">ปูนเสือมอร์ต้า ก่อสำเร็จ 50กก.</span><span class="val">${mortarBags} ถุง</span></div>
+            <div class="concal-res-item"><span class="name">ปูนเสือมอร์ต้าร์ ฉาบสำเร็จ 50กก. (2 ด้าน)</span><span class="val">${plasterBags} ถุง</span></div>
+        `;
+
+        items.push({ category: 'ผนัง', item: 'ปูนเสือมอร์ต้า ก่อสำเร็จ 50กก.', qty: mortarBags, unit: 'ถุง', productId: 390 });
+        items.push({ category: 'ผนัง', item: 'ปูนเสือมอร์ต้าร์ ฉาบสำเร็จ 50กก.', qty: plasterBags, unit: 'ถุง', productId: 389 });
+    } else {
+        // --- สายผสมเองหน้างาน (ปูนเสือซุปเปอร์ + ทรายหยาบ/ทรายละเอียด) ---
+        const cementMortarBags = (type === 'red') ? (netArea * 0.3) : (netArea * 0.2);
+        const cementPlasterBags = netArea * 0.45;
+        const totalCementBags = Math.ceil(cementMortarBags + cementPlasterBags);
+
+        // ทรายหยาบ สำหรับก่อ (บล็อก 0.018 คิว/ตร.ม., แดง 0.035 คิว/ตร.ม.)
+        const coarseCuM = (type === 'red') ? (netArea * 0.035) : (netArea * 0.018);
+        const sandCoarse = formatSandQuantity(coarseCuM, 'coarse');
+
+        // ทรายละเอียด สำหรับฉาบ 2 ด้าน (0.045 คิว/ตร.ม.)
+        const fineCuM = netArea * 0.045;
+        const sandFine = formatSandQuantity(fineCuM, 'fine');
+
+        html += `
+            <div class="concal-res-item"><span class="name">ปูนเสือซุบเปอร์ (50 กก.) ก่อ+ฉาบ</span><span class="val">${totalCementBags} ถุง</span></div>
+            <div class="concal-res-item"><span class="name">🏖️ ${sandCoarse.productName} (ก่อ)</span><span class="val">${sandCoarse.display}</span></div>
+            <div class="concal-res-item"><span class="name">🏖️ ${sandFine.productName} (ฉาบ 2 ด้าน)</span><span class="val">${sandFine.display}</span></div>
+        `;
+
+        items.push({ category: 'ผนัง', item: 'ปูนเสือซุบเปอร์', qty: totalCementBags, unit: 'ถุง', productId: 2520 });
+        items.push({ category: 'ผนัง', item: sandCoarse.productName, qty: sandCoarse.qty, unit: sandCoarse.unit, productId: sandCoarse.productId });
+        items.push({ category: 'ผนัง', item: sandFine.productName, qty: sandFine.qty, unit: sandFine.unit, productId: sandFine.productId });
+    }
 
     document.getElementById('cc-res-wall-list').innerHTML = html;
     concalState.lastCalculated['wall'] = items;
@@ -425,11 +510,19 @@ function addAllBoqToCart() {
     let addedCount = 0;
 
     concalState.summaryList.forEach(boqItem => {
-        // Match with store products by keyword if available
+        // Match with store products by productId, exact name, or keyword
         let matched = null;
         if (typeof allProducts !== 'undefined' && Array.isArray(allProducts)) {
-            const searchKeyword = boqItem.item.replace(/\(.*?\)/g, '').trim().split(' ')[0];
-            matched = allProducts.find(p => p.name && p.name.includes(searchKeyword));
+            if (boqItem.productId) {
+                matched = allProducts.find(p => p.id == boqItem.productId);
+            }
+            if (!matched) {
+                matched = allProducts.find(p => p.name === boqItem.item);
+            }
+            if (!matched) {
+                const searchKeyword = boqItem.item.replace(/\(.*?\)/g, '').trim().split(' ')[0];
+                matched = allProducts.find(p => p.name && p.name.includes(searchKeyword));
+            }
         }
 
         const cartKey = `boq_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
