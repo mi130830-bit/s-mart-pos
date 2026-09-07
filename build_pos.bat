@@ -48,8 +48,10 @@ if %errorlevel% neq 0 (
 
 echo.
 echo [3/3] Syncing to All Desktop Locations...
-set "D1=%USERPROFILE%\Desktop"
-set "D2=%USERPROFILE%\OneDrive\Desktop"
+set "D1=%USERPROFILE%\Desktop\SmartPOS_Builds"
+set "D2=%USERPROFILE%\OneDrive\Desktop\SmartPOS_Builds"
+if not exist "%D1%" mkdir "%D1%"
+if exist "%USERPROFILE%\OneDrive\Desktop" if not exist "%D2%" mkdir "%D2%"
 
 if exist "%D1%\S_MartPOS_Setup_*.exe" (
     if exist "%D2%" copy /y "%D1%\S_MartPOS_Setup_*.exe" "%D2%\" >nul

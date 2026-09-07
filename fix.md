@@ -101,8 +101,15 @@
       - Global SystemErrorLogger บันทึก Log ลง MySQL
       - Refactor โค้ดครั้งใหญ่ 4 หน้าจอหลัก
     - แพ็กเกจด้วย Inno Setup Compiler (`ISCC.exe`) เป็นตัวติดตั้งแบบสมบูรณ์:
-      - ไฟล์ตัวติดตั้ง: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.12.exe` (ขนาด 28.36 MB)
-      - ซิงค์ไปยัง `OneDrive\Desktop` พร้อมสำหรับการติดตั้งใช้งานหน้าร้านได้ทันที
+      - ไฟล์ตัวติดตั้ง: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.8.12.exe` (ขนาด 28.36 MB)
+      - ซิงค์ไปยัง `OneDrive\Desktop\SmartPOS_Builds` พร้อมสำหรับการติดตั้งใช้งานหน้าร้านได้ทันที
+
+12. **จัดระเบียบไฟล์บิลด์บนหน้า Desktop รวมไว้ในโฟลเดอร์ `SmartPOS_Builds`:**
+    - สร้างโฟลเดอร์กลาง `C:\Users\msiri\Desktop\SmartPOS_Builds` (และโฟลเดอร์ซิงค์ `OneDrive\Desktop\SmartPOS_Builds`)
+    - ย้ายไฟล์ติดตั้ง POS Desktop (`.exe`) และไฟล์แอปมือถือ S-Link (`.aab`) ทั้งหมดออกจากหน้าจอ Desktop เข้ามาจัดเก็บรวมในโฟลเดอร์นี้ เพื่อความสะอาดและเป็นระเบียบเรียบร้อยของหน้าจอ
+    - ปรับปรุงสคริปต์การบิลด์อัตโนมัติทั้งสองระบบ:
+      - `build_aab.bat` (S-Link): ปรับปลายทางการส่งออกไฟล์ `.aab` ให้เซฟลงใน `SmartPOS_Builds` อัตโนมัติ
+      - `build_pos.bat` & `pos_desktop.iss` (POS Desktop): กำหนด Output Directory ให้สร้างไฟล์ตัวติดตั้ง `S_MartPOS_Setup_v*.exe` ลงในโฟลเดอร์ `SmartPOS_Builds` โดยตรง
 
 11. **การรีแฟคเตอร์โค้ดระบบขนาดใหญ่ (Comprehensive Multi-Repository God-File Refactoring - 8 Modules):**
     - ตามคำสั่งปรับปรุงโครงสร้างโค้ดที่มีขนาดยาวเกินไปและสะสมตรรกะซับซ้อน (God Files) ให้เป็นระเบียบ เป็นโมดูลาร์ (Decoupled & Single Responsibility) บำรุงรักษาง่าย และป้องกันผลกระทบข้างเคียง (Zero Regression 100%):
