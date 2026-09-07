@@ -90,6 +90,51 @@
    - **สำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
      - ตรวจสอบไฟล์ Bundle ที่บิลด์สำเร็จ (`app-release.aab` versionCode 135) และคัดลอกไฟล์ `SLink_v5.1.0+135.aab` ไปวางไว้ที่หน้า Desktop (`C:\Users\msiri\Desktop\` และ OneDrive Desktop) ขนาด 117.78 MB พร้อมสำหรับการอัปโหลดขึ้น Play Console ทันที
 
+10. **การรีแฟคเตอร์โค้ดระบบขนาดใหญ่ (Comprehensive Multi-Repository God-File Refactoring - 8 Modules):**
+    - ตามคำสั่งปรับปรุงโครงสร้างโค้ดที่มีขนาดยาวเกินไปและสะสมตรรกะซับซ้อน (God Files) ให้เป็นระเบียบ เป็นโมดูลาร์ (Decoupled & Single Responsibility) บำรุงรักษาง่าย และป้องกันผลกระทบข้างเคียง (Zero Regression 100%):
+    - **1. S-Link Team Chat (`team_chat_screen.dart`):**
+      - แก้ปัญหา infinite rebuild loop ใน `chat_provider.dart` ด้วย Guard check สิทธิ์และ role
+      - แยกโมดูล: `chat_date_divider.dart`, `chat_bubble_tile.dart`, `channel_picker_sheet.dart`
+      - ลดขนาดจาก 896 เหลือ 470 บรรทัด (-48%)
+    - **2. S-Link Complete Job Form (`complete_job_form.dart`):**
+      - แยกโมดูลย่อย 4 การ์ดใน `lib/features/jobs/screens/widgets/complete_job/`:
+        - `proof_photo_card.dart` (การ์ดรูปถ่ายส่งของ)
+        - `slip_photo_card.dart` (การ์ดรูปถ่ายสลิปโอนเงิน COD)
+        - `cod_payment_card.dart` (การ์ดรับเงินสด/โอนเงิน COD)
+        - `admin_location_card.dart` (การ์ดตำแหน่ง GPS แอดมิน)
+      - ลดขนาดจาก 863 เหลือ 349 บรรทัด (-60%)
+    - **3. S-Link Paint Mixer Screen (`paint_mixer_screen.dart`):**
+      - สกัด Data Model `PaintMixTask` แยกไฟล์ใน `models/paint_mix_task.dart`
+      - แยกวิดเจ็ตใน `widgets/paint_mixer/`: `paint_photo_card.dart`, `paint_task_card.dart`
+      - ลดขนาดจาก 865 เหลือ 382 บรรทัด (-56%)
+    - **4. S-Link Stock Check Screen (`stock_check_screen.dart`):**
+      - แยกคอมโพเนนต์ใน `widgets/stock_check/`:
+        - `stock_search_bar.dart` (แถบค้นหาและตัวกรองหมวดหมู่)
+        - `stock_check_item_tile.dart` (แถวแสดงรายการสินค้าและปุ่มนับ)
+        - `stock_import_dialog.dart` (ไดอะล็อกนำเข้ารายการสต็อก)
+        - `edit_count_dialog.dart` (ไดอะล็อกแก้ไขจำนวนนับ)
+      - ลดขนาดจาก 1,008 เหลือ 528 บรรทัด (-48%)
+    - **5. POS Desktop Stock In Create Page (`stock_in_create_page.dart`):**
+      - สกัด Model คำนวณยอดเงิน `stock_in_totals.dart`
+      - แยกวิดเจ็ต: `stock_in_header_bar.dart`, `stock_in_table_header.dart`, `ai_draft_banner.dart`
+      - ลดขนาดจาก 1,181 เหลือ 986 บรรทัด
+    - **6. POS Desktop Excel Export Service (`excel_export_service.dart`):**
+      - สกัด `vehicle_maintenance_sheet_builder.dart` ยุบรวมโค้ดสร้าง A4 Sheet ซ้ำซ้อน 150 บรรทัด
+      - สกัด `vehicle_normalizer.dart` สำหรับแปลงทะเบียนและชื่อเล่นรถ 6 คันถ้วน
+      - ลดขนาดจาก 673 เหลือ 365 บรรทัด (-46%)
+    - **7. POS Backend Shop Controller (`shop_controller.dart`):**
+      - สกัดเซอร์วิสกลาง `shop_catalog_service.dart` (460 บรรทัด)
+      - ย้ายการจัดการ `featured_config.json`, การแมปแคตตาล็อกสินค้า, หมวดหมู่ และ Category SQL Clauses ออกจาก Controller
+      - ลดขนาดจาก 1,742 เหลือ 1,208 บรรทัด (-31% / ลดลงกว่า 530 บรรทัด)
+    - **8. POS Desktop Fingerprint Settings (`fingerprint_settings_screen.dart`):**
+      - แยกซับวิดเจ็ตใน `lib/screens/settings/widgets/fingerprint/`:
+        - `fingerprint_connection_card.dart` (การ์ดเชื่อมต่อ WiFi ESP32)
+        - `fingerprint_enroll_card.dart` (การ์ด Progress ลงทะเบียน)
+        - `fingerprint_employee_tile.dart` (แถวรายชื่อพนักงาน)
+        - `fingerprint_dialogs.dart` (ไดอะล็อกยืนยันลงทะเบียนและลบข้อมูล)
+      - ลดขนาดจาก 916 เหลือ 486 บรรทัด (-47%)
+    - **การตรวจสอบความถูกต้อง:** ทุกโมดูลผ่านการตรวจสอบ `flutter analyze` และ `dart analyze` 0 issues (No errors / No warnings) 100%
+
 ## [2026-09-06] S-Link Team Chat & Interactive Leave Approval, Delivery Slip Photo Capture & 14-Day Backup Rotation Engine / ระบบห้องแชททีมงาน ส.บริการ พร้อมการ์ดอนุมัติลางานแบบ Realtime, ระบบถ่ายรูปสลิปโอนเงิน COD ในการปิดงานจัดส่ง และระบบจัดเก็บหมุนเวียนไฟล์สำรอง 14 วัน
 
 **ไทย:**
