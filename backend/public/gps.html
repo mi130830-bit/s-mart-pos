@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ร้านส.บริการ ท่าข้าม GPS Tracking | ติดตามรถส่งของ Real-time</title>
-    <meta name="description" content="ระบบติดตามรถส่งของ ร้านส.บริการ ท่าข้าม แบบ Real-time">
+    <title>ร้านส.บริการ ท่าข้าม GPS Fleet Dashboard | ติดตามรถส่งของ Real-time</title>
+    <meta name="description" content="ระบบติดตามกองรถส่งของ ร้านส.บริการ ท่าข้าม แบบ Real-time ครบวงจร">
 
     <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <!-- Google Fonts -->
+    <!-- Google Fonts Kanit -->
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
@@ -17,8 +17,9 @@
         body, html {
             margin: 0; padding: 0; height: 100%;
             font-family: 'Kanit', sans-serif;
-            background: #0f172a;
+            background: #0b1329;
             overflow: hidden;
+            color: #f8fafc;
         }
         #map { width: 100%; height: 100vh; z-index: 1; }
 
@@ -49,7 +50,7 @@
         #topBar .logo span { color: #818cf8; }
         .divider { width: 1px; height: 28px; background: rgba(255,255,255,0.15); }
 
-        /* Connection status dot */
+        /* Status Dot */
         #connDot {
             width: 10px; height: 10px;
             border-radius: 50%;
@@ -68,9 +69,42 @@
             50%       { box-shadow: 0 0 16px rgba(34,197,94,1); }
         }
         #connLabel {
-            font-size: 0.8rem;
-            color: rgba(255,255,255,0.6);
+            font-size: 0.82rem;
+            color: rgba(255,255,255,0.7);
             white-space: nowrap;
+        }
+
+        /* Top Bar Action Buttons */
+        .top-actions {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .action-pill-btn {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            border: 1px solid rgba(99,102,241,0.4);
+            background: rgba(15,23,42,0.8);
+            color: #e2e8f0;
+            font-family: 'Kanit', sans-serif;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+        .action-pill-btn:hover {
+            background: rgba(99,102,241,0.3);
+            border-color: #818cf8;
+            color: #fff;
+        }
+        .action-pill-btn.active {
+            background: rgba(99,102,241,0.5);
+            border-color: #818cf8;
+            color: #c7d2fe;
+            box-shadow: 0 0 12px rgba(99,102,241,0.4);
         }
 
         /* ─── Vehicle Selector Panel (ด้านซ้าย) ─── */
@@ -82,21 +116,29 @@
             display: flex;
             flex-direction: column;
             gap: 8px;
-            max-width: 200px;
+            width: 220px;
+            max-height: calc(100vh - 180px);
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(99,102,241,0.4) transparent;
         }
+        #vehiclePanel::-webkit-scrollbar { width: 4px; }
+        #vehiclePanel::-webkit-scrollbar-thumb { background: rgba(99,102,241,0.4); border-radius: 4px; }
+
         .panel-label {
-            font-size: 0.7rem;
+            font-size: 0.72rem;
             font-weight: 600;
-            color: rgba(255,255,255,0.4);
+            color: rgba(255,255,255,0.45);
             letter-spacing: 1px;
             text-transform: uppercase;
             padding-left: 4px;
+            margin-top: 4px;
         }
         .vehicle-btn {
             display: flex;
             align-items: center;
             gap: 10px;
-            padding: 10px 14px;
+            padding: 9px 12px;
             border-radius: 12px;
             border: 1px solid rgba(99,102,241,0.3);
             background: rgba(15,23,42,0.85);
@@ -105,7 +147,7 @@
             transition: all 0.25s ease;
             color: #fff;
             font-family: 'Kanit', sans-serif;
-            font-size: 0.88rem;
+            font-size: 0.86rem;
             font-weight: 500;
             text-align: left;
             width: 100%;
@@ -116,61 +158,69 @@
             transform: translateX(2px);
         }
         .vehicle-btn.active {
-            background: rgba(99,102,241,0.35);
+            background: rgba(99,102,241,0.4);
             border-color: #818cf8;
             box-shadow: 0 0 16px rgba(99,102,241,0.3);
         }
         .vehicle-btn .vdot {
             width: 9px; height: 9px;
             border-radius: 50%;
-            background: #ef4444;
+            background: #64748b;
             flex-shrink: 0;
             transition: background 0.3s;
         }
-        .vehicle-btn .vdot.online { background: #22c55e; }
-        .vehicle-btn .vname { flex: 1; }
+        .vehicle-btn .vdot.online { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+        .vehicle-btn .vdot.idle   { background: #eab308; box-shadow: 0 0 6px #eab308; }
+        .vehicle-btn .vdot.offline{ background: #ef4444; }
+        .vehicle-btn .vname { flex: 1; font-weight: 500; }
         .vehicle-btn .vspeed {
             font-size: 0.72rem;
-            color: rgba(255,255,255,0.45);
+            color: rgba(255,255,255,0.5);
             white-space: nowrap;
         }
+        .vehicle-btn .vplate {
+            font-size: 0.68rem;
+            color: rgba(255,255,255,0.4);
+            display: block;
+        }
 
-        /* ─── Control Buttons (มุมขวาล่าง, เหนือ zoom) ─── */
+        /* ─── Control Buttons (ขวาล่าง) ─── */
         #controlPanel {
             position: absolute;
             bottom: 100px;
-            right: 12px;
+            right: 14px;
             z-index: 1000;
             display: flex;
             flex-direction: column;
             gap: 8px;
         }
         .ctrl-btn {
-            width: 42px; height: 42px;
-            border-radius: 10px;
+            width: 44px; height: 44px;
+            border-radius: 12px;
             border: 1px solid rgba(99,102,241,0.4);
             background: rgba(15,23,42,0.88);
             backdrop-filter: blur(12px);
-            color: rgba(255,255,255,0.8);
-            font-size: 1.2rem;
+            color: rgba(255,255,255,0.85);
+            font-size: 1.25rem;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
             transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
         }
         .ctrl-btn:hover { 
-            background: rgba(99,102,241,0.3);
-            border-color: #818cf8;
+            background: rgba(99,102,241,0.35); 
+            border-color: #818cf8; 
             color: #fff;
+            transform: scale(1.05);
         }
-        .ctrl-btn.active-follow {
-            background: rgba(99,102,241,0.45);
+        .ctrl-btn.active-ctrl {
+            background: rgba(99,102,241,0.5);
             border-color: #818cf8;
-            box-shadow: 0 0 12px rgba(99,102,241,0.5);
+            box-shadow: 0 0 14px rgba(99,102,241,0.6);
             color: #c7d2fe;
         }
-        .ctrl-btn title { display: none; }
 
         /* ─── Info Card (ล่างกลาง) ─── */
         #infoCard {
@@ -180,81 +230,130 @@
             transform: translateX(-50%);
             z-index: 1000;
             background: rgba(15,23,42,0.92);
-            backdrop-filter: blur(16px);
-            border: 1px solid rgba(99,102,241,0.35);
-            border-radius: 16px;
-            padding: 12px 20px;
-            min-width: 280px;
-            max-width: 90vw;
+            backdrop-filter: blur(18px);
+            border: 1px solid rgba(99,102,241,0.4);
+            border-radius: 18px;
+            padding: 14px 22px;
+            min-width: 320px;
+            max-width: 92vw;
             display: flex;
             align-items: center;
-            gap: 14px;
+            gap: 16px;
             transition: all 0.3s ease;
-            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+            box-shadow: 0 10px 35px rgba(0,0,0,0.5);
         }
         #infoCard .ic-dot {
-            width: 12px; height: 12px;
+            width: 14px; height: 14px;
             border-radius: 50%;
             background: #ef4444;
             flex-shrink: 0;
             transition: all 0.3s;
         }
-        #infoCard .ic-dot.online {
-            background: #22c55e;
-            animation: pulse-green 2s infinite;
+        #infoCard .ic-dot.online { background: #22c55e; animation: pulse-green 2s infinite; }
+        #infoCard .ic-dot.idle   { background: #eab308; }
+        #infoCard .ic-dot.overspeed { background: #f97316; animation: pulse-red 1s infinite; }
+        @keyframes pulse-red {
+            0%, 100% { box-shadow: 0 0 8px rgba(239,68,68,0.7); }
+            50%       { box-shadow: 0 0 18px rgba(249,115,22,1); }
         }
+
         #infoCard .ic-body { flex: 1; }
+        #infoCard .ic-title-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
         #infoCard .ic-name {
-            font-size: 0.95rem;
+            font-size: 1.05rem;
             font-weight: 600;
             color: #fff;
             margin: 0;
         }
+        #infoCard .ic-badge {
+            font-size: 0.72rem;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-weight: 500;
+        }
         #infoCard .ic-status {
-            font-size: 0.78rem;
-            color: rgba(255,255,255,0.5);
-            margin: 2px 0 0;
+            font-size: 0.82rem;
+            color: rgba(255,255,255,0.65);
+            margin: 3px 0 0;
+        }
+        #infoCard .ic-delivery-meta {
+            font-size: 0.76rem;
+            color: #a5b4fc;
+            margin-top: 4px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        #infoCard .ic-speed-col {
+            text-align: right;
+            border-left: 1px solid rgba(255,255,255,0.12);
+            padding-left: 14px;
         }
         #infoCard .ic-speed {
-            font-size: 1.5rem;
+            font-size: 1.6rem;
             font-weight: 700;
             color: #818cf8;
             white-space: nowrap;
+            line-height: 1.1;
+        }
+        #infoCard .ic-speed.warning {
+            color: #f87171;
+            animation: text-pulse 1s infinite;
+        }
+        @keyframes text-pulse {
+            0%, 100% { transform: scale(1); }
+            50%       { transform: scale(1.06); }
         }
         #infoCard .ic-speed span {
-            font-size: 0.7rem;
+            font-size: 0.72rem;
             font-weight: 400;
-            color: rgba(255,255,255,0.4);
+            color: rgba(255,255,255,0.45);
         }
-
-        /* ─── No vehicle state ─── */
-        #emptyState {
-            position: absolute;
-            top: 50%; left: 50%;
-            transform: translate(-50%, -50%);
-            z-index: 1000;
-            text-align: center;
-            color: rgba(255,255,255,0.35);
-            pointer-events: none;
-            display: none;
+        .ic-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 6px;
         }
-        #emptyState .es-icon { font-size: 3rem; margin-bottom: 12px; }
-        #emptyState .es-text { font-size: 0.95rem; }
-
-        /* ─── Leaflet Popup ─── */
-        .leaflet-popup-content-wrapper {
-            border-radius: 14px;
-            background: rgba(15,23,42,0.97);
-            border: 1px solid rgba(99,102,241,0.4);
-            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+        .ic-btn {
+            background: rgba(99,102,241,0.25);
+            border: 1px solid rgba(99,102,241,0.5);
+            color: #c7d2fe;
+            border-radius: 8px;
+            padding: 4px 10px;
+            font-size: 0.76rem;
+            font-family: 'Kanit', sans-serif;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .ic-btn:hover {
+            background: rgba(99,102,241,0.45);
             color: #fff;
         }
-        .leaflet-popup-tip { background: rgba(15,23,42,0.97); }
+
+        /* ─── Leaflet Popups & Tooltips ─── */
+        .leaflet-popup-content-wrapper {
+            border-radius: 16px;
+            background: rgba(15,23,42,0.96);
+            border: 1px solid rgba(99,102,241,0.45);
+            box-shadow: 0 10px 35px rgba(0,0,0,0.6);
+            color: #fff;
+        }
+        .leaflet-popup-tip { background: rgba(15,23,42,0.96); }
         .leaflet-popup-content {
             font-family: 'Kanit', sans-serif;
             margin: 14px 16px;
             font-size: 13px;
-            color: rgba(255,255,255,0.85);
+            color: rgba(255,255,255,0.9);
+            line-height: 1.4;
         }
         .popup-title {
             font-size: 15px; font-weight: 600;
@@ -262,6 +361,9 @@
             margin-bottom: 8px;
             padding-bottom: 6px;
             border-bottom: 1px solid rgba(99,102,241,0.3);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
         }
         .popup-row {
             display: flex;
@@ -269,71 +371,151 @@
             margin-bottom: 4px;
             gap: 16px;
         }
-        .popup-label { color: rgba(255,255,255,0.45); }
-        .popup-value { font-weight: 500; color: #c7d2fe; }
-        .badge-online  { padding: 1px 8px; border-radius: 10px; background: rgba(34,197,94,0.2); color: #4ade80; font-size: 12px; }
-        .badge-offline { padding: 1px 8px; border-radius: 10px; background: rgba(239,68,68,0.2); color: #f87171; font-size: 12px; }
+        .popup-label { color: rgba(255,255,255,0.5); }
+        .popup-value { font-weight: 500; color: #c7d2fe; text-align: right; }
+        .badge-online  { padding: 2px 8px; border-radius: 10px; background: rgba(34,197,94,0.25); color: #4ade80; font-size: 11px; }
+        .badge-idle    { padding: 2px 8px; border-radius: 10px; background: rgba(234,179,8,0.25); color: #facc15; font-size: 11px; }
+        .badge-offline { padding: 2px 8px; border-radius: 10px; background: rgba(239,68,68,0.25); color: #f87171; font-size: 11px; }
+        .badge-alert   { padding: 2px 8px; border-radius: 10px; background: rgba(239,68,68,0.35); color: #fca5a5; font-size: 11px; font-weight:600;}
 
-        /* ─── Store Marker ─── */
-        .store-marker-icon {
-            filter: drop-shadow(0 4px 8px rgba(99,102,241,0.7));
+        .popup-nav-link {
+            display: block;
+            margin-top: 10px;
+            text-align: center;
+            padding: 7px;
+            background: linear-gradient(135deg, rgba(79,70,229,0.3) 0%, rgba(99,102,241,0.4) 100%);
+            border-radius: 8px;
+            color: #c7d2fe;
+            text-decoration: none;
+            font-weight: 600;
+            border: 1px solid rgba(99,102,241,0.6);
+            transition: all 0.2s;
+        }
+        .popup-nav-link:hover {
+            background: rgba(99,102,241,0.6);
+            color: #fff;
         }
 
-        /* ─── Car Marker ─── */
-        .car-marker { transition: all 0.5s ease-out; }
-        .car-marker.offline { filter: grayscale(80%) opacity(0.6); }
+        /* ─── Markers & Animations ─── */
+        .car-marker { transition: transform 0.5s linear; }
+        .car-marker.offline { filter: grayscale(85%) opacity(0.65); }
+        .car-marker.overspeed-pulse {
+            animation: marker-pulse-red 1s infinite alternate;
+        }
+        @keyframes marker-pulse-red {
+            from { filter: drop-shadow(0 0 4px #ef4444); }
+            to   { filter: drop-shadow(0 0 16px #f87171); }
+        }
+
+        /* Target / Customer Destination Marker */
+        .dest-marker-icon {
+            filter: drop-shadow(0 4px 10px rgba(236,72,153,0.7));
+            animation: bounce-pin 2s infinite ease-in-out;
+        }
+        @keyframes bounce-pin {
+            0%, 100% { transform: translateY(0); }
+            50%       { transform: translateY(-6px); }
+        }
+
+        /* Kiosk mode indicator */
+        #kioskBadge {
+            display: none;
+            position: absolute;
+            top: 68px;
+            right: 14px;
+            z-index: 1000;
+            background: rgba(16,185,129,0.25);
+            border: 1px solid rgba(16,185,129,0.6);
+            color: #6ee7b7;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.78rem;
+            backdrop-filter: blur(8px);
+            align-items: center;
+            gap: 6px;
+        }
     </style>
 </head>
 <body>
 
     <!-- Top Bar -->
     <div id="topBar">
-        <div class="logo">🏪 <span>ส.บริการ ท่าข้าม</span> GPS Tracking</div>
+        <div class="logo">🏪 <span>ส.บริการ ท่าข้าม</span> GPS Fleet Dashboard</div>
         <div class="divider"></div>
         <div id="connDot"></div>
         <div id="connLabel">กำลังเชื่อมต่อ...</div>
+
+        <!-- Top Actions -->
+        <div class="top-actions">
+            <!-- ปุ่มสลับดาวเทียม / ถนน -->
+            <button class="action-pill-btn" id="btnLayerToggle" onclick="toggleMapLayer()">
+                <span id="layerIcon">🛰️</span>
+                <span id="layerText">ภาพดาวเทียม</span>
+            </button>
+            <!-- ปุ่มโหมดทีวีหน้าร้าน (Auto Cycle) -->
+            <button class="action-pill-btn" id="btnKioskToggle" onclick="toggleKioskMode()">
+                <span>📺</span>
+                <span id="kioskText">โหมดทีวี</span>
+            </button>
+            <!-- ปุ่มเต็มจอ -->
+            <button class="action-pill-btn" id="btnFullscreen" onclick="toggleFullscreen()" title="ขยายเต็มหน้าจอ">
+                <span id="fsIcon">⛶</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Kiosk Active Badge -->
+    <div id="kioskBadge">
+        <span>🟢</span> <span id="kioskStatusText">TV Auto-Tour ทำงานอยู่</span>
     </div>
 
     <!-- Vehicle Selector Panel (Left) -->
     <div id="vehiclePanel">
-        <div class="panel-label">🚚 ยานพาหนะ</div>
         <!-- ปุ่มโฟกัสร้านค้า -->
         <button class="vehicle-btn active" id="btn-store" onclick="focusStore()">
-            <span style="font-size:1.1rem">🏪</span>
-            <span class="vname">ร้านค้า (พิกัดต้นทาง)</span>
+            <span style="font-size:1.15rem">🏪</span>
+            <span class="vname">ร้านค้า (ศูนย์กลาง)</span>
         </button>
-        <!-- ปุ่มดูทั้งหมด (Accordion Toggle) -->
-        <button class="vehicle-btn" id="btn-fitall" onclick="toggleVehicleList()">
-            <span style="font-size:1.1rem">🗺️</span>
-            <span class="vname">รถทั้งหมด (คลิกเพื่อเลือก)</span>
-            <span id="accordion-icon" style="margin-left: auto; font-size: 1.1rem; transition: transform 0.3s;">▼</span>
+
+        <!-- ปุ่มดูภาพรวมกองรถทั้งหมด -->
+        <button class="vehicle-btn" id="btn-fitall" onclick="fitAll()">
+            <span style="font-size:1.15rem">🗺️</span>
+            <span class="vname">ภาพรวมรถทั้งหมด</span>
         </button>
-        <!-- ปุ่มรถ (แสดง 3 คันเสมอ + Dynamic ถ้ารถชื่ออื่น) ซ่อนไว้ตอนแรก -->
-        <div id="vehicleBtnContainer" style="display: none; padding-left: 10px; border-left: 2px solid rgba(99,102,241,0.3); margin-top: 5px;"></div>
+
+        <!-- กลุ่มรถส่งของหลัก (Road Logistics) -->
+        <div class="panel-label">🚚 รถจัดส่งหลัก (วิ่งภายนอก)</div>
+        <div id="roadVehiclesContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
+
+        <!-- กลุ่มยานพาหนะประจำร้าน (Yard Machinery) -->
+        <div class="panel-label" style="margin-top:8px;">🏗️ ยานพาหนะประจำร้าน</div>
+        <div id="yardVehiclesContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
     </div>
 
-    <!-- Map -->
+    <!-- Map Container -->
     <div id="map"></div>
 
     <!-- Control Panel (Bottom Right) -->
     <div id="controlPanel">
-        <button class="ctrl-btn active-follow" id="btnFollow" onclick="toggleFollow()" title="Auto-Follow">🎯</button>
+        <button class="ctrl-btn active-ctrl" id="btnFollow" onclick="toggleFollow()" title="Auto-Follow รถที่เลือก">🎯</button>
+        <button class="ctrl-btn active-ctrl" id="btnTrail" onclick="toggleTrails()" title="เปิด/ปิด เส้นรอยทางวิ่ง (Breadcrumb Trail)">〰️</button>
     </div>
 
     <!-- Info Card (Bottom Center) -->
     <div id="infoCard">
         <div class="ic-dot" id="icDot"></div>
         <div class="ic-body">
-            <div class="ic-name" id="icName">รอสัญญาณจากรถ...</div>
-            <div class="ic-status" id="icStatus">ระบบกำลังเชื่อมต่อ</div>
+            <div class="ic-title-row">
+                <div class="ic-name" id="icName">รอสัญญาณจากกองรถ...</div>
+                <span class="ic-badge" id="icBadge" style="display:none;"></span>
+            </div>
+            <div class="ic-status" id="icStatus">ระบบกำลังเชื่อมต่อข้อมูล GPS Real-time</div>
+            <div class="ic-delivery-meta" id="icDeliveryMeta" style="display:none;"></div>
+            <div class="ic-actions" id="icActions" style="display:none;"></div>
         </div>
-        <div class="ic-speed" id="icSpeed">– <span>km/h</span></div>
-    </div>
-
-    <!-- Empty State -->
-    <div id="emptyState">
-        <div class="es-icon">📡</div>
-        <div class="es-text">ยังไม่มีรถออกปฏิบัติงาน</div>
+        <div class="ic-speed-col">
+            <div class="ic-speed" id="icSpeed">– <span>km/h</span></div>
+        </div>
     </div>
 
     <!-- Leaflet JS -->
@@ -341,22 +523,80 @@
 
     <script>
     // ══════════════════════════════════════════════════════════════
-    //  ⚙️ CONFIG
+    //  ⚙️ CONFIG & FLEET ROSTER (กองรถครบ 6 คัน)
     // ══════════════════════════════════════════════════════════════
     const STORE_LAT  = 16.160136;
     const STORE_LNG  = 100.802407;
     const STORE_NAME = 'ร้านส.บริการ ท่าข้าม';
 
-    // ══════════════════════════════════════════════════════════════
-    //  🗺️ INIT MAP (โฟกัสร้านค้าก่อนเสมอ)
-    // ══════════════════════════════════════════════════════════════
-    const map = L.map('map', { zoomControl: false }).setView([STORE_LAT, STORE_LNG], 15);
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    // กองรถประจำร้าน 6 คัน
+    const FLEET_ROSTER = {
+        'รถเครน':    { plate: '82-0686', color: '#10b981', category: 'road', type: 'รถบรรทุกติดเครน' },
+        'ดั้มเล็ก':  { plate: '81-2812', color: '#3b82f6', category: 'road', type: 'รถกระบะดั้ม 4 ล้อ' },
+        'ดั้มใหญ่':  { plate: '81-3250', color: '#f59e0b', category: 'road', type: 'รถหกล้อดั้ม' },
+        'รถตู้':     { plate: '1104',    color: '#a855f7', category: 'road', type: 'รถตู้ส่งของ' },
+        'โฟล์คลิฟท์':{ plate: '0001',    color: '#06b6d4', category: 'yard', type: 'รถยกสินค้าในลาน' },
+        'รถตัก':     { plate: '0002',    color: '#f97316', category: 'yard', type: 'รถตักหินทราย' }
+    };
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const FALLBACK_COLORS = ['#ec4899', '#14b8a6', '#6366f1', '#e11d48'];
+    let fallbackColorIndex = 0;
+    function getVehicleColor(name) {
+        if (FLEET_ROSTER[name]) return FLEET_ROSTER[name].color;
+        const c = FALLBACK_COLORS[fallbackColorIndex % FALLBACK_COLORS.length];
+        fallbackColorIndex++;
+        return c;
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  🗺️ MAP & TILE LAYERS (Street vs Google Hybrid Satellite)
+    // ══════════════════════════════════════════════════════════════
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '© OpenStreetMap'
-    }).addTo(map);
+    });
+
+    // Google Maps Hybrid (ภาพถ่ายดาวเทียมความละเอียดสูง + ทับเส้นถนนและชื่อสถานที่ภาษาไทย)
+    const googleHybridLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains:['mt0','mt1','mt2','mt3'],
+        attribution: '© Google Maps'
+    });
+
+    let currentLayerType = 'osm'; // 'osm' or 'satellite'
+
+    const map = L.map('map', { 
+        zoomControl: false, 
+        layers: [osmLayer] 
+    }).setView([STORE_LAT, STORE_LNG], 15);
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    function toggleMapLayer(targetType) {
+        if (targetType) {
+            currentLayerType = targetType;
+        } else {
+            currentLayerType = (currentLayerType === 'osm') ? 'satellite' : 'osm';
+        }
+
+        const btn = document.getElementById('btnLayerToggle');
+        const icon = document.getElementById('layerIcon');
+        const text = document.getElementById('layerText');
+
+        if (currentLayerType === 'satellite') {
+            map.removeLayer(osmLayer);
+            map.addLayer(googleHybridLayer);
+            btn.classList.add('active');
+            icon.textContent = '🗺️';
+            text.textContent = 'แผนที่ถนน';
+        } else {
+            map.removeLayer(googleHybridLayer);
+            map.addLayer(osmLayer);
+            btn.classList.remove('active');
+            icon.textContent = '🛰️';
+            text.textContent = 'ภาพดาวเทียม';
+        }
+    }
 
     // ── หมุดร้านค้า (Store Marker) ──
     const storeIcon = L.divIcon({
@@ -379,50 +619,53 @@
         .addTo(map)
         .bindPopup(`<div class="popup-title">🏪 ${STORE_NAME}</div>
                     <div class="popup-row"><span class="popup-label">สถานะ:</span>
-                    <span class="badge-online">เปิดร้าน</span></div>
-                    <a href="https://www.google.com/maps/dir/?api=1&destination=${STORE_LAT},${STORE_LNG}" target="_blank" style="display:block;margin-top:10px;text-align:center;padding:6px;background:rgba(99,102,241,0.2);border-radius:6px;color:#c7d2fe;text-decoration:none;font-weight:600;border:1px solid rgba(99,102,241,0.5);">📍 นำทางมาร้าน</a>`);
+                    <span class="badge-online">สำนักงานใหญ่ / ศูนย์กระจายสินค้า</span></div>
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${STORE_LAT},${STORE_LNG}" target="_blank" class="popup-nav-link">📍 นำทางมาร้าน</a>`);
 
     // วงกลมรัศมี 100m รอบร้าน
     L.circle([STORE_LAT, STORE_LNG], {
         radius: 100,
         color: '#6366f1', fillColor: '#6366f1',
-        fillOpacity: 0.07, weight: 1.5, dashArray: '6,4'
+        fillOpacity: 0.08, weight: 1.5, dashArray: '6,4'
     }).addTo(map);
 
     // ══════════════════════════════════════════════════════════════
-    //  🚐 VEHICLE STATE (Multi-Vehicle Map)
+    //  🚐 VEHICLE & TELEMETRY STATE
     // ══════════════════════════════════════════════════════════════
-    // vehicles[name] = { marker, color, data, buffer, currentLat, currentLng, lastBearing, ... }
     const vehicles = {};
-    let focusedVehicle  = null;  // ชื่อรถที่กำลังโฟกัส (null = ร้าน หรือ ดูทั้งหมด)
-    let isStoreFocused  = true;  // เริ่มต้นมาโฟกัสที่ร้าน (ซ่อนรถ)
-    let autoFollow      = true;  // ติดตามอัตโนมัติ
+    let focusedVehicle  = null;
+    let isStoreFocused  = true;
+    let autoFollow      = true;
+    let showTrails      = true;
+    let isKioskActive   = false;
+    let kioskTimer      = null;
 
-    // ระยะเวลาเล่นแต่ละ segment (5 วิ)
-    const PLAYBACK_TIME_MS = 5000;
-    const START_BUFFER_SIZE = 4; // สะสม 4 จุด (ดีเลย์ ~20 วิ) เพื่อให้สมูทสุดๆ
+    const PLAYBACK_TIME_MS  = 5000;
+    const START_BUFFER_SIZE = 4; // Buffer ~20 วินาทีเพื่อความนุ่มนวลสูงสุด
+    const MAX_TRAIL_POINTS  = 120; // จำกัดจุดรอยทางป้องกัน Memory leak
 
-    // ── ไอคอนรถ (สีต่างกันแต่ละคัน) ──
-    const PREDEFINED_VEHICLES = {
-        'ดั้มเล็ก': '#3b82f6',
-        'ดั้มใหญ่': '#f59e0b',
-        'รถเครน': '#10b981'
-    };
-    const VEHICLE_COLORS = ['#ef4444','#8b5cf6','#ec4899','#14b8a6'];
-    let colorIndex = 0;
-    function getNextColor() {
-        const c = VEHICLE_COLORS[colorIndex % VEHICLE_COLORS.length];
-        colorIndex++;
-        return c;
+    // ── Haversine Distance (km) ──
+    function haversineDistKm(lat1, lon1, lat2, lon2) {
+        if (!lat1 || !lon1 || !lat2 || !lon2) return null;
+        const R = 6371;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                  Math.sin(dLon/2) * Math.sin(dLon/2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c;
     }
 
-    function makeCarIcon(color) {
+    // ── SVG Car Icon ──
+    function makeCarIcon(color, isOverspeed) {
+        const pulseClass = isOverspeed ? 'overspeed-pulse' : '';
         return L.divIcon({
             html: `<svg viewBox="0 0 60 80" width="36" height="48"
-                        style="filter:drop-shadow(0 4px 6px rgba(0,0,0,0.45)); transition: transform 0.5s linear;">
+                        style="filter:drop-shadow(0 4px 7px rgba(0,0,0,0.5)); transition: transform 0.5s linear;">
                      <rect x="10" y="8"  width="40" height="64" rx="10" fill="${color}"/>
-                     <rect x="14" y="18" width="32" height="18" rx="4" fill="rgba(0,0,0,0.35)"/>
-                     <rect x="14" y="48" width="32" height="12" rx="3" fill="rgba(0,0,0,0.25)"/>
+                     <rect x="14" y="18" width="32" height="18" rx="4" fill="rgba(0,0,0,0.38)"/>
+                     <rect x="14" y="48" width="32" height="12" rx="3" fill="rgba(0,0,0,0.28)"/>
                      <circle cx="16" cy="10" r="4" fill="#fef08a"/>
                      <circle cx="44" cy="10" r="4" fill="#fef08a"/>
                      <circle cx="16" cy="70" r="4" fill="#f87171"/>
@@ -431,7 +674,26 @@
             iconSize:    [36, 48],
             iconAnchor:  [18, 48],
             popupAnchor: [0, -48],
-            className: 'car-marker'
+            className:   `car-marker ${pulseClass}`
+        });
+    }
+
+    // ── Target / Customer Destination Icon ──
+    function makeDestIcon() {
+        return L.divIcon({
+            html: `<div style="
+                background: linear-gradient(135deg, #ec4899, #f43f5e);
+                border: 2px solid #fff;
+                border-radius: 50% 50% 50% 0;
+                transform: rotate(-45deg);
+                width: 30px; height: 30px;
+                box-shadow: 0 4px 10px rgba(244,63,94,0.6);
+                display: flex; align-items: center; justify-content: center;
+            "><span style="transform:rotate(45deg); font-size:13px;">🎯</span></div>`,
+            iconSize:    [30, 30],
+            iconAnchor:  [15, 30],
+            popupAnchor: [0, -30],
+            className:   'dest-marker-icon'
         });
     }
 
@@ -444,24 +706,74 @@
         return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
     }
 
-    // ── Popup Content ──
+    // ── Popup HTML รายละเอียดรถ + งาน + นำทาง ──
     function makePopupHtml(data) {
-        const online   = data.status === 'ONLINE';
-        const badge    = online ? 'badge-online' : 'badge-offline';
-        const stText   = online ? '🟢 กำลังวิ่ง' : '🔴 รถดับ';
-        const spText   = online ? `${Number(data.speed).toFixed(1)} km/h` : '0 km/h';
+        const isOnline   = data.status === 'ONLINE';
+        const speed      = Number(data.speed || 0);
+        const isIdle     = isOnline && speed <= 2;
+        const isOverspeed = isOnline && speed > 80;
+
+        let badge = 'badge-offline';
+        let stText = '🔴 ดับเครื่อง (จอด)';
+        if (isOnline) {
+            if (isOverspeed) {
+                badge = 'badge-alert';
+                stText = `⚠️ ขับเร็ว (${speed.toFixed(0)} km/h)`;
+            } else if (isIdle) {
+                badge = 'badge-idle';
+                stText = '🟡 จอดติดเครื่อง (Idle)';
+            } else {
+                badge = 'badge-online';
+                stText = `🟢 กำลังวิ่ง (${speed.toFixed(0)} km/h)`;
+            }
+        }
+
         const timeText = data.time ? new Date(data.time).toLocaleTimeString('th-TH') : '-';
+        const plateInfo = FLEET_ROSTER[data.vehicle]?.plate ? `(${FLEET_ROSTER[data.vehicle].plate})` : '';
+
+        // Delivery Data
+        let deliveryHtml = '';
+        if (data.delivery) {
+            const del = data.delivery;
+            const cName = del.customerName && del.customerName !== '-' ? del.customerName : 'ไม่ระบุ';
+            const phone = del.customerPhone ? `<a href="tel:${del.customerPhone}" style="color:#93c5fd; text-decoration:underline;">📞 ${del.customerPhone}</a>` : '-';
+            const codText = del.isCod ? `<span style="color:#f87171;font-weight:600;">COD ฿${Number(del.price || 0).toLocaleString()}</span>` : 'โอน/เครดิตเรียบร้อย';
+
+            let distHtml = '';
+            if (del.destinationLat && del.destinationLng) {
+                const remKm = haversineDistKm(data.lat, data.lng, del.destinationLat, del.destinationLng);
+                if (remKm !== null) {
+                    distHtml = `<div class="popup-row"><span class="popup-label">ระยะถึงลูกค้า:</span><span class="popup-value" style="color:#f472b6;">~${remKm.toFixed(1)} กม.</span></div>`;
+                }
+            }
+
+            deliveryHtml = `
+                <div style="margin-top:8px; padding-top:6px; border-top:1px dashed rgba(99,102,241,0.4);">
+                    <div class="popup-row"><span class="popup-label">ลูกค้า:</span><span class="popup-value">${cName}</span></div>
+                    <div class="popup-row"><span class="popup-label">เบอร์โทร:</span><span class="popup-value">${phone}</span></div>
+                    <div class="popup-row"><span class="popup-label">การชำระ:</span><span class="popup-value">${codText}</span></div>
+                    ${distHtml}
+                </div>
+            `;
+        }
+
+        const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${data.lat},${data.lng}`;
+
         return `
-            <div class="popup-title">🚚 ${data.vehicle || 'รถ'}</div>
-            <div class="popup-row"><span class="popup-label">สถานะ:</span><span class="${badge}">${stText}</span></div>
-            <div class="popup-row"><span class="popup-label">ความเร็ว:</span><span class="popup-value">${spText}</span></div>
-            <div class="popup-row"><span class="popup-label">งาน:</span><span class="popup-value">${data.job || 'ไม่มีงาน'}</span></div>
-            <div class="popup-row"><span class="popup-label">อัปเดต:</span><span class="popup-value">${timeText}</span></div>
+            <div class="popup-title">
+                <span>🚚 ${data.vehicle || 'รถ'} <small style="font-size:0.75rem;opacity:0.8;">${plateInfo}</small></span>
+                <span class="${badge}">${stText}</span>
+            </div>
+            <div class="popup-row"><span class="popup-label">สถานะงาน:</span><span class="popup-value">${data.job || 'ไม่มีงาน'}</span></div>
+            <div class="popup-row"><span class="popup-label">พิกัด:</span><span class="popup-value">${Number(data.lat).toFixed(5)}, ${Number(data.lng).toFixed(5)}</span></div>
+            <div class="popup-row"><span class="popup-label">อัปเดตล่าสุด:</span><span class="popup-value">${timeText}</span></div>
+            ${deliveryHtml}
+            <a href="${navUrl}" target="_blank" class="popup-nav-link">📍 นำทางไปหารถด้วย Google Maps</a>
         `;
     }
 
     // ══════════════════════════════════════════════════════════════
-    //  🎬 PLAYBACK BUFFER ENGINE (Delay ~20 วิ เพื่อความลื่นไหล)
+    //  🎬 SMOOTH PLAYBACK BUFFER + TRAIL SYSTEM
     // ══════════════════════════════════════════════════════════════
     function lerp(a, b, t) { return a + (b - a) * t; }
 
@@ -469,7 +781,6 @@
         const v = vehicles[vehicleName];
         if (!v || v.isAnimating) return;
 
-        // ถ้ายังไม่ได้เริ่มเล่น ต้องรอให้ buffer สะสมครบก่อน (4 จุด = 20 วิ)
         if (!v.hasStartedBuffering && v.buffer.length < START_BUFFER_SIZE) {
             return; 
         }
@@ -482,17 +793,26 @@
         v.hasStartedBuffering = true;
         const nextPoint = v.buffer.shift();
         
-        // อัปเดตข้อมูลให้ UI ซิงค์กับจุดที่กำลังเล่น
         v.data = nextPoint.data;
         v.marker.setPopupContent(makePopupHtml(v.data));
-        const isOnline = v.data.status === 'ONLINE';
-        const icon = v.marker._icon;
-        if (icon) isOnline ? icon.classList.remove('offline') : icon.classList.add('offline');
         
-        // อัปเดต UI ทันที
+        const isOnline = v.data.status === 'ONLINE';
+        const speed = Number(v.data.speed || 0);
+        const isOverspeed = isOnline && speed > 80;
+
+        // อัปเดต Marker Icon เมื่อความเร็วเกินหรือสถานะเปลี่ยน
+        const newIcon = makeCarIcon(v.color, isOverspeed);
+        v.marker.setIcon(newIcon);
+
+        const iconEl = v.marker._icon;
+        if (iconEl) {
+            isOnline ? iconEl.classList.remove('offline') : iconEl.classList.add('offline');
+        }
+        
+        // อัปเดต UI ซิงค์กับจุดที่เล่น
         updateVehicleBtn(vehicleName, v.data);
         if (focusedVehicle === vehicleName) updateInfoCard(v.data);
-        updateTopBar(v.data);
+        updateTopBar();
 
         const fromLat = v.currentLat;
         const fromLng = v.currentLng;
@@ -502,30 +822,39 @@
         v.isAnimating = true;
         const startTime = performance.now();
 
-        // คำนวณทิศหน้ารถทันทีที่เริ่ม segment (ถ้าขยับ)
+        // คำนวณทิศทางหน้ารถ
         if (fromLat !== toLat || fromLng !== toLng) {
             const bearing = getBearing(fromLat, fromLng, toLat, toLng);
             v.lastBearing = bearing;
             const svg = v.marker._icon?.querySelector('svg');
             if (svg) svg.style.transform = `rotate(${bearing}deg)`;
+
+            // เพิ่มจุดเข้า Polyline Trail
+            v.trailPoints.push([toLat, toLng]);
+            if (v.trailPoints.length > MAX_TRAIL_POINTS) {
+                v.trailPoints.shift();
+            }
+            if (v.trailPolyline && showTrails) {
+                v.trailPolyline.setLatLngs(v.trailPoints);
+            }
         }
 
-        // ปรับเวลาเล่นตามขนาด buffer (ป้องกันรถสะสมเยอะเกินไป)
+        // ปรับเวลาเล่นตามขนาด buffer
         let duration = PLAYBACK_TIME_MS;
         if (v.buffer.length > 6) {
-            // ค้างเยอะมาก ลัดคิวทิ้งไปบ้าง
             v.buffer = v.buffer.slice(v.buffer.length - START_BUFFER_SIZE);
         } else if (v.buffer.length > 4) {
-            // เร่งความเร็ว
             duration = 4000;
         }
+
+        // อัปเดตเส้นทางและหมุดปลายทางลูกค้า (ถ้ามี)
+        updateDeliveryRoute(vehicleName, v.data);
 
         function animate(now) {
             const elapsed = now - startTime;
             let t = elapsed / duration;
             if (t > 1.0) t = 1.0;
 
-            // Linear interpolation ให้ความเร็วคงที่ เนียนสุดเวลาต่อ segment
             const lat = lerp(fromLat, toLat, t);
             const lng = lerp(fromLng, toLng, t);
 
@@ -542,7 +871,6 @@
                 v.currentLng = toLng;
                 v.isAnimating = false;
                 v.animFrame = null;
-                // เล่น segment ถัดไปทันทีแบบไร้รอยต่อ
                 processBuffer(vehicleName);
             }
         }
@@ -550,15 +878,69 @@
         v.animFrame = requestAnimationFrame(animate);
     }
 
+    // ── อัปเดตหมุดลูกค้าและเส้นประระยะทาง ──
+    function updateDeliveryRoute(vehicleName, data) {
+        const v = vehicles[vehicleName];
+        if (!v) return;
+
+        const del = data.delivery;
+        const hasDest = del && del.destinationLat && del.destinationLng;
+
+        if (hasDest) {
+            const destLat = parseFloat(del.destinationLat);
+            const destLng = parseFloat(del.destinationLng);
+
+            // สร้างหรืออัปเดต Destination Marker
+            if (!v.destMarker) {
+                v.destMarker = L.marker([destLat, destLng], { icon: makeDestIcon() });
+                if (!isStoreFocused) v.destMarker.addTo(map);
+            } else {
+                v.destMarker.setLatLng([destLat, destLng]);
+            }
+
+            const cName = del.customerName || 'ลูกค้า';
+            const cPhone = del.customerPhone ? `<br>📞 ${del.customerPhone}` : '';
+            const cAddr = del.customerAddress ? `<br>🏠 ${del.customerAddress}` : '';
+            v.destMarker.bindPopup(`
+                <div class="popup-title">🎯 จุดส่งของลูกค้า</div>
+                <div class="popup-row"><span class="popup-label">รถที่มาส่ง:</span><span class="popup-value">${vehicleName}</span></div>
+                <div class="popup-row"><span class="popup-label">ชื่อ:</span><span class="popup-value">${cName}</span></div>
+                <div style="font-size:12px; color:rgba(255,255,255,0.7); margin-top:4px;">${cPhone}${cAddr}</div>
+            `);
+
+            // สร้างหรืออัปเดต Dashed Connection Line
+            const linePoints = [[data.lat, data.lng], [destLat, destLng]];
+            if (!v.destLine) {
+                v.destLine = L.polyline(linePoints, {
+                    color: '#f43f5e',
+                    weight: 2,
+                    dashArray: '6, 8',
+                    opacity: 0.85
+                });
+                if (!isStoreFocused) v.destLine.addTo(map);
+            } else {
+                v.destLine.setLatLngs(linePoints);
+            }
+        } else {
+            // ลบ Destination Marker และ Line เมื่อไม่มีงาน
+            if (v.destMarker) {
+                map.removeLayer(v.destMarker);
+                v.destMarker = null;
+            }
+            if (v.destLine) {
+                map.removeLayer(v.destLine);
+                v.destLine = null;
+            }
+        }
+    }
+
     // ══════════════════════════════════════════════════════════════
-    //  📍 UPDATE VEHICLE (เรียกเมื่อได้รับ SSE data)
+    //  📍 UPDATE VEHICLE FROM SSE
     // ══════════════════════════════════════════════════════════════
     function updateVehicle(data) {
-        // Validate
         const name = (data.vehicle || '').trim();
         if (!name || !data.lat || !data.lng) return;
 
-        // ตรวจสอบ Timestamp ก่อนอัปเดต
         if (vehicles[name] && data.time && vehicles[name].lastReceivedTime) {
             if (new Date(data.time) <= new Date(vehicles[name].lastReceivedTime)) return;
         }
@@ -566,81 +948,124 @@
         const isOnline = data.status === 'ONLINE';
         const newLat   = parseFloat(data.lat);
         const newLng   = parseFloat(data.lng);
+        const speed    = Number(data.speed || 0);
 
         if (!vehicles[name]) {
-            // ── รถใหม่ที่เพิ่งออนไลน์ ──
-            const color = PREDEFINED_VEHICLES[name] || getNextColor();
-            const icon  = makeCarIcon(color);
-            const m     = L.marker([newLat, newLng], { icon })
-                           .bindPopup(makePopupHtml(data));
-                           
+            // ── รถใหม่ ──
+            const color = getVehicleColor(name);
+            const icon  = makeCarIcon(color, isOnline && speed > 80);
+            const m     = L.marker([newLat, newLng], { icon }).bindPopup(makePopupHtml(data));
+
+            // สร้าง Trail Polyline
+            const trail = L.polyline([[newLat, newLng]], {
+                color: color,
+                weight: 4,
+                opacity: 0.75,
+                smoothFactor: 1
+            });
+
             if (!isStoreFocused) {
                 m.addTo(map);
+                if (showTrails) trail.addTo(map);
             }
+
             vehicles[name] = {
-                marker: m, color, data,
+                marker: m,
+                trailPolyline: trail,
+                trailPoints: [[newLat, newLng]],
+                destMarker: null,
+                destLine: null,
+                color,
+                data,
                 buffer: [],
                 currentLat: newLat, currentLng: newLng,
-                lastBearing: 0, 
+                lastBearing: 0,
                 isAnimating: false,
                 hasStartedBuffering: false,
                 animFrame: null,
                 lastReceivedTime: data.time || new Date().toISOString()
             };
-            createVehicleBtn(name, color);
 
-            // อัปเดต UI ครั้งแรก
+            createVehicleBtn(name, color);
             updateVehicleBtn(name, data);
             if (focusedVehicle === name) updateInfoCard(data);
-            updateTopBar(data);
+            updateTopBar();
 
-            // Auto-focus รถใหม่
-            if (autoFollow && isOnline) setFocus(name);
+            // เช็ค URL parameter ?car=... เพื่อ auto-focus
+            const urlParams = new URLSearchParams(window.location.search);
+            const targetCar = urlParams.get('car') || urlParams.get('vehicle');
+            if (targetCar && (targetCar === name || name.includes(targetCar))) {
+                setFocus(name);
+            } else if (autoFollow && isOnline && !focusedVehicle && !isStoreFocused) {
+                setFocus(name);
+            }
 
         } else {
-            // ── นำข้อมูลเข้า Buffer ──
+            // ── อัปเดตคิวเดิม ──
             const v = vehicles[name];
             v.lastReceivedTime = data.time || new Date().toISOString();
-            
-            // นำพิกัดใหม่เข้าคิว
             v.buffer.push({ lat: newLat, lng: newLng, data: data });
-            
-            // พยายามเริ่มเล่น (ถ้าถึงเกณฑ์หรือหยุดอยู่)
             processBuffer(name);
         }
     }
 
     // ══════════════════════════════════════════════════════════════
-    //  🔘 VEHICLE BUTTONS (Dynamic)
+    //  🔘 VEHICLE BUTTONS & PANEL (หมวดรถวิ่ง vs ประจำร้าน)
     // ══════════════════════════════════════════════════════════════
     function initPredefinedVehicles() {
-        Object.entries(PREDEFINED_VEHICLES).forEach(([name, color]) => {
-            createVehicleBtn(name, color);
+        Object.entries(FLEET_ROSTER).forEach(([name, meta]) => {
+            createVehicleBtn(name, meta.color, meta.category, meta.plate);
             const spd = document.getElementById(`vspd-${name}`);
-            if (spd) spd.textContent = 'ตรวจไม่พบ';
+            if (spd) spd.textContent = '–';
         });
     }
 
-    function createVehicleBtn(name, color) {
-        if (document.getElementById(`vbtn-${name}`)) return; // ป้องกันการสร้างปุ่มซ้ำ
-        const container = document.getElementById('vehicleBtnContainer');
+    function createVehicleBtn(name, color, category, plate) {
+        if (document.getElementById(`vbtn-${name}`)) return;
+
+        const roster = FLEET_ROSTER[name];
+        const cat = category || roster?.category || 'road';
+        const plateStr = plate || roster?.plate || '';
+
+        const containerId = cat === 'yard' ? 'yardVehiclesContainer' : 'roadVehiclesContainer';
+        const container = document.getElementById(containerId) || document.getElementById('roadVehiclesContainer');
+
         const btn = document.createElement('button');
-        btn.className   = 'vehicle-btn';
-        btn.id          = `vbtn-${name}`;
-        btn.onclick     = () => setFocus(name);
-        btn.innerHTML   = `
-            <span class="vdot" id="vdot-${name}"></span>
-            <span class="vname" style="color:${color}">${name}</span>
-            <span class="vspeed" id="vspd-${name}">–</span>`;
+        btn.className = 'vehicle-btn';
+        btn.id = `vbtn-${name}`;
+        btn.onclick = () => setFocus(name);
+        btn.innerHTML = `
+            <span class="vdot offline" id="vdot-${name}"></span>
+            <div style="flex:1; overflow:hidden; text-overflow:ellipsis;">
+                <div class="vname" style="color:${color}">${name}</div>
+                ${plateStr ? `<span class="vplate">${plateStr}</span>` : ''}
+            </div>
+            <span class="vspeed" id="vspd-${name}">–</span>
+        `;
         container.appendChild(btn);
     }
 
     function updateVehicleBtn(name, data) {
-        const dot  = document.getElementById(`vdot-${name}`);
-        const spd  = document.getElementById(`vspd-${name}`);
-        if (dot) dot.classList.toggle('online', data.status === 'ONLINE');
-        if (spd) spd.textContent = data.status === 'ONLINE'
-            ? `${Number(data.speed).toFixed(0)} km/h` : 'จอด';
+        const dot = document.getElementById(`vdot-${name}`);
+        const spd = document.getElementById(`vspd-${name}`);
+        if (!dot || !spd) return;
+
+        const isOnline = data.status === 'ONLINE';
+        const speed = Number(data.speed || 0);
+
+        dot.className = 'vdot';
+        if (isOnline) {
+            if (speed > 2) {
+                dot.classList.add('online');
+                spd.textContent = `${speed.toFixed(0)} km/h`;
+            } else {
+                dot.classList.add('idle');
+                spd.textContent = 'จอดติดเครื่อง';
+            }
+        } else {
+            dot.classList.add('offline');
+            spd.textContent = 'จอดสนิท';
+        }
     }
 
     function setActiveBtn(id) {
@@ -650,38 +1075,38 @@
     }
 
     // ══════════════════════════════════════════════════════════════
-    //  🎯 FOCUS FUNCTIONS
+    //  🎯 FOCUS & NAVIGATION
     // ══════════════════════════════════════════════════════════════
     function focusStore() {
         focusedVehicle = null;
         isStoreFocused = true;
         setActiveBtn('btn-store');
-        map.flyTo([STORE_LAT, STORE_LNG], 15, { animate: true, duration: 1.2 });
+        map.flyTo([STORE_LAT, STORE_LNG], 15, { animate: true, duration: 1.0 });
         storeMarker.openPopup();
         resetInfoCard();
-        
-        // ซ่อนรถทุกคันเมื่อเลือกร้าน
+
+        // ซ่อนรถและหมุดลูกค้าเพื่อเคลียร์สายตา
         Object.values(vehicles).forEach(v => {
             if (map.hasLayer(v.marker)) map.removeLayer(v.marker);
+            if (v.trailPolyline && map.hasLayer(v.trailPolyline)) map.removeLayer(v.trailPolyline);
+            if (v.destMarker && map.hasLayer(v.destMarker)) map.removeLayer(v.destMarker);
+            if (v.destLine && map.hasLayer(v.destLine)) map.removeLayer(v.destLine);
         });
-        
-        // ซ่อนเมนูรายชื่อรถ (ถ้าเปิดอยู่)
-        const container = document.getElementById('vehicleBtnContainer');
-        const icon = document.getElementById('accordion-icon');
-        if (container.style.display !== 'none') {
-            container.style.display = 'none';
-            icon.style.transform = 'rotate(0deg)';
-        }
     }
 
     function setFocus(name) {
         focusedVehicle = name;
         isStoreFocused = false;
         setActiveBtn(`vbtn-${name}`);
-        
-        // แสดงรถทุกคันกลับมาเมื่อเลือกโฟกัสรถ
+
+        // แสดงรถทุกคันกลับมาบนแผนที่
         Object.values(vehicles).forEach(veh => {
             if (!map.hasLayer(veh.marker)) veh.marker.addTo(map);
+            if (showTrails && veh.trailPolyline && !map.hasLayer(veh.trailPolyline)) {
+                veh.trailPolyline.addTo(map);
+            }
+            if (veh.destMarker && !map.hasLayer(veh.destMarker)) veh.destMarker.addTo(map);
+            if (veh.destLine && !map.hasLayer(veh.destLine)) veh.destLine.addTo(map);
         });
 
         const v = vehicles[name];
@@ -691,36 +1116,27 @@
         updateInfoCard(v.data);
     }
 
-    function toggleVehicleList() {
-        const container = document.getElementById('vehicleBtnContainer');
-        const icon = document.getElementById('accordion-icon');
-        
-        if (container.style.display === 'none') {
-            // เปิด Accordion
-            container.style.display = 'block';
-            icon.style.transform = 'rotate(180deg)';
-            fitAll(); // และให้แสดงรถทั้งหมดบนแผนที่ด้วย
-        } else {
-            // ปิด Accordion
-            container.style.display = 'none';
-            icon.style.transform = 'rotate(0deg)';
-            focusStore(); // ถ้าย่อเก็บ ให้กลับไปโหมดร้านค้า
-        }
-    }
-
     function fitAll() {
         focusedVehicle = null;
         isStoreFocused = false;
         setActiveBtn('btn-fitall');
 
-        // แสดงรถทุกคันกลับมาเมื่อเลือกดูทั้งหมด
         Object.values(vehicles).forEach(veh => {
             if (!map.hasLayer(veh.marker)) veh.marker.addTo(map);
+            if (showTrails && veh.trailPolyline && !map.hasLayer(veh.trailPolyline)) {
+                veh.trailPolyline.addTo(map);
+            }
+            if (veh.destMarker && !map.hasLayer(veh.destMarker)) veh.destMarker.addTo(map);
+            if (veh.destLine && !map.hasLayer(veh.destLine)) veh.destLine.addTo(map);
         });
 
         const points = [[STORE_LAT, STORE_LNG]];
         Object.values(vehicles).forEach(v => {
             if (v.data?.lat && v.data?.lng) points.push([v.data.lat, v.data.lng]);
+            if (v.destMarker) {
+                const ll = v.destMarker.getLatLng();
+                points.push([ll.lat, ll.lng]);
+            }
         });
 
         if (points.length === 1) {
@@ -732,44 +1148,184 @@
         resetInfoCard();
     }
 
+    // ══════════════════════════════════════════════════════════════
+    //  📺 KIOSK MODE & TV AUTO-TOUR
+    // ══════════════════════════════════════════════════════════════
+    function toggleKioskMode(force) {
+        isKioskActive = (force !== undefined) ? force : !isKioskActive;
+        const btn = document.getElementById('btnKioskToggle');
+        const badge = document.getElementById('kioskBadge');
+
+        if (isKioskActive) {
+            btn.classList.add('active');
+            badge.style.display = 'flex';
+            startKioskCycle();
+        } else {
+            btn.classList.remove('active');
+            badge.style.display = 'none';
+            if (kioskTimer) clearInterval(kioskTimer);
+        }
+    }
+
+    function startKioskCycle() {
+        if (kioskTimer) clearInterval(kioskTimer);
+
+        let cycleIndex = 0;
+        kioskTimer = setInterval(() => {
+            if (!isKioskActive) return;
+
+            // ค้นหารถที่กำลังออนไลน์หรือวิ่งอยู่
+            const activeVehicles = Object.keys(vehicles).filter(name => {
+                const v = vehicles[name];
+                return v.data?.status === 'ONLINE';
+            });
+
+            if (activeVehicles.length === 0) {
+                // ถ้ารถทุกคันจอด ให้ซูมดูภาพรวมหรือร้าน
+                if (cycleIndex % 2 === 0) focusStore();
+                else fitAll();
+            } else {
+                const targetName = activeVehicles[cycleIndex % activeVehicles.length];
+                setFocus(targetName);
+                document.getElementById('kioskStatusText').textContent = `กำลังส่อง: ${targetName}`;
+            }
+            cycleIndex++;
+        }, 16000); // หมุนเวียนดูคันละ 16 วินาที
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+            document.getElementById('fsIcon').textContent = '✕';
+        } else {
+            document.exitFullscreen().catch(() => {});
+            document.getElementById('fsIcon').textContent = '⛶';
+        }
+    }
+
     function toggleFollow() {
         autoFollow = !autoFollow;
         const btn = document.getElementById('btnFollow');
-        btn.classList.toggle('active-follow', autoFollow);
+        btn.classList.toggle('active-ctrl', autoFollow);
         btn.title = autoFollow ? 'Auto-Follow เปิดอยู่' : 'Auto-Follow ปิดอยู่';
         btn.textContent = autoFollow ? '🎯' : '🔓';
     }
 
+    function toggleTrails() {
+        showTrails = !showTrails;
+        const btn = document.getElementById('btnTrail');
+        btn.classList.toggle('active-ctrl', showTrails);
+        btn.title = showTrails ? 'เส้นรอยทางวิ่งเปิดอยู่' : 'เส้นรอยทางวิ่งปิดอยู่';
+
+        Object.values(vehicles).forEach(v => {
+            if (v.trailPolyline) {
+                if (showTrails && !isStoreFocused) {
+                    if (!map.hasLayer(v.trailPolyline)) v.trailPolyline.addTo(map);
+                } else {
+                    if (map.hasLayer(v.trailPolyline)) map.removeLayer(v.trailPolyline);
+                }
+            }
+        });
+    }
+
     // ══════════════════════════════════════════════════════════════
-    //  📊 UI UPDATES
+    //  📊 BOTTOM INFO CARD & STATUS UPDATES
     // ══════════════════════════════════════════════════════════════
     function updateInfoCard(data) {
-        const online = data.status === 'ONLINE';
-        document.getElementById('icDot').classList.toggle('online', online);
-        document.getElementById('icName').textContent   = data.vehicle || 'รถ';
-        document.getElementById('icStatus').textContent = online
-            ? `กำลังส่งของ — ${data.job || 'ไม่มีงาน'}`
-            : `จอดดับเครื่อง — ${data.job || 'ไม่มีงาน'}`;
-        document.getElementById('icSpeed').innerHTML =
-            `${online ? Number(data.speed).toFixed(0) : 0} <span>km/h</span>`;
+        const isOnline = data.status === 'ONLINE';
+        const speed = Number(data.speed || 0);
+        const isIdle = isOnline && speed <= 2;
+        const isOverspeed = isOnline && speed > 80;
+
+        const dot = document.getElementById('icDot');
+        const badge = document.getElementById('icBadge');
+        const speedEl = document.getElementById('icSpeed');
+
+        dot.className = 'ic-dot';
+        badge.style.display = 'inline-block';
+        speedEl.classList.toggle('warning', isOverspeed);
+
+        if (isOnline) {
+            if (isOverspeed) {
+                dot.classList.add('overspeed');
+                badge.className = 'ic-badge badge-alert';
+                badge.textContent = '⚠️ ขับเร็วเกินกำหนด';
+            } else if (isIdle) {
+                dot.classList.add('idle');
+                badge.className = 'ic-badge badge-idle';
+                badge.textContent = 'จอดติดเครื่องยนต์';
+            } else {
+                dot.classList.add('online');
+                badge.className = 'ic-badge badge-online';
+                badge.textContent = 'กำลังวิ่งส่งของ';
+            }
+        } else {
+            dot.classList.add('offline');
+            badge.className = 'ic-badge badge-offline';
+            badge.textContent = 'จอดดับเครื่อง';
+        }
+
+        const plate = FLEET_ROSTER[data.vehicle]?.plate ? ` (${FLEET_ROSTER[data.vehicle].plate})` : '';
+        document.getElementById('icName').textContent = `${data.vehicle || 'รถ'}${plate}`;
+        document.getElementById('icStatus').textContent = `สถานะงาน: ${data.job || 'ไม่มีงาน'}`;
+
+        speedEl.innerHTML = `${isOnline ? speed.toFixed(0) : 0} <span>km/h</span>`;
+
+        // Delivery info in InfoCard
+        const delMeta = document.getElementById('icDeliveryMeta');
+        const actions = document.getElementById('icActions');
+
+        if (data.delivery) {
+            const del = data.delivery;
+            const cName = del.customerName || 'ลูกค้า';
+            let remText = '';
+            if (del.destinationLat && del.destinationLng) {
+                const remKm = haversineDistKm(data.lat, data.lng, del.destinationLat, del.destinationLng);
+                if (remKm !== null) remText = ` • เหลือ ~${remKm.toFixed(1)} กม.`;
+            }
+            delMeta.style.display = 'flex';
+            delMeta.innerHTML = `<span>🎯 ปลายทาง: <b>${cName}</b>${remText}</span>`;
+
+            // Action Buttons (Call / Navigate)
+            actions.style.display = 'flex';
+            let buttonsHtml = '';
+            if (del.customerPhone) {
+                buttonsHtml += `<a href="tel:${del.customerPhone}" class="ic-btn">📞 โทรหาลูกค้า</a>`;
+            }
+            buttonsHtml += `<a href="https://www.google.com/maps/dir/?api=1&destination=${data.lat},${data.lng}" target="_blank" class="ic-btn">📍 นำทางไปหารถ</a>`;
+            actions.innerHTML = buttonsHtml;
+        } else {
+            delMeta.style.display = 'none';
+            actions.style.display = 'flex';
+            actions.innerHTML = `<a href="https://www.google.com/maps/dir/?api=1&destination=${data.lat},${data.lng}" target="_blank" class="ic-btn">📍 นำทางไปหารถ</a>`;
+        }
     }
 
     function resetInfoCard() {
-        document.getElementById('icDot').classList.remove('online');
-        document.getElementById('icName').textContent   = 'เลือกรถที่ต้องการติดตาม';
-        document.getElementById('icStatus').textContent = 'กดที่รายชื่อรถทางซ้าย';
-        document.getElementById('icSpeed').innerHTML    = '– <span>km/h</span>';
+        document.getElementById('icDot').className = 'ic-dot';
+        document.getElementById('icBadge').style.display = 'none';
+        document.getElementById('icName').textContent = 'เลือกยานพาหนะที่ต้องการติดตาม';
+        document.getElementById('icStatus').textContent = 'คลิกที่รายชื่อรถด้านซ้าย หรือเลือกดูภาพรวม';
+        document.getElementById('icSpeed').innerHTML = '– <span>km/h</span>';
+        document.getElementById('icSpeed').classList.remove('warning');
+        document.getElementById('icDeliveryMeta').style.display = 'none';
+        document.getElementById('icActions').style.display = 'none';
     }
 
-    function updateTopBar(data) {
-        const hasOnline = Object.values(vehicles).some(v => v.data?.status === 'ONLINE');
+    function updateTopBar() {
+        const allVehicles = Object.values(vehicles);
+        const onlineCount = allVehicles.filter(v => v.data?.status === 'ONLINE').length;
+        const totalCount  = allVehicles.length;
+
         const dot   = document.getElementById('connDot');
         const label = document.getElementById('connLabel');
-        dot.classList.toggle('online', hasOnline);
-        const count = Object.keys(vehicles).length;
-        label.textContent = hasOnline
-            ? `รถออกปฏิบัติงาน ${count} คัน`
-            : `รถทุกคันจอดอยู่ (${count} คัน)`;
+
+        dot.classList.toggle('online', onlineCount > 0);
+        if (onlineCount > 0) {
+            label.textContent = `ออนไลน์ ${onlineCount} จาก ${totalCount} คัน`;
+        } else {
+            label.textContent = `รถทุกคันจอดอยู่ (${totalCount} คัน)`;
+        }
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -782,28 +1338,38 @@
             if (!event.data || event.data.trim() === '' || event.data.startsWith(':')) return;
             try {
                 const data = JSON.parse(event.data);
-                // รองรับทั้ง Single Object และ Array (รองรับ Backend เดิมและใหม่)
                 if (Array.isArray(data)) {
                     data.forEach(d => updateVehicle(d));
                 } else {
                     updateVehicle(data);
                 }
             } catch (e) {
-                console.warn('[SSE] Parse error:', e);
+                console.warn('[SSE] JSON parse error:', e);
             }
         };
 
         es.onerror = () => {
             document.getElementById('connDot').classList.remove('online');
-            document.getElementById('connLabel').textContent = 'หลุดการเชื่อมต่อ กำลังต่อใหม่...';
+            document.getElementById('connLabel').textContent = 'สัญญาณหลุด กำลังเชื่อมต่อใหม่...';
             es.close();
             setTimeout(connectSSE, 3000);
         };
     }
 
-    // ── เริ่มทำงาน ──
+    // ══════════════════════════════════════════════════════════════
+    //  🚀 INITIALIZE & PARSE URL PARAMS
+    // ══════════════════════════════════════════════════════════════
     initPredefinedVehicles();
     connectSSE();
+
+    // Parse URL Parameters
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('mode') === 'satellite') {
+        toggleMapLayer('satellite');
+    }
+    if (urlParams.get('kiosk') === '1' || urlParams.get('tv') === '1') {
+        toggleKioskMode(true);
+    }
     </script>
 </body>
 </html>

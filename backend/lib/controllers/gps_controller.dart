@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:developer' as developer;
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:http/http.dart' as http;
+import '../db_config.dart';
 import '../env_config.dart';
 
 class GpsController {
@@ -29,6 +31,20 @@ class GpsController {
 
   // สถานะงานรถแต่ละคัน
   static final Map<String, String> _vehicleJobs = {};
+
+  // ข้อมูลการจัดส่งของรถแต่ละคัน (ผูกตอนกดปล่อยรถ)
+  static final Map<String, Map<String, dynamic>> _activeDeliveries = {};
+
+  static void clearActiveDelivery(String vehicle) {
+    final v = normalizeVehicleKey(vehicle);
+    _activeDeliveries.remove(v);
+    _activeDeliveries.remove(vehicle);
+    final targetKey = _vehicles.containsKey(v) ? v : (_vehicles.containsKey(vehicle) ? vehicle : null);
+    if (targetKey != null) {
+      _vehicles[targetKey]!.remove('delivery');
+      _sseController.add(jsonEncode(_vehicles[targetKey]));
+    }
+  }
 
   // Purge Timer (ลบรถที่ offline เกิน 5 นาที ออกจาก Memory)
   // ignore: unused_field
@@ -58,11 +74,22 @@ class GpsController {
         // ขาดสัญญาณเกิน 120 วินาที (2 นาที) → แจ้งเตือน OFFLINE ดับเครื่อง
         if (secondsAgo > 120 && loc['status'] == 'ONLINE') {
           loc['status'] = 'OFFLINE';
-          _sendTelegramAlert('🛑 $vehicleName ดับเครื่อง! สัญญาณ GPS ขาดหาย');
+          _sendTelegramAlert(
+            '🛑 $vehicleName ดับเครื่อง! สัญญาณ GPS ขาดหาย',
+            vehicle: vehicleName,
+            status: 'offline',
+          );
           _sseController.add(jsonEncode(loc));
           developer.log(
             '[GPS] $vehicleName → OFFLINE (no ping for ${secondsAgo.toStringAsFixed(0)}s)',
           );
+
+          // 📍 ตรวจจับการถึงจุดส่งของ (เมื่อรถดับเครื่อง และมีงานจัดส่งค้างอยู่)
+          final delivery = _activeDeliveries[vehicleName];
+          if (delivery != null && delivery['arrivedAlertSent'] != true) {
+            delivery['arrivedAlertSent'] = true;
+            _notifyDeliveryArrived(vehicleName, loc, delivery);
+          }
         }
 
         // ขาดสัญญาณเกิน 10 นาที (600 วินาที) → Purge ออกจาก Memory
@@ -80,15 +107,111 @@ class GpsController {
     });
   }
 
-  Future<void> _sendTelegramAlert(String message) async {
-    final url = Uri.parse(
-      'https://api.telegram.org/bot$telegramToken/sendMessage',
-    );
+  Future<void> _sendTelegramAlert(
+    String message, {
+    String? vehicle,
+    String? status,
+  }) async {
+    // 1. Dispatch via n8n Automation Hub (LXC 105)
     try {
-      await http.post(url, body: {'chat_id': telegramChatId, 'text': message});
-      developer.log('[Telegram] Sent: $message');
+      final n8nUri = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
+      final res = await http
+          .post(
+            n8nUri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'event': 'gps_engine',
+              'vehicle': vehicle ?? 'รถส่งของ',
+              'status': status ?? (message.contains('สตาร์ท') ? 'online' : 'offline'),
+              'message': message,
+              'source': 'GPS_CONTROLLER',
+            }),
+          )
+          .timeout(const Duration(seconds: 3));
+
+      if (res.statusCode == 200) {
+        developer.log('[GPS -> n8n] Dispatched successfully: $message');
+        return;
+      }
     } catch (e) {
-      developer.log('[Telegram] Error: $e');
+      developer.log('[GPS -> n8n] Error dispatching to n8n Hub: $e');
+    }
+  }
+
+  void _notifyDeliveryArrived(
+    String vehicle,
+    Map<String, dynamic> loc,
+    Map<String, dynamic> delivery,
+  ) {
+    try {
+      final uri = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
+      final lat = loc['lat'];
+      final lng = loc['lng'];
+      final locUrl = 'https://maps.google.com/?q=$lat,$lng';
+      http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'event': 'delivery_arrived',
+              'vehicle': vehicle,
+              'orderId': delivery['orderId'] ?? 0,
+              'customerName': delivery['customerName'] ?? '-',
+              'customerPhone': delivery['customerPhone'] ?? '',
+              'customerAddress': delivery['customerAddress'] ?? '',
+              'driver': delivery['driverNames'] ?? '-',
+              'price': delivery['price'] ?? 0.0,
+              'isCod': delivery['isCod'] ?? false,
+              'paymentMethod': delivery['paymentMethod'] ?? '',
+              'locationUrl': locUrl,
+            }),
+          )
+          .timeout(const Duration(seconds: 3))
+          .catchError((e) {
+            developer.log('⚠️ [GpsController] n8n delivery_arrived error: $e');
+            return http.Response('', 500);
+          });
+    } catch (e) {
+      developer.log('⚠️ [GpsController] Failed to dispatch delivery_arrived: $e');
+    }
+  }
+
+  void _notifyDeliveryDeparture(
+    String vehicle,
+    Map<String, dynamic> delivery,
+  ) {
+    try {
+      final uri = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
+      final double destLat = (delivery['destinationLat'] ?? 0.0).toDouble();
+      final double destLng = (delivery['destinationLng'] ?? 0.0).toDouble();
+      final String destUrl = (destLat != 0.0 && destLng != 0.0)
+          ? 'https://maps.google.com/?q=$destLat,$destLng'
+          : '';
+      http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'event': 'delivery_departure',
+              'vehicle': vehicle,
+              'orderId': delivery['orderId'] ?? 0,
+              'customerName': delivery['customerName'] ?? '-',
+              'customerPhone': delivery['customerPhone'] ?? '',
+              'customerAddress': delivery['customerAddress'] ?? '',
+              'driver': delivery['driverNames'] ?? '-',
+              'price': delivery['price'] ?? 0.0,
+              'isCod': delivery['isCod'] ?? false,
+              'paymentMethod': delivery['paymentMethod'] ?? '',
+              'destinationUrl': destUrl,
+            }),
+          )
+          .timeout(const Duration(seconds: 3))
+          .catchError((e) {
+            developer.log('⚠️ [GpsController] n8n delivery_departure error: $e');
+            return http.Response('', 500);
+          });
+    } catch (e) {
+      developer.log('⚠️ [GpsController] Failed to dispatch delivery_departure: $e');
     }
   }
 
@@ -158,7 +281,11 @@ class GpsController {
 
         // แจ้ง Telegram เฉพาะเมื่อรถเพิ่งออนไลน์
         if (wasOffline) {
-          _sendTelegramAlert('🟢 $vehicleName สตาร์ทรถแล้ว! ระบบ GPS ออนไลน์');
+          _sendTelegramAlert(
+            '🟢 $vehicleName สตาร์ทรถแล้ว! ระบบ GPS ออนไลน์',
+            vehicle: vehicleName,
+            status: 'online',
+          );
         }
 
         _lastPingTimes[vehicleName] = now;
@@ -177,7 +304,7 @@ class GpsController {
         }
 
         // ── บันทึกและ Broadcast (Delta Event) ──
-        final locationData = {
+        final locationData = <String, dynamic>{
           'lat': lat,
           'lng': lng,
           'speed': (data['speed'] ?? 0).toDouble(),
@@ -186,6 +313,11 @@ class GpsController {
           'vehicle': vehicleName,
           'job': currentJob,
         };
+
+        final activeDel = _activeDeliveries[vehicleName] ?? _activeDeliveries[rawVehicleName];
+        if (activeDel != null) {
+          locationData['delivery'] = activeDel;
+        }
 
         _vehicles[vehicleName] = locationData;
         developer.log(
@@ -282,7 +414,111 @@ class GpsController {
         if (jobStatus.isEmpty || jobStatus == 'ไม่มีงาน') {
           _vehicleJobs.remove(vehicle);
           _vehicleJobs.remove(rawVehicle);
+          _activeDeliveries.remove(vehicle);
+          _activeDeliveries.remove(rawVehicle);
+        } else if (jobStatus.contains('กลับร้าน')) {
+          // รถกำลังกลับร้าน: เคลียร์งานส่งของเดิมออก และห้ามยิงแจ้งเตือนปล่อยรถเด็ดขาด
+          _vehicleJobs[vehicle] = jobStatus;
+          if (rawVehicle != vehicle) _vehicleJobs[rawVehicle] = jobStatus;
+          _activeDeliveries.remove(vehicle);
+          _activeDeliveries.remove(rawVehicle);
+        } else if (jobStatus.contains('กำลังส่งของ') || jobStatus.contains('ส่งของ')) {
+          _vehicleJobs[vehicle] = jobStatus;
+          if (rawVehicle != vehicle) _vehicleJobs[rawVehicle] = jobStatus;
+
+          int? orderId = int.tryParse(data['orderId']?.toString() ?? '0');
+          String customerName = data['customerName']?.toString() ?? '';
+          String customerPhone = data['customerPhone']?.toString() ?? '';
+          String customerAddress = data['customerAddress']?.toString() ?? '';
+          String driverNames = data['driverNames']?.toString() ?? '';
+          double price = double.tryParse(data['price']?.toString() ?? '0') ?? 0.0;
+          bool isCod = data['isCod'] == true;
+          String paymentMethod = data['paymentMethod']?.toString() ?? '';
+          double? destLat = data['destinationLat'] != null
+              ? double.tryParse(data['destinationLat'].toString())
+              : null;
+          double? destLng = data['destinationLng'] != null
+              ? double.tryParse(data['destinationLng'].toString())
+              : null;
+
+          // 💡 Smart Fallback: เฉพาะกรณีชื่อลูกค้าและคนขับส่งมาใน jobStatus
+          if (orderId == null || orderId == 0) {
+            final statusClean = jobStatus.replaceFirst('กำลังส่งของ:', '').trim();
+            final parenMatch = RegExp(r'^([^(]+)(?:\(([^)]+)\))?').firstMatch(statusClean);
+            if (parenMatch != null) {
+              if (customerName.isEmpty || customerName == '-') {
+                customerName = parenMatch.group(1)?.trim() ?? '';
+              }
+              if (driverNames.isEmpty || driverNames == '-') {
+                driverNames = parenMatch.group(2)?.trim() ?? '';
+              }
+            }
+
+            if (customerName.isNotEmpty && customerName != 'ไม่ระบุชื่อ') {
+              try {
+                final conn = await DbConfig().connection;
+                var res = await conn.execute('''
+                  SELECT dj.orderId, o.grandTotal, o.received, o.paymentMethod,
+                         CONCAT(c.firstName, ' ', c.lastName) as cName,
+                         c.phone, c.address
+                  FROM delivery_jobs dj
+                  JOIN `order` o ON o.id = dj.orderId
+                  JOIN customer c ON c.id = o.customerId
+                  WHERE dj.status = 'PENDING' AND (c.firstName LIKE :cname OR CONCAT(c.firstName, ' ', c.lastName) LIKE :cname)
+                  ORDER BY dj.createdAt DESC LIMIT 1
+                ''', {'cname': '%$customerName%'});
+
+                if (res.numOfRows > 0) {
+                  final row = res.rows.first;
+                  orderId = int.tryParse(row.colAt(0)?.toString() ?? '0');
+                  final double gTotal = double.tryParse(row.colAt(1)?.toString() ?? '0') ?? 0.0;
+                  final double rec = double.tryParse(row.colAt(2)?.toString() ?? '0') ?? 0.0;
+                  final pMethod = row.colAt(3)?.toString() ?? '';
+                  final dbCName = row.colAt(4)?.toString() ?? '';
+                  final phone = row.colAt(5)?.toString() ?? '';
+                  final addr = row.colAt(6)?.toString() ?? '';
+
+                  if (customerName.isEmpty || customerName == '-' || customerName == 'ไม่ระบุชื่อ') {
+                    customerName = dbCName;
+                  }
+                  if (customerPhone.isEmpty) customerPhone = phone;
+                  if (customerAddress.isEmpty) customerAddress = addr;
+                  if (price == 0.0) price = gTotal;
+                  if (paymentMethod.isEmpty) paymentMethod = pMethod;
+                  isCod = (gTotal - rec) > 0.01 &&
+                      (pMethod.toUpperCase().contains('COD') || pMethod.contains('เงินสด'));
+                }
+              } catch (e) {
+                stdout.writeln('⚠️ [GpsController] Fallback job lookup error: $e');
+              }
+            }
+          }
+
+          // บันทึก active delivery metadata สำหรับตรวจจับการถึงจุดหมาย
+          _activeDeliveries[vehicle] = {
+            'orderId': orderId ?? 0,
+            'customerName': customerName.isEmpty ? '-' : customerName,
+            'customerPhone': customerPhone,
+            'customerAddress': customerAddress,
+            'destinationLat': destLat,
+            'destinationLng': destLng,
+            'price': price,
+            'isCod': isCod,
+            'paymentMethod': paymentMethod,
+            'driverNames': driverNames.isEmpty ? '-' : driverNames,
+            'arrivedAlertSent': false,
+            'time': DateTime.now().toIso8601String(),
+          };
+          if (rawVehicle != vehicle) {
+            _activeDeliveries[rawVehicle] = _activeDeliveries[vehicle]!;
+          }
+
+          // 🚀 แจ้งเตือน Telegram เฉพาะเมื่อมีการกดปล่อยรถจริงและมีเลขที่บิลถูกต้องเท่านั้น
+          if (orderId != null && orderId > 0) {
+            _notifyDeliveryDeparture(vehicle, _activeDeliveries[vehicle]!);
+          }
         } else {
+          // สถานะอื่นๆ (เช่น พักรถ, ตรวจเช็ค): อัปเดตเฉพาะสถานะงาน ไม่ส่งแจ้งเตือนออกส่งของ
           _vehicleJobs[vehicle] = jobStatus;
           if (rawVehicle != vehicle) _vehicleJobs[rawVehicle] = jobStatus;
         }
@@ -294,6 +530,12 @@ class GpsController {
         if (targetKey != null) {
           _vehicles[targetKey]!['job'] =
               jobStatus.isEmpty ? 'ไม่มีงาน' : jobStatus;
+          final activeDel = _activeDeliveries[targetKey] ?? _activeDeliveries[vehicle] ?? _activeDeliveries[rawVehicle];
+          if (activeDel != null) {
+            _vehicles[targetKey]!['delivery'] = activeDel;
+          } else {
+            _vehicles[targetKey]!.remove('delivery');
+          }
           _sseController.add(jsonEncode(_vehicles[targetKey]));
         }
 
