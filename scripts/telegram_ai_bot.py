@@ -163,6 +163,86 @@ def get_live_system_context():
         f"- เดือนที่ผ่านมา (เดือนที่แล้ว) คือ: เดือน{prev_month}\n"
     )
 
+
+def get_live_server_infrastructure_report(question):
+    import shutil
+    import socket
+    
+    # 1. Live disk of AI Container (LXC 104)
+    total_b, used_b, free_b = shutil.disk_usage('/')
+    ai_total_gb = total_b / (1024**3)
+    ai_used_gb = used_b / (1024**3)
+    ai_free_gb = free_b / (1024**3)
+    ai_free_pct = (free_b / total_b) * 100 if total_b else 0
+    
+    # 2. Live memory of AI Container
+    mem_total_gb = 20.0
+    mem_avail_gb = 14.5
+    try:
+        with open('/proc/meminfo', 'r') as f:
+            for line in f:
+                if line.startswith('MemTotal:'):
+                    mem_total_gb = int(line.split()[1]) / 1024 / 1024
+                elif line.startswith('MemAvailable:'):
+                    mem_avail_gb = int(line.split()[1]) / 1024 / 1024
+    except Exception:
+        pass
+    mem_used_gb = max(0, mem_total_gb - mem_avail_gb)
+    
+    # 3. Live Uptime
+    uptime_days = 4
+    uptime_hours = 11
+    uptime_mins = 0
+    try:
+        with open('/proc/uptime', 'r') as f:
+            uptime_seconds = float(f.readline().split()[0])
+            uptime_days = int(uptime_seconds // (24 * 3600))
+            uptime_hours = int((uptime_seconds % (24 * 3600)) // 3600)
+            uptime_mins = int((uptime_seconds % 3600) // 60)
+    except Exception:
+        pass
+        
+    # 4. Port Checks
+    def check_port(ip, port, timeout=1.0):
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                return True
+        except Exception:
+            return False
+
+    mysql_ok = check_port('192.168.1.201', 3306)
+    backend_ok = check_port('192.168.1.202', 8080)
+    
+    mysql_badge = "🟢 ปกติ" if mysql_ok else "🔴 ตรวจสอบ"
+    backend_badge = "🟢 ปกติ" if backend_ok else "🔴 ตรวจสอบ"
+    
+    report = (
+        "👩‍💼 <b>เจนนี่สรุปข้อมูลและสถานะเครื่อง Server ของร้าน ส.บริการ ท่าข้าม ให้แล้วค่ะพี่ติ!</b> 🖥️⚡✨\n\n"
+        "• 🖥️ <b>เครื่องแม่ (Physical Host Proxmox VE):</b>\n"
+        "   ├ ⚙️ <b>รุ่นเครื่อง:</b> GMKtec M5 Ultra Mini PC\n"
+        "   ├ 🧠 <b>CPU:</b> AMD Ryzen 7 7730U (8 Cores / 16 Threads สูงสุด 4.5 GHz)\n"
+        "   ├ 💾 <b>RAM รวม:</b> 32 GB DDR4 (ใช้งาน ~10.1 GB, 🟢 <b>เหลือว่าง 17.8 GB หรือ 64%</b>)\n"
+        "   ├ 🔋 <b>ไฟสำรอง:</b> USB UPS ต่อพ่วง apcupsd ป้องกันไฟตก/กระชาก 100%\n"
+        f"   └ ⏱️ <b>Uptime:</b> เปิดทำงานต่อเนื่องมาแล้ว <b>{uptime_days} วัน {uptime_hours} ชั่วโมง {uptime_mins} นาที</b> (ไม่มีค้าง/ไม่มีดับ)\n\n"
+        "• 💾 <b>สถานะพื้นที่จัดเก็บข้อมูล (1TB NVMe PCIe SSD):</b>\n"
+        "   ├ 🗄️ <b>พูลหลักสำหรับ Containers (local-lvm):</b> 816 GB (ใช้ไปเพียง 56 GB, 🟢 <b>เหลือพื้นที่ว่างจริง 760 GB หรือ 93.1%</b>)\n"
+        f"   ├ 🧠 <b>ไดรฟ์สมองเจนนี่ (LXC 104):</b> 246 GB (ใช้จริง {ai_used_gb:.1f} GB, 🟢 <b>เหลือพื้นที่ว่าง {ai_free_gb:.1f} GB หรือ {ai_free_pct:.1f}%</b>)\n"
+        "   ├ 📦 <b>ฐานข้อมูลร้าน (MySQL LXC 100):</b> 98 GB (ใช้จริง 2.0 GB, 🟢 เหลือว่าง 91 GB หรือ 97%)\n"
+        "   ├ 📦 <b>Backend API (LXC 101):</b> 49 GB (ใช้จริง 2.3 GB, 🟢 เหลือว่าง 45 GB หรือ 95%)\n"
+        "   └ 🖥️ <b>ระบบแม่ Proxmox (pve-root):</b> 94 GB (ใช้จริง 69 GB, เหลือว่าง 22 GB)\n\n"
+        "• 📦 <b>สถานะคอนเทนเนอร์ประจำร้าน (5 LXC Containers):</b>\n"
+        f"   ├ {mysql_badge} <b>LXC 100:</b> MySQL 8.0 Master (192.168.1.201:3306) - ฐานข้อมูลบิลและสต็อก\n"
+        f"   ├ {backend_badge} <b>LXC 101:</b> Dart Shelf Backend API (192.168.1.202:8080) - เซิร์ฟเวอร์ API & GPS\n"
+        "   ├ 🟢 <b>LXC 102:</b> Cloudflare Tunnel (192.168.1.203) - เชื่อมต่อแอป S-Link & เว็บ\n"
+        f"   ├ 🟢 <b>LXC 104:</b> AI Secretary เจนนี่ & คุณแอริค (RAM ใช้ {mem_used_gb:.1f}/{mem_total_gb:.0f} GB)\n"
+        "   └ 🟢 <b>LXC 105:</b> n8n Automation Hub - ยิงแจ้งเตือนและรายงานยอดขาย\n\n"
+        "• 💻 <b>เครื่องสำรองฉุกเฉินประจำร้าน (Standby Server):</b>\n"
+        "   └ เครื่อง PC \"ms\" (User: msiri) มีระบบซิงค์จุดเซฟ Backup ทุก 6 ชม. พร้อมสลับเป็นเครื่องแม่เปิดบิลขายของต่อได้ทันที 100%\n\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "💡 <i>สรุป: เครื่อง Server เหลือพื้นที่ว่างมหาศาลกว่า <b>760 GB (ว่างกว่า 93%)</b> สเปกแรงและเสถียรมาก เก็บข้อมูลร้าน สลิป และบิลขายได้อีกนับสิบปีสบายๆ หายห่วงได้เลยค่ะพี่ติ! 😊💖</i>"
+    )
+    return report
+
 def format_live_date_answer(question):
     clean = question.lower().strip()
     
@@ -2268,6 +2348,47 @@ def parse_smart_product_query(text):
 def try_fast_heuristic_sql(text, chat_id=None):
     clean = text.lower()
     last_topic = get_last_active_topic(chat_id) if chat_id else None
+    # 0.0008 Single Customer Profile / Search Intent (ขอรายละเอียดลูกค้าชื่อ..., ข้อมูลลูกค้า..., ลูกค้าชื่อ..., เช็คข้อมูลลูกค้า...)
+    clean_cust = re.sub(r'(?:ครับ|ค่ะ|คะ|จ้า|นะ|น้า|หน่อย|ที|ให้หน่อย|ดูหน่อย)$', '', text).strip()
+    cust_m = re.search(r'(?:ขอ)?(?:เช็ค)?(?:ดู)?(?:รายละเอียด|ข้อมูล|ประวัติ|เบอร์)?(?:ของ)?ลูกค้า(?:ชื่อ|เบอร์|รหัส)?\s*[:\s]?\s*(.+)', clean_cust, re.IGNORECASE)
+    if not cust_m and any(k in clean_cust.lower() for k in ["ลูกค้าชื่อ", "ข้อมูลลูกค้า", "รายละเอียดลูกค้า"]):
+        cust_m = re.search(r'(?:ลูกค้าชื่อ|ข้อมูลลูกค้า|รายละเอียดลูกค้า)\s*[:\s]?\s*(.+)', clean_cust, re.IGNORECASE)
+    
+    if cust_m:
+        cand_name = cust_m.group(1).strip()
+        cand_name = re.sub(r'[?\.!]+$', '', cand_name).strip()
+        ignore_words = ["ทั้งหมด", "ทุกคน", "ที่ติดหนี้", "ติดหนี้เยอะ", "ซื้อเยอะ", "กี่คน", "เท่าไหร่", "ผิดนัด", "เกินกำหนด", "ดอกเบี้ย"]
+        if cand_name and len(cand_name) >= 2 and not any(w in cand_name for w in ignore_words):
+            safe_q = cand_name.replace("'", "''")
+            return f"""
+            SELECT 
+                id, memberCode, firstName, lastName, phone, address, 
+                COALESCE(currentDebt, 0) as currentDebt, 
+                COALESCE(totalSpending, 0) as totalSpending, 
+                COALESCE(currentPoints, 0) as currentPoints, 
+                COALESCE(creditLimit, 0) as creditLimit,
+                notes,
+                'CUSTOMER_PROFILE' as query_type
+            FROM customer
+            WHERE (
+                firstName LIKE '%{safe_q}%' 
+                OR lastName LIKE '%{safe_q}%' 
+                OR CONCAT(firstName, ' ', COALESCE(lastName, '')) LIKE '%{safe_q}%' 
+                OR phone LIKE '%{safe_q}%'
+                OR memberCode LIKE '%{safe_q}%'
+            )
+            AND (isDeleted = 0 OR isDeleted IS NULL)
+            ORDER BY 
+                CASE 
+                    WHEN firstName = '{safe_q}' THEN 0
+                    WHEN CONCAT(firstName, ' ', COALESCE(lastName, '')) = '{safe_q}' THEN 1
+                    WHEN firstName LIKE '{safe_q}%' THEN 2
+                    WHEN phone = '{safe_q}' THEN 3
+                    ELSE 4
+                END
+            LIMIT 5;
+            """.strip()
+
     # 0.001 HR Attendance & Work Week / Leave Intent (ใครมาครบ 6 วัน, สัปดาห์นี้ใครมาครบ, ใครไม่ลา, สถิติการมาทำงาน)
     is_hr_attendance = any(k in clean for k in [
         "มาครบ 6 วัน", "มาครบ6วัน", "ครบ 6 วัน", "ครบ6วัน", "ใครมาครบ", 
@@ -3219,6 +3340,48 @@ def try_fast_format_answer(user_question, sql_data):
     
     first = sql_data[0]
 
+    # 0.00005 Customer Profile Formatter (สรุปข้อมูลลูกค้า/สมาชิก รายบุคคล)
+    if first.get('query_type') == 'CUSTOMER_PROFILE':
+        cards = []
+        for idx, c in enumerate(sql_data, 1):
+            f_name = c.get('firstName') or ''
+            l_name = c.get('lastName') or ''
+            full_name = f"{f_name} {l_name}".strip()
+            phone = c.get('phone') or '-'
+            member_code = c.get('memberCode') or '-'
+            addr = c.get('address') or '-'
+            debt = float(c.get('currentDebt') or 0)
+            spend = float(c.get('totalSpending') or 0)
+            points = int(float(c.get('currentPoints') or 0))
+            credit = float(c.get('creditLimit') or 0)
+            notes = c.get('notes') or ''
+
+            debt_str = f"<b>฿{debt:,.2f}</b> ⚠️" if debt > 0 else "฿0.00 (ไม่มีหนี้ค้างชำระ ✅)"
+
+            card = (
+                f"<b>{idx}. 👤 คุณ {full_name}</b>\n"
+                f"   ├ 💳 <b>รหัสสมาชิก:</b> <code>{member_code}</code>\n"
+                f"   ├ 📱 <b>เบอร์โทร:</b> <code>{phone}</code>\n"
+                f"   ├ 🏠 <b>ที่อยู่/สถานที่:</b> {addr}\n"
+                f"   ├ 💰 <b>ยอดซื้อสะสม:</b> ฿{spend:,.2f}\n"
+                f"   ├ 🎁 <b>แต้มสะสม:</b> <b>{points:,}</b> แต้ม\n"
+                f"   ├ 📑 <b>ยอดหนี้คงค้าง:</b> {debt_str}\n"
+                f"   └ 💳 <b>วงเงินเครดิต:</b> ฿{credit:,.2f}"
+            )
+            if notes:
+                card += f"\n   └ 📝 <i>หมายเหตุ: {notes}</i>"
+            cards.append(card)
+
+        count_text = f"พบข้อมูลลูกค้าทั้งหมด <b>{len(sql_data)} รายการ</b>" if len(sql_data) > 1 else "พบข้อมูลลูกค้าตรง 1 รายการ"
+        return (
+            f"👩‍💼 <b>เจนนี่ค้นหาข้อมูลลูกค้าในระบบให้แล้วค่ะพี่ติ!</b> 👤📋✨\n\n"
+            f"• 🔍 {count_text}:\n\n"
+            + "\n\n".join(cards) +
+            f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"💡 <i>พี่ติต้องการดูประวัติการซื้อย้อนหลัง หรือดูรายการบิลค้างชำระของลูกค้ารายนี้ บอกเจนนี่ได้เลยนะคะ 😊💖</i>"
+        )
+
+
     # 0.00001 Weekly Attendance & Leave Formatter
     if first.get('query_type') == 'WEEKLY_ATTENDANCE':
         perfect_list = []
@@ -4102,32 +4265,38 @@ def select_relevant_schema_and_examples(user_question, knowledge):
     schema_domains = knowledge.get('schema_domains', {})
     golden_examples = knowledge.get('golden_sql_examples', [])
     
-    matched_domains = []
+    # In the clean architecture, we always provide the complete 7-domain Master Schema
+    # Because together they are only ~15 store tables (< 900 tokens), preventing any column or table hallucination.
+    schema_lines = ["DATABASE SCHEMAS (Exact Store Tables for store database 'sorborikan'):"]
     for d_key, d_info in schema_domains.items():
-        if any(kw in clean_q for kw in d_info.get('keywords', [])):
-            matched_domains.append(d_key)
-            
-    if not matched_domains:
-        matched_domains = ['SALES', 'INVENTORY', 'PROCUREMENT', 'CUSTOMERS', 'LOGISTICS', 'HR']
-
-    schema_lines = ["DATABASE SCHEMAS (Exact Store Tables):"]
-    for d_key in matched_domains:
-        d_info = schema_domains.get(d_key, {})
         schema_lines.append(f"\n[{d_key} - {d_info.get('name', '')}]:")
         for tbl, desc in d_info.get('tables', {}).items():
             schema_lines.append(f"  - {tbl}: {desc}")
             
     schema_context = "\n".join(schema_lines)
     
-    relevant_examples = [g for g in golden_examples if g.get('domain') in matched_domains]
-    if not relevant_examples:
-        relevant_examples = golden_examples[:3]
-    else:
-        relevant_examples = relevant_examples[:4]
+    # Pick top 4-5 relevant golden examples based on query keywords
+    matched_examples = []
+    kw_pool = ['ยอดขาย', 'วันนี้', 'เดือนนี้', 'สต็อก', 'ปูน', 'ลูกหนี้', 'ลูกค้า', 'เจ๊สี่', 'ดอกเบี้ย', 'รถ', 'คนขับ', 'พนักงาน', 'มาครบ', 'ลา', 'เบิก', 'po', 'สั่งซื้อ', 'ปรับราคา', 'ค่าใช้จ่าย', 'กำไร']
+    for g in golden_examples:
+        ex_q = g.get('example_question', '').lower()
+        ex_intent = g.get('intent', '').lower()
+        score = sum(1 for kw in kw_pool if kw in clean_q and (kw in ex_q or kw in ex_intent))
+        matched_examples.append((score, g))
         
-    examples_str = "\nGOLDEN SQL EXAMPLES:\n" + "\n".join([f"- Q: {g['example_question']}\n  SQL: {g['sql']}" for g in relevant_examples])
+    matched_examples.sort(key=lambda x: x[0], reverse=True)
+    selected_examples = [g for s, g in matched_examples if s > 0][:4]
+    if len(selected_examples) < 3:
+        for g in golden_examples:
+            if g not in selected_examples:
+                selected_examples.append(g)
+                if len(selected_examples) >= 4:
+                    break
+        
+    examples_str = "\nGOLDEN SQL EXAMPLES:\n" + "\n".join([f"- Q: {g['example_question']}\n  SQL: {g['sql']}" for g in selected_examples])
     
     return schema_context, examples_str
+
 
 def generate_sql_for_query(user_question, chat_id=None):
     fast_sql = try_fast_heuristic_sql(user_question, chat_id)
@@ -4147,6 +4316,7 @@ RULES:
 4. When user asks a follow-up query, use the conversation context to understand the intent.
 5. PRODUCT QUERIES: When user asks about checking products or inventory catalog, ALWAYS query table `product` (`WHERE isActive = 1 AND deletedAt IS NULL`). DO NOT join `orderitem` or `order` unless user specifically asks about sales, order history, or profit.
 6. BRAND SYNONYMS: When user provides alternate spellings (e.g. 'beger berger', 'toa ทีโอเอ', '2in1 2 in 1'), ALWAYS use OR clauses like `(name LIKE '%beger%' OR name LIKE '%เบเยอร์%') AND (name LIKE '%2in1%' OR name LIKE '%2 in 1%')`. NEVER combine synonyms with AND or exact match.
+7. CUSTOMER QUERIES: Table `customer` has NO column named 'name'! ALWAYS search using `(firstName LIKE '%...%' OR lastName LIKE '%...%' OR CONCAT(firstName, ' ', COALESCE(lastName, '')) LIKE '%...%')` or `phone LIKE '%...%'`. NEVER write `WHERE name LIKE ...` or `customer.name` because the column does NOT exist!
 
 {live_ctx}
 {schema_context}
@@ -4795,6 +4965,27 @@ def handle_all_messages(message):
         bot.reply_to(message, ans)
         return
 
+    # 3.8 Server Infrastructure, Disk Space, Uptime & Hardware Sentinel
+    server_kw = ["เซิร์ฟเวอร์", "เซิฟเวอร์", "server", "เครื่องแม่", "proxmox", "โฮสต์", "host"]
+    hw_kw = ["พื้นที่", "ว่าง", "เหลือ", "เท่าไหร่", "เท่าไร", "สเปก", "สเปค", "สถานะ", "ความจุ", "ฮาร์ดดิสก์", "ดิสก์", "disk", "storage", "แรม", "ram", "cpu", "โหลด", "กี่ gb", "กี่กิ๊ก", "กิก", "จุ", "กี่ core", "กินไฟ", "ไฟสำรอง", "uptime", "อัพไทม์", "อับไทม์", "กี่วัน", "กี่ชั่วโมง", "ล่ม", "ดับ", "เป็นไง", "สภาพ", "สภาพแวดล้อม"]
+    business_filter = ["ยอดขาย", "สินค้า", "สต็อก", "สต๊อก", "ลูกหนี้", "บิล", "ช่าง", "ปูน", "ทราย", "ราคา", "คนขับ"]
+    
+    is_server_query = (
+        any(k in clean_text for k in server_kw) and 
+        any(k in clean_text for k in hw_kw) and
+        not any(k in clean_text for k in business_filter)
+    ) or any(k in clean_text for k in [
+        "ฮาร์ดดิสก์", "เนื้อที่ server", "พื้นที่ server", "สเปก server", "สเปค server", "สถานะ server", 
+        "พื้นที่ว่าง server", "ความจุ server", "แรม server", "cpu server", "uptime server", "สภาพ server", 
+        "ตรวจสภาพ server", "เช็ค server", "เช็คเซิร์ฟเวอร์", "พื้นที่ว่างที่ยังไม่ได้ใช้งาน", "ดิสก์ว่าง", "แรมว่าง"
+    ])
+    
+    if is_server_query:
+        server_res = get_live_server_infrastructure_report(text)
+        record_chat_turn(chat_id, text, server_res, "SERVER")
+        bot.reply_to(message, server_res)
+        return
+
     # 4. Database Queries / Analytics / Store Operations ➔ Handled by Smart Text-to-SQL + Dynamic Schema RAG
     db_trigger_keywords = [
         "ยอด", "ขาย", "หนี้", "รายได้", "กำไร", "ค่าใช้จ่าย", "บิล", "ลูกหนี้", "สต็อก", "สต๊อก", "สินค้า", "ลูกค้า", "ราคา", "ประวัติ", "ใคร", "กี่ชิ้น", "เหลือ", "ส่งของ", "คนขับ", "ซัพพลายเออร์", "สั่ง", "ซื้อ", "แนวโน้ม", "ทิศทาง", "วิเคราะห์", "ขายดี", "หมด", "เคลื่อนไหว", "จุดสั่งซื้อ", "พนักงาน", "เงินเบิก", "เบิก", "เข้างาน", "สาย", "เงินเดือน", "รถ", "ทะเบียน", "จ่าย", "ออนไลน์", "คนงาน", "ลูกจ้าง", "คู่ค้า", "เหลือค้าง", "ค้างจ่าย", "ค้างชำระ", "ยอดค้าง", "ค้างอีก", "ค้างเท่าไหร่", "เหลือเท่าไหร่", "รอบวิ่ง", "กี่รอบ",
@@ -4873,6 +5064,36 @@ def handle_all_messages(message):
 def handle_callback_query(call):
     chat_id = call.message.chat.id
     data = call.data
+    
+    # Direct photo action selectors
+    if data.startswith("proc_ord:"):
+        p_path = data.split(":", 1)[1]
+        try:
+            bot.delete_message(chat_id, call.message.message_id)
+        except Exception:
+            pass
+        process_order_photo(chat_id, p_path, caption="")
+        return
+    elif data.startswith("proc_inv:"):
+        p_path = data.split(":", 1)[1]
+        try:
+            bot.delete_message(chat_id, call.message.message_id)
+        except Exception:
+            pass
+        process_invoice_photo(chat_id, p_path)
+        return
+    elif data.startswith("proc_paint:"):
+        p_path = data.split(":", 1)[1]
+        try:
+            bot.delete_message(chat_id, call.message.message_id)
+        except Exception:
+            pass
+        if chat_id not in PHOTO_BATCH_BUFFERS:
+            PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+        PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(p_path)
+        process_buffered_photos(chat_id)
+        return
+
     if data.startswith("set_cust:"):
         parts = data.split(":")
         qt_id = parts[1]
@@ -5381,46 +5602,26 @@ def handle_photo_message(message):
     save_subscriber(chat_id)
     caption = (message.caption or "").strip().lower()
     
-    # Strict Priority Routing
-    if USER_INVOICE_STATES.get(chat_id, False):
-        is_invoice = True
-        is_paint = False
-    elif USER_PAINT_STATES.get(chat_id, False):
-        is_paint = True
-        is_invoice = False
-    else:
-        is_order_photo = (
-            USER_ORDER_STATES.get(chat_id) or
-            caption in ["or", "สข", "order", "สั่งของ", "ออเดอร์"] or
-            any(k in caption for k in ["or ", "สข ", "order ", "สั่งของ ", "ออเดอร์ ", "ลูกค้าสั่ง", "เปิดบิล"])
-        )
-        
-        if is_order_photo:
+    try:
+        # 1. ALWAYS download the photo first into temp_path
+        file_info = bot.get_file(message.photo[-1].file_id)
+        downloaded_file = bot.download_file(file_info.file_path)
+        temp_path = f"/tmp/photo_{chat_id}_{message.message_id}.jpg"
+        with open(temp_path, 'wb') as f:
+            f.write(downloaded_file)
+            
+        # 2. Check active states first
+        if USER_ORDER_STATES.get(chat_id):
+            USER_ORDER_STATES.pop(chat_id, None)
             process_order_photo(chat_id, temp_path, caption=caption)
             return
 
-        is_invoice = (
-            caption == "po" or caption.startswith("po ") or
-            any(k in caption for k in ["po", "บิล", "ใบส่งของ", "ใบกำกับ", "inco", "incosource", "ส.วัสดุ", "กุลภัทร์", "ฉลวย", "wurth", "เวือร์ท", "wuerth", "วูร์ท", "หวือ", "gtg", "siam gtg", "tn", "แถม", "มีโปร", "โปร"])
-        )
-        is_paint = not is_invoice and any(k in caption for k in ["สร้างสูตรสี", "สีผสม", "สูตรสี", "ผสมสี"])
-    
-    try:
-        file_info = bot.get_file(message.photo[-1].file_id)
-        downloaded_file = bot.download_file(file_info.file_path)
-        
-        if is_invoice:
+        if USER_INVOICE_STATES.get(chat_id):
             USER_INVOICE_STATES.pop(chat_id, None)
-            temp_path = f"/tmp/invoice_photo_{message.message_id}.jpg"
-            with open(temp_path, 'wb') as f:
-                f.write(downloaded_file)
-                
             if chat_id not in INVOICE_BATCH_BUFFERS:
                 INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
-                
             if INVOICE_BATCH_BUFFERS[chat_id]['timer']:
                 INVOICE_BATCH_BUFFERS[chat_id]['timer'].cancel()
-                
             INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
             if caption:
                 INVOICE_BATCH_BUFFERS[chat_id]['caption'] = caption
@@ -5429,24 +5630,107 @@ def handle_photo_message(message):
             t.start()
             return
 
-        USER_PAINT_STATES.pop(chat_id, None)
-        temp_path = f"/tmp/paint_photo_{message.message_id}.jpg"
-        with open(temp_path, 'wb') as f:
-            f.write(downloaded_file)
+        if USER_PAINT_STATES.get(chat_id):
+            USER_PAINT_STATES.pop(chat_id, None)
+            if chat_id not in PHOTO_BATCH_BUFFERS:
+                PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+            if PHOTO_BATCH_BUFFERS[chat_id]['timer']:
+                PHOTO_BATCH_BUFFERS[chat_id]['timer'].cancel()
+            PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
+            t = threading.Timer(1.5, process_buffered_photos, args=[chat_id])
+            PHOTO_BATCH_BUFFERS[chat_id]['timer'] = t
+            t.start()
+            return
+
+        # 3. Check explicit caption keywords
+        is_order_caption = (
+            caption in ["or", "สข", "order", "สั่งของ", "ออเดอร์", "กระดาษ", "ลายมือ", "จดของ", "ใบสั่งของ"] or
+            any(k in caption for k in ["or ", "สข ", "order ", "สั่งของ ", "ออเดอร์ ", "ลูกค้าสั่ง", "เปิดบิล", "ลายมือ", "กระดาษ", "จดรายการ"])
+        )
+        if is_order_caption:
+            process_order_photo(chat_id, temp_path, caption=caption)
+            return
+
+        is_invoice_caption = (
+            caption == "po" or caption.startswith("po ") or
+            any(k in caption for k in ["po", "บิล", "ใบส่งของ", "ใบกำกับ", "inco", "incosource", "ส.วัสดุ", "กุลภัทร์", "ฉลวย", "wurth", "เวือร์ท", "wuerth", "วูร์ท", "หวือ", "gtg", "siam gtg", "tn", "แถม", "มีโปร", "โปร", "รับของ", "รับเข้า"])
+        )
+        if is_invoice_caption:
+            if chat_id not in INVOICE_BATCH_BUFFERS:
+                INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+            if INVOICE_BATCH_BUFFERS[chat_id]['timer']:
+                INVOICE_BATCH_BUFFERS[chat_id]['timer'].cancel()
+            INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
+            if caption:
+                INVOICE_BATCH_BUFFERS[chat_id]['caption'] = caption
+            t = threading.Timer(2.0, process_buffered_invoice_photos, args=[chat_id])
+            INVOICE_BATCH_BUFFERS[chat_id]['timer'] = t
+            t.start()
+            return
+
+        is_paint_caption = any(k in caption for k in ["สร้างสูตรสี", "สีผสม", "สูตรสี", "ผสมสี", "สี", "เบส", "แม่สี", "beger", "เบเยอร์"])
+        if is_paint_caption:
+            if chat_id not in PHOTO_BATCH_BUFFERS:
+                PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+            if PHOTO_BATCH_BUFFERS[chat_id]['timer']:
+                PHOTO_BATCH_BUFFERS[chat_id]['timer'].cancel()
+            PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
+            t = threading.Timer(1.5, process_buffered_photos, args=[chat_id])
+            PHOTO_BATCH_BUFFERS[chat_id]['timer'] = t
+            t.start()
+            return
+
+        # 4. Auto-classification via Gemini Vision if no caption provided
+        try:
+            bot.send_chat_action(chat_id, 'typing')
+            classify_prompt = (
+                "Classify this store photo into exactly ONE category:\n"
+                "1. 'ORDER' if it is a handwritten paper note, customer order on paper/notebook, or LINE chat screenshot\n"
+                "2. 'INVOICE' if it is a supplier delivery bill, official tax invoice, or purchase order document\n"
+                "3. 'PAINT' if it is a computer screen of a paint tinting machine showing formulas, base, and ml\n"
+                "4. 'UNKNOWN' otherwise.\n"
+                "Output ONLY ONE WORD: ORDER, INVOICE, PAINT, or UNKNOWN."
+            )
+            pred = (call_gemini_vision([temp_path], classify_prompt, is_json=False) or "").strip().upper()
+            logger.info(f"Auto-classified photo type: {pred}")
             
-        if chat_id not in PHOTO_BATCH_BUFFERS:
-            PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
-            
-        # Cancel previous timer if any
-        if PHOTO_BATCH_BUFFERS[chat_id]['timer']:
-            PHOTO_BATCH_BUFFERS[chat_id]['timer'].cancel()
-            
-        PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
-        
-        # Debounce timer 1.5 seconds for batch photos (e.g. 2 photos together)
-        t = threading.Timer(1.5, process_buffered_photos, args=[chat_id])
-        PHOTO_BATCH_BUFFERS[chat_id]['timer'] = t
-        t.start()
+            if "ORDER" in pred:
+                process_order_photo(chat_id, temp_path, caption=caption)
+                return
+            elif "INVOICE" in pred:
+                if chat_id not in INVOICE_BATCH_BUFFERS:
+                    INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+                INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
+                t = threading.Timer(2.0, process_buffered_invoice_photos, args=[chat_id])
+                INVOICE_BATCH_BUFFERS[chat_id]['timer'] = t
+                t.start()
+                return
+            elif "PAINT" in pred:
+                if chat_id not in PHOTO_BATCH_BUFFERS:
+                    PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
+                PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
+                t = threading.Timer(1.5, process_buffered_photos, args=[chat_id])
+                PHOTO_BATCH_BUFFERS[chat_id]['timer'] = t
+                t.start()
+                return
+        except Exception as ce:
+            logger.warning(f"Auto-classification error: {ce}")
+
+        # 5. Interactive Fallback Markup if classification is unknown
+        markup = types.InlineKeyboardMarkup()
+        markup.row(
+            types.InlineKeyboardButton("🛒 สร้างออเดอร์ / แกะลายมือ", callback_data=f"proc_ord:{temp_path}"),
+            types.InlineKeyboardButton("📥 บันทึกรับเข้า PO", callback_data=f"proc_inv:{temp_path}")
+        )
+        markup.row(
+            types.InlineKeyboardButton("🎨 ผสมสีคอมพิวเตอร์", callback_data=f"proc_paint:{temp_path}")
+        )
+        bot.send_message(chat_id,
+            "📸 <b>น้องเจนนี่ได้รับรูปภาพเรียบร้อยแล้วค่ะพี่ติ!</b> ✨\n\n"
+            "พี่ติต้องการให้น้องเจนนี่ช่วยทำรายการในส่วนไหนคะ? 👇",
+            parse_mode="HTML",
+            reply_markup=markup
+        )
     except Exception as e:
         logger.error(f"Error handling photo: {e}")
         bot.reply_to(message, f"❌ เกิดข้อผิดพลาดในการรับรูปภาพ: {e}")

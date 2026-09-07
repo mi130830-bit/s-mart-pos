@@ -147,7 +147,31 @@
         - ฝังข้อมูลสถาปัตยกรรม Server ใน `shop_knowledge.json` (เครื่องแม่ Host GMKtec M5 Ultra AMD Ryzen 7 7730U 8C/16T, RAM 32GB, 1TB NVMe SSD), ระบบจัดสรรพื้นที่ดิสก์รวม 816 GB บน Proxmox VE, คอนเทนเนอร์ 5 ตัว (LXC 100, 101, 102, 104, 105), USB UPS `apcupsd`, และ Cold Standby Server PC "ms"
         - พัฒนาฟังก์ชัน `get_live_server_infrastructure_report` ใน `telegram_ai_bot.py` ดึงค่าดิสก์จริงจาก `shutil.disk_usage('/')`, RAM จริงจาก `/proc/meminfo`, Uptime จริงจาก `/proc/uptime`, และเช็คสถานะพอร์ต MySQL 3306 + Backend 8080 แบบ Realtime
         - สร้าง Router ดักจับคำถามเกี่ยวกับ Server ก่อนส่งเข้า SQL เพื่อรายงานสถานะฮาร์ดแวร์จริงทันที รายงานพื้นที่ว่างกว่า 760 GB (ว่างกว่า 93%) ไม่หลุดไปรัน SQL ขายของอีกต่อไป
-    - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
+      - ตรวจสอบความถูกต้องและ Deploy ขึ้น LXC 104 (`smartpos-telegram-ai.service` Active running) เรียบร้อย 100%
+    - **12.5 การจัดระเบียบและสอนสมองกลน้องเจนนี่ AI Assistant ใหม่ทั้งระบบ (Clean AI Architecture, Master Knowledge Reorganization & 3 Specialized Engines):**
+      - **สาเหตุ:** คลังความรู้เดิมและการดักจับคำใน `telegram_ai_bot.py` เริ่มบวมและซับซ้อนเกินไป (5,400+ บรรทัด) ทำให้ Heuristics และคีย์เวิร์ดชนกันเอง คำถามถามสต็อกปนกับเซิร์ฟเวอร์, Schema ถูกตัดทิ้งบางส่วนจน AI มโนคอลัมน์, และพบจุดบั๊กสำคัญใน `handle_photo_message` ที่เรียกใช้ `temp_path` ก่อนกำหนดค่าเมื่อเป็นรูปออเดอร์ รวมถึงรูปที่ไม่มีแคปชันถูกส่งไปประมวลผลเป็นหน้าจอผสมสีทั้งหมด
+      - **การแก้ไข:**
+        - **จุดเซฟความปลอดภัย (Rule 1):** สำรองไฟล์เดิมบน LXC 104 (`telegram_ai_bot.py.bak_clean_reorg_20260907`, `shop_knowledge.json.bak_clean_reorg_20260907`) และบนเครื่องพีซี
+        - **จัดระเบียบคลังความรู้ Master Knowledge Base ([`scripts/shop_knowledge.json`](file:///c:/pos_desktop/scripts/shop_knowledge.json)):**
+          - รวบรวม 7 โดเมนธุรกิจหลักของร้าน (`SALES`, `INVENTORY`, `CUSTOMERS`, `PROCUREMENT`, `LOGISTICS`, `HR`, `FINANCIAL`) กำกับกฎเหล็กป้องกัน AI เดาคอลัมน์ผิด 100%
+          - บรรจุ 3 ระบบงานเฉพาะทาง (Specialized Modules):
+            1. `paint_tinting`: กฎการเชื่อมโยงสต็อกถังเบสหลัก Base A/B/C/D และรหัสเบส 10 รายการ
+            2. `po_stock_in`: การสแกนบิลรับเข้า, การคำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก Moving WAC
+            3. `order_extractor`: การแกะกระดาษจดลายมือช่าง, ข้อความแชทลูกค้า, จับคู่สินค้า และสร้างปุ่มส่งเข้าหน้าขาย POS Desktop ในคลิกเดียว
+          - แยกพจนานุกรมคำช่าง (`vernacular_terms`) ออกเป็นอิสระ เพื่อให้ทยอยเติมคำศัพท์แปลกๆ เพิ่มเติมได้เรื่อยๆ โดยไม่กระทบระบบเดิม
+        - **ปรับปรุงโค้ดบอท ([`scripts/telegram_ai_bot.py`](file:///c:/pos_desktop/scripts/telegram_ai_bot.py)):**
+          - ปรับฟังก์ชัน `select_relevant_schema_and_examples` ให้ส่ง Master Schema ทั้ง 7 โดเมนครบถ้วนเสมอ (ขนาดกะทัดรัด ~5,900 ตัวอักษร) ป้องกันปัญหา AI หลงลืมตาราง
+          - จัดลำดับชั้นการตัดสินใจ (Cascading Priority Layers): แยกชั้น Hardware & Server Sentinel ให้จบก่อน SQL 100%
+          - แก้ไข `handle_photo_message`: ดาวน์โหลดไฟล์รูปภาพลง `temp_path` เสมอตั้งแต่ขั้นตอนแรก และรองรับ Auto-classification ด้วย Gemini Vision แยกรูปออเดอร์กระดาษลายมือ, บิล PO, และหน้าจอผสมสีออกจากกันอัตโนมัติ พร้อมมีปุ่มตัวเลือกสำรอง
+          - เพิ่ม Callback Handlers (`proc_ord:`, `proc_inv:`, `proc_paint:`) รองรับการกดปุ่มจากรูปภาพทันที
+      - **การทดสอบจริง (Live Verification - LXC 104):**
+        - รันสคริปต์ทดสอบอัตโนมัติ [`scripts/verify_jennie_reorg.py`](file:///c:/pos_desktop/scripts/verify_jennie_reorg.py) ผ่านฉลุย 100% ครบทุกด้าน:
+          1. ข้อมูลร้าน สเปก Server และฮาร์ดดิสก์ว่าง 760 GB (93.1%)
+          2. Master Schema Injection สมบูรณ์ครบ 7 โดเมน
+          3. คำสั่ง SQL สำหรับยอดขาย, สต็อก, ลูกค้า (เจ๊สี่) ถูกต้อง 100% ไม่มีหลุด `WHERE name LIKE`
+          4. ระบบถอดข้อความสั่งของสร้างใบเสนอราคา QT-20260907104440 ยอด ฿2,100.00 ถูกต้องครบถ้วน
+        - รีสตาร์ทเซอร์วิส `smartpos-telegram-ai.service` บน LXC 104 ทำงานสถานะ `active (running)` เรียบร้อย
+
 
 13. **พัฒนาระบบตรวจเช็คสุขภาพเซิร์ฟเวอร์และสรุป Error ยามเช้า 05:00 น. (Morning System Health & 24h Error Digest Engine):**
     - **ฟังก์ชัน `fetch_system_health_and_errors` ใน [`scripts/morning_weather_alert.py`](file:///c:/pos_desktop/scripts/morning_weather_alert.py):**

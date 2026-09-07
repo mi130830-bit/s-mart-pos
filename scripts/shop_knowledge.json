@@ -87,7 +87,176 @@
         "role": "GAS_STATION",
         "description": "พนักงานประจำปั๊มน้ำมัน"
       }
+    ],
+    "key_suppliers": [
+      {
+        "id": 19,
+        "name": "ส.วัสดุ (บจก. กุลภัทร์วัสดุ พิจิตร)",
+        "keywords": [
+          "ส.วัสดุ",
+          "กุลภัทร์",
+          "วัสดุพิจิตร"
+        ]
+      },
+      {
+        "id": 3,
+        "name": "เวือร์ท (บจก. เวือร์ท ประเทศไทย / Wurth)",
+        "keywords": [
+          "เวือร์ท",
+          "wurth",
+          "วูร์ท",
+          "หวือ"
+        ]
+      },
+      {
+        "id": 13,
+        "name": "อินโคซอร์ส (Incosource)",
+        "keywords": [
+          "อินโค",
+          "อินโคซอร์ส",
+          "incosource",
+          "inco"
+        ]
+      },
+      {
+        "name": "เบเยอร์ (Beger)",
+        "keywords": [
+          "เบเยอร์",
+          "beger",
+          "berger"
+        ]
+      },
+      {
+        "name": "ชนะยนต์",
+        "keywords": [
+          "ชนะยนต์"
+        ]
+      },
+      {
+        "name": "สหปลื้ม",
+        "keywords": [
+          "สหปลื้ม"
+        ]
+      },
+      {
+        "name": "ธงชัย",
+        "keywords": [
+          "ธงชัย"
+        ]
+      },
+      {
+        "name": "ฉลวย",
+        "keywords": [
+          "ฉลวย"
+        ]
+      },
+      {
+        "name": "TN",
+        "keywords": [
+          "tn",
+          "ทีเอ็น"
+        ]
+      },
+      {
+        "name": "ไทยเจริญฯ",
+        "keywords": [
+          "ไทยเจริญ"
+        ]
+      },
+      {
+        "name": "อดทน",
+        "keywords": [
+          "อดทน"
+        ]
+      },
+      {
+        "name": "เรืองพร",
+        "keywords": [
+          "เรืองพร"
+        ]
+      }
     ]
+  },
+  "server_infrastructure": {
+    "host": {
+      "model": "GMKtec M5 Ultra Mini PC",
+      "cpu": "AMD Ryzen 7 7730U (8 Cores / 16 Threads สูงสุด 4.5 GHz)",
+      "ram_total": "32GB DDR4",
+      "storage": "1TB NVMe PCIe 3.0 SSD",
+      "os": "Proxmox VE 9.x (Debian Linux Base)",
+      "power_protection": "USB UPS ต่อพ่วง apcupsd ป้องกันไฟกระชากและไฟดับอัตโนมัติ 100%"
+    },
+    "storage_allocation": {
+      "container_pool_local_lvm": {
+        "total_gb": 816,
+        "used_gb": 56,
+        "free_gb": 760,
+        "free_pct": 93.1,
+        "desc": "พูลฮาร์ดดิสก์หลักสำหรับเก็บ Containers ทั้งหมด เหลือพื้นที่ว่างจริงมากถึง 760 GB (ว่างกว่า 93%)"
+      },
+      "pve_root": {
+        "total_gb": 94,
+        "used_gb": 69,
+        "free_gb": 22,
+        "desc": "พื้นที่ระบบปฏิบัติการ Proxmox Host"
+      }
+    },
+    "containers": [
+      {
+        "vmid": 100,
+        "name": "mysql-db",
+        "ip": "192.168.1.201",
+        "port": 3306,
+        "disk_gb": 98,
+        "disk_used_gb": 2.0,
+        "disk_free_gb": 91,
+        "role": "MySQL 8.0 Database Master (ฐานข้อมูล sorborikan)"
+      },
+      {
+        "vmid": 101,
+        "name": "backend-api",
+        "ip": "192.168.1.202",
+        "port": 8080,
+        "disk_gb": 49,
+        "disk_used_gb": 2.3,
+        "disk_free_gb": 45,
+        "role": "Dart Shelf Backend API Server (Native AOT Binary)"
+      },
+      {
+        "vmid": 102,
+        "name": "cloudflare-tunnel",
+        "ip": "192.168.1.203",
+        "disk_gb": 8,
+        "disk_used_gb": 0.8,
+        "disk_free_gb": 7.2,
+        "role": "Cloudflare Named Tunnel Ingress (https://api.namecheap.work)"
+      },
+      {
+        "vmid": 104,
+        "name": "local-ai",
+        "ip": "192.168.1.204",
+        "port": 8000,
+        "disk_gb": 246,
+        "disk_used_gb": 28,
+        "disk_free_gb": 207,
+        "ram_gb": 20,
+        "role": "AI Secretary น้องเจนนี่ & คุณแอริค (Ollama Qwen 2.5 14B + Mem0)"
+      },
+      {
+        "vmid": 105,
+        "name": "n8n-hub",
+        "ip": "192.168.1.205",
+        "port": 5678,
+        "disk_gb": 16,
+        "disk_used_gb": 3.5,
+        "disk_free_gb": 12.5,
+        "role": "n8n Workflow Automation Hub"
+      }
+    ],
+    "standby_server": {
+      "device_name": "เครื่อง PC 'ms' (User: msiri)",
+      "role": "เครื่องสำรองฉุกเฉินประจำร้าน (Cold Standby Server) รับซิงค์จุดเซฟทุก 6 ชั่วโมง พร้อมสลับเป็นเครื่องแม่เปิดบิลขายของต่อได้ทันที 100%"
+    }
   },
   "schema_domains": {
     "SALES": {
@@ -104,12 +273,17 @@
         "ขายดี",
         "ชำระเงิน",
         "วางบิล",
-        "วิธีชำระ"
+        "วิธีชำระ",
+        "ยอดขายวันนี้",
+        "ยอดขายเดือนนี้",
+        "บิลขาย"
       ],
       "tables": {
-        "`order`": "บิลขายสินค้าหน้าร้าน (id, orderNumber, customerId, grandTotal, received, changeAmount, paymentMethod['CASH','TRANSFER','CREDIT'], status['COMPLETED','PENDING','CANCELLED'], createdAt). *บิลที่สำเร็จคือ status != 'CANCELLED'",
-        "orderitem": "รายการสินค้าในแต่ละบิล (id, orderId, productId, productName, quantity, price, costPrice, total)",
-        "order_payment": "ประวัติการรับชำระเงินในบิล (id, orderId, paymentMethod, amount, createdAt)"
+        "`order`": "บิลขายสินค้าหน้าร้าน (id, orderNumber, customerId, grandTotal, received, changeAmount, paymentMethod['CASH','TRANSFER','CREDIT'], status['COMPLETED','PENDING','CANCELLED'], branchId, createdAt). *กฎเหล็ก: กรองบิลที่สำเร็จด้วย status != 'CANCELLED' เสมอ",
+        "orderitem": "รายการสินค้าในแต่ละบิล (id, orderId, productId, productName, quantity, price, costPrice, total). *กำไรขั้นต้นของรายการ = total - (costPrice * quantity)",
+        "order_payment": "ประวัติการรับชำระเงินในบิล (id, orderId, paymentMethod['CASH','TRANSFER','CREDIT'], amount, createdAt)",
+        "online_orders": "รายการสั่งซื้อออนไลน์จาก LINE OA / Web LIFF (id, orderNumber, customerName, customerPhone, grandTotal, status['PENDING','APPROVED','REJECTED'], deliveryType, deliveryAddress, createdAt)",
+        "shift_summary": "สรุปกะแคชเชียร์ประจำวัน (id, branchId, cashierId, openingCash, closingCash, totalSales, createdAt)"
       }
     },
     "INVENTORY": {
@@ -132,25 +306,20 @@
         "ทุนล่าสุด",
         "wac",
         "moving wac",
-        "average cost",
-        "ปรับยอด",
-        "เชื่อมโยง",
-        "การเชื่อมโยง",
-        "เชื่อมโยงกับสินค้าอื่น",
-        "สินค้าเชื่อมโยง",
-        "สินค้าผูก",
-        "ผูกสินค้า",
-        "สินค้าชุด",
         "bom",
-        "ส่วนประกอบ",
-        "สินค้าประกอบ"
+        "สินค้าเชื่อมโยง",
+        "สินค้าชุด",
+        "ผูกสินค้า",
+        "ส่วนประกอบ"
       ],
       "tables": {
-        "product": "ข้อมูลสินค้าหลัก (id, barcode, name, retailPrice[ราคาขายปลีก], wholesalePrice[ราคาส่ง], costPrice[ต้นทุนล่าสุด Last Cost จาก PO], averageCostPrice[ต้นทุนเฉลี่ยถ่วงน้ำหนัก Moving WAC], stockQuantity, reorderPoint[จุดสั่งซื้อ], overstockPoint, categoryId, supplierId, unitId, isActive[1=ขาย, 0=ปิด], deletedAt[NULL=ใช้งาน]). *สินค้าที่ขายอยู่คือ isActive=1 AND deletedAt IS NULL",
-        "product_components": "ตารางจับคู่เชื่อมโยงสินค้า / สูตรประกอบ / BOM (id, parent_product_id[รหัสสินค้าแม่/สินค้าชุด/สีผสม], child_product_id[รหัสสินค้าลูก/วัตถุดิบ/ชิ้นส่วน], quantity[อัตราส่วนการใช้/จำนวนชิ้น]). ใช้หาว่าสินค้าตัวไหนมีการเชื่อมโยงกับสินค้าอื่นบ้าง, สินค้าชุดมีอะไรบ้าง, หรือสีผสมใช้เบสและแม่สีอะไร",
-        "stockledger": "สมุดบันทึกการเคลื่อนไหวสต็อกสินค้า (id, productId, transactionType['SALE','STOCK_IN','ADJUSTMENT','DAMAGE'], quantityChange[บวก=รับเข้า, ลบ=ขายออก], orderId, note, createdAt)",
+        "product": "ข้อมูลสินค้าหลัก 7,000+ รายการ (id, barcode, name, retailPrice[ราคาขายปลีก], wholesalePrice[ราคาส่ง], memberRetailPrice, memberWholesalePrice, costPrice[ต้นทุนล่าสุด Last Cost จาก PO ล่าสุด], averageCostPrice[ต้นทุนเฉลี่ยถ่วงน้ำหนัก Moving WAC ใช้คำนวณกำไรแท้จริง], stockQuantity[จำนวนคงเหลือ], reorderPoint[จุดสั่งซื้อ], overstockPoint, categoryId, supplierId, unitId, shelfLocation, isActive[1=ขายปกติ, 0=ปิดใช้งาน], deletedAt[NULL=ใช้งาน]). *กฎเหล็ก: สินค้าที่ขายจริงต้องมี isActive = 1 AND deletedAt IS NULL เสมอ",
+        "product_components": "ตารางเชื่อมโยงสูตรประกอบ / BOM สินค้า (id, parent_product_id[รหัสสินค้าแม่/สีผสม/สินค้าชุด], child_product_id[รหัสสินค้าลูก/ถังเบส/แม่สี/ชิ้นส่วน], quantity[อัตราส่วนการใช้/จำนวนชิ้น]). ใช้ตรวจสอบว่าสินค้าใดมีสูตรเชื่อมโยงกับสินค้าอื่นบ้าง หรือสีผสมใช้เบสตัวไหน",
+        "product_barcode": "บาร์โค้ดเพิ่มเติม/หลายหน่วยนับของสินค้า (id, productId, barcode, unitName)",
+        "stockledger": "สมุดบันทึกการเคลื่อนไหวสต็อกสินค้า (id, productId, transactionType['SALE','STOCK_IN','ADJUSTMENT','DAMAGE'], quantityChange[บวก=รับเข้า, ลบ=ตัดขาย], orderId, note, createdAt)",
         "category": "หมวดหมู่สินค้า 82 หมวด (id, name)",
-        "unit": "หน่วยนับสินค้า (id, name: ถุง, ก้อน, คิว, เส้น, แผ่น, แกลลอน, กล่อง, มัด, ปาก, อัน)"
+        "unit": "หน่วยนับสินค้า (id, name: ถุง, ก้อน, คิว, เส้น, แผ่น, แกลลอน, กล่อง, มัด, ปาก, อัน)",
+        "shelf": "ที่ตั้งชั้นวางสินค้าในโกดังและหน้าร้าน (id, name, location)"
       }
     },
     "CUSTOMERS": {
@@ -166,11 +335,49 @@
         "ช่าง",
         "ผู้รับเหมา",
         "ตัดหนี้",
-        "ชำระหนี้"
+        "ชำระหนี้",
+        "ทวงหนี้",
+        "ดอกเบี้ย",
+        "เกินกำหนด",
+        "ยอดหนี้"
       ],
       "tables": {
-        "customer": "ข้อมูลลูกค้าและสมาชิก (id, memberCode, firstName, lastName, phone, currentDebt[ยอดหนี้คงค้าง], totalSpending, currentPoints, creditLimit, isDeleted[0=ใช้งาน]). *ลูกค้าปกติคือ (isDeleted=0 OR isDeleted IS NULL)",
-        "debtor_transaction": "ประวัติการเพิ่มหนี้/ชำระหนี้ลูกหนี้ (id, customerId, orderId, transactionType['INCREASE','PAYMENT','ADJUSTMENT'], amount, balanceBefore, balanceAfter, note, createdAt)"
+        "customer": "ข้อมูลลูกค้าและสมาชิก (id, memberCode, firstName, lastName, phone, currentDebt[ยอดหนี้คงค้าง], totalSpending, currentPoints, creditLimit, isDeleted[0=ใช้งาน], deletedAt[NULL=ใช้งาน]). ⚠️ *กฎเหล็กความปลอดภัย: ตารางนี้ 'ไม่มีคอลัมน์ name' โดยจัดเก็บแยกเป็น firstName และ lastName ห้ามเขียน WHERE name LIKE ... เด็ดขาด ให้ใช้ CONCAT(firstName, ' ', COALESCE(lastName, '')) LIKE ... หรือ (firstName LIKE ... OR lastName LIKE ...)",
+        "debtor_transaction": "ประวัติการเพิ่มหนี้/ชำระหนี้ลูกหนี้ (id, customerId, orderId, transactionType['INCREASE','PAYMENT','ADJUSTMENT'], amount, balanceBefore, balanceAfter, note, createdAt)",
+        "billing_notes": "ใบวางบิลค้างชำระ (id, documentNo, customerId, totalAmount, dueDate, status['PENDING','PAID','CANCELLED'], createdAt)",
+        "point_ledger": "สมุดบันทึกความเคลื่อนไหวแต้มสมาชิก (id, customerId, pointsChange, balanceBefore, balanceAfter, reason, orderId, createdAt)",
+        "member_tier": "ระดับสมาชิกและสิทธิประโยชน์ (id, name, discountPercent, pointMultiplier)"
+      }
+    },
+    "PROCUREMENT": {
+      "name": "การจัดซื้อ ใบสั่งซื้อ (PO) ผู้แทนจำหน่าย และประวัติการปรับราคาต้นทุน",
+      "keywords": [
+        "สั่งซื้อ",
+        "ใบสั่งซื้อ",
+        "po",
+        "ซัพพลายเออร์",
+        "ผู้ผลิต",
+        "รับของเข้า",
+        "ซื้อสินค้า",
+        "ปรับราคา",
+        "ขึ้นราคา",
+        "ลดราคา",
+        "ราคาขึ้น",
+        "ราคาลง",
+        "ประวัติราคา",
+        "ประวัติต้นทุน",
+        "ปรับต้นทุน",
+        "ต้นทุนขึ้น",
+        "ต้นทุนลง",
+        "ทุนขึ้น",
+        "ทุนลง",
+        "ต้นทุนเปลี่ยน"
+      ],
+      "tables": {
+        "supplier": "ข้อมูลผู้แทนจำหน่าย/คู่ค้า (id, code, name, phone, address, creditDays)",
+        "purchase_order": "ใบสั่งซื้อสินค้าและใบรับเข้า (id, documentNo, supplierId, totalAmount, status['DRAFT','ORDERED','RECEIVED','CANCELLED'], isPaid, note, createdAt)",
+        "purchase_order_item": "รายการสินค้าในใบสั่งซื้อ (id, poId, productId, productName, quantity, costPrice[ต้นทุนรับเข้า], total, receivedQuantity)",
+        "product_price_history": "ประวัติการปรับราคาและต้นทุนสินค้า (id, productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice, changedBy, changeType['MANUAL_EDIT','PO_STOCK_IN'], referenceId, createdAt)"
       }
     },
     "LOGISTICS": {
@@ -185,12 +392,15 @@
         "ขนส่ง",
         "cod",
         "ปลายทาง",
-        "วิ่ง"
+        "วิ่ง",
+        "รอบวิ่ง",
+        "ส่งที่ไหน",
+        "ค่าน้ำมัน"
       ],
       "tables": {
-        "delivery_jobs": "รายการคิวงานจัดส่งสินค้า (orderId, firebaseJobId, driverId, status['PENDING','APPROVED','IN_TRANSIT','DELIVERED','CANCELLED'], createdAt)",
-        "delivery_history": "ประวัติงานจัดส่งที่ปิดงานสำเร็จแล้ว (id, orderId, driverName, vehiclePlate, customerName, totalAmount, status, completedAt, distanceKm, note)",
-        "vehicle_settings": "รายชื่อรถประจำร้าน 6 คัน (id, vehicle_plate, vehicle_type, fuel_efficiency, note)"
+        "delivery_jobs": "รายการคิวงานจัดส่งสินค้าปัจจุบัน (id, orderId, driverId, status['PENDING','APPROVED','IN_TRANSIT','DELIVERED','CANCELLED'], createdAt)",
+        "delivery_history": "ประวัติงานจัดส่งที่ปิดงานสำเร็จแล้ว (id, orderId, driverName, vehiclePlate, customerName, totalAmount, status, completedAt, distanceKm, slipImageUrl, note)",
+        "vehicle_settings": "ข้อมูลรถประจำร้าน 6 คัน (id, vehicle_plate, vehicle_type, fuel_efficiency, note)"
       }
     },
     "HR": {
@@ -225,47 +435,15 @@
         "สลิป"
       ],
       "tables": {
-        "employee_profile": "ข้อมูลพนักงานประจำร้าน (id, employee_code, display_name[ชื่อพนักงาน], phone, position, role_type, daily_wage, base_salary, is_active[1=ทำงาน]). *พนักงานปัจจุบันคือ is_active=1",
-        "attendance_log": "บันทึกเวลาเข้า-ออกงาน (id, employee_id, date, clock_in, clock_out, status, note)",
+        "employee_profile": "ข้อมูลพนักงานประจำร้าน 10 คนตัวจริง (id, user_id, employee_code, display_name[ชื่อพนักงาน], phone, position, role_type, daily_wage, base_salary, is_active[1=พนักงานปัจจุบัน]). *กรองเฉพาะพนักงานปัจจุบันด้วย is_active = 1 เสมอ",
+        "attendance_log": "บันทึกเวลาเข้า-ออกงานประจำวัน (id, employee_id, date, clock_in, clock_out, status, note)",
         "advance_payment": "บันทึกการขอเบิกเงินล่วงหน้า (id, employee_id, amount, remaining_amount[ยอดค้างหัก], status['PENDING','APPROVED','DEDUCTED','PARTIAL','REJECTED'], request_date, reason)",
         "payroll_record": "สลิปเงินเดือน/ค่าจ้างรายงวด (id, employee_id, period_start, period_end, base_salary, daily_wage_total, advance_deductions, net_pay[ยอดรับสุทธิ], status['DRAFT','CONFIRMED','PAID'], paid_at)",
-        "leave_request": "ประวัติการขอลาหยุด (id, employee_id, leave_type['SICK','BUSINESS','VACATION'], start_date, end_date, total_days, status)"
-      }
-    },
-    "PROCUREMENT": {
-      "name": "การจัดซื้อ ใบสั่งซื้อ (PO) ผู้แทนจำหน่าย และประวัติการปรับราคาต้นทุน",
-      "keywords": [
-        "สั่งซื้อ",
-        "ใบสั่งซื้อ",
-        "po",
-        "ซัพพลายเออร์",
-        "ผู้ผลิต",
-        "รับของเข้า",
-        "ซื้อสินค้า",
-        "ปรับราคา",
-        "ขึ้นราคา",
-        "ลดราคา",
-        "ราคาขึ้น",
-        "ราคาลง",
-        "ประวัติราคา",
-        "ประวัติต้นทุน",
-        "ปรับต้นทุน",
-        "ต้นทุนขึ้น",
-        "ต้นทุนลง",
-        "ทุนขึ้น",
-        "ทุนลง",
-        "ต้นทุนเปลี่ยน",
-        "ทุนเปลี่ยน"
-      ],
-      "tables": {
-        "supplier": "ข้อมูลผู้แทนจำหน่าย/คู่ค้า (id, code, name, phone, address, creditDays)",
-        "purchase_order": "ใบสั่งซื้อสินค้า (id, documentNo, supplierId, totalAmount, status['DRAFT','ORDERED','RECEIVED','CANCELLED'], note, isPaid, createdAt)",
-        "purchase_order_item": "รายการสินค้าในใบสั่งซื้อ (id, poId, productId, productName, quantity, costPrice, total, receivedQuantity)",
-        "product_price_history": "ประวัติการปรับราคาและต้นทุนสินค้า (id, productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice, oldWholesalePrice, newWholesalePrice, changedBy, changeType['MANUAL_EDIT','PO_STOCK_IN'], referenceId[เช่น poId], note, createdAt)"
+        "leave_request": "ประวัติการขอลาหยุดงาน (id, employee_id, leave_type['SICK','BUSINESS','VACATION'], start_date, end_date, total_days, status['PENDING','APPROVED','REJECTED'], reason)"
       }
     },
     "FINANCIAL": {
-      "name": "รายจ่ายทั่วไปของร้าน และราคาน้ำมัน",
+      "name": "รายจ่ายทั่วไปของร้าน กำไรสุทธิ และราคาน้ำมัน",
       "keywords": [
         "รายจ่าย",
         "ค่าใช้จ่าย",
@@ -273,12 +451,114 @@
         "ค่าน้ำมัน",
         "ค่าซ่อม",
         "ค่าไฟ",
-        "ค่าจิปาถะ"
+        "ค่าจิปาถะ",
+        "กำไรสุทธิ",
+        "กระแสเงินสด"
       ],
       "tables": {
-        "expense": "บันทึกรายจ่ายร้าน (id, title, amount, category['ค่าน้ำมัน','ค่าซ่อมบำรุง','สาธารณูปโภค','ค่าใช้จ่ายทั่วไป'], expenseDate, note, createdAt)"
+        "expense": "บันทึกรายจ่ายร้าน (id, title, amount, category['ค่าน้ำมัน','ค่าซ่อมบำรุง','สาธารณูปโภค','ค่าใช้จ่ายทั่วไป'], type['EXPENSE'], expenseDate, note, createdAt)",
+        "fuel_prices": "ราคาน้ำมันที่ใช้คำนวณต้นทุนการวิ่งรถ (id, fuel_type, price, effective_date)"
       }
     }
+  },
+  "specialized_modules": {
+    "paint_tinting": {
+      "name": "ระบบผสมสีคอมพิวเตอร์ (Computerized Paint Tinting)",
+      "description": "วิเคราะห์ภาพหน้าจอเครื่องผสมสี ถอดสูตรแม่สี (ml) และตรวจสอบการผูกสต็อกถังเบสหลัก (Base A, B, C, D) ขนาด 1 กล. และ 2.5 กล.",
+      "core_rule": "กฎเหล็กการเชื่อมโยงสต็อกสีผสม: ปริมาณสีผสมที่ร้านสามารถผสมขายได้จริงถูกจำกัดด้วยสต็อกคงเหลือของ 'ถังเบสหลัก (Base A/B/C/D)' ตัวนั้นๆ เสมอ (ถังเบสเหลือเท่าไหร่ เราก็ผสมขายได้เท่านั้น)",
+      "base_mapping": {
+        "Base A": "สำหรับสีโทนอ่อน/สีขาว (White/Light Shades)",
+        "Base B": "สำหรับสีโทนพาสเทล/สีปานกลาง (Medium/Pastel Shades)",
+        "Base C": "สำหรับสีโทนเข้ม/สด (Deep/Accent Shades)",
+        "Base D": "สำหรับสีโทนเข้มจัด/สีดำ (Dark/Intense Shades)"
+      },
+      "store_bases": [
+        {
+          "id": 344,
+          "name": "เบเยอร์คูล 2in1 เบสA 1กล."
+        },
+        {
+          "id": 340,
+          "name": "เบเยอร์คูล 2in1 เบสA 2.5กล."
+        },
+        {
+          "id": 343,
+          "name": "เบเยอร์คูล 2in1 เบสB 1กล."
+        },
+        {
+          "id": 339,
+          "name": "เบเยอร์คูล 2in1 เบสB 2.5กล."
+        },
+        {
+          "id": 342,
+          "name": "เบเยอร์คูล 2in1 เบสC 1กล."
+        },
+        {
+          "id": 338,
+          "name": "เบเยอร์คูล 2in1 เบสC 2.5กล."
+        },
+        {
+          "id": 341,
+          "name": "เบเยอร์คูล 2in1 เบสD 1กล."
+        },
+        {
+          "id": 337,
+          "name": "เบเยอร์คูล 2in1 เบสD 2.5กล."
+        },
+        {
+          "id": 372,
+          "name": "เบเยอรรัสพรูฟกริปเทค 2in1 เบส B 2.5กล."
+        },
+        {
+          "id": 371,
+          "name": "เบเยอรรัสพรูฟกริปเทค 2in1 เบส C"
+        }
+      ]
+    },
+    "po_stock_in": {
+      "name": "ระบบรับสินค้าเข้า / ใบสั่งซื้อ (PO & Stock-in Copilot)",
+      "description": "สแกนรูปภาพบิลส่งของ/ใบกำกับภาษีจากซัพพลายเออร์ สกัดรายการสินค้า จำนวน ราคาทุน คำนวณ Moving WAC และร่างเป็น PO ในระบบ POS ให้กดยืนยัน",
+      "moving_wac_formula": "((สต็อกเดิม x ทุนเฉลี่ยเดิม) + (จำนวนรับใหม่ x ทุนใหม่)) / (สต็อกเดิม + จำนวนรับใหม่)",
+      "workflow": "รับภาพ ➔ Gemini Vision OCR ➔ จับคู่สินค้า & ซัพพลายเออร์ ➔ คำนวณยอดเงินและส่วนต่างราคา ➔ ส่งการ์ดพร้อมปุ่ม [📋 อนุมัติสร้าง PO ใน POS] ➔ เมื่อยืนยัน บันทึกลงตาราง purchase_order และ purchase_order_item"
+    },
+    "order_extractor": {
+      "name": "ระบบสร้างออเดอร์จากกระดาษลายมือและข้อความแชท (Handwritten Paper & Text Order Engine)",
+      "description": "สแกนรูปถ่ายกระดาษจดรายการของลายมือช่าง หรือก๊อปข้อความแชทลูกค้ามาวาง ถอดรายการสินค้า จำนวน และสร้างปุ่มส่งเข้าหน้าจอขายของ POS Desktop ทันที",
+      "input_modes": [
+        "รูปถ่ายกระดาษจดรายการของ / ลายมือช่าง (Gemini Vision OCR)",
+        "รูปภาพแคปหน้าจอแชท LINE ที่ลูกค้าสั่งของ",
+        "ข้อความแชทตัวหนังสือที่ก๊อปปี้มาวาง (เช่น 'ปูนเสือ 10 ถุง, ทราย 1 คิว ส่งบ้านช่างศักดิ์ 0812345678')"
+      ],
+      "workflow": "รับภาพ/ข้อความ ➔ สกัด (สินค้า, จำนวน, หน่วย, ลูกค้า, ที่ส่ง) ➔ smart_find_product จับคู่สต็อกจริง ➔ find_customer_candidates ค้นหาชื่อช่าง/ลูกค้า ➔ สร้างตั๋ว PENDING_QUOTATIONS ➔ แสดงการ์ดพร้อมปุ่ม [🛒 ยืนยันส่งเข้าหน้าขาย POS] ➔ บันทึกลง online_orders ให้แคชเชียร์กดดึงลงหน้าขาย POS ได้ในคลิกเดียว"
+    }
+  },
+  "vernacular_terms": {
+    "ปูนโครงสร้าง/ปูนแดง": "ปูนซีเมนต์ปอร์ตแลนด์ประเภท 1 สำหรับงานเทคอนกรีต เสา คาน พื้น (เช่น ช้างแดง, TPI แดง, อินทรีแดง)",
+    "ปูนก่อฉาบ/ปูนเขียว/เสือซูเปอร์": "ปูนซีเมนต์ผสมสำหรับงานก่ออิฐและฉาบผนัง เช่น ปูนเสือซุบเปอร์ (ID: 2520), อินทรีเขียว, ดอกบัว",
+    "ปูนกาว/กาวซีเมนต์": "ปูนกาวปูกระเบื้อง เช่น ปูนกาวจระเข้เขียว, จระเข้เกเตอร์ (ID: 1702), ปูนกาวเสือ",
+    "อิฐบล็อก": "อิฐบล็อกมาตรฐาน 7 ซม. (ID: 4587, ผนัง 1 ตร.ม. ใช้ 13 ก้อน)",
+    "อิฐมอญ/อิฐแดง": "อิฐมอญ 2 รู/4 รู (ผนัง 1 ตร.ม. ก่อครึ่งแผ่นใช้ 135 ก้อน)",
+    "ทรายหยาบ/ทรายละเอียด": "ทรายผสมคอนกรีตเทพื้น / ทรายฉาบ (1 คิว = ประมาณ 50-60 บุ้งกี๋)",
+    "หิน 3/4/หิน 1/หิน 2": "หินเบอร์ 3/4 หรือ หิน 1 ผสมคอนกรีตเทพื้น",
+    "เหล็กกล่องกัลวาไนซ์/ซิ้งค์": "เหล็กกล่องกันสนิม ขนาดมาตรฐาน 1.5x3, 2x2, 2x4 นิ้ว",
+    "ท่อขาว/ท่อเหลือง/ท่อฟ้า": "ท่อร้อยสายไฟ (ท่อขาว ZB / ท่อเหลือง) และท่อประปา PVC (ท่อฟ้า ตราช้าง/ท่อน้ำไทย)",
+    "ไวร์เมช/wiremesh": "ตะแกรงเหล็กไวร์เมชปูพื้นก่อนเทคอนกรีต ขนาด 2x30 ม. หรือ 2x50 ม.",
+    "แบรนด์สีพ้องเสียง": "beger = เบเยอร์, berger = เบเยอร์, toa = ทีโอเอ, 2in1 = 2 in 1"
+  },
+  "concal_v19_formulas": {
+    "concrete_1_2_4": "คอนกรีต 1 คิว (กว้าง x ยาว x หนา/100 x 1.05) = ปูนแดง 7 ถุง + ทรายหยาบ 0.5 คิว + หิน 3/4 0.9 คิว + ไวร์เมช",
+    "wall_block": "ผนังอิฐบล็อก: อิฐ 13 ก้อน/ตร.ม. + ปูนก่อ 1 ถุง/12 ตร.ม. + ปูนฉาบ 1 ถุง/1 ตร.ม. (ฉาบ 2 ด้าน)",
+    "wall_red_brick": "ผนังอิฐมอญ: อิฐ 135 ก้อน/ตร.ม. + ปูนก่อ 1 ถุง/5 ตร.ม. + ปูนฉาบ 1 ถุง/1 ตร.ม.",
+    "ceiling_cline": "ฝ้าฉาบเรียบ: แผ่นยิปซั่ม 1.2x2.4 (พื้นที่/2.88) + โครง C-Line 4ม. (พื้นที่ x 1.25) + ปูนฉาบยิปซั่ม + ผ้าเทป",
+    "roof_metalsheet": "หลังคาเมทัลชีท: ความกว้างแนวลาด / 0.76ม. = จำนวนแผ่น (สกรูยึด 4 ตัว/ตร.ม.)",
+    "paint_coverage": "สีรองพื้น: 1 แกลลอนทาได้ 35 ตร.ม. / สีทับหน้า (ทา 2 เที่ยว): 1 แกลลอนทาได้ 17.5 ตร.ม."
+  },
+  "financial_formulas": {
+    "dual_cost_system": "ระบบต้นทุน 2 มิติของร้าน: 1) product.costPrice = ต้นทุนล่าสุด (Last Cost จากใบรับเข้า PO ล่าสุด ใช้ตั้งราคาขายหน้าร้าน) 2) product.averageCostPrice = ต้นทุนเฉลี่ยถ่วงน้ำหนักเคลื่อนที่ (Moving WAC คำนวณอัตโนมัติจากการรับเข้าสต็อก ใช้คำนวณกำไรแท้จริง Real GP และตีมูลค่าสต็อก)",
+    "gross_profit": "กำไรขั้นต้น = ยอดขายสินค้า (oi.total) - ราคาทุนสินค้า (oi.costPrice * oi.quantity)",
+    "net_profit": "กำไรสุทธิ = กำไรขั้นต้น - ค่าใช้จ่ายร้านทั้งหมด (SUM(amount) จากตาราง expense ที่ type='EXPENSE')",
+    "cash_flow": "กระแสเงินสดหมุนเวียนสุทธิ = (ยอดขายเงินสด + รับชำระหนี้เงินสด) - (รายจ่ายร้าน + เงินเบิกพนักงาน + เงินเดือนจ่ายแล้ว)",
+    "sold_below_cost": "สินค้าขายขาดทุน/ต่ำกว่าทุน = รายการใน orderitem ที่ price < costPrice และ costPrice > 0"
   },
   "golden_sql_examples": [
     {
@@ -307,6 +587,12 @@
     },
     {
       "domain": "INVENTORY",
+      "intent": "ค้นหาสินค้าตามชื่อและเช็คสต็อก",
+      "example_question": "ปูนเสือซูเปอร์เหลือสต็อกเท่าไหร่",
+      "sql": "SELECT id, barcode, name, stockQuantity, retailPrice, costPrice, averageCostPrice FROM product WHERE isActive = 1 AND deletedAt IS NULL AND name LIKE '%ปูนเสือ%' LIMIT 10;"
+    },
+    {
+      "domain": "INVENTORY",
       "intent": "สินค้าที่มีการเคลื่อนไหวที่ขาดสต็อกหรือถึงจุดสั่งซื้อ",
       "example_question": "สินค้าที่มีการเคลื่อนไหว ที่ขาดสต๊อก หรือที่ถึงจุดสั่งซื้อมีกี่รายการ",
       "sql": "SELECT COUNT(DISTINCT p.id) as moving_shortage_count, COUNT(DISTINCT CASE WHEN o.createdAt >= DATE_SUB(NOW(), INTERVAL 90 DAY) THEN p.id END) as recent_90d_count FROM product p JOIN orderitem oi ON p.id = oi.productId JOIN `order` o ON oi.orderId = o.id WHERE p.isActive = 1 AND p.deletedAt IS NULL AND o.status != 'CANCELLED' AND (p.stockQuantity <= 0 OR (p.reorderPoint > 0 AND p.stockQuantity <= p.reorderPoint));"
@@ -319,15 +605,21 @@
     },
     {
       "domain": "INVENTORY",
-      "intent": "ค้นหาสินค้าตามหมวดหมู่หรือคีย์เวิร์ด",
-      "example_question": "เช็คสต็อกกลุ่มปูนซีเมนต์ทั้งหมด",
-      "sql": "SELECT barcode, name, stockQuantity, costPrice, retailPrice FROM product WHERE isActive = 1 AND deletedAt IS NULL AND (name LIKE '%ปูน%' OR categoryId IN (SELECT id FROM category WHERE name LIKE '%ปูน%')) ORDER BY stockQuantity ASC LIMIT 15;"
-    },
-    {
-      "domain": "INVENTORY",
       "intent": "ประวัติการเคลื่อนไหวสต็อกสินค้าล่าสุด (Stock Ledger)",
       "example_question": "ดูประวัติการเคลื่อนไหวสต็อกของ ปูนเสือซุบเปอร์",
       "sql": "SELECT sl.createdAt, sl.quantityChange, sl.transactionType, sl.note, p.name FROM stockledger sl JOIN product p ON sl.productId = p.id WHERE p.name LIKE '%ปูนเสือซุบเปอร์%' ORDER BY sl.createdAt DESC LIMIT 10;"
+    },
+    {
+      "domain": "INVENTORY",
+      "intent": "สินค้าที่มีการเชื่อมโยงกับสินค้าอื่น หรือ สินค้าชุด BOM",
+      "example_question": "สินค้าที่มีการเชื่อมโยงกับสินค้าอื่นมีกี่รายการ",
+      "sql": "SELECT COUNT(DISTINCT pc.parent_product_id) as total_active_parents, COUNT(DISTINCT pc.child_product_id) as total_active_children, COUNT(*) as total_links FROM product_components pc JOIN product p1 ON pc.parent_product_id = p1.id JOIN product p2 ON pc.child_product_id = p2.id WHERE p1.isActive = 1 AND p1.deletedAt IS NULL;"
+    },
+    {
+      "domain": "CUSTOMERS",
+      "intent": "ค้นหาข้อมูลลูกค้าตามชื่อหรือนามสกุล (ป้องกันบั๊ก name)",
+      "example_question": "ขอรายละเอียดลูกค้าชื่อ เจ๊สี่ หน่อย",
+      "sql": "SELECT id, memberCode, firstName, lastName, phone, address, currentDebt, totalSpending, currentPoints, creditLimit FROM customer WHERE (firstName LIKE '%เจ๊สี่%' OR lastName LIKE '%เจ๊สี่%' OR CONCAT(firstName, ' ', COALESCE(lastName, '')) LIKE '%เจ๊สี่%') AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 5;"
     },
     {
       "domain": "CUSTOMERS",
@@ -348,8 +640,14 @@
       "sql": "SELECT dt.createdAt, c.firstName, c.lastName, dt.amount, dt.balanceBefore, dt.balanceAfter, dt.note FROM debtor_transaction dt JOIN customer c ON dt.customerId = c.id WHERE dt.transactionType = 'PAYMENT' ORDER BY dt.createdAt DESC LIMIT 10;"
     },
     {
+      "domain": "CUSTOMERS",
+      "intent": "คำนวณลูกหนี้ผิดนัดชำระและคิดดอกเบี้ยปรับ 3%",
+      "example_question": "ลูกหนี้ที่ผิดนัดจ่ายแต่ละคนเกินมากี่วันแล้ว ถ้าคิดดอกเบี้ย 3% แต่ละคนต้องจ่ายเพิ่มเท่าไหร่",
+      "sql": "SELECT c.id, c.firstName, c.lastName, c.phone, c.currentDebt, DATEDIFF(CURDATE(), MAX(dt.createdAt)) as overdue_days, ROUND(c.currentDebt * 0.03, 2) as interest_3pct, ROUND(c.currentDebt * 1.03, 2) as total_amount_with_interest FROM customer c LEFT JOIN debtor_transaction dt ON c.id = dt.customerId WHERE c.currentDebt > 0 AND (c.isDeleted = 0 OR c.isDeleted IS NULL) GROUP BY c.id, c.firstName, c.lastName, c.phone, c.currentDebt ORDER BY c.currentDebt DESC LIMIT 10;"
+    },
+    {
       "domain": "LOGISTICS",
-      "intent": "สรุปสถิติการวิ่งส่งของแยกตามทะเบียนรถ/รถแต่ละคัน",
+      "intent": "สรุปสถิติการวิ่งส่งของแยกตามทะเบียนรถ 6 คัน",
       "example_question": "รถแต่ละคันวิ่งส่งของไปกี่รอบแล้ว",
       "sql": "SELECT vehiclePlate, COUNT(id) as total_trips, SUM(totalAmount) as total_delivered_amount FROM delivery_history GROUP BY vehiclePlate ORDER BY total_trips DESC;"
     },
@@ -361,99 +659,9 @@
     },
     {
       "domain": "HR",
-      "intent": "รายการพนักงานที่ขอเบิกเงินล่วงหน้าและยอดคงเหลือ",
-      "example_question": "มีพนักงานคนไหนเบิกเงินไปบ้าง ยอดค้างหักเท่าไหร่",
-      "sql": "SELECT ep.display_name, ap.amount, ap.remaining_amount, ap.status, ap.request_date FROM advance_payment ap JOIN employee_profile ep ON ap.employee_id = ep.id WHERE ap.status IN ('APPROVED', 'PARTIAL') ORDER BY ap.remaining_amount DESC;"
-    },
-    {
-      "domain": "HR",
       "intent": "สรุปการลงเวลาเข้างานประจำวัน",
       "example_question": "วันนี้พนักงานมาทำงานกี่คน มีใครมาบ้าง",
       "sql": "SELECT ep.display_name, al.clock_in, al.clock_out, al.status FROM attendance_log al JOIN employee_profile ep ON al.employee_id = ep.id WHERE al.date = CURDATE() ORDER BY al.clock_in ASC;"
-    },
-    {
-      "domain": "HR",
-      "intent": "สรุปยอดจ่ายเงินเดือนรอบล่าสุด",
-      "example_question": "ยอดจ่ายเงินเดือนรอบล่าสุดเป็นเท่าไหร่",
-      "sql": "SELECT period_start, period_end, COUNT(id) as employee_count, SUM(net_pay) as total_payroll, SUM(advance_deductions) as total_adv_deducted FROM payroll_record WHERE status = 'PAID' GROUP BY period_start, period_end ORDER BY period_end DESC LIMIT 1;"
-    },
-    {
-      "domain": "HR",
-      "intent": "รายชื่อพนักงานและตำแหน่งทั้งหมดในร้าน",
-      "example_question": "ร้านเรามีพนักงานทั้งหมดกี่คน มีใครบ้าง",
-      "sql": "SELECT id, employee_code, display_name, position, phone, daily_wage, base_salary FROM employee_profile WHERE is_active = 1 ORDER BY id ASC;"
-    },
-    {
-      "domain": "PROCUREMENT",
-      "intent": "ใบสั่งซื้อสินค้าล่าสุดและสถานะ",
-      "example_question": "มีใบสั่งซื้ออะไรค้างอยู่บ้าง",
-      "sql": "SELECT po.id, po.documentNo, s.name as supplierName, po.totalAmount, po.status, po.createdAt FROM purchase_order po LEFT JOIN supplier s ON po.supplierId = s.id WHERE po.status IN ('DRAFT', 'ORDERED') ORDER BY po.createdAt DESC LIMIT 10;"
-    },
-    {
-      "domain": "PROCUREMENT",
-      "intent": "สินค้าที่มีการปรับราคาทุนขึ้นในช่วงเวลาที่กำหนด จากใบรับเข้าสินค้า (PO)",
-      "example_question": "ขอรายการสินค้าที่มีการปรับราคาขึ้นในช่วง 2 เดือนที่ผ่านมาหน่อย",
-      "sql": "SELECT poi.productName, MIN(poi.costPrice) as min_po_cost, MAX(poi.costPrice) as max_po_cost, ROUND(MAX(poi.costPrice) - MIN(poi.costPrice), 2) as diff_amount, ROUND(((MAX(poi.costPrice) - MIN(poi.costPrice)) / MIN(poi.costPrice)) * 100, 1) as diff_pct FROM purchase_order_item poi JOIN purchase_order po ON poi.poId = po.id WHERE po.createdAt >= DATE_SUB(CURDATE(), INTERVAL 2 MONTH) AND poi.costPrice > 0 GROUP BY poi.productId, poi.productName HAVING max_po_cost > min_po_cost ORDER BY diff_amount DESC LIMIT 20;"
-    },
-    {
-      "domain": "FINANCIAL",
-      "intent": "สรุปรายจ่ายของร้านประจำเดือนนี้แยกตามหมวดหมู่",
-      "example_question": "เดือนนี้ร้านมีค่าใช้จ่ายอะไรบ้าง รวมเท่าไหร่",
-      "sql": "SELECT category, COUNT(id) as count, SUM(amount) as total_expense FROM expense WHERE MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE()) GROUP BY category ORDER BY total_expense DESC;"
-    },
-    {
-      "domain": "FINANCIAL",
-      "intent": "กำไรสุทธิประจำเดือน (หักค่าใช้จ่ายร้านแล้ว)",
-      "example_question": "เดือนนี้ร้านได้กำไรสุทธิเท่าไหร่ หลังหักค่าใช้จ่าย",
-      "sql": "SELECT (COALESCE(SUM(oi.total - (oi.costPrice * oi.quantity)), 0) - (SELECT COALESCE(SUM(amount), 0) FROM expense WHERE (type = 'EXPENSE' OR type IS NULL) AND MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE()))) as net_profit, COALESCE(SUM(oi.total), 0) as total_sales, (SELECT COALESCE(SUM(amount), 0) FROM expense WHERE (type = 'EXPENSE' OR type IS NULL) AND MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE())) as total_expense FROM orderitem oi JOIN `order` o ON oi.orderId = o.id WHERE o.status != 'CANCELLED' AND MONTH(o.createdAt) = MONTH(CURDATE()) AND YEAR(o.createdAt) = YEAR(CURDATE());"
-    },
-    {
-      "domain": "FINANCIAL",
-      "intent": "สินค้าที่ขายต่ำกว่าทุนหรือขายขาดทุน",
-      "example_question": "มีสินค้าตัวไหนขายต่ำกว่าทุน หรือขายขาดทุนบ้างไหม",
-      "sql": "SELECT oi.productName, oi.price, oi.costPrice, (oi.price - oi.costPrice) as loss_per_unit, oi.quantity, (oi.total - (oi.costPrice * oi.quantity)) as total_loss FROM orderitem oi JOIN `order` o ON oi.orderId = o.id WHERE o.status != 'CANCELLED' AND oi.costPrice > 0 AND oi.price < oi.costPrice ORDER BY total_loss ASC LIMIT 10;"
-    },
-    {
-      "domain": "SALES",
-      "intent": "ลูกค้าที่สั่งซื้อออนไลน์บ่อยที่สุด หรือยอดซื้อออนไลน์สูงสุด",
-      "example_question": "ใครสั่งของออนไลน์บ่อยที่สุด หรือซื้อเยอะสุดในเว็บ/LINE",
-      "sql": "SELECT customerName, customerPhone, COUNT(id) as order_count, SUM(grandTotal) as total_spent FROM online_orders GROUP BY customerName, customerPhone ORDER BY order_count DESC, total_spent DESC LIMIT 10;"
-    },
-    {
-      "domain": "SALES",
-      "intent": "ออเดอร์ออนไลน์ที่รอยืนยัน",
-      "example_question": "มีออเดอร์ออนไลน์รอยืนยันกี่รายการ",
-      "sql": "SELECT orderNumber, customerName, customerPhone, grandTotal, deliveryType, deliveryAddress, createdAt FROM online_orders WHERE status = 'PENDING' ORDER BY createdAt DESC;"
-    },
-    {
-      "domain": "CUSTOMERS",
-      "intent": "คำนวณลูกหนี้ผิดนัดชำระ จำนวนวันที่ค้าง และคิดดอกเบี้ยปรับ",
-      "example_question": "ลูกหนี้ที่ผิดนัดจ่ายแต่ละคนเกินมากี่วันแล้ว ถ้าคิดดอกเบี้ย 3% แต่ละคนต้องจ่ายเพิ่มเท่าไหร่",
-      "sql": "SELECT c.id, c.firstName, c.lastName, c.phone, c.currentDebt, DATEDIFF(CURDATE(), MAX(dt.createdAt)) as overdue_days, ROUND(c.currentDebt * 0.03, 2) as interest_3pct, ROUND(c.currentDebt * 1.03, 2) as total_amount_with_interest FROM customer c LEFT JOIN debtor_transaction dt ON c.id = dt.customerId WHERE c.currentDebt > 0 AND (c.isDeleted = 0 OR c.isDeleted IS NULL) GROUP BY c.id, c.firstName, c.lastName, c.phone, c.currentDebt ORDER BY c.currentDebt DESC LIMIT 10;"
-    },
-    {
-      "domain": "CUSTOMERS",
-      "intent": "ใบวางบิลที่เกินกำหนดชำระ พร้อมดอกเบี้ยปรับ",
-      "example_question": "ใบวางบิลที่เกินกำหนดชำระมีกี่ใบ เกินมากี่วัน ดอกเบี้ยเท่าไหร่",
-      "sql": "SELECT bn.documentNo, c.firstName, c.lastName, c.phone, bn.totalAmount, bn.dueDate, DATEDIFF(CURDATE(), bn.dueDate) as overdue_days, ROUND(bn.totalAmount * 0.03, 2) as interest_3pct, ROUND(bn.totalAmount * 1.03, 2) as total_with_interest FROM billing_notes bn JOIN customer c ON bn.customerId = c.id WHERE bn.status = 'PENDING' AND bn.dueDate < CURDATE() ORDER BY overdue_days DESC;"
-    },
-    {
-      "domain": "INVENTORY",
-      "intent": "เช็คต้นทุนล่าสุดและต้นทุนเฉลี่ยถ่วงน้ำหนักของสินค้า",
-      "example_question": "ขอเช็คต้นทุนล่าสุดและต้นทุนเฉลี่ยของปูนเสือหน่อย",
-      "sql": "SELECT id, barcode, name, costPrice, averageCostPrice, retailPrice, stockQuantity FROM product WHERE isActive = 1 AND deletedAt IS NULL AND name LIKE '%ปูนเสือ%' LIMIT 10;"
-    },
-    {
-      "domain": "PROCUREMENT",
-      "intent": "ดูประวัติการปรับเปลี่ยนราคาหรือต้นทุนสินค้า",
-      "example_question": "ขอดูประวัติการปรับราคาหรือต้นทุนของสินค้าหน่อย",
-      "sql": "SELECT pph.id, p.name, pph.oldCostPrice, pph.newCostPrice, pph.oldRetailPrice, pph.newRetailPrice, pph.changedBy, pph.changeType, pph.createdAt FROM product_price_history pph JOIN product p ON pph.productId = p.id ORDER BY pph.createdAt DESC LIMIT 15;"
-    },
-    {
-      "domain": "INVENTORY",
-      "intent": "สินค้าที่มีการเชื่อมโยงกับสินค้าอื่น หรือ สินค้าชุด BOM",
-      "example_question": "สินค้าที่มีการเชื่อมโยงกับสินค้าอื่นมีกี่รายการ",
-      "sql": "SELECT COUNT(DISTINCT pc.parent_product_id) as total_active_parents, COUNT(DISTINCT pc.child_product_id) as total_active_children, COUNT(*) as total_links FROM product_components pc JOIN product p1 ON pc.parent_product_id = p1.id JOIN product p2 ON pc.child_product_id = p2.id WHERE p1.isActive = 1 AND p1.deletedAt IS NULL;"
     },
     {
       "domain": "HR",
@@ -463,58 +671,33 @@
     },
     {
       "domain": "HR",
-      "intent": "ประวัติการขอลางานของพนักงาน",
-      "example_question": "ใครลาบ้างในสัปดาห์นี้หรือเดือนนี้",
-      "sql": "SELECT e.display_name, l.leave_type, l.total_days, l.start_date, l.end_date, l.reason, l.status FROM leave_request l JOIN employee_profile e ON l.employee_id = e.id WHERE l.start_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) ORDER BY l.start_date DESC LIMIT 15;"
-    }
-  ],
-  "product_terminology": {
-    "ปูนโครงสร้าง/ปูนแดง": "ปูนซีเมนต์ปอร์ตแลนด์ประเภท 1 เช่น ช้างแดง, TPI แดง, อินทรีแดง (เทพื้น เสา คาน)",
-    "ปูนก่อฉาบ/ปูนเขียว/เสือซูเปอร์": "ปูนซีเมนต์ผสม เช่น ปูนเสือซุบเปอร์ (ID: 2520), อินทรีเขียว, ดอกบัว (งานก่ออิฐ ฉาบผนัง)",
-    "ปูนกาว/กาวซีเมนต์": "ปูนกาวปูกระเบื้อง เช่น ปูนกาวจระเข้เขียว, จระเข้เกเตอร์ (ID: 1702), ปูนกาวเสือ",
-    "อิฐบล็อก": "อิฐบล็อกมาตรฐาน 7 ซม. (ID: 4587, 1 ตร.ม. ใช้ 13 ก้อน)",
-    "อิฐมอญ/อิฐแดง": "อิฐมอญ 2 รู/4 รู (1 ตร.ม. ก่อครึ่งแผ่นใช้ 135 ก้อน)",
-    "ทรายหยาบ/ทรายละเอียด": "ทรายผสมคอนกรีต / ทรายฉาบ (1 คิว = 50-60 บุ้งกี๋)",
-    "หิน 3/4/หิน 1/หิน 2": "หินเบอร์ 3/4 สำหรับผสมคอนกรีตเทพื้น",
-    "เหล็กกล่องกัลวาไนซ์/ซิ้งค์": "เหล็กกล่องกันสนิม ขนาด 1.5x3, 2x2, 2x4 นิ้ว",
-    "ท่อขาว/ท่อเหลือง/ท่อฟ้า": "ท่อร้อยสายไฟ (ท่อขาว ZB / ท่อเหลือง) และท่อประปา PVC (ท่อฟ้า ตราช้าง/ท่อน้ำไทย)"
-  },
-  "concal_v19_formulas": {
-    "concrete_1_2_4": "คอนกรีต 1 คิว (กว้าง x ยาว x หนา/100 x 1.05) = ปูน 7 ถุง + ทราย 0.5 คิว + หิน 0.9 คิว + ไวร์เมช",
-    "wall_block": "ผนังอิฐบล็อก: อิฐ 13 ก้อน/ตร.ม. + ปูนก่อ 1 ถุง/12 ตร.ม. + ปูนฉาบ 1 ถุง/1 ตร.ม. (ฉาบ 2 ด้าน)",
-    "wall_red_brick": "ผนังอิฐมอญ: อิฐ 135 ก้อน/ตร.ม. + ปูนก่อ 1 ถุง/5 ตร.ม. + ปูนฉาบ 1 ถุง/1 ตร.ม.",
-    "ceiling_cline": "ฝ้าฉาบเรียบ: แผ่นยิปซั่ม 1.2x2.4 (พื้นที่/2.88) + โครง C-Line 4ม. (พื้นที่ x 1.25) + ปูนฉาบยิปซั่ม + ผ้าเทป",
-    "roof_metalsheet": "หลังคาเมทัลชีท: ความกว้างแนวลาด / 0.76ม. = จำนวนแผ่น (สกรูยึด 4 ตัว/ตร.ม.)",
-    "paint_coverage": "สีรองพื้น: 1 แกลลอนทาได้ 35 ตร.ม. / สีทับหน้า (ทา 2 เที่ยว): 1 แกลลอนทาได้ 17.5 ตร.ม."
-  },
-  "financial_formulas": {
-    "dual_cost_system": "ระบบต้นทุน 2 มิติของร้าน: 1) product.costPrice = ต้นทุนล่าสุด (Last Cost จากใบรับเข้า PO ล่าสุด ใช้ตั้งราคาขายหน้าร้าน) 2) product.averageCostPrice = ต้นทุนเฉลี่ยถ่วงน้ำหนักเคลื่อนที่ (Moving Weighted Average Cost - WAC คำนวณอัตโนมัติจากการรับเข้าสต็อก ใช้คำนวณกำไรแท้จริง Real GP และตีมูลค่าสินค้าคงคลัง)",
-    "moving_wac_formula": "สูตรคำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Moving WAC): ((สต็อกเดิม x ทุนเฉลี่ยเดิม) + (จำนวนรับใหม่ x ทุนใหม่)) / (สต็อกเดิม + จำนวนรับใหม่)",
-    "price_audit_history": "ประวัติการปรับราคาและต้นทุน: บันทึกในตาราง product_price_history ทุกครั้งที่มีการเปลี่ยนราคาขาย ปรับต้นทุน หรือรับเข้าสินค้าจาก PO",
-    "gross_profit": "กำไรขั้นต้น = ยอดขายสินค้า (oi.total) - ราคาทุนสินค้า (oi.costPrice * oi.quantity หรือ p.averageCostPrice * oi.quantity)",
-    "net_profit": "กำไรสุทธิ = กำไรขั้นต้น (Gross Profit) - ค่าใช้จ่ายร้านทั้งหมด (SUM(amount) จากตาราง expense ที่ type='EXPENSE')",
-    "cash_flow": "กระแสเงินสดหมุนเวียนสุทธิ = (ยอดขายเงินสด + รับชำระหนี้เงินสด) - (รายจ่ายร้าน + เงินเบิกพนักงาน + เงินเดือนจ่ายแล้ว)",
-    "sold_below_cost": "สินค้าขายขาดทุน/ต่ำกว่าทุน = รายการใน orderitem ที่ price < costPrice และ costPrice > 0"
-  },
-  "paint_tinting_knowledge": {
-    "core_rule": "กฎเหล็กการเชื่อมโยงสต็อกสีผสมคอมพิวเตอร์: สีผสมทุกรหัสสี (Beger Cool 2in1, เบเยอร์กริปเทค 2in1, สีผสม TOA) เกิดจากการนำ 'ถังเบสหลัก (Base A, Base B, Base C, Base D)' ตามขนาดบรรจุ (1 กล. หรือ 2.5 กล.) มาหยอดแม่สีด้วยเครื่องผสมสี ดังนั้นปริมาณที่ร้านสามารถผสมขายได้จริงจะถูกจำกัดด้วยสต็อกของ 'ถังเบสหลัก' ตัวนั้นๆ เสมอ (ตัวหลัก/ถังเบสเหลือเท่าไหร่ เราก็ผสมขายได้เท่านั้น)",
-    "base_mapping": {
-      "Base A": "สำหรับสีโทนอ่อน/สีขาว (White/Light Shades)",
-      "Base B": "สำหรับสีโทนพาสเทล/สีปานกลาง (Medium/Pastel Shades)",
-      "Base C": "สำหรับสีโทนเข้ม/สด (Deep/Accent Shades)",
-      "Base D": "สำหรับสีโทนเข้มจัด/สีดำ (Dark/Intense Shades)"
+      "intent": "รายการพนักงานที่ขอเบิกเงินล่วงหน้าและยอดคงเหลือ",
+      "example_question": "มีพนักงานคนไหนเบิกเงินไปบ้าง ยอดค้างหักเท่าไหร่",
+      "sql": "SELECT ep.display_name, ap.amount, ap.remaining_amount, ap.status, ap.request_date FROM advance_payment ap JOIN employee_profile ep ON ap.employee_id = ep.id WHERE ap.status IN ('APPROVED', 'PARTIAL') ORDER BY ap.remaining_amount DESC;"
     },
-    "current_store_bases": [
-      {"name": "เบเยอร์คูล 2in1 เบสA 1กล.", "id": 344},
-      {"name": "เบเยอร์คูล 2in1 เบสA 2.5กล.", "id": 340},
-      {"name": "เบเยอร์คูล 2in1 เบสB 1กล.", "id": 343},
-      {"name": "เบเยอร์คูล 2in1 เบสB 2.5กล.", "id": 339},
-      {"name": "เบเยอร์คูล 2in1 เบสC 1กล.", "id": 342},
-      {"name": "เบเยอร์คูล 2in1 เบสC 2.5กล.", "id": 338},
-      {"name": "เบเยอร์คูล 2in1 เบสD 1กล.", "id": 341},
-      {"name": "เบเยอร์คูล 2in1 เบสD 2.5กล.", "id": 337},
-      {"name": "เบเยอรรัสพรูฟกริปเทค 2in1 เบส B 2.5กล.", "id": 372},
-      {"name": "เบเยอรรัสพรูฟกริปเทค 2in1 เบส C", "id": 371}
-    ]
-  }
+    {
+      "domain": "PROCUREMENT",
+      "intent": "ใบสั่งซื้อสินค้าล่าสุดและสถานะ",
+      "example_question": "มีใบสั่งซื้ออะไรค้างอยู่บ้าง",
+      "sql": "SELECT po.id, po.documentNo, s.name as supplierName, po.totalAmount, po.status, po.createdAt FROM purchase_order po LEFT JOIN supplier s ON po.supplierId = s.id WHERE po.status IN ('DRAFT', 'ORDERED') ORDER BY po.createdAt DESC LIMIT 10;"
+    },
+    {
+      "domain": "PROCUREMENT",
+      "intent": "สินค้าที่มีการปรับราคาทุนขึ้นย้อนหลัง จากใบรับเข้าสินค้า (PO)",
+      "example_question": "ขอรายการสินค้าที่มีการปรับราคาขึ้นในช่วง 2 เดือนที่ผ่านมาหน่อย",
+      "sql": "SELECT poi.productName, MIN(poi.costPrice) as min_po_cost, MAX(poi.costPrice) as max_po_cost, ROUND(MAX(poi.costPrice) - MIN(poi.costPrice), 2) as diff_amount, ROUND(((MAX(poi.costPrice) - MIN(poi.costPrice)) / MIN(poi.costPrice)) * 100, 1) as diff_pct FROM purchase_order_item poi JOIN purchase_order po ON poi.poId = po.id WHERE po.createdAt >= DATE_SUB(CURDATE(), INTERVAL 2 MONTH) AND poi.costPrice > 0 GROUP BY poi.productId, poi.productName HAVING max_po_cost > min_po_cost ORDER BY diff_amount DESC LIMIT 20;"
+    },
+    {
+      "domain": "FINANCIAL",
+      "intent": "สรุปรายจ่ายของร้านประจำเดือนนี้แยกตามหมวดหมู่",
+      "example_question": "เดือนนี้ร้านมีค่าใช้จ่ายอะไรบ้าง รวมเท่าไหร่",
+      "sql": "SELECT category, COUNT(id) as count, SUM(amount) as total_expense FROM expense WHERE (type = 'EXPENSE' OR type IS NULL) AND MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE()) GROUP BY category ORDER BY total_expense DESC;"
+    },
+    {
+      "domain": "FINANCIAL",
+      "intent": "กำไรสุทธิประจำเดือน (หักค่าใช้จ่ายร้านแล้ว)",
+      "example_question": "เดือนนี้ร้านได้กำไรสุทธิเท่าไหร่ หลังหักค่าใช้จ่าย",
+      "sql": "SELECT (COALESCE(SUM(oi.total - (oi.costPrice * oi.quantity)), 0) - (SELECT COALESCE(SUM(amount), 0) FROM expense WHERE (type = 'EXPENSE' OR type IS NULL) AND MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE()))) as net_profit, COALESCE(SUM(oi.total), 0) as total_sales, (SELECT COALESCE(SUM(amount), 0) FROM expense WHERE (type = 'EXPENSE' OR type IS NULL) AND MONTH(expenseDate) = MONTH(CURDATE()) AND YEAR(expenseDate) = YEAR(CURDATE())) as total_expense FROM orderitem oi JOIN `order` o ON oi.orderId = o.id WHERE o.status != 'CANCELLED' AND MONTH(o.createdAt) = MONTH(CURDATE()) AND YEAR(o.createdAt) = YEAR(CURDATE());"
+    }
+  ]
 }
