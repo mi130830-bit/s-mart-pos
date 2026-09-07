@@ -81,17 +81,30 @@
 
 9. **บังคับอัปเดตแอป S-Link ทุก Role เป็นเวอร์ชันปัจจุบัน (Enforce S-Link Minimum Version to Build 136 / v5.1.0+136):**
    - **อัปเดตเกณฑ์เวอร์ชันขั้นต่ำบน Cloud Firestore (`fir-link-a8266`):**
-     - ปรับปรุงข้อมูลเอกสาร `config/mobile_app`
+     - ปรับปรุงข้อมูลทั้งเอกสาร `config/mobile_app` และ `app_settings/version_control`
      - ตั้งค่า `latest_version`: `"5.1.0"`, `latest_build_number`: `136`
      - ตั้งค่าบังคับขั้นต่ำของทุก Role ให้เป็น `136` เท่ากันทั้งหมด: `min_required_build_number: 136`, `min_admin_version: 136`, `min_requester_version: 136`, `min_driver_version: 136`, `min_hr_version: 136`, `min_gas_station_version: 136`
-     - ส่งผลให้เครื่องพนักงานทุกแผนกที่ยังเปิดใช้งานแอปเวอร์ชันเก่ากว่า 136 จะถูกบังคับแสดงหน้าต่างอัปเดตทันทีเมื่อเปิดแอป
+     - **เปิดสถานะ `force_update_all: true`:** บังคับให้ทุกเครื่องทุก Role ที่เปิดแอป S-Link เข้าใช้งาน หากยังไม่ได้อัปเดตเป็นเวอร์ชัน 136 จะขึ้นหน้าต่างบังคับอัปเดตทันที ไม่สามารถกดข้ามได้
    - **ปรับค่า Fallback ในซอร์สโค้ด S-Link (`lib/core/services/version_check_service.dart`):**
      - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `136` (เวอร์ชัน `5.1.0`)
    - **คอมไพล์และสำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
      - รันคำสั่ง `flutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 136)
      - สำเนาไฟล์ `SLink_v5.1.0+136.aab` (112.3 MB) ไปวางไว้ที่หน้า Desktop (`C:\Users\msiri\Desktop\` และ OneDrive Desktop) พร้อมอัปโหลดขึ้น Play Console ทันที
 
-10. **การรีแฟคเตอร์โค้ดระบบขนาดใหญ่ (Comprehensive Multi-Repository God-File Refactoring - 8 Modules):**
+10. **คอมไพล์และสร้างชุดติดตั้ง POS Desktop Windows Release (v1.8.12):**
+    - ปรับเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `v1.8.12`
+    - รันคำสั่งคอมไพล์ Native Windows AOT Release Binary: `flutter build windows --release` สำเร็จ (132.5 วินาที)
+    - รวบรวมฟีเจอร์และตัวแก้บั๊กล่าสุดทั้งหมด:
+      - สูตรคำนวณกำไรใบรับสินค้า (Stock In) หักภาษี VAT เฉพาะโหมดราคาไม่รวม VAT
+      - โหมดคำนวณปูนฉาบสำเร็จรูป vs ผสมทรายเอง
+      - ระบบแยก Sheet รายงานสถิติและซ่อมบำรุงกองรถ 5 คันถ้วน
+      - Global SystemErrorLogger บันทึก Log ลง MySQL
+      - Refactor โค้ดครั้งใหญ่ 4 หน้าจอหลัก
+    - แพ็กเกจด้วย Inno Setup Compiler (`ISCC.exe`) เป็นตัวติดตั้งแบบสมบูรณ์:
+      - ไฟล์ตัวติดตั้ง: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.12.exe` (ขนาด 28.36 MB)
+      - ซิงค์ไปยัง `OneDrive\Desktop` พร้อมสำหรับการติดตั้งใช้งานหน้าร้านได้ทันที
+
+11. **การรีแฟคเตอร์โค้ดระบบขนาดใหญ่ (Comprehensive Multi-Repository God-File Refactoring - 8 Modules):**
     - ตามคำสั่งปรับปรุงโครงสร้างโค้ดที่มีขนาดยาวเกินไปและสะสมตรรกะซับซ้อน (God Files) ให้เป็นระเบียบ เป็นโมดูลาร์ (Decoupled & Single Responsibility) บำรุงรักษาง่าย และป้องกันผลกระทบข้างเคียง (Zero Regression 100%):
     - **1. S-Link Team Chat (`team_chat_screen.dart`):**
       - แก้ปัญหา infinite rebuild loop ใน `chat_provider.dart` ด้วย Guard check สิทธิ์และ role
