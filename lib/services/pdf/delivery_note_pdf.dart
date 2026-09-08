@@ -25,6 +25,7 @@ class DeliveryNotePdf {
     String signatureLabel = 'ผู้รับของ',
     bool useShippingAddress = true,
     Uint8List? shopLogoBytes,
+    Uint8List? signatureBytes,
   }) async {
     final font = await PdfHelper.getFontRegular();
     final fontBold = await PdfHelper.getFontBold();
@@ -104,7 +105,8 @@ class DeliveryNotePdf {
                   totalPages: totalPages,
                   remark: remark,
                   fontSize: globalFontSize,
-                  footerSpacing: isA4 ? 60 : (isContinuous ? 5 : 15)),
+                  footerSpacing: isA4 ? 60 : (isContinuous ? 5 : 15),
+                  signatureBytes: signatureBytes),
             ],
           );
 
@@ -301,7 +303,8 @@ class DeliveryNotePdf {
       String signatureLabel = 'ผู้รับของ',
       String? remark,
       required double fontSize,
-      required double footerSpacing}) {
+      required double footerSpacing,
+      Uint8List? signatureBytes}) {
     return pw.Container(
         decoration: const pw.BoxDecoration(
           border: pw.Border(top: pw.BorderSide(width: 1.0)),
@@ -365,7 +368,19 @@ class DeliveryNotePdf {
                               pw.TextStyle(font: fontBold, fontSize: fontSize),
                           textAlign: pw.TextAlign.right)),
                 ]),
-                pw.SizedBox(height: footerSpacing),
+                pw.SizedBox(height: footerSpacing > 35 ? (footerSpacing - 35) : 5),
+                // ✍️ ถ้ามีภาพลายเซ็นดิจิทัลจาก ESP32 ให้แสดงรูปภาพเหนือจุดไข่ปลา
+                if (signatureBytes != null && signatureBytes.isNotEmpty) ...[
+                  pw.Container(
+                    height: 38,
+                    width: fontSize * 12.0,
+                    alignment: pw.Alignment.bottomCenter,
+                    child: pw.Image(
+                      pw.MemoryImage(signatureBytes),
+                      fit: pw.BoxFit.contain,
+                    ),
+                  ),
+                ],
                 pw.Text(
                     '......................................................',
                     style: pw.TextStyle(font: font, fontSize: fontSize)),

@@ -91,6 +91,7 @@ class ReceiptService {
     double vatAmount = 0.0,
     double? grandTotalOverride,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     return DeliveryNoteHandler.captureDeliveryNoteImage(
       orderId: orderId,
@@ -100,6 +101,7 @@ class ReceiptService {
       vatAmount: vatAmount,
       grandTotalOverride: grandTotalOverride,
       remark: remark,
+      signatureBytes: signatureBytes,
     );
   }
 
@@ -176,6 +178,7 @@ class ReceiptService {
     PdfPageFormat? pageFormatOverride,
     bool isPreview = false,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     return DeliveryNoteHandler.printDeliveryNote(
       orderId: orderId,
@@ -186,6 +189,7 @@ class ReceiptService {
       pageFormatOverride: pageFormatOverride,
       isPreview: isPreview,
       remark: remark,
+      signatureBytes: signatureBytes,
     );
   }
 
@@ -199,6 +203,7 @@ class ReceiptService {
     PdfPageFormat? pageFormatOverride,
     bool showRuler = false,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     return DeliveryNoteHandler.generateDeliveryNoteData(
       orderId: orderId,
@@ -210,8 +215,10 @@ class ReceiptService {
       pageFormatOverride: pageFormatOverride,
       showRuler: showRuler,
       remark: remark,
+      signatureBytes: signatureBytes,
     );
   }
+
 
   Future<void> testA5Document(Printer? printer) async {
     return TaxInvoiceHandler.testA5Document(printer);

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../customer_display_service.dart';
 import '../printing/receipt_service.dart';
+import '../cashier_feed_service.dart';
 import '../../models/order_item.dart';
 
 class HardwareService {
@@ -11,6 +12,7 @@ class HardwareService {
 
   final CustomerDisplayService _displayService = CustomerDisplayService();
   final ReceiptService _receiptService = ReceiptService();
+  final CashierFeedService _cashierFeedService = CashierFeedService();
 
   // --- Customer Display ---
   bool _suppressDisplayUpdate = false;
@@ -40,11 +42,18 @@ class HardwareService {
       received: received,
       change: change,
     );
+    _cashierFeedService.updateCart(
+      total: grandTotal,
+      itemCount: items.length,
+      received: received,
+      change: change,
+    );
   }
 
   void showIdle() {
     if (_suppressDisplayUpdate) return;
     _displayService.showIdle();
+    _cashierFeedService.showIdle();
   }
 
   Future<void> showSuccess({
@@ -58,6 +67,12 @@ class HardwareService {
       change: change,
       total: total,
       items: items,
+    );
+    _cashierFeedService.showSuccess(
+      total: total,
+      received: received,
+      change: change,
+      itemCount: items.length,
     );
   }
 
@@ -76,6 +91,29 @@ class HardwareService {
       received: amount,
       change: 0.0,
     );
+    _cashierFeedService.showQrCode(
+      total: total,
+      qrData: qrData,
+      itemCount: items.length,
+    );
+  }
+
+  /// ✍️ ส่งคำสั่งขอลายเซ็นไปยังจอ ESP32 เมื่อลงบัญชี
+  void requestSignature({
+    required double total,
+    String customerName = 'ลูกค้าลงบัญชี',
+    int itemCount = 0,
+  }) {
+    _cashierFeedService.requestSignature(
+      total: total,
+      customerName: customerName,
+      itemCount: itemCount,
+    );
+  }
+
+  /// ✍️ ดึงภาพลายเซ็นล่าสุดจากจอ ESP32 สำหรับพิมพ์ลงบิล
+  Future<Uint8List?> fetchLatestSignature() async {
+    return await _cashierFeedService.fetchLatestSignature();
   }
 
   // --- Cash Drawer ---

@@ -1,5 +1,67 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad
+
+**ไทย:**
+1. **สร้าง Firmware ESP32-2432S028R (CYD HW-458) ครบชุด** (`c:\pos_desktop\scripts\esp32_cyd_terminal\esp32_cyd_terminal.ino`):
+   - ตรวจสอบ environment: Arduino-CLI, ESP32 board package 3.3.11, TFT_eSPI 2.5.43, XPT2046_Touchscreen 1.4, QRCode 0.0.1, ArduinoJson 7.4.3
+   - แก้ปัญหา `#include <qrcode.h>` ไม่ทำงานกับ esp32 core 3.3.11 → คัดลอก `qrcode.h` / `qrcode.c` เข้า sketch folder ใช้ `#include "qrcode.h"` แทน
+   - ตั้งค่า TFT_eSPI สำหรับ ILI9341 + XPT2046 แยก SPI bus (Touch: VSPI CLK=25, MISO=39, MOSI=32, CS=33)
+   - พิสูจน์ว่า XPT2046 ต้องใช้ polling mode: `XPT2046_Touchscreen ts(CS)` ไม่มี IRQ pin และ `myTouchSpi.begin()` + `ts.begin(myTouchSpi)`
+
+2. **Touch Calibration 3x3 Grid Test:**
+   - สร้าง sketch ทดสอบแสดง 9 เป้ากากบาท จิ้มเรียงลำดับ 1→9 บันทึกค่า raw XPT2046 (p.x, p.y, p.z)
+   - ผลทดสอบ: **แกน Touch สลับกับแกนจอ** — `p.y` → screenX, `p.x` → screenY
+   - ค่า Calibration จริง: `rawY: Left≈3800, Right≈280` / `rawX: Top≈120, Bottom≈3836`
+   - สูตรที่ถูกต้อง Portrait: `screenX = map(p.y, 3800, 280, 0, 240)` / `screenY = map(p.x, 120, 3836, 0, 320)`
+
+3. **POS Terminal Firmware สมบูรณ์ — Portrait Only (240x320):**
+   - 5 โหมด: M1/M2 Monitor (Live cashier feed polling), Quick QR PAY numpad, Signature Pad, Settings
+   - Navbar สีสันชัดเจน พร้อม hit-test แม่นยำหลังจาก calibrate
+   - M1/M2: poll `GET /api/v1/cashier-feed/status/{id}` ทุก 2 วิ แสดง TOTAL, RECV, CHANGE, PromptPay QR
+   - Settings: SYNC FROM POS (ดึง PromptPay ID จาก Backend), SET default 0622388730, BACK (ลบปุ่ม Landscape ออกแล้ว)
+   - แสดง Wi-Fi IP และ error status บนหน้า Monitor
+
+4. **Signature Pad — เส้นลายเซ็นต่อเนื่อง, Failsafe ป้องกันลูป, และระบบเด้งหน้าเซ็นอัตโนมัติ (Auto-Popup):**
+   - เปลี่ยนจาก `fillCircle(r=2)` เป็น `drawLine` ต่อระหว่างจุดก่อนหน้ากับจุดปัจจุบัน ความหนา 3px บนจอ TFT
+   - ตรวจจับ "ยกนิ้ว" ด้วยการรีเซ็ต Stroke ทันทีเมื่อ `!readTouch` ป้องกันเส้นเชื่อมข้ามจังหวะเขียน
+   - Reset `sigPrevX/Y` เมื่อกด CLEAR หรือเปิดหน้า Signature
+   - **ระบบเด้งหน้าเซ็นอัตโนมัติ (Credit Auto-Popup):** เมื่อจอ ESP32 ได้รับสัญญาณ `signatureRequired: true` จะเด้งสลับเข้าหน้าจอเซ็นชื่อ (`MODE_SIGNATURE`) ทันที พร้อมแสดงชื่อลูกค้าและยอดเงินค้างชำระ
+   - **4-Tier Failsafe ป้องกันจอค้าง/วนลูป:**
+     1. ใช้ **Edge-Triggering** (`lastSigReqState`) เด้งหน้าเซ็นชื่อเฉพาะเมื่อสถานะเปลี่ยนจาก `false -> true` เท่านั้น
+     2. เมื่อกด CONFIRM ส่งลายเซ็นแล้ว ตัว ESP32 และเซิร์ฟเวอร์จะเคลียร์ `signatureRequired = false` ทันที
+     3. Auto-timeout 60 วินาที หากเปิดหน้าเซ็นทิ้งไว้จะสลับกลับหน้า Monitor M1/M2 อัตโนมัติ
+     4. Auto-exit หากแคชเชียร์กดยกเลิกบิล (`total == 0.0`) หน้าจอเซ็นจะปิดตัวกลับหน้า Monitor ทันที
+
+5. **ระบบ Smart Auto-Slotting และ Live Feed Sync (POS Desktop ↔ Backend ↔ ESP32):**
+   - **Backend Smart Auto-Slotting (`backend/lib/controllers/cashier_feed_controller.dart` บน LXC 101):**
+     - บริหารจัดการช่อง M1 และ M2 แบบไดนามิกตามชื่อคอมพิวเตอร์ (`deviceKey`: เช่น `MITI`)
+     - คอมพิวเตอร์เครื่องที่เริ่มเปิดบิล/คิดเงินก่อน จะได้ครอบครองช่อง **M1** ทันที
+     - หากมีอีกเครื่องหนึ่งเปิดบิลคิดเงินซ้อนเข้ามาขณะที่ M1 ยังไม่จบบิล ระบบจะจัดสรรส่งยอดไปขึ้นช่อง **M2** อัตโนมัติ 100%
+     - เพิ่ม Endpoint `GET /api/v1/cashier-feed/config` ดึงเบอร์ PromptPay ID จากตาราง `system_settings` ใน MySQL เพื่อให้ปุ่ม SYNC บน ESP32 ทำงานได้จริง
+     - เคลียร์ `signatureRequired = false` เมื่อได้รับลายเซ็นกลับมา เพื่อป้องกันหน้าจอเด้งซ้ำ
+     - คอมไพล์ AOT Binary และรีสตาร์ทเซอร์วิส `smartpos-backend` บน LXC 101 ทำงานสมบูรณ์
+   - **POS Desktop Integration (`lib/services/cashier_feed_service.dart`, `hardware_service.dart` & `payment_modal_controller.dart`):**
+     - สร้าง `CashierFeedService` ส่งยอดเงิน (`total`, จำนวนชิ้น, ยอดรับ, เงินทอน, QR Code พร้อมเพย์) แบบ Non-blocking (Unawaited) ในพื้นหลัง
+     - ผูกเข้ากับ `HardwareService.updateCart()`, `showQrCode()`, `showSuccess()`, และ `showIdle()`
+     - **เชื่อมต่อปุ่ม "ลงบัญชี" (PaymentType.credit):** ใน `PaymentModalController.updateDisplayToCustomer()` เมื่อแคชเชียร์เลือกประเภทการชำระเป็นลงบัญชี จะสั่ง `HardwareService().requestSignature()` ส่งคำสั่งขอลายเซ็นไปยังจอ ESP32 ทันที
+     - ยิงตรงผ่าน LAN (`192.168.1.202:8080`) รวดเร็ว ไม่หน่วงการทำงานของแคชเชียร์หน้าร้าน 100% Zero Regression
+
+6. **ระบบส่งลายเซ็นดิจิทัล (1-bit Monochrome BMP Base64) จากจอ ESP32 CYD เข้าสู่ระบบ POS Desktop & บิลส่งของ PDF (`DeliveryNotePdf`):**
+   - **ESP32 Firmware (`esp32_cyd_terminal.ino`):**
+     - ออกแบบระบบจัดเก็บลายเซ็นแบบ 1-bit Monochrome BMP ความละเอียด 240x120 พิกเซล (ขนาดข้อมูลเพียง 3,902 bytes หรือ ~5.2 KB หลังแปลงเป็น Base64 Data URL `data:image/bmp;base64,...`)
+     - ลากเส้นด้วยอัลกอริทึม Bresenham Line Drawing บนหน่วยความจำ Bitmap แบบเรียลไทม์ พร้อมความหนา 2px สอดคล้องกับที่แสดงผลบนจอ TFT
+     - รีเซ็ตลายเส้นทันทีเมื่อยกนิ้ว (`!readTouch`) ป้องกันปัญหาเส้นลากเชื่อมข้ามจังหวะ
+     - เมื่อลูกค้าเซ็นเสร็จและกด **CONFIRM** เฟิร์มแวร์จะส่ง Base64 BMP เข้า Endpoint `POST /api/v1/cashier-feed/signature` พร้อมเคลียร์ Buffer และกลับหน้าจอ Monitor อัตโนมัติ
+   - **การป้องกันการกด "เงินเชื่อ" โดยไม่เลือกลูกค้า (Credit Validation Guard):**
+     - ใน `payment_modal.dart` และ `payment_modal_controller.dart`: เพิ่มเงื่อนไขตรวจสอบว่าหากยังไม่ได้เลือกลูกค้า (`currentCustomer == null || id == 0`) จะไม่สามารถกดเปลี่ยนเป็นประเภท "เงินเชื่อ" หรือยืนยันการขายแบบเงินเชื่อได้ พร้อมแสดงกล่องแจ้งเตือนสีแดงให้เลือกข้อมูลลูกค้าก่อนเสมอ
+   - **ระบบฝังภาพลายเซ็นดิจิทัลลงในใบส่งสินค้า PDF (`delivery_note_pdf.dart` & `delivery_note_handler.dart`):**
+     - เพิ่มพารามิเตอร์ `signatureBytes` (`Uint8List?`) ใน `DeliveryNotePdf.generate()` และ `_buildFooter()`
+     - ถอดรหัสภาพลายเซ็น BMP และวาดภาพลงบน PDF เหนือจุดไข่ปลาเซ็นรับของ (`pw.Image(pw.MemoryImage(signatureBytes))`) กว้าง x สูง อัตราส่วนสมส่วน สวยงาม
+     - หากไม่มีลายเซ็นดิจิทัล (หรือไม่ได้เซ็น) ใบเสร็จจะคงเส้นจุดไข่ปลาไว้ให้เซ็นด้วยปากกาตามเดิม 100% (Zero Regression)
+     - `CashierFeedService.fetchLatestSignature()` ดึงภาพลายเซ็นจาก Backend มาฝังลงใบส่งของอัตโนมัติขณะแคชเชียร์กดจบบิลเงินเชื่อ
+     - ตรวจสอบความถูกต้องโค้ดทั้งหมดด้วย `flutter analyze` ผ่านฉลุย 100% (`No issues found!`)
+
 ## [2026-09-07] Real-time GPS Fleet Tracking Dashboard Revamp & Delivery Integration / ปรับปรุงยกระดับระบบติดตามกองรถ GPS Real-time ครบวงจร
 
 **ไทย:**

@@ -12,6 +12,7 @@ import '../../../../services/mysql_service.dart';
 import '../../../../services/firebase_service.dart';
 import '../../../../services/logger_service.dart';
 import '../../../../services/printing/receipt_service.dart';
+import '../../../../services/system/hardware_service.dart';
 import '../../../../models/payment_record.dart';
 import '../../../../models/delivery_type.dart';
 import '../../../../models/order_item.dart';
@@ -94,6 +95,14 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         qrAmount = grandTotal.toDouble();
       }
       posState.showPaymentQr(qrAmount);
+    } else if (session.selectedPaymentType == PaymentType.credit) {
+      // ✍️ แคชเชียร์เลือกลงบัญชี -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
+      HardwareService().requestSignature(
+        customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
+        total: grandTotal.toDouble(),
+      );
+      posState.updateCustomerDisplay(
+          received: 0.0, change: 0.0);
     } else {
       posState.updateCustomerDisplay(
           received: totalCaptured.toDouble(), change: change.toDouble());
@@ -163,12 +172,14 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               p.method == 'Credit');
 
       if (isCreditOnly && customer != null) {
+        final sigBytes = await HardwareService().fetchLatestSignature();
         await receiptService.printDeliveryNote(
           orderId: orderId,
           items: items,
           customer: customer,
           discount: discount,
           remark: remark,
+          signatureBytes: sigBytes,
         );
       } else {
         await receiptService.printReceipt(
@@ -223,11 +234,13 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
 
       Uint8List? imageBytes;
       if (hasCredit) {
+        final sigBytes = await HardwareService().fetchLatestSignature();
         imageBytes = await receiptService.captureDeliveryNoteImage(
           orderId: orderId,
           items: items,
           customer: customer,
           discount: 0,
+          signatureBytes: sigBytes,
         );
       } else {
         imageBytes = await receiptService.captureReceiptImage(
@@ -300,10 +313,11 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
 
     List<PaymentRecord> finalPayments = List.from(session.payments);
 
-    if (remaining > Decimal.parse('0.01')) {
+    if (session.selectedPaymentType == PaymentType.credit || remaining > Decimal.parse('0.01')) {
       if (posState.currentCustomer == null ||
-          posState.currentCustomer!.id == 0) {
-        showError('ลูกค้าทั่วไปไม่สามารถค้างจ่ายได้ (กรุณาเลือกสมาชิก)');
+          posState.currentCustomer!.id == 0 ||
+          posState.currentCustomer!.name.trim().isEmpty) {
+        showError('⚠️ รายการเงินเชื่อ / ลงบัญชี ต้องระบุลูกค้าสมาชิกเท่านั้น');
         return;
       }
     }

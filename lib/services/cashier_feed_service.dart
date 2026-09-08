@@ -1,0 +1,217 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'settings_service.dart';
+
+/// CashierFeedService
+/// บริการส่งข้อมูลยอดขายหน้าจอ POS Desktop ไปยัง Backend (LXC 101)
+/// เพื่อบรอดแคสต์ต่อให้หน้าจอ ESP32 (CYD 2.8") และแดชบอร์ดดูยอด
+/// ทำงานแบบ Background Non-blocking (Unawaited) ไม่กระทบความเร็วของระบบขายหน้าร้าน 100%
+class CashierFeedService {
+  static final CashierFeedService _instance = CashierFeedService._internal();
+  factory CashierFeedService() => _instance;
+  CashierFeedService._internal();
+
+  final http.Client _client = http.Client();
+  DateTime _lastSentTime = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastSentPayload = '';
+
+  // ชื่อเครื่องคอมพิวเตอร์ปัจจุบัน (เช่น MITI) สำหรับระบบ Smart Auto-Slotting
+  String get deviceName {
+    try {
+      return Platform.localHostname.trim();
+    } catch (_) {
+      return 'POS-DESKTOP';
+    }
+  }
+
+  // URL ปลายทาง (ลองต่อ LAN ตรง 192.168.1.202 ก่อนเพื่อความเร็วสูงสุด)
+  List<String> get _targetUrls {
+    final settingsApi = SettingsService().getString('api_url');
+    final urls = <String>[
+      'http://192.168.1.202:8080/api/v1/cashier-feed/update',
+    ];
+    if (settingsApi != null && settingsApi.isNotEmpty) {
+      final clean = settingsApi.replaceAll(RegExp(r'/+$'), '');
+      urls.add('$clean/cashier-feed/update');
+    }
+    urls.add('https://api.namecheap.work/api/v1/cashier-feed/update');
+    return urls;
+  }
+
+  /// 🛒 อัปเดตรายการสินค้า / ยอดรวมในตะกร้า
+  void updateCart({
+    required double total,
+    int itemCount = 0,
+    double received = 0.0,
+    double change = 0.0,
+    String customerName = '-',
+  }) {
+    _sendFeed({
+      'deviceKey': deviceName,
+      'status': total > 0 ? 'SCANNING' : 'IDLE',
+      'total': total,
+      'received': received,
+      'change': change,
+      'itemCount': itemCount,
+      'paymentType': 'NONE',
+      'customerName': customerName,
+      'qrPayload': '',
+    });
+  }
+
+  /// 📱 แสดง QR Code PromptPay บนจอ ESP32
+  void showQrCode({
+    required double total,
+    required String qrData,
+    int itemCount = 0,
+    String customerName = '-',
+  }) {
+    _sendFeed({
+      'deviceKey': deviceName,
+      'status': 'PAYMENT_PROMPTPAY',
+      'total': total,
+      'received': total,
+      'change': 0.0,
+      'itemCount': itemCount,
+      'paymentType': 'PROMPTPAY',
+      'customerName': customerName,
+      'qrPayload': qrData,
+    });
+  }
+
+  /// ✍️ ขอลายเซ็นลูกค้าเมื่อเลือกชำระแบบลงบัญชี (Credit)
+  void requestSignature({
+    required double total,
+    String customerName = 'ลูกค้าลงบัญชี',
+    int itemCount = 0,
+  }) {
+    _sendFeed({
+      'deviceKey': deviceName,
+      'status': 'SIGNING_REQUIRED',
+      'signatureRequired': true,
+      'total': total,
+      'received': 0.0,
+      'change': 0.0,
+      'itemCount': itemCount,
+      'paymentType': 'CREDIT',
+      'customerName': customerName,
+      'qrPayload': '',
+    });
+  }
+
+  /// ✅ ชำระเงินสำเร็จ / แสดงยอดรับและเงินทอน
+  void showSuccess({
+    required double total,
+    required double received,
+    required double change,
+    int itemCount = 0,
+    String paymentType = 'CASH',
+    String customerName = '-',
+  }) {
+    _sendFeed({
+      'deviceKey': deviceName,
+      'status': 'COMPLETED',
+      'total': total,
+      'received': received,
+      'change': change,
+      'itemCount': itemCount,
+      'paymentType': paymentType,
+      'customerName': customerName,
+      'qrPayload': '',
+    });
+  }
+
+  /// ⏸️ กลับสู่หน้าพร้อมขาย (Idle)
+  void showIdle() {
+    _sendFeed({
+      'deviceKey': deviceName,
+      'status': 'IDLE',
+      'total': 0.0,
+      'received': 0.0,
+      'change': 0.0,
+      'itemCount': 0,
+      'paymentType': 'NONE',
+      'customerName': '-',
+      'qrPayload': '',
+    });
+  }
+
+  /// ✍️ ดึงภาพลายเซ็นล่าสุดจาก Backend (ถ้ามี)
+  Future<Uint8List?> fetchLatestSignature() async {
+    for (final url in _targetUrls) {
+      try {
+        final statusUrl = url.replaceAll('/update', '/status');
+        final res = await _client
+            .get(Uri.parse(statusUrl))
+            .timeout(const Duration(milliseconds: 1200));
+
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final machines = data['machines'] as List<dynamic>? ?? [];
+
+          // หาเครื่องที่ตรงกับ deviceName หรือเครื่อง active
+          for (final m in machines) {
+            final mKey = m['deviceKey']?.toString() ?? '';
+            if (mKey == deviceName || mKey.isEmpty) {
+              final sig = m['signatureBase64']?.toString() ?? '';
+              if (sig.isNotEmpty && sig.startsWith('data:image')) {
+                final base64Data = sig.split(',').last;
+                return base64Decode(base64Data);
+              } else if (sig.isNotEmpty && sig.length > 80) {
+                return base64Decode(sig);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// ส่งข้อมูลแบบ Non-blocking (Fire-and-forget พร้อม Throttle ป้องกันส่งซ้ำรัวๆ)
+  void _sendFeed(Map<String, dynamic> data) {
+    unawaited(() async {
+      try {
+        final payload = jsonEncode(data);
+        final now = DateTime.now();
+
+        // ป้องกันส่งข้อมูลเดิมซ้ำภายใน 300ms
+        if (payload == _lastSentPayload &&
+            now.difference(_lastSentTime).inMilliseconds < 300) {
+          return;
+        }
+        _lastSentPayload = payload;
+        _lastSentTime = now;
+
+        // ลองยิงตามลำดับ URL (LAN เร็วสุด 192.168.1.202)
+        for (final url in _targetUrls) {
+          try {
+            final uri = Uri.parse(url);
+            final res = await _client
+                .post(
+                  uri,
+                  headers: {'Content-Type': 'application/json'},
+                  body: payload,
+                )
+                .timeout(const Duration(milliseconds: 1200));
+
+            if (res.statusCode == 200) {
+              // debugPrint('📡 [CashierFeed] Sent to $url OK');
+              break; // สำเร็จแล้ว หยุดลูป
+            }
+          } catch (_) {
+            // ลอง URL ถัดไปเงียบๆ ไม่รบกวนหน้าจอขาย
+          }
+        }
+      } catch (e) {
+        // Safe fail — ห้าม throw ขัดจังหวะ POS เด็ดขาด
+        if (kDebugMode) {
+          debugPrint('⚠️ [CashierFeed] Error: $e');
+        }
+      }
+    }());
+  }
+}

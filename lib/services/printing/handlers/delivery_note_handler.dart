@@ -23,6 +23,7 @@ class DeliveryNoteHandler {
     PdfPageFormat? pageFormatOverride,
     bool isPreview = false,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     try {
       final validCustomer = await PrintDataHelper.refreshCustomer(customer);
@@ -36,6 +37,7 @@ class DeliveryNoteHandler {
         pageFormatOverride: pageFormat,
         showRuler: isPreview,
         remark: remark,
+        signatureBytes: signatureBytes,
       );
 
       final printer = printerOverride ?? await PrintSettingsHelper.getPrinterBySettingKey(PrintSettingsHelper.keyDeliveryPrinter);
@@ -63,6 +65,7 @@ class DeliveryNoteHandler {
     PdfPageFormat? pageFormatOverride,
     bool showRuler = false,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     final pageFormat = pageFormatOverride ?? await PrintSettingsHelper.getDeliveryPageFormat();
     final shopInfo = await PrintDataHelper.getShopInfo();
@@ -92,6 +95,7 @@ class DeliveryNoteHandler {
       remark: remark,
       pageFormat: finalPageFormat,
       shopLogoBytes: shopLogoBytes,
+      signatureBytes: signatureBytes,
     );
   }
 
@@ -103,6 +107,7 @@ class DeliveryNoteHandler {
     double vatAmount = 0.0,
     double? grandTotalOverride,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     try {
       final validCustomer = await PrintDataHelper.refreshCustomer(customer) ?? customer;
@@ -118,6 +123,7 @@ class DeliveryNoteHandler {
         pageFormatOverride: pageFormat,
         showRuler: false,
         remark: remark,
+        signatureBytes: signatureBytes,
       );
 
       await for (final page in Printing.raster(bytes, pages: [0], dpi: 100)) {

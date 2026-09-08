@@ -17,6 +17,7 @@ import 'payment_modal/controllers/slip_verification_controller.dart';
 import 'payment_modal/controllers/payment_modal_controller.dart';
 
 import '../../services/settings_service.dart';
+import '../../services/alert_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
 import '../../utils/snackbar_utils.dart';
 
@@ -219,12 +220,22 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                           },
                           onAmountSubmitted: (_) => processFinish(posState),
                           onPaymentTypeChanged: (type) {
-                            sessionNotifier.setPaymentType(type);
                             if (type == PaymentType.credit) {
+                              final cust = posState.currentCustomer;
+                              if (cust == null || cust.id == 0 || cust.name.trim().isEmpty) {
+                                AlertService.show(
+                                  context: context,
+                                  message: '⚠️ กรุณาเลือกลูกค้าก่อนทำรายการเงินเชื่อ / ลงบัญชี',
+                                  type: 'warning',
+                                );
+                                return;
+                              }
+                              sessionNotifier.setPaymentType(type);
                               sessionNotifier.setReceivedAmount(Decimal.zero);
                               amountCtrl.clear();
                               FocusScope.of(context).unfocus();
                             } else {
+                              sessionNotifier.setPaymentType(type);
                               amountFocusNode.requestFocus();
                             }
                             updateDisplayToCustomer(posState);
