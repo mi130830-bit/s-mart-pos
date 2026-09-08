@@ -573,9 +573,10 @@ void fetchCashierStatus() {
       }
     } else {
       lastSigReqState = false; // ปลดล็อคเมื่อ server เคลียร์แล้ว พร้อมรับคำสั่งรอบถัดไป
-      // ถ้าเปิดหน้า SIGN ค้างอยู่ แล้วแคชเชียร์ยกเลิกบิลหรือจบบิล ให้เด้งกลับหน้า Monitor อัตโนมัติ
-      if (currentMode == MODE_SIGNATURE && nTotal == 0.0) {
+      // 🔙 ถ้าเปิดหน้า SIGN ค้างอยู่ แล้วแคชเชียร์กดยกเลิก/ปิดหน้าชำระเงิน (sigReq == false) หรือยกเลิกบิล ให้เด้งกลับหน้า Monitor อัตโนมัติ
+      if (currentMode == MODE_SIGNATURE) {
         currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
+        clearSignatureBitmap();
         renderMonitorScreen();
       }
     }

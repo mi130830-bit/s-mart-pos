@@ -72,6 +72,10 @@
         - `processFinish()` ใน `payment_modal_controller.dart` เรียก `HardwareService().showIdle()` + `clearSignature()` หลัง `saveOrder()` สำเร็จทุกครั้ง ไม่ว่าจะเซ็นหรือไม่
       - **[เพิ่มเติม 09/08 บ่าย] Backend `/signature` Clear Mode:** แก้ไข `cashier_feed_controller.dart` ให้ตรวจจับ `clear: true` หรือ `signature: ''` — หากเป็น Clear mode จะไม่เปลี่ยน `status` ของ ESP32 เป็น `COMPLETED` (ป้องกันจอ ESP32 กระพริบโดยไม่จำเป็น) Deploy LXC 101 สำเร็จ
       - **[เพิ่มเติม 09/08 บ่าย] QR/โอนแสดง QR บน ESP32:** `PaymentType.qr` (ครอบคลุม QR และโอนเงิน) ใน `updateDisplayToCustomer()` แสดง QR PromptPay + ยอดบนจอ ESP32 ครบแล้ว — Monitor Screen ของ ESP32 ตรวจจับ `paymentType == "PROMPTPAY"` แสดง QR อัตโนมัติ
+      - **[เพิ่มเติม 09/08 บ่าย] ยกเลิกหน้าเซ็นชื่อเมื่อกด ESC หรือปุ่มกากบาท (X) ปิดหน้าคิดเงิน:**
+        - ใน `payment_modal.dart`: เพิ่มฟังก์ชัน `_handleClose()` ให้ทั้งปุ่ม `X` และการกดแป้นพิมพ์ `ESC` เรียก `posState.resetDisplay()` (คืนค่าหน้าจอแสดงยอดรวมสินค้าปกติ พร้อมส่ง `signatureRequired: false`) และสั่ง `HardwareService().clearSignature()` เพื่อล้างลายเซ็นที่ค้าง
+        - ใน `esp32_cyd_terminal.ino`: ปรับเงื่อนไขการตรวจจับใน `fetchCashierStatus()` หากหน้าจออยู่ในโหมดเซ็นชื่อ (`MODE_SIGNATURE`) แล้วได้รับสัญญาณ `signatureRequired == false` หรือยอดบิลถูกรีเซ็ต ตัวจอจะเด้งออกจากหน้าเซ็นชื่อกลับสู่หน้าจอ Monitor M1/M2 พร้อมเคลียร์ Bitmap อัตโนมัติทันที
+        - คอมไพล์และ Flash เฟิร์มแวร์ลงบอร์ด ESP32 ผ่านพอร์ต COM3 สำเร็จเรียบร้อย (Exit 0) และ Hot Reload POS Desktop สำเร็จ 100%
 
 ## [2026-09-07] Real-time GPS Fleet Tracking Dashboard Revamp & Delivery Integration / ปรับปรุงยกระดับระบบติดตามกองรถ GPS Real-time ครบวงจร
 

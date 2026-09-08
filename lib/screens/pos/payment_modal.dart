@@ -18,6 +18,7 @@ import 'payment_modal/controllers/payment_modal_controller.dart';
 
 import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
+import '../../services/system/hardware_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
 import '../../utils/snackbar_utils.dart';
 
@@ -86,6 +87,14 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
     });
   }
 
+  void _handleClose(BuildContext context, PosStateNotifier posState) {
+    // 🔙 กดยกเลิก/ปิดหน้าคิดเงิน (X หรือ ESC):
+    // สั่งรีเซ็ตสถานะหน้าจอกลับเป็นหน้าคิดเงินตามปกติ และเคลียร์ลายเซ็นค้าง
+    posState.resetDisplay();
+    HardwareService().clearSignature();
+    Navigator.pop(context);
+  }
+
   @override
   void dispose() {
     disposePaymentController();
@@ -122,7 +131,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            Navigator.pop(context);
+            _handleClose(context, posState);
           },
           const SingleActivator(LogicalKeyboardKey.f12): () {
             if (!session.isLoading) {
@@ -148,7 +157,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                             fontSize: 24, fontWeight: FontWeight.bold)),
                     IconButton(
                         icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(context))
+                        onPressed: () => _handleClose(context, posState))
                   ],
                 ),
                 const Divider(),

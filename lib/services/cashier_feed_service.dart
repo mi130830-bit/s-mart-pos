@@ -59,6 +59,8 @@ class CashierFeedService {
       'paymentType': 'NONE',
       'customerName': customerName,
       'qrPayload': '',
+      'signatureRequired': false,
+      'signatureBase64': '',
     });
   }
 
