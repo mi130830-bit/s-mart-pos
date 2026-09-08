@@ -87,6 +87,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     }
 
     if (session.selectedPaymentType == PaymentType.qr) {
+      // 📱 QR/โอนเงิน → แสดง QR PromptPay + ยอดที่ต้องโอนบนจอ ESP32
       double qrAmount = currentInput.toDouble();
       if (qrAmount <= 0) {
         qrAmount = (grandTotal - totalPaidInList).toDouble();
@@ -422,6 +423,11 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       if (mounted) {
         Navigator.of(context).pop(true);
       }
+
+      // ✅ Reset ESP32 display + ล้างลายเซ็นที่ค้างบน Backend เสมอ
+      // ไม่ว่าจะเซ็นหรือไม่ ป้องกันลายเซ็นเก่าติดไปบิลถัดไป
+      HardwareService().showIdle();
+      HardwareService().clearSignature();
 
       if (session.shouldPrint) {
         final String cashierName = posState.currentUser?.displayName ?? 'Staff';

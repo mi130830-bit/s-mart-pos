@@ -136,10 +136,12 @@ class CashierFeedService {
       'paymentType': 'NONE',
       'customerName': '-',
       'qrPayload': '',
+      'signatureBase64': '',
+      'signatureRequired': false,
     });
   }
 
-  /// ✍️ ดึงภาพลายเซ็นล่าสุดจาก Backend (ถ้ามี)
+  /// ✍️ ดึงภาพลายเซ็นล่าสุดจาก Backend แล้วล้างออกทันที (One-time use — ป้องกันลายเซ็นเก่าติดบิลถัดไป)
   Future<Uint8List?> fetchLatestSignature() async {
     for (final url in _targetUrls) {
       try {
@@ -157,11 +159,16 @@ class CashierFeedService {
             final mKey = m['deviceKey']?.toString() ?? '';
             if (mKey == deviceName || mKey.isEmpty) {
               final sig = m['signatureBase64']?.toString() ?? '';
+              Uint8List? bytes;
               if (sig.isNotEmpty && sig.startsWith('data:image')) {
-                final base64Data = sig.split(',').last;
-                return base64Decode(base64Data);
+                bytes = base64Decode(sig.split(',').last);
               } else if (sig.isNotEmpty && sig.length > 80) {
-                return base64Decode(sig);
+                bytes = base64Decode(sig);
+              }
+              if (bytes != null) {
+                // ✅ ล้างลายเซ็นออกจาก Backend ทันทีหลังอ่าน (ใช้ได้ครั้งเดียว)
+                clearSignature();
+                return bytes;
               }
             }
           }
@@ -169,6 +176,25 @@ class CashierFeedService {
       } catch (_) {}
     }
     return null;
+  }
+
+  /// 🧹 ล้างลายเซ็นที่ค้างบน Backend ทันที (ป้องกันลายเซ็นเก่าติดบิลถัดไป)
+  void clearSignature() {
+    unawaited(() async {
+      for (final url in _targetUrls) {
+        final sigUrl = url.replaceAll('/update', '/signature');
+        try {
+          await _client
+              .post(
+                Uri.parse(sigUrl),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({'machineId': 1, 'signature': '', 'clear': true}),
+              )
+              .timeout(const Duration(milliseconds: 1500));
+          break; // สำเร็จแค่ตัวแรกก็พอ
+        } catch (_) {}
+      }
+    }());
   }
 
   /// ส่งข้อมูลแบบ Non-blocking (Fire-and-forget พร้อม Throttle ป้องกันส่งซ้ำรัวๆ)

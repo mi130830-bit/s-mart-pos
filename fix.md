@@ -62,7 +62,16 @@
      - ปรับตำแหน่งลายเซ็นแนบชิดจุดไข่ปลาและข้อความ "ผู้รับของ":
        - เพิ่มฟังก์ชัน `_alignSignatureToBottom(Uint8List bytes)` ตรวจจับพิกัดรอยหมึกล่างสุดใน 1-bit BMP และเลื่อนรอยหมึก (Shift down) ลงมาชิดขอบล่างของภาพทันที ตัดช่องว่างสีขาวด้านล่างทิ้งทั้งหมด
        - ใช้ `pw.Stack` จัดวางภาพลายเซ็นแนบชิดติดกับเส้นจุดไข่ปลา `......................................................` (ระยะห่างเพียง 2pt) และวางข้อความ `ผู้รับของ` อยู่ใต้เส้นจุดไข่ปลาทันที (ระยะห่าง 2pt) ทำให้ลายเซ็นไม่ลอยเคว้งและอยู่ชิดพอดีกับตำแหน่งผู้รับของตามมาตรฐานเอกสารจริง
-     - ตรวจสอบความถูกต้องโค้ดทั้งหมดด้วย `flutter analyze` ผ่านฉลุย 100% (`No issues found!`) และ Hot Reload สำเร็จเรียบร้อย
+      - ตรวจสอบความถูกต้องโค้ดทั้งหมดด้วย `flutter analyze` ผ่านฉลุย 100% (`No issues found!`) และ Hot Reload สำเร็จเรียบร้อย
+      - **[เพิ่มเติม 09/08 บ่าย] เส้นไกด์ประบนจอ ESP32 Signature Pad:** เพิ่มเส้นประแนวนอนสีเทาอ่อน (`0xC618`) ที่ตำแหน่ง `SCR_H - 90` (เหนือปุ่ม CLEAR/CONFIRM ประมาณ 44px) ในฟังก์ชัน `renderSignaturePad()` ช่วยให้ลูกค้ารู้ว่าต้องเซ็นชื่อในแนวไหน Flash สำเร็จ ESP32 COM3 Exit 0
+      - **[เพิ่มเติม 09/08 บ่าย] One-time Signature — ป้องกันลายเซ็นเก่าติดบิลถัดไป:**
+        - `CashierFeedService.fetchLatestSignature()` เพิ่มการเรียก `clearSignature()` อัตโนมัติทันทีหลังดึงลายเซ็นสำเร็จ (read-then-clear ครั้งเดียว)
+        - เพิ่ม `clearSignature()` ใน `CashierFeedService` ส่ง POST `/signature` พร้อม `signature: ''` และ `clear: true` ล้างค่าบน Backend โดยตรง (ไม่ผ่าน throttle ของ `_sendFeed`)
+        - `HardwareService.clearSignature()` wrapper สำหรับเรียกจาก Controller
+        - `showIdle()` ส่ง `signatureBase64: ''` และ `signatureRequired: false` ด้วยเสมอ
+        - `processFinish()` ใน `payment_modal_controller.dart` เรียก `HardwareService().showIdle()` + `clearSignature()` หลัง `saveOrder()` สำเร็จทุกครั้ง ไม่ว่าจะเซ็นหรือไม่
+      - **[เพิ่มเติม 09/08 บ่าย] Backend `/signature` Clear Mode:** แก้ไข `cashier_feed_controller.dart` ให้ตรวจจับ `clear: true` หรือ `signature: ''` — หากเป็น Clear mode จะไม่เปลี่ยน `status` ของ ESP32 เป็น `COMPLETED` (ป้องกันจอ ESP32 กระพริบโดยไม่จำเป็น) Deploy LXC 101 สำเร็จ
+      - **[เพิ่มเติม 09/08 บ่าย] QR/โอนแสดง QR บน ESP32:** `PaymentType.qr` (ครอบคลุม QR และโอนเงิน) ใน `updateDisplayToCustomer()` แสดง QR PromptPay + ยอดบนจอ ESP32 ครบแล้ว — Monitor Screen ของ ESP32 ตรวจจับ `paymentType == "PROMPTPAY"` แสดง QR อัตโนมัติ
 
 ## [2026-09-07] Real-time GPS Fleet Tracking Dashboard Revamp & Delivery Integration / ปรับปรุงยกระดับระบบติดตามกองรถ GPS Real-time ครบวงจร
 

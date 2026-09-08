@@ -439,6 +439,13 @@ void renderSignaturePad() {
   tft.drawString("Sign: "+customerName, 8, NAV_H+12, 2);
   tft.drawString("Total: B"+String(totalAmount,2), 8, NAV_H+28, 2);
   tft.drawFastHLine(8, NAV_H+40, SCR_W-16, 0xBDD7);
+
+  // ✍️ เส้นประแนวนอนเป็นไกด์ไลน์ให้รู้ว่าเซ็นตรงไหน (สีเทาอ่อน เส้นประ)
+  int guideY = SCR_H - 90;  // เส้นไกด์อยู่เหนือปุ่มประมาณ 44px
+  for (int x = 16; x < SCR_W - 16; x += 8) {
+    tft.drawFastHLine(x, guideY, 4, 0xC618);  // สีเทาอ่อน เส้นประ 4px เว้น 4px
+  }
+
   int by=SCR_H-46, hw=(SCR_W-20)/2;
   tft.fillRoundRect(8,by,hw,40,6,0xD800);
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);

@@ -206,21 +206,29 @@ class CashierFeedController {
         final data = jsonDecode(bodyStr) as Map<String, dynamic>;
         final int machineId = int.tryParse(data['machineId']?.toString() ?? '1') ?? 1;
         final String signature = data['signature']?.toString() ?? '';
+        final bool isClear = data['clear'] == true || signature.isEmpty;
 
         if (_machines.containsKey(machineId)) {
           _machines[machineId]!['signatureBase64'] = signature;
           _machines[machineId]!['signatureRequired'] = false;
-          _machines[machineId]!['status'] = 'COMPLETED';
-          _machines[machineId]!['signatureReceivedAt'] = DateTime.now().toIso8601String();
-          _sseController.add(jsonEncode({
-            'machineId': machineId,
-            'event': 'SIGNATURE_RECEIVED',
-            'signature': signature,
-          }));
+
+          if (isClear) {
+            // 🧹 Clear mode — ล้างลายเซ็นเก่าออก ไม่เปลี่ยน status ของ ESP32
+            _machines[machineId]!['signatureReceivedAt'] = '';
+          } else {
+            // ✅ Real signature received — เปลี่ยน status เป็น COMPLETED
+            _machines[machineId]!['status'] = 'COMPLETED';
+            _machines[machineId]!['signatureReceivedAt'] = DateTime.now().toIso8601String();
+            _sseController.add(jsonEncode({
+              'machineId': machineId,
+              'event': 'SIGNATURE_RECEIVED',
+              'signature': signature,
+            }));
+          }
         }
 
         return Response.ok(
-          jsonEncode({'status': 'ok', 'message': 'Signature recorded'}),
+          jsonEncode({'status': 'ok', 'message': isClear ? 'Signature cleared' : 'Signature recorded'}),
           headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
         );
       } catch (e) {

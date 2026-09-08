@@ -111,9 +111,14 @@ class HardwareService {
     );
   }
 
-  /// ✍️ ดึงภาพลายเซ็นล่าสุดจากจอ ESP32 สำหรับพิมพ์ลงบิล
+  /// ✍️ ดึงภาพลายเซ็นล่าสุดจากจอ ESP32 สำหรับพิมพ์ลงบิล (one-time: ล้างออกอัตโนมัติหลังอ่าน)
   Future<Uint8List?> fetchLatestSignature() async {
     return await _cashierFeedService.fetchLatestSignature();
+  }
+
+  /// 🧹 ล้างลายเซ็นที่ค้างบน Backend (เรียกเมื่อปิดบิลโดยไม่มีการเซ็น)
+  void clearSignature() {
+    _cashierFeedService.clearSignature();
   }
 
   // --- Cash Drawer ---
