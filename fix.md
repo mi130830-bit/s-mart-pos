@@ -76,6 +76,7 @@
         - ใน `payment_modal.dart`: เพิ่มฟังก์ชัน `_handleClose()` ให้ทั้งปุ่ม `X` และการกดแป้นพิมพ์ `ESC` เรียก `posState.resetDisplay()` (คืนค่าหน้าจอแสดงยอดรวมสินค้าปกติ พร้อมส่ง `signatureRequired: false`) และสั่ง `HardwareService().clearSignature()` เพื่อล้างลายเซ็นที่ค้าง
         - ใน `esp32_cyd_terminal.ino`: ปรับเงื่อนไขการตรวจจับใน `fetchCashierStatus()` หากหน้าจออยู่ในโหมดเซ็นชื่อ (`MODE_SIGNATURE`) แล้วได้รับสัญญาณ `signatureRequired == false` หรือยอดบิลถูกรีเซ็ต ตัวจอจะเด้งออกจากหน้าเซ็นชื่อกลับสู่หน้าจอ Monitor M1/M2 พร้อมเคลียร์ Bitmap อัตโนมัติทันที
         - คอมไพล์และ Flash เฟิร์มแวร์ลงบอร์ด ESP32 ผ่านพอร์ต COM3 สำเร็จเรียบร้อย (Exit 0) และ Hot Reload POS Desktop สำเร็จ 100%
+      - **[เพิ่มเติม 09/08 บ่าย] ปรับสีตัวหนังสือเงินทอน (CHANGE) บนจอ ESP32:** เปลี่ยนสีตัวอักษรของ CHANGE จากสีแดงอมส้มเข้ม (`0xFD68`) ที่กลืนกับพื้นหลังสีดำ มาเป็น **สีเหลืองสดใส (`TFT_YELLOW`)** พร้อมปรับพื้นหลังกรอบให้เป็นสีเทาสว่างขึ้น (`0x39E7`) ทำให้อ่านยอดเงินทอนได้เด่นชัด สะดุดตา และไม่จม Flash COM3 สำเร็จเรียบร้อย
 
 ## [2026-09-07] Real-time GPS Fleet Tracking Dashboard Revamp & Delivery Integration / ปรับปรุงยกระดับระบบติดตามกองรถ GPS Real-time ครบวงจร
 

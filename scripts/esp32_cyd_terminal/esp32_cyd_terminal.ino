@@ -335,9 +335,9 @@ void renderMonitorScreen() {
     tft.setTextColor(0x97FF);
     tft.drawString("RECV  B" + String(receivedAmount,2), cx, NAV_H+214, 2);
 
-    // Change
-    tft.fillRoundRect(6, NAV_H+240, SCR_W-12, 40, 6, 0x4228);
-    tft.setTextColor(0xFD68);
+    // Change (ปรับสีให้สว่างชัดเจน ไม่กลืนกับพื้นหลัง: กรอบสีเทาเข้มอมน้ำตาล + ข้อความสีเหลืองสด TFT_YELLOW)
+    tft.fillRoundRect(6, NAV_H+240, SCR_W-12, 40, 6, 0x39E7); // กรอบสีเทาสว่างขึ้น (ชัดเจน)
+    tft.setTextColor(TFT_YELLOW); // สีเหลืองสว่าง เด่นชัดเจนมาก ไม่กลืนกับพื้นดำ
     tft.drawString("CHANGE  B" + String(changeAmount,2), cx, NAV_H+260, 2);
 
     // Last error/status (small)
