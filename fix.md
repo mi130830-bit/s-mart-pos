@@ -1,5 +1,21 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-09]
+
+### เจนนี่: เตรียมสินค้าใหม่และใบรับเข้ารอตรวจรับผ่าน Telegram & ระบบอ่านบิล Vision ปัจจุบัน
+- เพิ่ม `scripts/invoice_engine/receiving.py` และ `product_setup.py`: เลือกสินค้าเดิม/เตรียมสินค้าใหม่จากบิล ระบุหน่วย หมวด ราคาขาย และตัวคูณหน่วยก่อนอนุมัติ
+- สินค้าใหม่เว้น barcode เป็น SQL NULL ตามคำสั่งพี่ติ เริ่ม stock/cost/averageCost เป็น 0; บันทึกสินค้าและ PO สถานะ ORDERED ใน transaction เดียว รับสต็อกจริงผ่าน POS
+- ตรวจยอดด้วย Decimal, รองรับทุน 4 ตำแหน่ง, รวม SKU ซ้ำ, ป้องกันบิลซ้ำ supplier+documentNo ด้วย MySQL named lock และ rollback เมื่อผิดพลาด
+- เลิกเลือก SKU จากราคาที่ใกล้ที่สุด; บันทึกตัวคูณหน่วยพร้อมการจับคู่ที่ผู้ใช้ยืนยัน; เขียนไฟล์ draft แบบ atomic และไม่ทับไฟล์ที่อ่านเสีย
+- ทดสอบ isolated 11 กรณี และ MySQL TEMPORARY tables ผ่าน ไม่สร้างสินค้า/บิลทดสอบในตารางจริง
+- **ระบบอ่านบิล Vision แท้ 100% (`vision_parser.py`, `vision_client.py`, `catalog.py`):** อ่านข้อมูลจากภาพปัจจุบันสดๆ ไม่ใช้ตัวอย่างบิลเก่า ไม่เติมเลขบิล วันที่ หรือราคาจากภายนอก หากไม่รู้หรือไม่เจอก็แจ้งเตือนให้ผู้ใช้เลือกจับคู่หรือสร้างสินค้าใหม่
+- **รองรับ Dual Gemini API Keys & Failover:** เพิ่ม `GEMINI_API_KEY_BACKUP` ใน `.env` สลับ Key สำรองอัตโนมัติทันทีหาก Key หลักติด Rate Limit (429) ไม่ให้งานสะดุด
+- **โมเดล Hierarchy ตามคำสั่งพี่ติ:** กำหนด `models/gemini-3.8-flash` เป็นโมเดลหลัก ตามด้วย `gemini-3.7-flash`, `gemini-3.5-flash`, `gemini-flash-latest` (ตัด 2.5-flash ที่ถูก deprecate ออก)
+- **คลังตัวอย่างบิลแยกตามบริษัท (`/opt/smartpos_ai/knowledge/invoices/{supplier_name}/`):** บันทึกภาพบิลต้นฉบับ + ข้อมูล JSON ที่ตรวจสอบแล้ว เฉพาะกรณีที่กดยืนยันส่งสร้าง PO เข้า POS เท่านั้น (หากกดยกเลิกจะทำลายทิ้ง ไม่บันทึก) พร้อมบันทึก Seed Knowledge 4 บิลตัวอย่าง (ไทยเจริญฯ, เบเยอร์, TN 2 ใบ) เรียบร้อย
+- Deploy LXC 104 เรียบร้อย เซอร์วิส `smartpos-telegram-ai` active/running สมบูรณ์ 100%
+- จุดเซฟ: Server `/opt/smartpos_ai/backups/invoice_vision_20260909_101942/`, Local `backups/jenny_invoice_20260909_vision/`
+
+
 ## [2026-09-09] ESP32 CYD POS Terminal — Wi-Fi Scanner, Audio Beep, Auto-Dim Backlight
 
 **ไทย:**

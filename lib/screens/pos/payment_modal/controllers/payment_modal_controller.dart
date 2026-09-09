@@ -102,8 +102,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
         total: grandTotal.toDouble(),
       );
-      posState.updateCustomerDisplay(
-          received: 0.0, change: 0.0);
+      // ⚠️ ข้อควรระวัง: ห้ามเรียก posState.updateCustomerDisplay() ตรงนี้
+      // เพราะ updateCart() ส่ง signatureRequired: false จะไปทับและยกเลิกคำสั่งขอเซ็นทันที!
     } else {
       posState.updateCustomerDisplay(
           received: totalCaptured.toDouble(), change: change.toDouble());

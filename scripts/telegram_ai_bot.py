@@ -31,7 +31,10 @@ if os.path.exists('/opt/smartpos_ai/.env'):
 
 BOT_TOKEN = ENV_VARS.get("BOT_TOKEN", "8726567035:AAFuCzKNp0fUkuidpGVaW-kAlXNrPFG8uRQ")
 GEMINI_API_KEY = ENV_VARS.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY_BACKUP = ENV_VARS.get("GEMINI_API_KEY_BACKUP", "")
+GEMINI_API_KEYS = [k for k in [GEMINI_API_KEY, GEMINI_API_KEY_BACKUP] if k]
 LOCAL_MODEL = ENV_VARS.get("LOCAL_OLLAMA_MODEL", "qwen2.5:14b")
+
 NVIDIA_NIM_API_KEY = ENV_VARS.get("NVIDIA_NIM_API_KEY", "")
 NVIDIA_MODEL = ENV_VARS.get("NVIDIA_MODEL", "meta/llama-3.2-11b-vision-instruct")
 
@@ -278,11 +281,12 @@ def format_live_date_answer(question):
 GEMINI_MODELS_HIERARCHY = [
     "models/gemini-3.8-flash",
     "models/gemini-3.7-flash",
-    "models/gemini-2.5-flash",
+    "models/gemini-3.5-flash",
     "models/gemini-flash-latest",
     "models/gemini-3.1-pro-preview",
     "models/gemini-pro-latest"
 ]
+
 
 def load_shop_knowledge():
     if os.path.exists(KNOWLEDGE_FILE):
@@ -501,42 +505,45 @@ def call_gemini_vision(image_paths, prompt, is_json=True):
         logger.warning("No valid images found to send to Gemini Vision")
         return None
         
+    keys = GEMINI_API_KEYS if GEMINI_API_KEYS else ([GEMINI_API_KEY] if GEMINI_API_KEY else [])
     for model_name in GEMINI_MODELS_HIERARCHY:
-        url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        payload = {
-            "contents": [{"parts": parts}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 4096,
+        for current_key in keys:
+            url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={current_key}"
+            payload = {
+                "contents": [{"parts": parts}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "maxOutputTokens": 4096,
+                }
             }
-        }
-        if is_json:
-            payload["generationConfig"]["response_mime_type"] = "application/json"
-            
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'}
-                )
-                with urllib.request.urlopen(req, timeout=35) as resp:
-                    data = json.loads(resp.read().decode('utf-8'))
-                    candidates = data.get('candidates', [])
-                    if candidates and 'content' in candidates[0]:
-                        c_parts = candidates[0]['content'].get('parts', [])
-                        if c_parts and 'text' in c_parts[0]:
-                            ans = c_parts[0]['text'].strip()
-                            logger.info(f"Generated via Gemini Vision ({model_name}) successfully")
-                            return ans
-            except Exception as e:
-                err_str = str(e)
-                if ('429' in err_str or '503' in err_str) and attempt == 0:
-                    logger.warning(f"Gemini Vision {model_name} busy ({err_str}), retrying in 1.5s...")
-                    time.sleep(1.5)
-                    continue
-                logger.warning(f"Gemini vision model {model_name} failed: {e}")
-                break
+            if is_json:
+                payload["generationConfig"]["response_mime_type"] = "application/json"
+                
+            for attempt in range(2):
+                try:
+                    req = urllib.request.Request(
+                        url,
+                        data=json.dumps(payload).encode('utf-8'),
+                        headers={'Content-Type': 'application/json'}
+                    )
+                    with urllib.request.urlopen(req, timeout=35) as resp:
+                        data = json.loads(resp.read().decode('utf-8'))
+                        candidates = data.get('candidates', [])
+                        if candidates and 'content' in candidates[0]:
+                            c_parts = candidates[0]['content'].get('parts', [])
+                            if c_parts and 'text' in c_parts[0]:
+                                ans = c_parts[0]['text'].strip()
+                                logger.info(f"Generated via Gemini Vision ({model_name}) successfully")
+                                return ans
+                except Exception as e:
+                    err_str = str(e)
+                    if ('429' in err_str or '503' in err_str) and attempt == 0:
+                        logger.warning(f"Gemini Vision {model_name} busy ({err_str}), trying next key or retrying...")
+                        time.sleep(1.2)
+                        continue
+                    logger.warning(f"Gemini vision model {model_name} key failed: {e}")
+                    break
+
                 
     logger.error("All Gemini Vision models failed.")
     return None
@@ -4472,6 +4479,9 @@ def detect_topic(text):
         return "SALES"
     return None
 
+from invoice_engine.product_setup import install as install_invoice_product_setup
+install_invoice_product_setup(bot, types)
+
 @bot.message_handler(commands=['start', 'help', 'menu'])
 def send_welcome(message):
     save_subscriber(message.chat.id)
@@ -4728,7 +4738,7 @@ def handle_all_messages(message):
                     items_list_text += f"  {idx}. {pid_str}<b>{item_name}</b>{p_note}\n     └ จำนวน {qty_str} @ ฿{item_cost:,.2f} = <b>฿{item_amount:,.2f}</b>\n"
 
                 markup = types.InlineKeyboardMarkup()
-                btn_approve = types.InlineKeyboardButton("📋 อนุมัติสร้างใบสั่งซื้อ (PO) ใน POS", callback_data=f"approve_inv:{draft_data['draftId']}")
+                btn_approve = types.InlineKeyboardButton("📋 อนุมัติสร้างสินค้าและใบรับเข้ารอตรวจรับ", callback_data=f"approve_inv:{draft_data['draftId']}")
                 btn_cancel = types.InlineKeyboardButton("❌ ปฏิเสธ / ยกเลิก", callback_data=f"cancel_inv:{draft_data['draftId']}")
                 markup.row(btn_approve)
                 markup.row(btn_cancel)
@@ -4786,7 +4796,7 @@ def handle_all_messages(message):
                         items_list_text += f"  {idx}. {pid_str}<b>{item_name}</b>{note}\n     └ จำนวน {qty_str} @ ฿{item_cost:,.2f} = <b>฿{item_amount:,.2f}</b>\n"
 
                     markup = types.InlineKeyboardMarkup()
-                    btn_approve = types.InlineKeyboardButton("📋 อนุมัติสร้างใบสั่งซื้อ (PO) ใน POS", callback_data=f"approve_inv:{draft_data['draftId']}")
+                    btn_approve = types.InlineKeyboardButton("📋 อนุมัติสร้างสินค้าและใบรับเข้ารอตรวจรับ", callback_data=f"approve_inv:{draft_data['draftId']}")
                     btn_cancel = types.InlineKeyboardButton("❌ ปฏิเสธ / ยกเลิก", callback_data=f"cancel_inv:{draft_data['draftId']}")
                     markup.row(btn_approve)
                     markup.row(btn_cancel)
@@ -5304,12 +5314,18 @@ def handle_callback_query(call):
         draft_id = data.split(":", 1)[1]
         try:
             import invoice_engine
+            draft_check = invoice_engine.get_invoice_drafts().get(draft_id, {})
+            if draft_check.get("ownerChatId") != chat_id:
+                bot.answer_callback_query(call.id, "กรุณาอ่านบิลใหม่ในห้องนี้ก่อนอนุมัติ", show_alert=True)
+                return
             res = invoice_engine.create_purchase_order_from_invoice(draft_id)
             if not res.get('success'):
                 bot.answer_callback_query(call.id, f"❌ {res.get('error', 'เกิดข้อผิดพลาด')}", show_alert=True)
                 return
                 
             po_id = res['po_id']
+            if res.get("warning"):
+                bot.send_message(chat_id, res["warning"])
             draft = res['draft']
             created = res['created_items']
             bot.answer_callback_query(call.id, f"✅ สร้างใบสั่งซื้อ PO #{po_id} สำเร็จ!")
@@ -5334,7 +5350,7 @@ def handle_callback_query(call):
                 f"📑 <b>เอกสารสรุปตรวจรับ & บิลต้นฉบับ (PDF):</b>\n"
                 f"🔗 <a href='{draft['pdfUrl']}'>เปิดดูไฟล์ PDF ที่นี่</a>\n\n"
                 f"🛡️ <b>ความปลอดภัยสูงสุด:</b>\n"
-                f"<i>ระบบ<b>ไม่ได้แตะต้องสต็อกหรือปรับราคาทุน</b>โดยพลการค่ะ พี่ติหรือพนักงานหน้าร้านสามารถไปที่เมนู <b>'รับสินค้าเข้าสต็อก' ➔ แถบ 'รายการใบสั่งซื้อ'</b> บนหน้าจอ POS เพื่อตรวจนับของจริงและกดยืนยันรับเข้าด้วยตัวเองได้เลยค่ะ! 😊💖</i>"
+                f"<i>สินค้าใหม่ถูกสร้างตามที่ยืนยันและเริ่มสต็อก 0 ค่ะ พี่ติหรือพนักงานหน้าร้านสามารถไปที่เมนู <b>'รับสินค้าเข้าสต็อก' ➔ แถบ 'รายการใบสั่งซื้อ'</b> บนหน้าจอ POS เพื่อตรวจนับของจริงและกดยืนยันรับเข้าด้วยตัวเองได้เลยค่ะ! 😊💖</i>"
             )
             bot.send_message(chat_id, ans, parse_mode="HTML")
         except Exception as e:
@@ -5514,12 +5530,16 @@ def process_invoice_photo(chat_id, photo_path, promo_caption=None):
         wait_msg = bot.send_message(chat_id, f"🔍 <i>น้องเจนนี่กำลังอ่านบิล{page_suffix} และตรวจสอบสินค้าในระบบ POS สักครู่นะคะ...</i>", parse_mode="HTML")
         import invoice_engine
         res = invoice_engine.parse_and_process_invoice(photo_path, promo_text=promo_caption)
+        res["ownerChatId"] = chat_id
+        invoice_engine.save_invoice_draft(res["draftId"], res)
         
         markup = types.InlineKeyboardMarkup()
-        btn_approve = types.InlineKeyboardButton(f"📋 อนุมัติสร้างใบสั่งซื้อ (PO) ใน POS", callback_data=f"approve_inv:{res['draftId']}")
+        btn_approve = types.InlineKeyboardButton(f"📋 อนุมัติสร้างสินค้าและใบรับเข้ารอตรวจรับ", callback_data=f"approve_inv:{res['draftId']}")
         btn_cancel = types.InlineKeyboardButton("❌ ปฏิเสธ / ยกเลิก", callback_data=f"cancel_inv:{res['draftId']}")
         markup.row(btn_approve)
         markup.row(btn_cancel)
+        from invoice_engine.product_setup import add_buttons
+        add_buttons(markup, types, res)
         
         cost_status = "ตรงตามระบบเดิม 100% (ไม่มีรายการปรับขึ้น)" if res['priceChangeCount'] == 0 else f"⚠️ มี {res['priceChangeCount']} รายการที่ราคาทุนปรับขึ้น"
         price_diff_text = ""

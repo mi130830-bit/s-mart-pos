@@ -5,12 +5,38 @@ import time
 import subprocess
 import pymysql.cursors
 import re
+import threading
+import uuid
+import tempfile
+from functools import wraps
+
+DRAFT_LOCK = threading.RLock()
+
+def write_drafts_atomic(drafts):
+    directory = os.path.dirname(INVOICE_DRAFTS_FILE)
+    fd, temporary = tempfile.mkstemp(dir=directory, suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump(drafts, handle, ensure_ascii=False, indent=2)
+        os.replace(temporary, INVOICE_DRAFTS_FILE)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+def serialized(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        with DRAFT_LOCK:
+            return fn(*args, **kwargs)
+    return wrapped
+
 from PIL import Image
 
 from .supplier_profiles import detect_supplier_profile, SUPPLIER_PROFILES
 from .parsers import get_parser_for_profile
 from .pos_matcher import match_items_against_pos, save_supplier_learned_mapping
 from .pdf_builder import generate_invoice_pdf
+from .catalog import resolve_supplier
 
 INVOICE_DRAFTS_FILE = "/opt/smartpos_ai/invoice_drafts.json" if os.path.exists("/opt/smartpos_ai") else "c:/pos_desktop/scripts/invoice_drafts.json"
 
@@ -22,28 +48,31 @@ def get_db_connection():
         return pymysql.connect(
             host="192.168.1.201",
             user="admin",
-            password="pospassword",
+            password="1234",
             database="sorborikan",
             port=3306,
             charset="utf8mb4",
             cursorclass=pymysql.cursors.DictCursor
         )
 
+
+@serialized
 def get_invoice_drafts():
     if os.path.exists(INVOICE_DRAFTS_FILE):
         try:
             with open(INVOICE_DRAFTS_FILE, 'r', encoding='utf-8') as f:
                 return json.load(f)
-        except Exception:
-            return {}
+        except (OSError, ValueError) as exc:
+            raise ValueError('อ่านไฟล์บิลรอตรวจสอบไม่ได้ กรุณาตรวจไฟล์ก่อนบันทึก') from exc
     return {}
 
+@serialized
 def save_invoice_draft(draft_id, data):
     drafts = get_invoice_drafts()
     drafts[draft_id] = data
-    with open(INVOICE_DRAFTS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(drafts, f, ensure_ascii=False, indent=2)
+    write_drafts_atomic(drafts)
 
+@serialized
 def update_invoice_draft_status(draft_id, status, extra=None):
     drafts = get_invoice_drafts()
     if draft_id in drafts:
@@ -73,8 +102,7 @@ def update_invoice_draft_status(draft_id, status, extra=None):
                 except Exception as e:
                     print(f"⚠️ Error deleting remote PDF {filename}: {e}")
 
-        with open(INVOICE_DRAFTS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(drafts, f, ensure_ascii=False, indent=2)
+        write_drafts_atomic(drafts)
         return True
     return False
 
@@ -89,29 +117,10 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
     6. Saves Draft PO and returns summary
     """
     img_list = image_path if isinstance(image_path, list) else [image_path]
-    combined_ocr = ""
-
-    try:
-        import pytesseract
-        for img in img_list:
-            if img and os.path.exists(img):
-                with Image.open(img) as im:
-                    im_thumb = im.copy()
-                    im_thumb.thumbnail((1200, 1200))
-                    combined_ocr += " " + pytesseract.image_to_string(im_thumb, lang='tha+eng')
-                    w, h = im.size
-                    header = im.crop((0, 0, w, int(h * 0.35)))
-                    combined_ocr += " " + pytesseract.image_to_string(header, lang='tha+eng', config='--psm 6')
-    except Exception as e:
-        print(f"⚠️ Initial OCR scan error: {e}")
-
-    # 1. Detect Supplier
-    supplier_profile = detect_supplier_profile(combined_ocr, img_list[0] if img_list else "")
-    print(f"🔍 Detected Supplier: {supplier_profile['name']} ({supplier_profile['key']})")
-
-    # 2. Get Layout Parser
-    parser = get_parser_for_profile(supplier_profile)
-    parsed_data = parser.parse(img_list, ocr_text=combined_ocr)
+    # Image facts first. A seller profile must never supply transaction facts.
+    parser = get_parser_for_profile({})
+    parsed_data = resolve_supplier(parser.parse(img_list), get_db_connection)
+    supplier_profile = {'id': parsed_data['supplier_id']}
 
     # 3. Match items against POS DB
     matched_items, price_changes, price_change_count, found_count = match_items_against_pos(
@@ -151,7 +160,7 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
         pdf_url = ""
 
     # 5. Create Draft PO Data
-    draft_id = f"INV-{int(time.time())}"
+    draft_id = "INV-" + uuid.uuid4().hex[:20]
     draft_data = {
         "draftId": draft_id,
         "supplierId": parsed_data["supplier_id"],
@@ -170,78 +179,69 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
         "priceChangeCount": price_change_count,
         "priceChanges": price_changes,
         "pdfUrl": pdf_url,
+        "imagePaths": img_list,
         "handwrittenNotes": parsed_data.get("handwritten_notes", []),
         "status": "PENDING",
+        "reviewIssues": parsed_data.get('review_issues', []),
+        "sourceHash": parsed_data.get('source_hash'),
+        "generatedReference": parsed_data.get('generated_reference', False),
+        "extraction": parsed_data.get('extraction'),
+        "parserVersion": "vision-v1",
         "created_at": time.strftime('%Y-%m-%d %H:%M:%S'),
     }
 
     save_invoice_draft(draft_id, draft_data)
     return draft_data
 
-def create_purchase_order_from_invoice(draft_id):
-    """
-    Creates a formal Purchase Order (PO) in POS Desktop database with status 'ORDERED'.
-    Does not modify product stock until goods are formally received.
-    """
-    drafts = get_invoice_drafts()
-    if draft_id not in drafts:
-        return {'success': False, 'error': 'ไม่พบข้อมูลบิลนี้ในระบบ'}
-
-    draft = drafts[draft_id]
-    if draft.get('poId'):
-        return {'success': False, 'error': f'บิลนี้เคยสร้างใบสั่งซื้อ PO #{draft["poId"]} ใน POS ไปแล้วค่ะ'}
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
+def save_approved_invoice_knowledge(draft):
+    """Save approved invoice original image and verified JSON to supplier knowledge folder."""
     try:
-        sup_id = int(draft.get('supplierId') or 1)
-        doc_no = draft.get('invoiceNo') or f"PO-{int(time.time())}"
-        total_amt = float(draft.get('grandTotal', 0.0))
-        pdf_url = draft.get('pdfUrl', '')
-        note = f"สร้างจากรูปถ่ายบิลโดย AI Assistant | Ref: {draft.get('orderRef', '-')} | PDF: {pdf_url}"
-        vat_type = 1 if float(draft.get('vat', 0.0)) > 0 else 0
+        import shutil
+        supplier_name = re.sub(r'[\s/\\:*?"<>|]', '_', str(draft.get('supplierName') or 'unknown'))
+        inv_no = re.sub(r'[\s/\\:*?"<>|]', '_', str(draft.get('invoiceNo') or 'unknown'))
+        ts = time.strftime('%Y%m%d_%H%M%S')
+        base_dir = "/opt/smartpos_ai/knowledge/invoices" if os.path.exists("/opt/smartpos_ai") else "c:/pos_desktop/knowledge/invoices"
+        target_dir = os.path.join(base_dir, supplier_name, f"{inv_no}_{ts}")
+        os.makedirs(target_dir, exist_ok=True)
 
-        cursor.execute("""
-            INSERT INTO purchase_order (documentNo, supplierId, branchId, totalAmount, status, userId, note, vatType, isPaid, createdAt)
-            VALUES (%s, %s, 1, %s, 'ORDERED', 1, %s, %s, 0, NOW())
-        """, (doc_no, sup_id, total_amt, note, vat_type))
-        po_id = cursor.lastrowid
+        json_path = os.path.join(target_dir, "verified_invoice.json")
+        with open(json_path, 'w', encoding='utf-8') as f:
+            json.dump(draft, f, ensure_ascii=False, indent=2)
 
-        created_items = []
-        for it in draft['items']:
-            pid = it.get('product_id')
-            pname = it.get('pos_name') or it.get('name')
-            qty = float(it.get('qty', 0.0))
-            cost = float(it.get('cost_price', 0.0))
-            retail = float(it.get('retail_price', 0.0))
-            total = float(it.get('amount', qty * cost))
+        for idx, img_p in enumerate(draft.get('imagePaths', [])):
+            if img_p and os.path.exists(img_p):
+                ext = os.path.splitext(img_p)[1] or '.jpg'
+                dest = os.path.join(target_dir, f"bill_page_{idx+1}{ext}")
+                shutil.copy2(img_p, dest)
+        print(f"✅ Saved approved invoice knowledge to {target_dir}")
+    except Exception as err:
+        print(f"⚠️ Warning saving approved invoice knowledge: {err}")
 
-            cursor.execute("""
-                INSERT INTO purchase_order_item (poId, productId, productName, quantity, costPrice, total, receivedQuantity, retailPrice)
-                VALUES (%s, %s, %s, %s, %s, %s, 0.00, %s)
-            """, (po_id, pid, pname, qty, cost, total, retail))
+def create_purchase_order_from_invoice(draft_id):
+    from .receiving import create_receiving
+    with DRAFT_LOCK:
+        draft = get_invoice_drafts().get(draft_id)
+        if not draft:
+            return {'success': False, 'error': 'ไม่พบข้อมูลบิลนี้'}
+        try:
+            result = create_receiving(draft, get_db_connection)
+        except Exception as exc:
+            return {'success': False, 'error': str(exc)}
+        # The SQL transaction has committed. A metadata error must not report
+        # that the PO failed (a retry is still blocked by supplier+invoice).
+        try:
+            update_invoice_draft_status(draft_id, 'PO_CREATED',
+                {'poId': result['po_id'], 'created_items': result['created_items']})
+            for item, product_id in zip(draft['items'], result['item_product_ids']):
+                if item.get('name'):
+                    save_supplier_learned_mapping(draft['supplierId'], item['name'], product_id,
+                        item.get('quantity_factor', 1),item.get('invoice_unit',item.get('unit','')),item.get('code',''))
+            # Save original bill image and verified data to supplier knowledge folder
+            save_approved_invoice_knowledge(draft)
+        except Exception as exc:
+            result['warning'] = 'สร้างใบใน POS แล้ว แต่บันทึกความจำไม่สำเร็จ: ' + str(exc)
+        return result
 
-            created_items.append({
-                'id': pid,
-                'name': pname,
-                'qty': qty,
-                'cost': cost,
-                'retail': retail,
-                'total': total
-            })
-
-            # Auto-learning: save supplier item name -> POS product mapping into memory
-            raw_item_name = it.get('name')
-            if pid and raw_item_name:
-                save_supplier_learned_mapping(sup_id, raw_item_name, pid)
-
-        conn.commit()
-        update_invoice_draft_status(draft_id, 'PO_CREATED', {'poId': po_id, 'created_items': created_items})
-        return {'success': True, 'po_id': po_id, 'created_items': created_items, 'draft': draft}
-    except Exception as e:
-        conn.rollback()
-        return {'success': False, 'error': str(e)}
-    finally:
-        conn.close()
 
 execute_invoice_stock_in = create_purchase_order_from_invoice
+
