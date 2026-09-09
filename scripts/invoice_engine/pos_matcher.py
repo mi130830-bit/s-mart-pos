@@ -13,9 +13,16 @@ def get_supplier_synonyms():
     with open(SYNONYMS_FILE,encoding='utf-8') as handle:return json.load(handle)
 
 def memory_keys(name, code, unit):
-    suffix='|unit:'+unit_key(unit)
-    keys=['name:'+normalized(name)+suffix]
-    if code:keys.insert(0,'code:'+normalized(code)+suffix)
+    u = unit_key(unit) if unit else ''
+    keys = []
+    if code:
+        c = normalized(code)
+        if u: keys.append(f'code:{c}|unit:{u}')
+        keys.append(f'code:{c}')
+    if name:
+        n = normalized(name)
+        if u: keys.append(f'name:{n}|unit:{u}')
+        keys.append(f'name:{n}')
     return keys
 
 def save_supplier_learned_mapping(supplier_id,invoice_item_name,pos_product_id,quantity_factor=1,
@@ -24,8 +31,10 @@ def save_supplier_learned_mapping(supplier_id,invoice_item_name,pos_product_id,q
         data=get_supplier_synonyms()
         seller=data.setdefault(str(supplier_id),{})
         mapping=dict(product_id=int(pos_product_id),quantity_factor=quantity_factor,
-                     source_name=invoice_item_name,source_unit=invoice_unit,verified=True)
-        for key in memory_keys(invoice_item_name,invoice_code,invoice_unit):seller[key]=mapping
+                     source_name=invoice_item_name,source_unit=invoice_unit,
+                     source_code=invoice_code,verified=True)
+        for key in memory_keys(invoice_item_name,invoice_code,invoice_unit):
+            seller[key]=mapping
         fd,path=tempfile.mkstemp(dir=os.path.dirname(SYNONYMS_FILE),suffix='.tmp')
         try:
             with os.fdopen(fd,'w',encoding='utf-8') as handle:json.dump(data,handle,ensure_ascii=False,indent=2)
@@ -51,7 +60,6 @@ def match_items_against_pos(items_raw,supplier_profile,db_connection_fn):
         for key in memory_keys(item.get('name',''),item.get('code',''),item.get('unit','')):
             record=learned.get(key)
             if isinstance(record,dict) and record.get('verified'):
-                if normalized(record.get('source_name'))!=normalized(item.get('name')):continue
                 row=by_id.get(record.get('product_id'))
                 if row:
                     factor=record.get('quantity_factor',1);reason='confirmed_supplier_mapping';break

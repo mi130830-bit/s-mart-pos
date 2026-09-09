@@ -43,6 +43,7 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
         "models/gemini-3.8-flash",
         "models/gemini-3.7-flash",
         "models/gemini-3.5-flash",
+        "models/gemini-2.5-flash",
         "models/gemini-flash-latest",
         "models/gemini-3.1-pro-preview",
         "models/gemini-pro-latest"

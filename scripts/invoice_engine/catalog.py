@@ -36,10 +36,13 @@ def resolve_supplier(parsed, connection_fn):
     elif 'incosource' in lower_text or 'อินโคซอร์ส' in text: alias = 'Incosource'
     elif 'อดทน' in text or 'odthon' in lower_text: alias = 'อดทน'
     elif 'ฉลวย' in text or 'chaluay' in lower_text: alias = 'ฉลวย'
-    elif any(k in text for k in ['ยูป้า', 'สหะหล่มสัก', 'อนุพงศ์']) or 'yupa' in lower_text: alias = 'ยูป้า อินเตอร์เทรด จำกัด'
+    elif any(k in text for k in ['ยูป้า', 'สหะหล่มสัก', 'สหมิตรหล่มสัก', 'สหมิตร', 'หล่มสัก', 'อนุพงศ์']) or 'yupa' in lower_text: alias = 'ยูป้า อินเตอร์เทรด จำกัด'
     elif re.search(r'(?<![a-z])m\.?v\.?(?![a-z])', lower_text) or 'มนพ' in text: alias = 'MV'
     elif 'อรุโณทัย' in text or 'อรุณทัย' in text or 'arunothai' in lower_text: alias = 'อรุโณทัย'
     elif 'บุญปลูก' in text or 'boonplook' in lower_text: alias = 'บุญปลูก'
+    elif 'ชนะยนต์' in text or 'chanayont' in lower_text: alias = 'ชนะยนต์'
+    elif 'wurth' in lower_text or 'wuerth' in lower_text or 'เวือร์ท' in text: alias = 'Wurth'
+    elif 'คิงบางกอก' in text or 'kingbangkok' in lower_text or 'k.b.i' in lower_text or 'kbi' in lower_text or 'eurox' in lower_text: alias = 'คิงบางกอก'
 
 
     if not matches:
