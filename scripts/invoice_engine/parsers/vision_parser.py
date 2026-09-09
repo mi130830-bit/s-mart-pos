@@ -46,8 +46,9 @@ def normalize(raw, source_hash):
         if not name: issues.append(f'{label}: อ่านชื่อไม่ชัด')
         qty = number(row.get('qty'), label+' จำนวน', True)
         amount_value = row.get('amount')
-        if amount_value is None and row.get('is_free'):
-            amount_value = 0
+        if amount_value in (None, '', 'None', 'null', '-') or row.get('is_free'):
+            if row.get('is_free') or (row.get('list_price') in (None, '', 'None', 'null', '-') and row.get('net_unit_price') in (None, '', 'None', 'null', '-')):
+                amount_value = 0
         amount = number(amount_value, label+' ยอดเงิน')
         net = row.get('net_unit_price')
         if net is None and row.get('list_price') is not None:
