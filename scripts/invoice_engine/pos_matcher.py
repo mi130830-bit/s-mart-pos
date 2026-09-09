@@ -55,6 +55,13 @@ def match_items_against_pos(items_raw,supplier_profile,db_connection_fn):
                 row=by_id.get(record.get('product_id'))
                 if row:
                     factor=record.get('quantity_factor',1);reason='confirmed_supplier_mapping';break
+        if row is None and item.get('code'):
+            code_clean = str(item['code']).strip()
+            if len(code_clean) >= 4:
+                by_barcode = [r for r in products if r.get('barcode') and str(r['barcode']).strip() == code_clean]
+                if len(by_barcode) == 1:
+                    row = by_barcode[0]
+                    reason = 'exact_barcode'
         if row is None:
             exact=[r for r in products if normalized(r['name'])==normalized(item.get('name'))
                    and unit_key(r.get('unit_name'))==unit_key(item.get('unit')) and item.get('unit')]

@@ -27,9 +27,18 @@ def resolve_supplier(parsed, connection_fn):
     key=normalized(text)
     # Verified seller aliases, not a remembered invoice or hardcoded supplier ID.
     alias=None
-    if 'ไทยเจริญ' in key:alias='ไทยเจริญฯ'
-    elif 'เบเยอร์' in key or 'beger' in key:alias='เบเยอร์'
-    elif re.search(r'(?<![a-z])tn(?![a-z])',text.lower()):alias='TN'
+    lower_text = text.lower()
+    if 'ไทยเจริญ' in text: alias = 'ไทยเจริญฯ'
+    elif 'เบเยอร์' in text or 'beger' in lower_text: alias = 'เบเยอร์'
+    elif re.search(r'(?<![a-z])tn(?![a-z])', lower_text): alias = 'TN'
+    elif 'siamgtg' in lower_text or 'สยามเกรท' in text or 'siam great' in lower_text: alias = 'Siam GTG'
+    elif any(k in text for k in ['สหปลื้ม', 'สหอารีย์', 'สุริยภัณฑ์']) or 'sahapluem' in lower_text: alias = 'สหปลื้ม'
+    elif 'incosource' in lower_text or 'อินโคซอร์ส' in text: alias = 'Incosource'
+    elif 'อดทน' in text or 'odthon' in lower_text: alias = 'อดทน'
+    elif 'ฉลวย' in text or 'chaluay' in lower_text: alias = 'ฉลวย'
+    elif any(k in text for k in ['ยูป้า', 'สหะหล่มสัก', 'อนุพงศ์']) or 'yupa' in lower_text: alias = 'ยูป้า อินเตอร์เทรด จำกัด'
+
+
     if not matches:
         matches=[r for r in suppliers if normalized(r['name'])==normalized(alias or text)]
     if not matches:
