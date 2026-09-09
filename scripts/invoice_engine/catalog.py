@@ -43,6 +43,7 @@ def resolve_supplier(parsed, connection_fn):
     elif 'ชนะยนต์' in text or 'chanayont' in lower_text: alias = 'ชนะยนต์'
     elif 'wurth' in lower_text or 'wuerth' in lower_text or 'เวือร์ท' in text: alias = 'Wurth'
     elif 'คิงบางกอก' in text or 'kingbangkok' in lower_text or 'k.b.i' in lower_text or 'kbi' in lower_text or 'eurox' in lower_text: alias = 'คิงบางกอก'
+    elif any(k in text for k in ['สุรสิทธิ์', 'สุรสีห์', 'กุลภัทร์', 'ส.วัสดุ']) or 'surasit' in lower_text: alias = 'ส.วัสดุ'
 
 
     if not matches:
