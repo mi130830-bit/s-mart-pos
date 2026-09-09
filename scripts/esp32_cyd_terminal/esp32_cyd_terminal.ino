@@ -136,6 +136,8 @@ String customerName  = "-";
 String serverQrPayload = "";
 unsigned long orderCompletedTime = 0;
 bool isOrderCompleted = false;
+bool completedDismissed = false;
+String lastCompletedUpdatedAt = "";
 
 // --- Quick QR ---
 String quickAmountStr = "";
@@ -477,16 +479,17 @@ int hitNavbar(int tx, int ty) {
 // ===== 1. Monitor Screen =====
 void renderMonitorScreen() {
   // ตรวจสอบเงื่อนไขตัดเข้าหน้า Idle Dashboard:
-  // 1. ตะกร้าว่าง (total <= 0 และไม่มี QR)
-  // 2. บิลก่อนหน้าปิดสำเร็จไปแล้วเกิน 6 วินาที (ให้ดูเงินทอน 6 วินาที แล้วสลับเป็นนาฬิกาอัตโนมัติ)
+  // 1. ตะกร้าว่าง (total <= 0 และไม่มี QR) และไม่ได้อยู่ในช่วงโชว์เงินทอน 6 วินาที
+  // 2. บิลก่อนหน้าปิดสำเร็จไปแล้วเกิน 6 วินาที (completedDismissed == true)
   bool orderExpired = (isOrderCompleted && (millis() - orderCompletedTime > 6000));
   bool isCartEmpty  = (totalAmount <= 0.001 && serverQrPayload.length() == 0);
 
-  if ((isCartEmpty && !isOrderCompleted) || orderExpired) {
+  if (completedDismissed || (isCartEmpty && !isOrderCompleted) || orderExpired) {
     totalAmount = 0.0;
     paymentType = "NONE";
     serverQrPayload = "";
     isOrderCompleted = false;
+    completedDismissed = true;
     renderIdleDashboard();
     return;
   }
@@ -1577,15 +1580,38 @@ void fetchCashierStatus() {
     int nItems=doc["itemCount"]|0;
     const char* rawStatus = doc["status"]|"IDLE";
     String nStatus = String(rawStatus);
+    const char* rawUpdatedAt = doc["updatedAt"]|"";
+    String nUpdatedAt = String(rawUpdatedAt);
 
-    // ตรวจสอบการจบรายการ (COMPLETED) เพื่อจับเวลาเปลี่ยนกลับเป็นหน้า Idle Dashboard (นาฬิกา)
+    // 1. ถ้ามีออเดอร์ใหม่เข้ามาจริง (มียอดเงิน > 0 หรือมี QR Code หรือสถานะ SCANNING/PAYMENT)
+    if (nTotal > 0.001 || nQr.length() > 0 || nStatus == "SCANNING" || nStatus == "PAYMENT_PROMPTPAY") {
+      completedDismissed = false;
+      isOrderCompleted = false;
+    }
+
+    // 2. ตรวจสอบสถานะ COMPLETED
     if (nStatus == "COMPLETED") {
-      if (!isOrderCompleted) {
+      if (lastCompletedUpdatedAt.length() == 0) {
+        // บูตเครื่องขึ้นมาแล้วเจอบิลเดิมที่สำเร็จไปนานแล้ว -> ไม่ต้องแสดง ให้เข้าหน้านาฬิกาทันที
+        lastCompletedUpdatedAt = nUpdatedAt;
+        completedDismissed = true;
+        isOrderCompleted = false;
+      } else if (nUpdatedAt != lastCompletedUpdatedAt) {
+        // บิลใหม่เพิ่งชำระเงินสำเร็จสดๆ ร้อนๆ!
+        lastCompletedUpdatedAt = nUpdatedAt;
+        completedDismissed = false;
         isOrderCompleted = true;
         orderCompletedTime = millis();
       }
     } else {
       isOrderCompleted = false;
+    }
+
+    // 3. ถ้าบิลนี้ถูก dismissed (หมดเวลาโชว์เงินทอน 6 วิแล้ว) และยังไม่มีบิลใหม่เข้ามา
+    // ห้ามสลับกลับไปหน้าบิลเก่าเด็ดขาด! ให้คงหน้า Idle Dashboard ต่อไป
+    if (completedDismissed && nTotal <= 0.001 && nQr.length() == 0) {
+      http.end();
+      return;
     }
 
     // 🚨 ตรวจจับคำสั่งขอลายเซ็น (Edge-Trigger: เด้งเฉพาะเมื่อเปลี่ยนจาก false -> true เท่านั้น)
@@ -1905,13 +1931,15 @@ void loop() {
       paymentType = "NONE";
       serverQrPayload = "";
       isOrderCompleted = false;
+      completedDismissed = true;
       renderMonitorScreen();
     }
   }
 
   // 🕒 อัปเดตนาฬิกา NTP และ Ticker เมื่ออยู่ในหน้า Idle Dashboard (ไม่มีบิลค้าง)
   bool inIdle = ((currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) &&
-                 (totalAmount <= 0.001 && serverQrPayload.length() == 0 && !isOrderCompleted) &&
+                 ((totalAmount <= 0.001 && serverQrPayload.length() == 0) || completedDismissed) &&
+                 !isOrderCompleted &&
                  !isScreenDimmed);
   if (inIdle) {
     static unsigned long lastClockTick = 0;
