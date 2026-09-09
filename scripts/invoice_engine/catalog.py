@@ -30,7 +30,7 @@ def resolve_supplier(parsed, connection_fn):
     lower_text = text.lower()
     if 'ไทยเจริญ' in text: alias = 'ไทยเจริญฯ'
     elif 'เบเยอร์' in text or 'beger' in lower_text: alias = 'เบเยอร์'
-    elif re.search(r'(?<![a-z])tn(?![a-z])', lower_text): alias = 'TN'
+    elif 't.n.' in lower_text or re.search(r'(?<![a-z])tn(?![a-z])', lower_text) or 'ที.เอ็น' in text: alias = 'TN'
     elif 'siamgtg' in lower_text or 'สยามเกรท' in text or 'siam great' in lower_text: alias = 'Siam GTG'
     elif any(k in text for k in ['สหปลื้ม', 'สหอารีย์', 'สุริยภัณฑ์']) or 'sahapluem' in lower_text: alias = 'สหปลื้ม'
     elif 'incosource' in lower_text or 'อินโคซอร์ส' in text: alias = 'Incosource'
@@ -38,6 +38,8 @@ def resolve_supplier(parsed, connection_fn):
     elif 'ฉลวย' in text or 'chaluay' in lower_text: alias = 'ฉลวย'
     elif any(k in text for k in ['ยูป้า', 'สหะหล่มสัก', 'อนุพงศ์']) or 'yupa' in lower_text: alias = 'ยูป้า อินเตอร์เทรด จำกัด'
     elif re.search(r'(?<![a-z])m\.?v\.?(?![a-z])', lower_text) or 'มนพ' in text: alias = 'MV'
+    elif 'อรุโณทัย' in text or 'อรุณทัย' in text or 'arunothai' in lower_text: alias = 'อรุโณทัย'
+    elif 'บุญปลูก' in text or 'boonplook' in lower_text: alias = 'บุญปลูก'
 
 
     if not matches:
