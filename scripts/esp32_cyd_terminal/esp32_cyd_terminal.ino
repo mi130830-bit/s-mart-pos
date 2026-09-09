@@ -92,7 +92,17 @@ void beepAlert() {
 }
 
 void setBacklight(uint8_t brightness) {
-  ledcWrite(TFT_BL_PIN, brightness);
+  if (brightness == 0) {
+    ledcDetach(TFT_BL_PIN);
+    pinMode(TFT_BL_PIN, OUTPUT);
+    digitalWrite(TFT_BL_PIN, LOW); // ดับไฟ Backlight สนิท 100%
+    tft.writecommand(0x28);        // ILI9341 DISPOFF (ปิดการขับผลึก LCD)
+  } else {
+    tft.writecommand(0x29);        // ILI9341 DISPON (เปิดการขับผลึก LCD)
+    ledcDetach(TFT_BL_PIN);
+    pinMode(TFT_BL_PIN, OUTPUT);
+    digitalWrite(TFT_BL_PIN, HIGH);// เปิดไฟ Backlight สว่างเต็มที่ 100%
+  }
 }
 
 void wakeScreen() {
@@ -1074,20 +1084,17 @@ void setup() {
   delay(200);
   Serial.println("\n[POS] Booting CYD Terminal...");
 
-  // 1. Backlight PWM Setup (GPIO 21 - ESP32 Core 3.x API)
-  ledcAttach(TFT_BL_PIN, BL_PWM_FREQ, BL_PWM_RES);
-  setBacklight(BL_BRIGHT_FULL);
-
-  // 2. Buzzer Setup (GPIO 26)
+  // 1. Buzzer Setup (GPIO 26)
   pinMode(BUZZER_PIN, OUTPUT);
   beepTap(); // Boot chime click
 
-  // 3. Preferences Storage
+  // 2. Preferences Storage
   prefs.begin("cyd_pos", false);
   storePromptPay = prefs.getString("promptpay", "0622388730");
 
-  // 4. TFT Display & Touch SPI
+  // 3. TFT Display & Touch SPI
   tft.init();
+  setBacklight(BL_BRIGHT_FULL);
   tft.setRotation(0);   // Portrait
   tft.fillScreen(TFT_BLACK);
 
@@ -1210,13 +1217,19 @@ void loop() {
     }
   }
 
-  // 🛡️ Auto Screen-Off Power Saver (1 นาที เมื่ออยู่หน้า IDLE และไม่มีบิลค้าง)
+  // 🛡️ Auto Screen-Off Power Saver (1 นาที เมื่อไม่มีบิลและไม่มีการสัมผัส)
   if (!isScreenDimmed && totalAmount == 0.0 && (millis() - lastActivityTime > DIM_TIMEOUT)) {
     if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
       isScreenDimmed = true;
-      setBacklight(BL_BRIGHT_DIM); // 0 = ปิดหน้าจอสนิท 100%
+      setBacklight(BL_BRIGHT_DIM); // 0 = ปิดหน้าจอและ LCD สนิท 100%
       Serial.println("[POWER] Screen turned OFF after 1 min idle (no active bill)");
     }
+  }
+
+  static unsigned long lastPwrLog = 0;
+  if (millis() - lastPwrLog > 15000) {
+    lastPwrLog = millis();
+    Serial.printf("[PWR_STATUS] dimmed=%d total=%.1f idleSec=%lu/60\n", isScreenDimmed, totalAmount, (millis() - lastActivityTime)/1000);
   }
 
   // Auto-timeout for signature screen (60s)

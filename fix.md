@@ -47,13 +47,18 @@
    - `beepAlert()`: เสียงเตือน 3 จังหวะถี่ (5000Hz) เมื่อมีบิลเข้ามาใหม่จาก POS Desktop
    - ผูก `beepTap()` เข้ากับทุกปุ่มใน Navbar, Settings, Wi-Fi Scan, Keyboard, Signature Pad
 
-3. **🛡️ Auto Screen-Off Power Saver (1 นาที เมื่อไม่มีบิล)** (GPIO 21 PWM):
-   - ใช้ `ledcAttach(TFT_BL_PIN, 5000, 8)` ตาม ESP32 Arduino Core 3.3.11 API ใหม่
-   - `setBacklight(brightness)`: ปรับความสว่างจอ 0-255 ผ่าน PWM
-   - **Auto Screen-Off:** ปรับ `DIM_TIMEOUT = 60000` (1 นาที) และ `BL_BRIGHT_DIM = 0` เมื่อไม่มีการใช้งานและไม่มียอดบิลค้างในระบบหน้าร้าน (`totalAmount == 0.0`) หน้าจอจะปิดสนิท 100% ทันทีเพื่อประหยัดพลังงานและถนอมจอ
-   - **Touch Wake Debounce:** ปลุกจอกลับมาสว่างเต็ม 100% ทันทีเมื่อแตะหน้าจอ พร้อมระบบป้องกันการแตะลั่น (การแตะครั้งแรกขณะจอดับจะใช้ปลุกจออย่างเดียว ไม่ trigger ปุ่มฟังก์ชันอื่น)
-   - ปลุกจอกลับมา 100% อัตโนมัติทันทีเมื่อมีรายการบิลเข้ามาใหม่จาก POS หรือมีคำสั่งให้เซ็นชื่อ
-   - คอมไพล์ผ่าน 100% (1,115,939 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM6 สำเร็จ 100%
+3. **🛡️ Auto Screen-Off Power Saver (1 นาที เมื่อไม่มีบิล)** (GPIO 21 & ILI9341 DISPOFF):
+   - **แก้ปัญหาหน้าจอไม่ยอมดับหลังครบ 1 นาที:**
+     - *สาเหตุ:* ฟังก์ชัน `tft.init()` ทำงานทีหลัง `ledcAttach()` ซึ่งภายใน TFT_eSPI มีการเรียก `pinMode(TFT_BL, OUTPUT); digitalWrite(TFT_BL, HIGH);` ทำให้ขา GPIO 21 หลุดจาก LEDC PWM กลายเป็น Digital Output ที่ค้าง HIGH ตลอดเวลา เมื่อสั่ง `ledcWrite(0)` หน้าจอจึงไม่ดับ
+     - *การแก้ไข:*
+       1. ปรับปรุง `setBacklight(uint8_t brightness)` ให้รองรับ Hard Cutoff: หาก `brightness == 0` จะสั่ง `ledcDetach(TFT_BL_PIN); pinMode(OUTPUT); digitalWrite(LOW);` ดับไฟ Backlight สนิท 100% พร้อมส่งคำสั่ง `tft.writecommand(0x28);` (ILI9341 DISPOFF) ปิดการขับผลึกเหลว LCD และหาก `brightness > 0` จะส่ง `0x29` (DISPON) พร้อม `digitalWrite(HIGH)`
+       2. ใน `setup()` ย้ายการเรียก `setBacklight(BL_BRIGHT_FULL)` มาทำงานหลัง `tft.init()` เพื่อให้จอเปิดสว่างเต็มที่หลังฮาร์ดแวร์ init เสร็จ
+       3. ใน `loop()` เพิ่ม Serial debug heartbeat ทุก 15 วินาที: `[PWR_STATUS] dimmed=%d total=%.1f idleSec=%lu/60`
+   - **ผลการทดสอบบนบอร์ดจริง (COM6):**
+     - ตรวจสอบผ่าน Serial พบ `[PWR_STATUS] dimmed=0 total=0.0 idleSec=39/60` -> `54/60`
+     - เมื่อครบ 60 วินาที ระบบทริกเกอร์ `[POWER] Screen turned OFF after 1 min idle (no active bill)` และเปลี่ยนสถานะเป็น `dimmed=1` หน้าจอและ Backlight ดับสนิท 100% ตามเงื่อนไขอย่างแม่นยำ
+   - **Touch Wake & Auto-Wake:** แตะหน้าจอเพื่อปลุกให้สว่างเต็ม 100% ทันที (พร้อม Guard ไม่ให้แตะโดนปุ่มฟังก์ชันอื่น) และปลุกอัตโนมัติเมื่อมีบิลใหม่จาก POS เข้ามา
+   - คอมไพล์ผ่าน 100% (1,116,115 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM6 สำเร็จ 100%
 
 
 ## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad
