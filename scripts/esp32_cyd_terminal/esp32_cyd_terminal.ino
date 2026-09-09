@@ -23,6 +23,15 @@ String storePromptPay = "0622388730";
 #define XPT2046_MISO  39
 #define XPT2046_CLK   25
 #define XPT2046_CS    33
+#define TFT_BL_PIN    21   // Backlight PWM pin
+#define BUZZER_PIN    26   // Onboard speaker / buzzer pin
+
+// Backlight PWM Channel
+#define BL_PWM_CHANNEL  0
+#define BL_PWM_FREQ  5000
+#define BL_PWM_RES      8
+#define BL_BRIGHT_FULL 255
+#define BL_BRIGHT_DIM   25
 
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);   // polling, no IRQ
@@ -48,10 +57,51 @@ enum TerminalMode {
   MODE_QUICK_QR_INPUT,
   MODE_QUICK_QR_SHOW,
   MODE_SIGNATURE,
-  MODE_SETTINGS
+  MODE_SETTINGS,
+  MODE_WIFI_SCAN,
+  MODE_WIFI_KEYBOARD
 };
 TerminalMode currentMode = MODE_MONITOR_M1;
 int activeStation = 1;
+
+// --- Wi-Fi Configuration Storage ---
+String currentSsid     = "Kankanda_2.4G";
+String currentPassword = "0318066064";
+String selectedSsid    = "";
+String inputPassword   = "";
+int wifiScanCount      = 0;
+int wifiPage           = 0;
+const int WIFI_PER_PAGE = 5;
+
+// --- Power Management & Backlight Dimming ---
+unsigned long lastActivityTime = 0;
+const unsigned long DIM_TIMEOUT = 180000; // 3 นาที (180 วินาที)
+bool isScreenDimmed = false;
+
+// --- Audio Feedback Helper ---
+void playBeep(int freq, int durationMs) {
+  tone(BUZZER_PIN, freq, durationMs);
+}
+void beepTap() { playBeep(2200, 25); }
+void beepSuccess() {
+  tone(BUZZER_PIN, 1800, 70); delay(80);
+  tone(BUZZER_PIN, 2600, 100);
+}
+void beepAlert() {
+  tone(BUZZER_PIN, 1200, 120);
+}
+
+void setBacklight(uint8_t brightness) {
+  ledcWrite(TFT_BL_PIN, brightness);
+}
+
+void wakeScreen() {
+  lastActivityTime = millis();
+  if (isScreenDimmed) {
+    isScreenDimmed = false;
+    setBacklight(BL_BRIGHT_FULL);
+  }
+}
 
 // --- POS Data ---
 float totalAmount    = 0.0;
@@ -196,9 +246,13 @@ void renderQuickQrNumpad();
 void renderQuickQrShow();
 void renderSignaturePad();
 void renderSettingsScreen();
+void renderWifiScanScreen();
+void renderWifiKeyboardScreen();
 void drawTopNavbar();
 void syncPromptPayFromPOS();
 void fetchCashierStatus();
+void startWifiScan();
+void connectToSavedWifi();
 
 // ===== Touch: Calibrated =====
 bool readTouch(int &sx, int &sy) {
@@ -458,58 +512,412 @@ void renderSignaturePad() {
 void renderSettingsScreen() {
   tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x18C3);
   drawTopNavbar();
-  int cx=SCR_W/2, bw=SCR_W-32;
+  int cx=SCR_W/2, bw=SCR_W-24;
 
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("SETTINGS", cx, NAV_H+16, 4);
+  tft.drawString("SETTINGS", cx, NAV_H+14, 4);
 
-  // PromptPay box
-  tft.fillRoundRect(8, NAV_H+36, SCR_W-16, 70, 6, 0x2A69);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("PromptPay Number:", cx, NAV_H+54, 2);
-  tft.setTextColor(0x07E0);
-  tft.drawString(storePromptPay, cx, NAV_H+80, 4);
-
-  // Wi-Fi info
+  // Wi-Fi Status card
+  tft.fillRoundRect(8, NAV_H+28, SCR_W-16, 52, 6, 0x2124);
+  tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
+  tft.drawString("SSID: " + currentSsid, 16, NAV_H+42, 2);
   tft.setTextColor(WiFi.status()==WL_CONNECTED ? TFT_GREEN : TFT_RED);
-  String ipStr = WiFi.status()==WL_CONNECTED ? WiFi.localIP().toString() : "No WiFi";
-  tft.drawString(ipStr, cx, NAV_H+112, 2);
+  String ipStr = WiFi.status()==WL_CONNECTED ? "IP: " + WiFi.localIP().toString() : "STATUS: Disconnected";
+  tft.drawString(ipStr, 16, NAV_H+62, 2);
 
-  // Sync from POS
-  int by1=NAV_H+130;
-  tft.fillRoundRect(16, by1, bw, 40, 6, 0x0460);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("SYNC FROM POS", cx, by1+20, 2);
+  // Button 1: SELECT WIFI (เขียว/ฟ้าสดใส)
+  int by1=NAV_H+88;
+  tft.fillRoundRect(12, by1, bw, 36, 6, 0x053F); // Royal Blue
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("SELECT WIFI (SCAN)", cx, by1+18, 2);
 
-  // Set default PP
-  int by2=by1+48;
-  tft.fillRoundRect(16, by2, bw, 40, 6, 0xD400);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("SET 0622388730", cx, by2+20, 2);
+  // Button 2: SYNC PROMPTPAY FROM POS
+  int by2=by1+44;
+  tft.fillRoundRect(12, by2, bw, 36, 6, 0x0460); // Green
+  tft.drawString("SYNC PROMPTPAY", cx, by2+18, 2);
 
-  // Back
-  int by3=by2+56;
-  tft.fillRoundRect(cx-60, by3, 120, 36, 6, 0x7BEF);
+  // Button 3: SET DEFAULT PROMPTPAY
+  int by3=by2+44;
+  tft.fillRoundRect(12, by3, bw, 36, 6, 0xD400); // Orange
+  tft.drawString("SET 0622388730", cx, by3+18, 2);
+
+  // Current PromptPay display
+  tft.setTextColor(0xBDD7);
+  tft.drawString("PP: " + storePromptPay, cx, by3+48, 2);
+
+  // Back button
+  int by4=SCR_H-38;
+  tft.fillRoundRect(cx-60, by4, 120, 32, 6, 0x7BEF);
   tft.setTextColor(TFT_WHITE);
-  tft.drawString("BACK", cx, by3+18, 2);
+  tft.drawString("BACK", cx, by4+16, 2);
 }
 
 void handleSettingsTouch(int tx, int ty) {
-  int cx=SCR_W/2, bw=SCR_W-32;
-  int by1=NAV_H+130, by2=by1+48, by3=by2+56;
+  int cx=SCR_W/2, bw=SCR_W-24;
+  int by1=NAV_H+88, by2=by1+44, by3=by2+44, by4=SCR_H-38;
 
-  if (tx>=16 && tx<=16+bw && ty>=by1 && ty<=by1+40) {
+  if (tx>=12 && tx<=12+bw && ty>=by1 && ty<=by1+36) {
+    beepTap();
+    currentMode = MODE_WIFI_SCAN;
+    startWifiScan();
+  } else if (tx>=12 && tx<=12+bw && ty>=by2 && ty<=by2+36) {
+    beepTap();
     tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_YELLOW);
-    tft.drawString("Syncing...", cx, by1+20, 2);
+    tft.drawString("Syncing...", cx, by2+18, 2);
     syncPromptPayFromPOS();
-    renderSettingsScreen(); delay(250);
-  } else if (tx>=16 && tx<=16+bw && ty>=by2 && ty<=by2+40) {
+    renderSettingsScreen(); delay(200);
+  } else if (tx>=12 && tx<=12+bw && ty>=by3 && ty<=by3+36) {
+    beepTap();
     storePromptPay="0622388730";
     prefs.putString("promptpay", storePromptPay);
-    renderSettingsScreen(); delay(250);
-  } else if (tx>=cx-60 && tx<=cx+60 && ty>=by3 && ty<=by3+36) {
-    currentMode=MODE_MONITOR_M1;
+    renderSettingsScreen(); delay(200);
+  } else if (tx>=cx-60 && tx<=cx+60 && ty>=by4 && ty<=by4+32) {
+    beepTap();
+    currentMode = MODE_MONITOR_M1;
     renderMonitorScreen(); delay(200);
+  }
+}
+
+// ===== 6. Wi-Fi Scanner Screen =====
+void startWifiScan() {
+  tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
+  drawTopNavbar();
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
+  tft.drawString("Scanning Wi-Fi...", SCR_W/2, SCR_H/2, 4);
+  Serial.println("[WIFI] Scanning networks...");
+
+  WiFi.disconnect();
+  delay(100);
+  wifiScanCount = WiFi.scanNetworks();
+  wifiPage = 0;
+  Serial.printf("[WIFI] Scan complete: %d networks found\n", wifiScanCount);
+  renderWifiScanScreen();
+}
+
+void renderWifiScanScreen() {
+  tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
+  drawTopNavbar();
+  int cx = SCR_W/2;
+
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(ML_DATUM);
+  tft.drawString("Available Wi-Fi:", 12, NAV_H+14, 2);
+
+  int totalPages = (wifiScanCount + WIFI_PER_PAGE - 1) / WIFI_PER_PAGE;
+  if (totalPages == 0) totalPages = 1;
+  tft.setTextDatum(MR_DATUM);
+  tft.drawString(String(wifiPage+1) + "/" + String(totalPages), SCR_W-12, NAV_H+14, 2);
+
+  int startIdx = wifiPage * WIFI_PER_PAGE;
+  int rowY = NAV_H + 28;
+
+  if (wifiScanCount == 0) {
+    tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_RED);
+    tft.drawString("No Wi-Fi Found", cx, rowY + 50, 4);
+  } else {
+    for (int i = 0; i < WIFI_PER_PAGE; i++) {
+      int idx = startIdx + i;
+      if (idx >= wifiScanCount) break;
+
+      String ssid = WiFi.SSID(idx);
+      int rssi = WiFi.RSSI(idx);
+      bool isCur = (ssid == currentSsid && WiFi.status() == WL_CONNECTED);
+
+      uint16_t boxCol = isCur ? 0x052A : 0x2124;
+      tft.fillRoundRect(8, rowY, SCR_W-16, 38, 6, boxCol);
+
+      tft.setTextColor(isCur ? TFT_GREEN : TFT_WHITE); tft.setTextDatum(ML_DATUM);
+      String dispSsid = ssid.length() > 14 ? ssid.substring(0, 13) + ".." : ssid;
+      tft.drawString(dispSsid, 16, rowY+19, 2);
+
+      // RSSI Indicator
+      String sigStr = (rssi > -60) ? "|||" : (rssi > -75) ? "|| " : "|  ";
+      uint16_t sigCol = (rssi > -60) ? TFT_GREEN : (rssi > -75) ? TFT_YELLOW : TFT_RED;
+      tft.setTextColor(sigCol); tft.setTextDatum(MR_DATUM);
+      tft.drawString(sigStr, SCR_W-18, rowY+19, 2);
+
+      rowY += 42;
+    }
+  }
+
+  // Navigation Bottom Buttons
+  int by = SCR_H - 42;
+  int bw = (SCR_W - 24) / 3;
+
+  // RESCAN
+  tft.fillRoundRect(8, by, bw, 36, 6, 0x0460);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("SCAN", 8 + bw/2, by + 18, 2);
+
+  // NEXT PAGE
+  tft.fillRoundRect(12 + bw, by, bw, 36, 6, 0x2A69);
+  tft.drawString("NEXT", 12 + bw + bw/2, by + 18, 2);
+
+  // CANCEL
+  tft.fillRoundRect(16 + bw*2, by, bw, 36, 6, 0xD800);
+  tft.drawString("BACK", 16 + bw*2 + bw/2, by + 18, 2);
+}
+
+void handleWifiScanTouch(int tx, int ty) {
+  int by = SCR_H - 42;
+  int bw = (SCR_W - 24) / 3;
+
+  // Bottom buttons
+  if (ty >= by) {
+    if (tx >= 8 && tx <= 8 + bw) {
+      beepTap();
+      startWifiScan();
+    } else if (tx >= 12 + bw && tx <= 12 + bw*2) {
+      beepTap();
+      int totalPages = (wifiScanCount + WIFI_PER_PAGE - 1) / WIFI_PER_PAGE;
+      if (totalPages > 1) {
+        wifiPage = (wifiPage + 1) % totalPages;
+        renderWifiScanScreen();
+      }
+      delay(200);
+    } else if (tx >= 16 + bw*2 && tx <= 16 + bw*3) {
+      beepTap();
+      currentMode = MODE_SETTINGS;
+      renderSettingsScreen();
+      delay(200);
+    }
+    return;
+  }
+
+  // Network row selection
+  int startIdx = wifiPage * WIFI_PER_PAGE;
+  int rowY = NAV_H + 28;
+  for (int i = 0; i < WIFI_PER_PAGE; i++) {
+    int idx = startIdx + i;
+    if (idx >= wifiScanCount) break;
+
+    if (tx >= 8 && tx <= SCR_W-8 && ty >= rowY && ty <= rowY + 38) {
+      beepTap();
+      selectedSsid = WiFi.SSID(idx);
+      inputPassword = "";
+      currentMode = MODE_WIFI_KEYBOARD;
+      renderWifiKeyboardScreen();
+      delay(250);
+      return;
+    }
+    rowY += 42;
+  }
+}
+
+// ===== 7. Touch Keyboard Screen for Wi-Fi Password =====
+bool kbShift = false;
+bool kbNumbers = false;
+
+void renderWifiKeyboardScreen() {
+  tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x10A2);
+  drawTopNavbar();
+  int cx = SCR_W/2;
+
+  // Header: SSID name
+  tft.setTextColor(0x07FF); tft.setTextDatum(ML_DATUM);
+  String disp = "SSID: " + (selectedSsid.length()>16 ? selectedSsid.substring(0,15)+".." : selectedSsid);
+  tft.drawString(disp, 8, NAV_H+12, 2);
+
+  // Password Input Field Box
+  tft.fillRoundRect(8, NAV_H+24, SCR_W-16, 32, 6, TFT_WHITE);
+  tft.setTextColor(TFT_BLACK); tft.setTextDatum(ML_DATUM);
+  String masked = inputPassword.length() > 0 ? inputPassword : "(Enter Password)";
+  uint16_t txtCol = inputPassword.length() > 0 ? TFT_BLACK : 0x8410;
+  tft.setTextColor(txtCol);
+  tft.drawString(masked, 14, NAV_H+40, 2);
+
+  // Keyboard Rows definition
+  // Row 0: 1 2 3 4 5 6 7 8 9 0
+  // Row 1: q w e r t y u i o p
+  // Row 2: a s d f g h j k l
+  // Row 3: SHIFT z x c v b n m DEL
+  // Row 4: 123 SPACE CONNECT BACK
+
+  const char* r0 = "1234567890";
+  const char* r1_lower = "qwertyuiop";
+  const char* r1_upper = "QWERTYUIOP";
+  const char* r2_lower = "asdfghjkl@";
+  const char* r2_upper = "ASDFGHJKL#";
+  const char* r3_lower = "zxcvbnm._-";
+  const char* r3_upper = "ZXCVBNM!$%";
+
+  const char* r1 = kbShift ? r1_upper : r1_lower;
+  const char* r2 = kbShift ? r2_upper : r2_lower;
+  const char* r3 = kbShift ? r3_upper : r3_lower;
+
+  int ky = NAV_H + 62;
+  int kw = 22, kh = 30, gap = 2;
+
+  // Row 0 (Numbers)
+  for (int i = 0; i < 10; i++) {
+    int kx = 2 + i * (kw + gap);
+    tft.fillRoundRect(kx, ky, kw, kh, 4, 0x3186);
+    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+    tft.drawChar(r0[i], kx + kw/2, ky + kh/2, 2);
+  }
+
+  // Row 1
+  ky += kh + gap;
+  for (int i = 0; i < 10; i++) {
+    int kx = 2 + i * (kw + gap);
+    tft.fillRoundRect(kx, ky, kw, kh, 4, 0x2124);
+    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+    tft.drawChar(r1[i], kx + kw/2, ky + kh/2, 2);
+  }
+
+  // Row 2
+  ky += kh + gap;
+  for (int i = 0; i < 10; i++) {
+    int kx = 2 + i * (kw + gap);
+    tft.fillRoundRect(kx, ky, kw, kh, 4, 0x2124);
+    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+    tft.drawChar(r2[i], kx + kw/2, ky + kh/2, 2);
+  }
+
+  // Row 3 (Shift + Chars + Del)
+  ky += kh + gap;
+  // Shift button
+  tft.fillRoundRect(2, ky, 30, kh, 4, kbShift ? 0x052A : 0x4208);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("SH", 17, ky + kh/2, 2);
+
+  for (int i = 0; i < 7; i++) {
+    int kx = 34 + i * (kw + gap);
+    tft.fillRoundRect(kx, ky, kw, kh, 4, 0x2124);
+    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+    tft.drawChar(r3[i], kx + kw/2, ky + kh/2, 2);
+  }
+
+  // Backspace button
+  int delX = 34 + 7 * (kw + gap);
+  tft.fillRoundRect(delX, ky, SCR_W - delX - 2, kh, 4, 0xD800);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("DEL", delX + (SCR_W - delX - 2)/2, ky + kh/2, 2);
+
+  // Row 4 (Space, Connect, Back)
+  ky += kh + gap + 4;
+  // Space button
+  tft.fillRoundRect(8, ky, 80, 36, 6, 0x39E7);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("SPACE", 48, ky + 18, 2);
+
+  // Connect button
+  tft.fillRoundRect(94, ky, 84, 36, 6, 0x052A); // Green
+  tft.drawString("CONNECT", 94 + 42, ky + 18, 2);
+
+  // Cancel button
+  tft.fillRoundRect(184, ky, 48, 36, 6, 0x630C); // Gray
+  tft.drawString("X", 184 + 24, ky + 18, 2);
+}
+
+void handleWifiKeyboardTouch(int tx, int ty) {
+  int kw = 22, kh = 30, gap = 2;
+  int ky0 = NAV_H + 62;
+  int ky1 = ky0 + kh + gap;
+  int ky2 = ky1 + kh + gap;
+  int ky3 = ky2 + kh + gap;
+  int ky4 = ky3 + kh + gap + 4;
+
+  const char* r0 = "1234567890";
+  const char* r1_lower = "qwertyuiop";
+  const char* r1_upper = "QWERTYUIOP";
+  const char* r2_lower = "asdfghjkl@";
+  const char* r2_upper = "ASDFGHJKL#";
+  const char* r3_lower = "zxcvbnm._-";
+  const char* r3_upper = "ZXCVBNM!$%";
+
+  const char* r1 = kbShift ? r1_upper : r1_lower;
+  const char* r2 = kbShift ? r2_upper : r2_lower;
+  const char* r3 = kbShift ? r3_upper : r3_lower;
+
+  // Row 0
+  if (ty >= ky0 && ty <= ky0 + kh) {
+    int idx = (tx - 2) / (kw + gap);
+    if (idx >= 0 && idx < 10) {
+      beepTap(); inputPassword += r0[idx]; renderWifiKeyboardScreen(); delay(150);
+    }
+  }
+  // Row 1
+  else if (ty >= ky1 && ty <= ky1 + kh) {
+    int idx = (tx - 2) / (kw + gap);
+    if (idx >= 0 && idx < 10) {
+      beepTap(); inputPassword += r1[idx]; renderWifiKeyboardScreen(); delay(150);
+    }
+  }
+  // Row 2
+  else if (ty >= ky2 && ty <= ky2 + kh) {
+    int idx = (tx - 2) / (kw + gap);
+    if (idx >= 0 && idx < 10) {
+      beepTap(); inputPassword += r2[idx]; renderWifiKeyboardScreen(); delay(150);
+    }
+  }
+  // Row 3
+  else if (ty >= ky3 && ty <= ky3 + kh) {
+    if (tx <= 32) {
+      // Shift toggle
+      beepTap(); kbShift = !kbShift; renderWifiKeyboardScreen(); delay(180);
+    } else if (tx >= 34 + 7 * (kw + gap)) {
+      // Delete
+      beepTap();
+      if (inputPassword.length() > 0) {
+        inputPassword.remove(inputPassword.length() - 1);
+        renderWifiKeyboardScreen();
+        delay(150);
+      }
+    } else {
+      int idx = (tx - 34) / (kw + gap);
+      if (idx >= 0 && idx < 7) {
+        beepTap(); inputPassword += r3[idx]; renderWifiKeyboardScreen(); delay(150);
+      }
+    }
+  }
+  // Row 4
+  else if (ty >= ky4 && ty <= ky4 + 36) {
+    if (tx >= 8 && tx <= 88) {
+      // Space
+      beepTap(); inputPassword += ' '; renderWifiKeyboardScreen(); delay(150);
+    } else if (tx >= 94 && tx <= 178) {
+      // Connect!
+      beepSuccess();
+      currentSsid = selectedSsid;
+      currentPassword = inputPassword;
+      prefs.putString("wifi_ssid", currentSsid);
+      prefs.putString("wifi_pass", currentPassword);
+
+      tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
+      drawTopNavbar();
+      tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
+      tft.drawString("Connecting to:", SCR_W/2, SCR_H/2 - 20, 2);
+      tft.setTextColor(TFT_WHITE);
+      tft.drawString(currentSsid, SCR_W/2, SCR_H/2 + 10, 4);
+
+      WiFi.disconnect();
+      WiFi.begin(currentSsid.c_str(), currentPassword.c_str());
+      int retry = 0;
+      while (WiFi.status() != WL_CONNECTED && retry < 25) {
+        delay(300); retry++;
+      }
+
+      if (WiFi.status() == WL_CONNECTED) {
+        beepSuccess();
+        wifiStatus = WiFi.localIP().toString();
+        tft.setTextColor(TFT_GREEN);
+        tft.drawString("SUCCESS! " + wifiStatus, SCR_W/2, SCR_H/2 + 40, 2);
+      } else {
+        beepAlert();
+        wifiStatus = "OFFLINE";
+        tft.setTextColor(TFT_RED);
+        tft.drawString("FAILED - Wrong Pass?", SCR_W/2, SCR_H/2 + 40, 2);
+      }
+      delay(1500);
+      currentMode = MODE_SETTINGS;
+      renderSettingsScreen();
+    } else if (tx >= 184) {
+      // Cancel
+      beepTap();
+      currentMode = MODE_WIFI_SCAN;
+      renderWifiScanScreen();
+      delay(200);
+    }
   }
 }
 
@@ -562,6 +970,8 @@ void fetchCashierStatus() {
     // 🚨 1. ตรวจจับคำสั่งขอลายเซ็น (Edge-Trigger: เด้งเฉพาะเมื่อเปลี่ยนจาก false -> true เท่านั้น)
     if (sigReq) {
       if (!lastSigReqState && currentMode != MODE_SIGNATURE) {
+        wakeScreen();
+        beepAlert();
         lastSigReqState = true;
         totalAmount = nTotal;
         customerName = nCust;
@@ -585,6 +995,10 @@ void fetchCashierStatus() {
                   nRec!=receivedAmount||nCust!=customerName);
 
     if (changed) {
+      wakeScreen();
+      if (nTotal > 0 && totalAmount == 0) {
+        beepAlert(); // แจ้งเตือนมียอดบิลเข้ามาใหม่
+      }
       totalAmount=nTotal; receivedAmount=nRec; changeAmount=nChg;
       paymentType=nPay;   customerName=nCust;
       serverQrPayload=nQr; itemCount=nItems;
@@ -629,14 +1043,50 @@ void sendSignatureToPOS() {
 }
 
 // ===== Setup =====
+void connectToSavedWifi() {
+  currentSsid = prefs.getString("wifi_ssid", "Kankanda_2.4G");
+  currentPassword = prefs.getString("wifi_pass", "0318066064");
+
+  Serial.println("\n[WIFI] Connecting to: " + currentSsid);
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(currentSsid.c_str(), currentPassword.c_str());
+
+  int retry = 0;
+  while (WiFi.status() != WL_CONNECTED && retry < 25) {
+    delay(250); retry++;
+    Serial.print(".");
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    beepSuccess();
+    wifiStatus = WiFi.localIP().toString();
+    Serial.println("\n[WIFI] Connected: " + wifiStatus);
+  } else {
+    beepAlert();
+    wifiStatus = "OFFLINE";
+    Serial.println("\n[WIFI] Connection Failed - will retry in background");
+  }
+}
+
+// ===== Setup =====
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[POS] Booting...");
+  Serial.println("\n[POS] Booting CYD Terminal...");
 
+  // 1. Backlight PWM Setup (GPIO 21 - ESP32 Core 3.x API)
+  ledcAttach(TFT_BL_PIN, BL_PWM_FREQ, BL_PWM_RES);
+  setBacklight(BL_BRIGHT_FULL);
+
+  // 2. Buzzer Setup (GPIO 26)
+  pinMode(BUZZER_PIN, OUTPUT);
+  beepTap(); // Boot chime click
+
+  // 3. Preferences Storage
   prefs.begin("cyd_pos", false);
-  storePromptPay=prefs.getString("promptpay","0622388730");
+  storePromptPay = prefs.getString("promptpay", "0622388730");
 
+  // 4. TFT Display & Touch SPI
   tft.init();
   tft.setRotation(0);   // Portrait
   tft.fillScreen(TFT_BLACK);
@@ -644,32 +1094,21 @@ void setup() {
   myTouchSpi.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   ts.begin(myTouchSpi);
 
-  // Splash
+  // Splash Screen
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("S.Mart POS", SCR_W/2, 120, 4);
+  tft.drawString("S.Mart POS", SCR_W/2, 110, 4);
   tft.setTextColor(TFT_CYAN);
-  tft.drawString("Connecting WiFi...", SCR_W/2, 160, 2);
+  tft.drawString("Connecting Wi-Fi...", SCR_W/2, 150, 2);
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  int retry=0;
-  while (WiFi.status()!=WL_CONNECTED && retry<20) {
-    delay(300); retry++;
-    Serial.print(".");
-  }
+  // 5. Connect to Saved Wi-Fi
+  connectToSavedWifi();
 
-  if (WiFi.status()==WL_CONNECTED) {
-    wifiStatus=WiFi.localIP().toString();
-    tft.setTextColor(TFT_GREEN);
-    tft.drawString("IP: "+wifiStatus, SCR_W/2, 190, 2);
-    Serial.println("\n[WIFI] Connected: "+wifiStatus);
-  } else {
-    wifiStatus="OFFLINE";
-    tft.setTextColor(TFT_RED);
-    tft.drawString("WiFi FAILED - Offline mode", SCR_W/2, 190, 2);
-    Serial.println("\n[WIFI] FAILED");
-  }
+  tft.setTextColor(WiFi.status() == WL_CONNECTED ? TFT_GREEN : TFT_RED);
+  String disp = WiFi.status() == WL_CONNECTED ? "IP: " + wifiStatus : "WiFi OFFLINE (Touch SET to setup)";
+  tft.drawString(disp, SCR_W/2, 185, 2);
   delay(800);
 
+  lastActivityTime = millis();
   renderMonitorScreen();
 }
 
@@ -677,51 +1116,54 @@ void setup() {
 void loop() {
   int tx, ty;
   if (readTouch(tx, ty)) {
+    // 💡 Wake up screen immediately on touch
+    wakeScreen();
     Serial.printf("[TOUCH] x=%d y=%d\n", tx, ty);
 
-    int tab=hitNavbar(tx, ty);
-    if (tab>=0) {
+    int tab = hitNavbar(tx, ty);
+    if (tab >= 0) {
+      beepTap();
       switch(tab) {
-        case 0: currentMode=MODE_MONITOR_M1; activeStation=1; renderMonitorScreen(); break;
-        case 1: currentMode=MODE_MONITOR_M2; activeStation=2; renderMonitorScreen(); break;
-        case 2: currentMode=MODE_QUICK_QR_INPUT; quickAmountStr=""; quickAmount=0;
+        case 0: currentMode = MODE_MONITOR_M1; activeStation = 1; renderMonitorScreen(); break;
+        case 1: currentMode = MODE_MONITOR_M2; activeStation = 2; renderMonitorScreen(); break;
+        case 2: currentMode = MODE_QUICK_QR_INPUT; quickAmountStr = ""; quickAmount = 0;
                 renderQuickQrNumpad(); break;
-        case 3: currentMode=MODE_SIGNATURE; renderSignaturePad(); break;
-        case 4: currentMode=MODE_SETTINGS; renderSettingsScreen(); break;
+        case 3: currentMode = MODE_SIGNATURE; renderSignaturePad(); break;
+        case 4: currentMode = MODE_SETTINGS; renderSettingsScreen(); break;
       }
       delay(200);
     }
-    else if (currentMode==MODE_QUICK_QR_INPUT) {
-      handleNumpadTouch(tx,ty);
+    else if (currentMode == MODE_QUICK_QR_INPUT) {
+      handleNumpadTouch(tx, ty);
     }
-    else if (currentMode==MODE_QUICK_QR_SHOW) {
-      if (ty>=SCR_H-46) {
-        currentMode=MODE_MONITOR_M1; renderMonitorScreen(); delay(200);
+    else if (currentMode == MODE_QUICK_QR_SHOW) {
+      if (ty >= SCR_H - 46) {
+        beepTap();
+        currentMode = MODE_MONITOR_M1; renderMonitorScreen(); delay(200);
       }
     }
-    else if (currentMode==MODE_SIGNATURE) {
-      int by=SCR_H-46;
-      if (ty>=by) {
-        // buttons zone → reset stroke
-        sigPrevX=-1; sigPrevY=-1;
-        sigPrevBmpX=-1; sigPrevBmpY=-1;
-        if (tx<SCR_W/2) {
+    else if (currentMode == MODE_SIGNATURE) {
+      int by = SCR_H - 46;
+      if (ty >= by) {
+        sigPrevX = -1; sigPrevY = -1;
+        sigPrevBmpX = -1; sigPrevBmpY = -1;
+        if (tx < SCR_W/2) {
+          beepTap();
           clearSignatureBitmap();
           renderSignaturePad();
         } else {
+          beepSuccess();
           sendSignatureToPOS();
         }
         delay(180);
-      } else if (ty>NAV_H+42) {
+      } else if (ty > NAV_H + 42) {
         int bmpX = constrain(tx, 0, SIG_BMP_W - 1);
         int bmpY = map(constrain(ty, 76, 270), 76, 270, 0, SIG_BMP_H - 1);
 
-        // Signature area: draw thick connected lines
-        // If jump is too large → new stroke (finger lifted)
         bool newStroke = (sigPrevX < 0);
         if (!newStroke) {
           int dx = tx - sigPrevX, dy = ty - sigPrevY;
-          if (dx*dx + dy*dy > 3600) newStroke = true;  // > 60px gap
+          if (dx*dx + dy*dy > 3600) newStroke = true;
         }
         if (!newStroke) {
           tft.drawLine(sigPrevX,   sigPrevY,   tx,   ty,   TFT_BLACK);
@@ -736,11 +1178,16 @@ void loop() {
         sigPrevBmpX = bmpX; sigPrevBmpY = bmpY;
       }
     }
-    else if (currentMode==MODE_SETTINGS) {
-      handleSettingsTouch(tx,ty);
+    else if (currentMode == MODE_SETTINGS) {
+      handleSettingsTouch(tx, ty);
+    }
+    else if (currentMode == MODE_WIFI_SCAN) {
+      handleWifiScanTouch(tx, ty);
+    }
+    else if (currentMode == MODE_WIFI_KEYBOARD) {
+      handleWifiKeyboardTouch(tx, ty);
     }
   } else {
-    // นิ้วยกออกจากหน้าจอ → รีเซ็ตจุดเริ่มต้นของเส้น เพื่อไม่ให้ลากเส้นเชื่อมข้ามกัน
     if (currentMode == MODE_SIGNATURE) {
       sigPrevX = -1;
       sigPrevY = -1;
@@ -749,15 +1196,24 @@ void loop() {
     }
   }
 
-  // Polling (ทำงานทั้งในโหมด Monitor และ Signature เพื่อรับรู้การยกเลิกบิล)
-  if (currentMode==MODE_MONITOR_M1||currentMode==MODE_MONITOR_M2||currentMode==MODE_SIGNATURE) {
-    if (millis()-lastPollTime > POLL_INTERVAL) {
-      lastPollTime=millis();
+  // Polling POS status
+  if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2 || currentMode == MODE_SIGNATURE) {
+    if (millis() - lastPollTime > POLL_INTERVAL) {
+      lastPollTime = millis();
       fetchCashierStatus();
     }
   }
 
-  // Auto-timeout: ถ้าเปิดหน้าเซ็นชื่อทิ้งไว้นานเกิน 60 วินาที ให้กลับหน้าจอ Monitor อัตโนมัติ
+  // 🛡️ Auto-Dim Backlight Screensaver (3 นาที เมื่ออยู่หน้า IDLE)
+  if (!isScreenDimmed && totalAmount == 0.0 && (millis() - lastActivityTime > DIM_TIMEOUT)) {
+    if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
+      isScreenDimmed = true;
+      setBacklight(BL_BRIGHT_DIM);
+      Serial.println("[POWER] Screen dimmed to save display");
+    }
+  }
+
+  // Auto-timeout for signature screen (60s)
   if (currentMode == MODE_SIGNATURE && millis() - signStartTime > 60000) {
     currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
     renderMonitorScreen();

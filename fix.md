@@ -1,5 +1,28 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-09] ESP32 CYD POS Terminal — Wi-Fi Scanner, Audio Beep, Auto-Dim Backlight
+
+**ไทย:**
+1. **🌐 On-Screen Wi-Fi Scanner & Touch Keyboard Picker** (`esp32_cyd_terminal.ino`):
+   - เพิ่มโหมด `MODE_WIFI_SCAN`: สแกนหาเครือข่าย Wi-Fi รอบข้างแสดงรายการบนหน้าจอ TFT พร้อมไอคอนแสดงความแรงสัญญาณ (RSSI)
+   - เพิ่มโหมด `MODE_WIFI_KEYBOARD`: แป้นพิมพ์ QWERTY แบบ Touch บนหน้าจอ 240x320 รองรับ Shift (สลับตัวพิมพ์เล็ก/ใหญ่), DEL, SPACE และปุ่ม CONNECT
+   - ผู้ใช้แตะเลือก SSID จากรายการ → พิมพ์รหัสผ่านบน Touch Keyboard → กด CONNECT เชื่อมต่อทันที
+   - บันทึก SSID/Password ลง Flash (`Preferences`) เชื่อมต่ออัตโนมัติเมื่อเปิดเครื่องครั้งถัดไป (`connectToSavedWifi()`)
+   - ปรับหน้า Settings เพิ่มปุ่ม "SELECT WIFI (SCAN)" พร้อมแสดงสถานะ Wi-Fi (SSID/IP) บนหน้า Settings
+
+2. **🔔 Audio Beep Feedback** (GPIO 26 Buzzer):
+   - `beepTap()`: เสียงสั้น 100ms (4000Hz) เมื่อแตะปุ่มใดๆ บนหน้าจอ
+   - `beepSuccess()`: เสียง 2 จังหวะสูง-ต่ำ (3000Hz→4500Hz) เมื่อกด CONFIRM ยืนยันลายเซ็นสำเร็จ
+   - `beepAlert()`: เสียงเตือน 3 จังหวะถี่ (5000Hz) เมื่อมีบิลเข้ามาใหม่จาก POS Desktop
+   - ผูก `beepTap()` เข้ากับทุกปุ่มใน Navbar, Settings, Wi-Fi Scan, Keyboard, Signature Pad
+
+3. **🛡️ Auto-Dim Backlight Screensaver** (GPIO 21 PWM):
+   - ใช้ `ledcAttach(TFT_BL_PIN, 5000, 8)` ตาม ESP32 Arduino Core 3.3.11 API ใหม่
+   - `setBacklight(brightness)`: ปรับความสว่างจอ 0-255 ผ่าน PWM (ไม่ใช้ `ledcSetup`/`ledcAttachPin` ที่ถูกลบออกแล้ว)
+   - Auto-Dim: หรี่จอลงเหลือ 10% หลังไม่มีการสัมผัสหน้าจอ 3 นาที (เฉพาะเมื่ออยู่หน้า Monitor และไม่มียอดบิลค้าง)
+   - `wakeScreen()`: ปลุกจอกลับความสว่างเต็ม 100% ทันทีเมื่อแตะหน้าจอหรือมีข้อมูลบิลเข้ามาใหม่
+   - คอมไพล์ผ่าน 100% (1,115,891 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM3 สำเร็จ Exit 0
+
 ## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad
 
 **ไทย:**
