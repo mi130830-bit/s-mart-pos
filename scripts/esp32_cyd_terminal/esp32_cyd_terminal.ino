@@ -58,10 +58,10 @@ int SCR_H = 320;
 #define LAND_CAL_RY_RIGHT  3656   // rawY at screenY=240 (ล่างสุด)
 
 // 2. Portrait rotation=0: axes swapped p.y->screenX, p.x->screenY
-#define PORT_CAL_RY_LEFT   3800   // rawY at screenX=0
-#define PORT_CAL_RY_RIGHT   280   // rawY at screenX=240
-#define PORT_CAL_RX_TOP     120   // rawX at screenY=0
-#define PORT_CAL_RX_BOTTOM 3836   // rawX at screenY=320
+#define PORT_CAL_RY_LEFT   3656   // rawY at screenX=0   (ซ้ายสุดแนวตั้ง)
+#define PORT_CAL_RY_RIGHT   597   // rawY at screenX=240 (ขวาสุดแนวตั้ง)
+#define PORT_CAL_RX_TOP     384   // rawX at screenY=0   (บนสุดแนวตั้ง)
+#define PORT_CAL_RX_BOTTOM 3675   // rawX at screenY=320 (ล่างสุดแนวตั้ง)
 
 // --- Modes ---
 enum TerminalMode {
@@ -285,10 +285,11 @@ void startWifiScan();
 void connectToSavedWifi();
 bool readTouchRaw(int &rx, int &ry, int &rz);
 
-// --- Ticker Data (Gold + Weather + AI Quota) ---
+// --- Ticker Data (Gold + Weather + Rain) ---
 float goldPrice = 0.0;
 float weatherTemp = 0.0;
 int weatherHumidity = 0;
+int weatherRainProb = 0;
 String weatherEmoji = "☀️";
 String weatherLoc = "ท่าข้าม";
 unsigned long lastTickerPollTime = 0;
@@ -467,7 +468,7 @@ void drawTopNavbar() {
 }
 
 int hitNavbar(int tx, int ty) {
-  if (ty >= NAV_H) return -1;
+  if (ty > 42) return -1;
   int gap=3, tabW=(SCR_W - gap*6)/5;
   for (int i=0; i<5; i++) {
     int x = gap + i*(tabW+gap);
@@ -526,16 +527,15 @@ void renderMonitorScreen() {
       tft.drawString("B " + String(totalAmount, 2), 14, 206, 4);
 
       // Right Column (1/5 width: X=252..316, W=64, H=198)
-      // 🟢 Big Green Button: [ ยืนยันเงินเข้า ] สำหรับพี่ติกดยืนยัน
+      // 🟢 Big Green Button: [ CONFIRM PAY ] สำหรับพี่ติกดยืนยัน
       tft.fillRoundRect(252, 38, 64, 136, 6, 0x052A);
       tft.drawRoundRect(252, 38, 64, 136, 6, TFT_WHITE);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_WHITE);
       tft.drawString("OK", 284, 56, 4);
-      tft.drawString("ยืนยัน", 284, 86, 2);
-      tft.drawString("เงินเข้า", 284, 108, 2);
+      tft.drawString("PAID", 284, 88, 4);
       tft.setTextColor(TFT_YELLOW);
-      tft.drawString("TAP", 284, 140, 2);
+      tft.drawString("TAP", 284, 136, 2);
 
       // Cancel Button
       tft.fillRoundRect(252, 180, 64, 56, 6, 0x52AA);
@@ -562,16 +562,16 @@ void renderMonitorScreen() {
       tft.setTextColor(0x07E0); tft.setTextDatum(MR_DATUM);
       tft.drawString("B " + String(totalAmount, 2), 226, 219, 4);
 
-      // 🟢 Big Green Button: [ ยืนยันเงินเข้า ] แถบเต็มความกว้าง (Y=244, H=42, W=228, X=6)
+      // 🟢 Big Green Button: [ CONFIRM PAY ] แถบเต็มความกว้าง (Y=244, H=42, W=228, X=6)
       tft.fillRoundRect(6, 244, 228, 42, 6, 0x052A);
       tft.drawRoundRect(6, 244, 228, 42, 6, TFT_WHITE);
       tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-      tft.drawString("OK - ยืนยันเงินเข้า (TAP)", 120, 265, 2);
+      tft.drawString("[ CONFIRM PAY (TAP) ]", 120, 265, 2);
 
       // Cancel / Back Button (Y=290, H=26, W=140, X=50)
       tft.fillRoundRect(50, 290, 140, 26, 4, 0x52AA);
       tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-      tft.drawString("ยกเลิก / BACK", 120, 303, 2);
+      tft.drawString("[ CANCEL / BACK ]", 120, 303, 2);
     }
   }
   // ─── โหมดปกติ (เงินสด หรือกำลังสแกนสินค้า) ───────────────────────────
@@ -662,124 +662,140 @@ void renderMonitorScreen() {
   }
 }
 
-// ===== Idle Dashboard (Clock + Weather + Gold XAU/USD + AI Quota) =====
+// ===== Idle Dashboard (Clock + Weather + Rain Forecast + Gold XAU/USD) =====
 void renderIdleDashboard() {
   tft.fillRect(0, NAV_H, SCR_W, SCR_H - NAV_H, 0x0841);
   drawTopNavbar();
 
+  struct tm timeinfo;
+  char timeStr[16] = "--:--:--";
+  char dateStr[64] = "S.Mart Tha Kham";
+  if (getLocalTime(&timeinfo)) {
+    sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+    sprintf(dateStr, "%02d/%02d/%04d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
+  }
+
   if (isLandscape) {
     // ─── Landscape 320x240 (2x2 Grid) ──────────────────────────────────────
-    // Card 1: Clock & Date (X=4..158, W=154, H=106)
-    tft.fillRoundRect(4, 38, 154, 106, 6, 0x10A2);
+    // Card 1: Clock & Date (X=4..158, W=154, H=94, Y=38)
+    tft.fillRoundRect(4, 38, 154, 94, 6, 0x10A2);
     tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
     tft.drawString("NTP Clock", 12, 48, 1);
-    
-    struct tm timeinfo;
-    char timeStr[16] = "--:--:--";
-    char dateStr[64] = "S.Mart Tha Kham";
-    if (getLocalTime(&timeinfo)) {
-      sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-      sprintf(dateStr, "%02d/%02d/%04d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
-    }
+    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MR_DATUM);
+    tft.drawString(dateStr, 150, 48, 1);
     tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
     tft.drawString(timeStr, 81, 78, 6);
-    tft.setTextColor(TFT_YELLOW);
-    tft.drawString(dateStr, 81, 120, 2);
+    tft.setTextColor(0xBDF7);
+    tft.drawString("S.Mart Tha Kham", 81, 116, 2);
 
-    // Card 2: Weather ท่าข้าม (X=4..158, W=154, H=88)
-    tft.fillRoundRect(4, 148, 154, 88, 6, 0x18C3);
+    // Card 2: Weather ท่าข้าม (X=4..158, W=154, H=96, Y=138)
+    tft.fillRoundRect(4, 138, 154, 96, 6, 0x18C3);
     tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Weather " + weatherLoc, 12, 158, 2);
+    tft.drawString("Weather " + weatherLoc, 12, 148, 2);
     tft.setTextColor(0x07E0); tft.setTextDatum(MC_DATUM);
-    tft.drawString(String(weatherTemp, 1) + " C", 52, 192, 4);
+    tft.drawString(String(weatherTemp, 1) + " C", 52, 180, 4);
     tft.setTextColor(TFT_WHITE);
-    tft.drawString(weatherEmoji, 120, 192, 4);
+    tft.drawString(weatherEmoji, 120, 180, 4);
     tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-    tft.drawString("ความชื้น: " + String(weatherHumidity) + "%", 12, 222, 2);
+    tft.drawString("ความชื้น " + String(weatherHumidity) + "%", 12, 214, 2);
 
-    // Card 3: XAU/USD Gold Spot (X=162..316, W=154, H=106)
-    tft.fillRoundRect(162, 38, 154, 106, 6, 0x2124);
+    // Card 3: XAU/USD Gold Spot (X=162..316, W=154, H=94, Y=38)
+    tft.fillRoundRect(162, 38, 154, 94, 6, 0x2124);
     tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
     tft.drawString("XAU/USD Gold", 170, 48, 2);
     tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
     tft.drawString("LIVE", 308, 48, 2);
-    
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TFT_YELLOW);
     if (goldPrice > 0) {
-      tft.drawString("$" + String(goldPrice, 2), 239, 82, 4);
+      tft.drawString("$" + String(goldPrice, 2), 239, 78, 4);
     } else {
-      tft.drawString("Connecting...", 239, 82, 4);
+      tft.drawString("Connecting...", 239, 78, 4);
     }
     tft.setTextColor(0xBDF7);
-    tft.drawString("Forex Spot Gold", 239, 120, 2);
+    tft.drawString("Forex Spot Gold", 239, 116, 2);
 
-    // Card 4: AI & Station (X=162..316, W=154, H=88)
-    tft.fillRoundRect(162, 148, 154, 88, 6, 0x2946);
-    tft.setTextColor(0xF81F); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Bob AI Copilot", 170, 158, 2);
-    tft.setTextColor(0x07E0);
-    tft.drawString("Ready (LXC 104)", 170, 180, 2);
-    tft.setTextColor(TFT_WHITE);
-    tft.drawString("Terminal M" + String(activeStation) + " Online", 170, 202, 2);
-    tft.setTextColor(0x97FF);
-    tft.drawString("Standby for orders", 170, 222, 1);
+    // Card 4: Rain Forecast (ฝน) (X=162..316, W=154, H=96, Y=138)
+    tft.fillRoundRect(162, 138, 154, 96, 6, 0x0B6D);
+    tft.setTextColor(0x5DFF); tft.setTextDatum(ML_DATUM);
+    tft.drawString("Rain Forecast", 170, 148, 2);
+    tft.setTextDatum(MR_DATUM);
+    if (weatherRainProb >= 70) {
+      tft.setTextColor(TFT_RED); tft.drawString("High", 308, 148, 2);
+    } else if (weatherRainProb >= 40) {
+      tft.setTextColor(TFT_YELLOW); tft.drawString("Med", 308, 148, 2);
+    } else {
+      tft.setTextColor(TFT_GREEN); tft.drawString("Low", 308, 148, 2);
+    }
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(weatherRainProb >= 50 ? TFT_YELLOW : 0x07FF);
+    tft.drawString("Rain: " + String(weatherRainProb) + "%", 239, 180, 4);
+    tft.setTextColor(0xBDF7);
+    String rStatus = (weatherRainProb == 0) ? "No Rain Expected" :
+                     (weatherRainProb >= 70) ? "High Rain Risk" :
+                     (weatherRainProb >= 40) ? "Scattered Rain" : "Low Chance Rain";
+    tft.drawString(rStatus, 239, 214, 2);
   }
   else {
     // ─── Portrait 240x320 (4 Vertical Cards ซ้อนแถว) ─────────────────────────
-    struct tm timeinfo;
-    char timeStr[16] = "--:--:--";
-    char dateStr[64] = "S.Mart Tha Kham";
-    if (getLocalTime(&timeinfo)) {
-      sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-      sprintf(dateStr, "%02d/%02d/%04d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
-    }
-
     // Card 1: Clock & Date (Y=38, H=64, W=228, X=6)
     tft.fillRoundRect(6, 38, 228, 64, 6, 0x10A2);
+    tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
+    tft.drawString("TIME", 14, 48, 1);
+    tft.setTextDatum(MR_DATUM);
+    tft.drawString("S.Mart Tha Kham", 226, 48, 1);
     tft.setTextColor(0x07FF); tft.setTextDatum(ML_DATUM);
-    tft.drawString(timeStr, 14, 64, 4);
+    tft.drawString(timeStr, 14, 74, 4);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MR_DATUM);
-    tft.drawString(dateStr, 226, 56, 2);
-    tft.setTextColor(0xBDF7);
-    tft.drawString("NTP S-Mart", 226, 78, 1);
+    tft.drawString(dateStr, 226, 74, 2);
 
-    // Card 2: Gold Spot (Y=106, H=64, W=228, X=6)
-    tft.fillRoundRect(6, 106, 228, 64, 6, 0x2124);
-    tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
-    tft.drawString("XAU/USD Gold Spot", 14, 122, 2);
+    // Card 2: Weather สภาพอากาศทั่วไป (Y=106, H=64, W=228, X=6)
+    tft.fillRoundRect(6, 106, 228, 64, 6, 0x18C3);
+    tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
+    tft.drawString("Weather " + weatherLoc, 14, 118, 2);
     tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
-    tft.drawString("LIVE", 226, 122, 2);
+    tft.drawString("Current", 226, 118, 2);
+    tft.setTextColor(0x07E0); tft.setTextDatum(ML_DATUM);
+    tft.drawString(String(weatherTemp, 1) + " C", 14, 148, 4);
+    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+    tft.drawString(weatherEmoji, 115, 148, 4);
+    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
+    tft.drawString("ความชื้น " + String(weatherHumidity) + "%", 226, 148, 2);
+
+    // Card 3: Rain Forecast พยากรณ์ฝน (Y=174, H=64, W=228, X=6)
+    tft.fillRoundRect(6, 174, 228, 64, 6, 0x0B6D);
+    tft.setTextColor(0x5DFF); tft.setTextDatum(ML_DATUM);
+    tft.drawString("Rain Forecast (ฝน)", 14, 186, 2);
+    tft.setTextDatum(MR_DATUM);
+    if (weatherRainProb >= 70) {
+      tft.setTextColor(TFT_RED); tft.drawString("High Risk", 226, 186, 2);
+    } else if (weatherRainProb >= 40) {
+      tft.setTextColor(TFT_YELLOW); tft.drawString("Moderate", 226, 186, 2);
+    } else {
+      tft.setTextColor(TFT_GREEN); tft.drawString("Low Chance", 226, 186, 2);
+    }
+    tft.setTextColor(weatherRainProb >= 50 ? TFT_YELLOW : 0x07FF); tft.setTextDatum(ML_DATUM);
+    tft.drawString("Rain: " + String(weatherRainProb) + "%", 14, 216, 4);
+    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
+    String pRainText = (weatherRainProb == 0) ? "No Rain" :
+                       (weatherRainProb >= 70) ? "Likely Rain" :
+                       (weatherRainProb >= 40) ? "Scattered" : "Low Chance";
+    tft.drawString(pRainText, 226, 216, 2);
+
+    // Card 4: Gold Spot XAU/USD (Y=242, H=68, W=228, X=6)
+    tft.fillRoundRect(6, 242, 228, 68, 6, 0x2124);
+    tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
+    tft.drawString("XAU/USD Gold Spot", 14, 254, 2);
+    tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
+    tft.drawString("LIVE", 226, 254, 2);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
     if (goldPrice > 0) {
-      tft.drawString("$" + String(goldPrice, 2), 14, 148, 4);
+      tft.drawString("$" + String(goldPrice, 2), 14, 286, 4);
     } else {
-      tft.drawString("Connecting...", 14, 148, 4);
+      tft.drawString("Connecting...", 14, 286, 4);
     }
     tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    tft.drawString("Forex Gold", 226, 148, 2);
-
-    // Card 3: Weather (Y=174, H=64, W=228, X=6)
-    tft.fillRoundRect(6, 174, 228, 64, 6, 0x18C3);
-    tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Weather " + weatherLoc, 14, 190, 2);
-    tft.setTextColor(0x07E0); tft.setTextDatum(ML_DATUM);
-    tft.drawString(String(weatherTemp, 1) + " C", 14, 216, 4);
-    tft.setTextColor(TFT_WHITE);
-    tft.drawString(weatherEmoji, 115, 216, 4);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    tft.drawString("ความชื้น " + String(weatherHumidity) + "%", 226, 216, 2);
-
-    // Card 4: AI & Station (Y=242, H=66, W=228, X=6)
-    tft.fillRoundRect(6, 242, 228, 66, 6, 0x2946);
-    tft.setTextColor(0xF81F); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Bob AI Copilot (LXC 104)", 14, 258, 2);
-    tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
-    tft.drawString("Ready", 226, 258, 2);
-    tft.setTextColor(TFT_WHITE); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Station M" + String(activeStation) + " Online", 14, 282, 2);
-    tft.setTextColor(0x97FF); tft.setTextDatum(MR_DATUM);
-    tft.drawString("Standby", 226, 282, 2);
+    tft.drawString("Forex Gold", 226, 286, 2);
   }
 }
 
@@ -790,13 +806,13 @@ void updateIdleClockDisplay() {
     char timeStr[16];
     sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
     if (isLandscape) {
-      tft.fillRect(6, 60, 150, 36, 0x10A2);
+      tft.fillRect(6, 62, 150, 36, 0x10A2);
       tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
       tft.drawString(timeStr, 81, 78, 6);
     } else {
-      tft.fillRect(10, 48, 120, 32, 0x10A2);
+      tft.fillRect(10, 58, 120, 32, 0x10A2);
       tft.setTextColor(0x07FF); tft.setTextDatum(ML_DATUM);
-      tft.drawString(timeStr, 14, 64, 4);
+      tft.drawString(timeStr, 14, 74, 4);
     }
   }
 }
@@ -854,11 +870,12 @@ void fetchTickerData() {
       goldPrice = doc["gold"]["price"] | 0.0f;
       weatherTemp = doc["weather"]["temp"] | 0.0f;
       weatherHumidity = doc["weather"]["humidity"] | 0;
+      weatherRainProb = doc["weather"]["rainProb"] | 0;
       const char* em = doc["weather"]["emoji"] | "☀️";
       weatherEmoji = String(em);
       const char* loc = doc["weather"]["location"] | "ท่าข้าม";
       weatherLoc = String(loc);
-      Serial.printf("[TICKER] Gold=%.1f Temp=%.1f Hum=%d\n", goldPrice, weatherTemp, weatherHumidity);
+      Serial.printf("[TICKER] Gold=%.1f Temp=%.1f Hum=%d Rain=%d%%\n", goldPrice, weatherTemp, weatherHumidity, weatherRainProb);
     }
   }
   http.end();

@@ -92,7 +92,7 @@ class CashierFeedController {
       client.connectionTimeout = const Duration(seconds: 4);
       final req = await client.getUrl(Uri.parse(
         'https://api.open-meteo.com/v1/forecast?latitude=9.106&longitude=99.233'
-        '&current=temperature_2m,weather_code,relative_humidity_2m&timezone=Asia%2FBangkok',
+        '&current=temperature_2m,weather_code,relative_humidity_2m,precipitation_probability&timezone=Asia%2FBangkok',
       ));
       final resp = await req.close();
       final body = await resp.transform(utf8.decoder).join();
@@ -103,9 +103,10 @@ class CashierFeedController {
         'temp': (current['temperature_2m'] as num?)?.toDouble() ?? 0.0,
         'humidity': (current['relative_humidity_2m'] as num?)?.toInt() ?? 0,
         'weatherCode': (current['weather_code'] as num?)?.toInt() ?? 0,
+        'rainProb': (current['precipitation_probability'] as num?)?.toInt() ?? 0,
       };
     } catch (_) {
-      return {'temp': 0.0, 'humidity': 0, 'weatherCode': 0};
+      return {'temp': 0.0, 'humidity': 0, 'weatherCode': 0, 'rainProb': 0};
     }
   }
 
