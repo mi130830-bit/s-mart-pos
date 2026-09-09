@@ -2,6 +2,7 @@
 import base64
 import json
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -59,6 +60,7 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
                 if isinstance(parsed,dict) and isinstance(parsed.get('items'),list):return text
             except Exception:
                 # Do not log URLs containing API credentials, or accept partial JSON.
+                time.sleep(1.5)
                 continue
     raise ValueError('ตัวอ่านภาพไม่สามารถส่งข้อมูลครบได้ กรุณาลองใหม่ ไม่ได้ใช้ข้อมูลจากบิลเก่า')
 

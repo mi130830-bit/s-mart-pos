@@ -31,7 +31,7 @@ String storePromptPay = "0622388730";
 #define BL_PWM_FREQ  5000
 #define BL_PWM_RES      8
 #define BL_BRIGHT_FULL 255
-#define BL_BRIGHT_DIM   25
+#define BL_BRIGHT_DIM    0   // ปิดหน้าจอสนิท 100% (Turn off backlight completely)
 
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);   // polling, no IRQ
@@ -75,7 +75,7 @@ const int WIFI_PER_PAGE = 5;
 
 // --- Power Management & Backlight Dimming ---
 unsigned long lastActivityTime = 0;
-const unsigned long DIM_TIMEOUT = 180000; // 3 นาที (180 วินาที)
+const unsigned long DIM_TIMEOUT = 60000; // 1 นาที (60 วินาที)
 bool isScreenDimmed = false;
 
 // --- Audio Feedback Helper ---
@@ -1117,7 +1117,13 @@ void loop() {
   int tx, ty;
   if (readTouch(tx, ty)) {
     // 💡 Wake up screen immediately on touch
+    bool wasOff = isScreenDimmed;
     wakeScreen();
+    if (wasOff) {
+      // แตะเพื่อปลุกหน้าจอขึ้นมา ไม่ให้ลั่นไปโดนปุ่มฟังก์ชันอื่นโดยไม่ได้ตั้งใจ
+      delay(200);
+      return;
+    }
     Serial.printf("[TOUCH] x=%d y=%d\n", tx, ty);
 
     int tab = hitNavbar(tx, ty);
@@ -1204,12 +1210,12 @@ void loop() {
     }
   }
 
-  // 🛡️ Auto-Dim Backlight Screensaver (3 นาที เมื่ออยู่หน้า IDLE)
+  // 🛡️ Auto Screen-Off Power Saver (1 นาที เมื่ออยู่หน้า IDLE และไม่มีบิลค้าง)
   if (!isScreenDimmed && totalAmount == 0.0 && (millis() - lastActivityTime > DIM_TIMEOUT)) {
     if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
       isScreenDimmed = true;
-      setBacklight(BL_BRIGHT_DIM);
-      Serial.println("[POWER] Screen dimmed to save display");
+      setBacklight(BL_BRIGHT_DIM); // 0 = ปิดหน้าจอสนิท 100%
+      Serial.println("[POWER] Screen turned OFF after 1 min idle (no active bill)");
     }
   }
 

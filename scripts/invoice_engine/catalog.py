@@ -37,6 +37,7 @@ def resolve_supplier(parsed, connection_fn):
     elif 'อดทน' in text or 'odthon' in lower_text: alias = 'อดทน'
     elif 'ฉลวย' in text or 'chaluay' in lower_text: alias = 'ฉลวย'
     elif any(k in text for k in ['ยูป้า', 'สหะหล่มสัก', 'อนุพงศ์']) or 'yupa' in lower_text: alias = 'ยูป้า อินเตอร์เทรด จำกัด'
+    elif re.search(r'(?<![a-z])m\.?v\.?(?![a-z])', lower_text) or 'มนพ' in text: alias = 'MV'
 
 
     if not matches:
@@ -53,6 +54,8 @@ def resolve_supplier(parsed, connection_fn):
 
 def rank_candidates(item, products, supplier_id):
     name=normalized(item.get('name'))
+    code_raw=str(item.get('code') or '').strip().lower()
+    code_norm=normalized(code_raw)
     # Preserve size/model numbers; e.g. 50g must not silently become 500g.
     tokens=set(re.findall(r'[a-z]*\d+(?:[.\-/]\d+)*[a-z]*',str(item.get('name','')).lower()))
     ranked=[]
@@ -64,6 +67,8 @@ def rank_candidates(item, products, supplier_id):
         if tokens and product_tokens and not shared: score-=0.2
         if shared:score+=min(.18,len(shared)*.06)
         if row.get('supplierId')==supplier_id:score+=.06
+        if code_norm and len(code_norm)>=3 and (code_norm in target or (code_raw and code_raw in row['name'].lower())):
+            score+=0.4
         if name==target:score+=1
         if score>=.3:
             ranked.append((score,row))

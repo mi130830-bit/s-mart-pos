@@ -62,6 +62,14 @@ def match_items_against_pos(items_raw,supplier_profile,db_connection_fn):
                 if len(by_barcode) == 1:
                     row = by_barcode[0]
                     reason = 'exact_barcode'
+        if row is None and item.get('code'):
+            code_clean = str(item['code']).strip()
+            if len(code_clean) >= 3 and not code_clean.isdigit():
+                by_code_in_name = [r for r in products if code_clean.lower() in r['name'].lower()
+                                   and (r.get('supplierId') == supplier_id or not r.get('supplierId'))]
+                if len(by_code_in_name) == 1:
+                    row = by_code_in_name[0]
+                    reason = 'code_in_name'
         if row is None:
             exact=[r for r in products if normalized(r['name'])==normalized(item.get('name'))
                    and unit_key(r.get('unit_name'))==unit_key(item.get('unit')) and item.get('unit')]

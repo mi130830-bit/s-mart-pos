@@ -47,12 +47,14 @@
    - `beepAlert()`: เสียงเตือน 3 จังหวะถี่ (5000Hz) เมื่อมีบิลเข้ามาใหม่จาก POS Desktop
    - ผูก `beepTap()` เข้ากับทุกปุ่มใน Navbar, Settings, Wi-Fi Scan, Keyboard, Signature Pad
 
-3. **🛡️ Auto-Dim Backlight Screensaver** (GPIO 21 PWM):
+3. **🛡️ Auto Screen-Off Power Saver (1 นาที เมื่อไม่มีบิล)** (GPIO 21 PWM):
    - ใช้ `ledcAttach(TFT_BL_PIN, 5000, 8)` ตาม ESP32 Arduino Core 3.3.11 API ใหม่
-   - `setBacklight(brightness)`: ปรับความสว่างจอ 0-255 ผ่าน PWM (ไม่ใช้ `ledcSetup`/`ledcAttachPin` ที่ถูกลบออกแล้ว)
-   - Auto-Dim: หรี่จอลงเหลือ 10% หลังไม่มีการสัมผัสหน้าจอ 3 นาที (เฉพาะเมื่ออยู่หน้า Monitor และไม่มียอดบิลค้าง)
-   - `wakeScreen()`: ปลุกจอกลับความสว่างเต็ม 100% ทันทีเมื่อแตะหน้าจอหรือมีข้อมูลบิลเข้ามาใหม่
-   - คอมไพล์ผ่าน 100% (1,115,891 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM3 สำเร็จ Exit 0
+   - `setBacklight(brightness)`: ปรับความสว่างจอ 0-255 ผ่าน PWM
+   - **Auto Screen-Off:** ปรับ `DIM_TIMEOUT = 60000` (1 นาที) และ `BL_BRIGHT_DIM = 0` เมื่อไม่มีการใช้งานและไม่มียอดบิลค้างในระบบหน้าร้าน (`totalAmount == 0.0`) หน้าจอจะปิดสนิท 100% ทันทีเพื่อประหยัดพลังงานและถนอมจอ
+   - **Touch Wake Debounce:** ปลุกจอกลับมาสว่างเต็ม 100% ทันทีเมื่อแตะหน้าจอ พร้อมระบบป้องกันการแตะลั่น (การแตะครั้งแรกขณะจอดับจะใช้ปลุกจออย่างเดียว ไม่ trigger ปุ่มฟังก์ชันอื่น)
+   - ปลุกจอกลับมา 100% อัตโนมัติทันทีเมื่อมีรายการบิลเข้ามาใหม่จาก POS หรือมีคำสั่งให้เซ็นชื่อ
+   - คอมไพล์ผ่าน 100% (1,115,939 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM6 สำเร็จ 100%
+
 
 ## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad
 
