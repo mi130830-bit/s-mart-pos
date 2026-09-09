@@ -378,7 +378,39 @@ extension ProductRepositoryQueries on ProductRepository {
       String alias = p.alias?.toLowerCase() ?? '';
       
       if (name.contains(term) || barcode.contains(term) || alias.contains(term)) {
-        scored.add({'product': p, 'score': 1.0});
+        double baseScore = 1.0;
+        
+        // Exact prefix match gets a boost (e.g. starts with "ทินเนอร์")
+        if (name.startsWith(term)) {
+          baseScore += 1.0;
+        }
+        
+        // Items with positive stock in hand get higher priority
+        if (p.stockQuantity > 0) {
+          baseScore += 0.5;
+        }
+        
+        // Smart Thinner Grouping: If user searched for general "ทินเนอร์"
+        // (without explicitly typing "ยูริ" or "ยูรี" or "44" or "1199")
+        // Prioritize general thinners (ขวด, กล., ปี๊บ) over specialty urethane/epoxy/wood stain
+        if (term.contains('ทินเนอร์') &&
+            !term.contains('ยูริ') &&
+            !term.contains('ยูรี') &&
+            !term.contains('44') &&
+            !term.contains('1199') &&
+            !term.contains('5588')) {
+          final isSpecialty = name.contains('ยูริ') ||
+              name.contains('ยูรี') ||
+              name.contains('m-44') ||
+              name.contains('1199') ||
+              name.contains('u404') ||
+              name.contains('5588');
+          if (isSpecialty) {
+            baseScore -= 0.6; // Push specialty thinners cleanly below general thinners
+          }
+        }
+        
+        scored.add({'product': p, 'score': baseScore});
         continue;
       }
       
@@ -390,6 +422,7 @@ extension ProductRepositoryQueries on ProductRepository {
       maxScore = maxScore > scoreAlias ? maxScore : scoreAlias;
       
       if (maxScore > 0.3) {
+        if (p.stockQuantity > 0) maxScore += 0.1;
         scored.add({'product': p, 'score': maxScore});
       }
     }

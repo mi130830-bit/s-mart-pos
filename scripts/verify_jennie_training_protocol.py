@@ -85,6 +85,15 @@ assert corr.get("correct_reading") == "ด้ามจอบ 1.5ม.", "Must cor
 assert corr.get("product_id") == 1308, "Product ID must be 1308"
 print(f"  [PASS] TN Cursive OCR Correction verified ('{corr['misread_pattern']}' -> '{corr['correct_reading']}')")
 
+# 2.7 Thinner Packaging Standard
+thinner_rule = rules.get("thinner_packaging_standard", {})
+assert thinner_rule is not None, "thinner_packaging_standard must exist"
+thinner_packs = {p["pack"]: p.get("product_id") for p in thinner_rule.get("packaging_options", []) if "product_id" in p}
+assert thinner_packs.get("ขวด") == 6421, "Thinner bottle must be 6421"
+assert thinner_packs.get("แกลลอน") == 2504, "Thinner gallon must be 2504"
+assert "ห้ามนำไปปะปนกับทินเนอร์เฉพาะทาง" in thinner_rule.get("critical_constraint", "")
+print(f"  [PASS] Thinner Packaging Standard verified ({thinner_packs})")
+
 # --- TEST 3: Fleet Integrity & Anti-Hallucination ---
 print("\n[TEST 3] Verifying Fleet Vehicles & Anti-Hallucination Constraints...")
 fleet = k.get("shop_info", {}).get("fleet_vehicles", [])
