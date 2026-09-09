@@ -857,12 +857,6 @@ void renderSettingsScreen() {
   tft.drawString("SET DEFAULT", colR+colW/2, byR2+18, 2);
 
   // ─── ขวา: ปุ่ม ROTATE (สลับ 0°/180°) ────────────────────────────────────
-  int byR_rot = byR2 + 44;
-  uint8_t curRot = prefs.getUChar("rotation", 1);
-  String rotLabel = (curRot == 1) ? "USB\xE2\x86\x90 ROTATE\xE2\x86\xBB" : "USB\xE2\x86\x92 ROTATE\xE2\x86\xBB";
-  tft.fillRoundRect(colR, byR_rot, colW, 36, 6, 0x781F); // สีม่วง
-  tft.drawString("ROTATE 180", colR+colW/2, byR_rot+18, 2);
-
   // ─── ขวา: ปุ่ม BACK ───────────────────────────────────────────────────────
   int byR3 = SCR_H - 46;
   tft.fillRoundRect(colR, byR3, colW, 36, 6, 0x7BEF);
@@ -877,7 +871,6 @@ void handleSettingsTouch(int tx, int ty) {
   int byL1 = y0 + 66;
   int byR1 = y0;
   int byR2 = byR1 + 44;
-  int byR_rot = byR2 + 44;
   int byR3 = SCR_H - 46;
 
   if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+36) {
@@ -898,18 +891,6 @@ void handleSettingsTouch(int tx, int ty) {
     storePromptPay = "0622388730";
     prefs.putString("promptpay", storePromptPay);
     renderSettingsScreen(); delay(200);
-  } else if (tx >= colR && tx <= colR+colW && ty >= byR_rot && ty <= byR_rot+36) {
-    // ROTATE 180° — สลับ rotation 1↔3 แล้ว restart
-    beepTap();
-    uint8_t curRot = prefs.getUChar("rotation", 1);
-    uint8_t newRot = (curRot == 1) ? 3 : 1;
-    prefs.putUChar("rotation", newRot);
-    tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, TFT_BLACK);
-    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
-    tft.drawString("Rotating...", SCR_W/2, SCR_H/2 - 10, 2);
-    tft.drawString("Restarting!", SCR_W/2, SCR_H/2 + 14, 2);
-    delay(800);
-    ESP.restart();
   } else if (tx >= colR && tx <= colR+colW && ty >= byR3 && ty <= byR3+36) {
     // BACK
     beepTap();
@@ -1425,9 +1406,9 @@ void setup() {
   // 3. TFT Display & Touch SPI
   tft.init();
   setBacklight(BL_BRIGHT_FULL);
-  // โหลด rotation ที่บันทึกไว้ (default=1=Landscape 0°) — 1=0°, 3=180°
-  uint8_t savedRot = prefs.getUChar("rotation", 1);
-  tft.setRotation(savedRot);
+  // บังคับรีเซ็ตกลับ Landscape ปกติ (Rotation = 1) เพื่อให้ถูกต้องและสัมผัสตรง 100%
+  prefs.putUChar("rotation", 1);
+  tft.setRotation(1);
   tft.fillScreen(TFT_BLACK);
 
   myTouchSpi.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
