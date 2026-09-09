@@ -180,6 +180,13 @@
       - Deploy ขึ้น LXC 101 (`192.168.1.202`), คอมไพล์ AOT binary ใหม่, และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
     - คอมไพล์ผ่าน 100% (1,135,559 bytes / 86% Flash) และ Flash ลง ESP32 (COM3) สำเร็จ 100%
 
+5. **📦 คอมไพล์และสร้างตัวติดตั้ง POS Desktop Windows Release (v1.8.13):**
+   - ปรับเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` จาก `v1.8.12` เป็น **`v1.8.13`** ตามคำสั่งพี่ติ
+   - ดำเนินการ `flutter pub get` และคอมไพล์ `flutter build windows --release` สำเร็จสมบูรณ์ (สร้าง `pos_desktop.exe` Release ใน 69.7 วินาที)
+   - แพ็กเกจตัวติดตั้งด้วย Inno Setup Compiler (`ISCC.exe`):
+     - ไฟล์ตัวติดตั้ง: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.8.13.exe` (ขนาด 27.05 MB)
+     - สำเนาซิงค์อัตโนมัติไปยัง `C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\` พร้อมใช้งานติดตั้งบนเครื่องหน้าร้านทันที
+
 
 ## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad
 
