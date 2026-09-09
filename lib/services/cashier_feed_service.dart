@@ -180,6 +180,27 @@ class CashierFeedService {
     return null;
   }
 
+  /// 🔍 ตรวจสอบว่ามีสัญญาณยืนยันเงินเข้าจากหน้าจอ ESP32 (ที่พี่ติกดยืนยัน) หรือไม่
+  Future<bool> checkPaymentApproved({int machineId = 1}) async {
+    for (final url in _targetUrls) {
+      try {
+        final checkUrl = url.replaceAll('/update', '/payment-status/$machineId');
+        final res = await _client
+            .get(Uri.parse(checkUrl))
+            .timeout(const Duration(milliseconds: 1000));
+
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          if (data['approved'] == true) {
+            debugPrint('💰 [CashierFeed] Payment APPROVED received from ESP32 for M$machineId!');
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
   /// 🧹 ล้างลายเซ็นที่ค้างบน Backend ทันที (ป้องกันลายเซ็นเก่าติดบิลถัดไป)
   void clearSignature() {
     unawaited(() async {

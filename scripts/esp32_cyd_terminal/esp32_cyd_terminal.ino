@@ -38,17 +38,20 @@ XPT2046_Touchscreen ts(XPT2046_CS);   // polling, no IRQ
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
 
-// --- Screen (Portrait fixed 240x320) ---
-#define SCR_W 240
-#define SCR_H 320
+// --- Screen (Landscape 320x240 — CYD หมุนแนวนอน) ---
+#define SCR_W 320
+#define SCR_H 240
 #define NAV_H  34
 
-// --- Calibrated Touch Constants (from 3x3 grid test) ---
-// p.y → screenX,  p.x → screenY  (axes swapped!)
-#define CAL_RY_LEFT   3800
-#define CAL_RY_RIGHT   280
-#define CAL_RX_TOP     120
-#define CAL_RX_BOTTOM 3836
+// Touch Calibration Mode flag (ตั้งเป็น true เพื่อทดสอบ 9 จุด จากนั้น Flash ใหม่กลับเป็น false)
+#define CAL_MODE false
+
+// --- Calibrated Touch Constants (Landscape 320x240 — จิ้ม 9 จุด 2026-09-09) ---
+// Landscape rotation=1: p.x→screenX, p.y→screenY
+#define CAL_RX_TOP     384   // rawX at screenX=0   (ซ้ายสุด)
+#define CAL_RX_BOTTOM 3675   // rawX at screenX=320 (ขวาสุด)
+#define CAL_RY_LEFT    597   // rawY at screenY=0   (บนสุด)
+#define CAL_RY_RIGHT  3656   // rawY at screenY=240 (ล่างสุด)
 
 // --- Modes ---
 enum TerminalMode {
@@ -250,7 +253,6 @@ String buildBmpBase64() {
 String wifiStatus = "Connecting...";
 String lastError  = "";
 
-// ===== Forward Declarations =====
 void renderMonitorScreen();
 void renderQuickQrNumpad();
 void renderQuickQrShow();
@@ -258,24 +260,143 @@ void renderSignaturePad();
 void renderSettingsScreen();
 void renderWifiScanScreen();
 void renderWifiKeyboardScreen();
+void renderIdleDashboard();
 void drawTopNavbar();
 void syncPromptPayFromPOS();
 void fetchCashierStatus();
+void fetchTickerData();
+void sendPaymentConfirmation();
 void startWifiScan();
 void connectToSavedWifi();
 
+// --- Ticker Data (Gold + Weather + AI Quota) ---
+float goldPrice = 0.0;
+float weatherTemp = 0.0;
+int weatherHumidity = 0;
+String weatherEmoji = "☀️";
+String weatherLoc = "ท่าข้าม";
+unsigned long lastTickerPollTime = 0;
+const unsigned long TICKER_INTERVAL = 10000; // 10 วินาที
+bool isPaymentConfirmed = false;
+  
+// ===== 9-Point Touch Calibration Mode (CAL_MODE) =====
+// เมื่อ CAL_MODE = true บอร์ดจะแสดง 9 จุด ให้กดแล้วอ่านค่าดิบ p.x/p.y ใน Serial Monitor
+// นำค่าที่ได้ไปใส่ใน CAL_RX_TOP, CAL_RX_BOTTOM, CAL_RY_LEFT, CAL_RY_RIGHT แล้ว Flash ใหม่
+
+#if CAL_MODE
+// จุดเป้า 9 จุด (col, row) บน grid 3x3 ในหน้าจอ 320x240
+struct CalPoint { int screenX; int screenY; int rawX; int rawY; bool done; };
+CalPoint calPts[9];
+int calIdx = 0;
+bool calComplete = false;
+int calSampleCount = 0;
+long calRawXSum = 0, calRawYSum = 0;
+
+void initCalibrationPoints() {
+  int xs[3] = { 20, SCR_W/2, SCR_W - 20 };
+  int ys[3] = { 20, SCR_H/2, SCR_H - 20 };
+  int idx = 0;
+  for (int r = 0; r < 3; r++)
+    for (int c = 0; c < 3; c++) {
+      calPts[idx] = {xs[c], ys[r], 0, 0, false};
+      idx++;
+    }
+}
+
+void drawCalTarget(int idx) {
+  tft.fillScreen(TFT_BLACK);
+  int tx = calPts[idx].screenX;
+  int ty = calPts[idx].screenY;
+  // Draw crosshair
+  tft.drawFastHLine(tx - 15, ty, 30, TFT_YELLOW);
+  tft.drawFastVLine(tx, ty - 15, 30, TFT_YELLOW);
+  tft.fillCircle(tx, ty, 5, TFT_RED);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("LANDSCAPE CAL: " + String(idx + 1) + "/9", SCR_W/2, 12, 2);
+  tft.drawString(">>> กด/จิ้ม จุดนี้ <<<", SCR_W/2, SCR_H - 12, 2);
+  calSampleCount = 0; calRawXSum = 0; calRawYSum = 0;
+}
+
+void runCalibrationMode() {
+  if (calComplete) {
+    // แสดงผล summary และปริ้นค่าออก Serial
+    if (millis() % 2000 < 50) {
+      tft.fillScreen(TFT_BLACK);
+      tft.setTextColor(TFT_GREEN); tft.setTextDatum(MC_DATUM);
+      tft.drawString("CAL COMPLETE!", SCR_W/2, 20, 2);
+      tft.setTextColor(TFT_WHITE);
+      // คำนวณขอบ
+      int minX = 9999, maxX = 0, minY = 9999, maxY = 0;
+      for (int i = 0; i < 9; i++) {
+        if (calPts[i].rawX < minX) minX = calPts[i].rawX;
+        if (calPts[i].rawX > maxX) maxX = calPts[i].rawX;
+        if (calPts[i].rawY < minY) minY = calPts[i].rawY;
+        if (calPts[i].rawY > maxY) maxY = calPts[i].rawY;
+      }
+      Serial.printf("[CAL] Done! minX=%d maxX=%d minY=%d maxY=%d\n", minX, maxX, minY, maxY);
+      Serial.printf("[CAL] Copy these values to your #define:\n");
+      Serial.printf("  CAL_RX_TOP    = %d  (rawX at screenX=0)\n", minX);
+      Serial.printf("  CAL_RX_BOTTOM = %d  (rawX at screenX=320)\n", maxX);
+      Serial.printf("  CAL_RY_LEFT   = %d  (rawY at screenY=0)\n", minY);
+      Serial.printf("  CAL_RY_RIGHT  = %d  (rawY at screenY=240)\n", maxY);
+      tft.drawString("RX: " + String(minX) + " ~ " + String(maxX), SCR_W/2, 60, 2);
+      tft.drawString("RY: " + String(minY) + " ~ " + String(maxY), SCR_W/2, 90, 2);
+      tft.setTextColor(TFT_CYAN);
+      tft.drawString("ดู Serial Monitor ครับ!", SCR_W/2, 130, 2);
+      tft.drawString("Flash ใหม่ด้วย CAL_MODE false", SCR_W/2, 160, 2);
+    }
+    return;
+  }
+
+  // อ่านค่าดิบ
+  int rx, ry, rz;
+  if (readTouchRaw(rx, ry, rz)) {
+    calRawXSum += rx;
+    calRawYSum += ry;
+    calSampleCount++;
+    // กดค้างสัก 8 samples แล้วค่อยบันทึก
+    if (calSampleCount >= 8) {
+      calPts[calIdx].rawX = calRawXSum / calSampleCount;
+      calPts[calIdx].rawY = calRawYSum / calSampleCount;
+      calPts[calIdx].done = true;
+      Serial.printf("[CAL] Point %d: screenX=%d screenY=%d → rawX=%d rawY=%d\n",
+        calIdx+1, calPts[calIdx].screenX, calPts[calIdx].screenY,
+        calPts[calIdx].rawX, calPts[calIdx].rawY);
+      // ยืนยันจุดด้วยสีเขียว
+      tft.fillCircle(calPts[calIdx].screenX, calPts[calIdx].screenY, 7, TFT_GREEN);
+      delay(400);
+      calIdx++;
+      if (calIdx >= 9) {
+        calComplete = true;
+      } else {
+        drawCalTarget(calIdx);
+      }
+    }
+  }
+}
+#endif // CAL_MODE
+
 // ===== Touch: Calibrated =====
 bool readTouch(int &sx, int &sy) {
-  if (!ts.touched()) return false;
-  TS_Point p = ts.getPoint();
-  if (p.z < 250) return false;
-  // Portrait: axes swapped — p.y→X, p.x→Y
-  sx = map(p.y, CAL_RY_LEFT, CAL_RY_RIGHT, 0, SCR_W);
-  sy = map(p.x, CAL_RX_TOP,  CAL_RX_BOTTOM, 0, SCR_H);
-  sx = constrain(sx, 0, SCR_W - 1);
-  sy = constrain(sy, 0, SCR_H - 1);
-  return true;
-}
+    if (!ts.touched()) return false;
+    TS_Point p = ts.getPoint();
+    if (p.z < 250) return false;
+    // Landscape rotation=1: p.x→screenX (inverted), p.y→screenY
+    sx = map(p.x, CAL_RX_TOP, CAL_RX_BOTTOM, 0, SCR_W);
+    sy = map(p.y, CAL_RY_LEFT, CAL_RY_RIGHT, 0, SCR_H);
+    sx = constrain(sx, 0, SCR_W - 1);
+    sy = constrain(sy, 0, SCR_H - 1);
+    return true;
+  }
+
+  // Raw touch reader สำหรับ Calibration Mode (อ่านค่าดิบ p.x, p.y ตรงๆ)
+  bool readTouchRaw(int &rx, int &ry, int &rz) {
+    if (!ts.touched()) return false;
+    TS_Point p = ts.getPoint();
+    if (p.z < 200) return false;
+    rx = p.x; ry = p.y; rz = p.z;
+    return true;
+  }
 
 // ===== PromptPay Generator =====
 uint16_t crc16(const char* data, int len) {
@@ -351,66 +472,215 @@ int hitNavbar(int tx, int ty) {
 
 // ===== 1. Monitor Screen =====
 void renderMonitorScreen() {
+  // ถ้าไม่มีการขาย (total == 0) และไม่ใช่สถานะที่กำลังทำรายการ ให้โชว์ Idle Dashboard ทันที!
+  if (totalAmount <= 0.001 && paymentType == "NONE") {
+    renderIdleDashboard();
+    return;
+  }
+
   tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
   drawTopNavbar();
 
-  int cx = SCR_W/2;
-
-  // Station badge
-  tft.setTextColor(activeStation==1 ? 0x07FF : 0xFD20);
-  tft.setTextDatum(ML_DATUM);
-  tft.drawString("  Station M" + String(activeStation), 6, NAV_H+14, 2);
-
-  // Wi-Fi status dot
-  uint16_t wCol = (WiFi.status()==WL_CONNECTED) ? TFT_GREEN : TFT_RED;
-  tft.fillCircle(SCR_W-10, NAV_H+10, 5, wCol);
-
-  // Header card
-  tft.fillRoundRect(6, NAV_H+26, SCR_W-12, 44, 6, 0x2124);
-  tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-  tft.drawString("Cust: " + customerName, 14, NAV_H+38, 2);
-  tft.drawString("Items: " + String(itemCount) + " pcs  " + paymentType, 14, NAV_H+56, 2);
-
+  // ─── 1. โหมด PROMPTPAY: แนวนอน 4:1 (ซ้าย QR+รายละเอียด, ขวาปุ่มยืนยันเงินเข้า) ───
   if (paymentType == "PROMPTPAY" && serverQrPayload.length() > 0) {
-    // QR view
-    tft.fillRoundRect(6, NAV_H+76, SCR_W-12, 194, 6, TFT_WHITE);
-    drawQrCode(serverQrPayload, cx-44, NAV_H+84, 3);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(0x03E0);
-    tft.drawString("SCAN PROMPTPAY", cx, NAV_H+185, 2);
-    tft.setTextColor(0xD000);
-    tft.drawString("B " + String(totalAmount,2), cx, NAV_H+212, 4);
-    tft.setTextColor(0x7BEF);
-    tft.drawString(storePromptPay, cx, NAV_H+240, 1);
-  } else {
-    // Total
-    tft.fillRoundRect(6, NAV_H+76, SCR_W-12, 110, 6, 0x10A2);
+    // Left Card (4/5 width: X=4..248, W=244, H=198)
+    tft.fillRoundRect(4, 38, 244, 198, 6, TFT_WHITE);
+    // Draw QR Code on left inside card (scale 4 = 116px)
+    drawQrCode(serverQrPayload, 14, 46, 4);
+    
+    // Details to the right of QR (X=138..244)
     tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(0xBDF7);
-    tft.drawString("TOTAL AMOUNT", 14, NAV_H+92, 2);
-    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(0x03E0);
+    tft.drawString("PROMPTPAY", 138, 52, 2);
+    tft.setTextColor(0x4208);
+    String cName = customerName.length() > 11 ? customerName.substring(0, 10) + ".." : customerName;
+    tft.drawString("Cust: " + cName, 138, 74, 2);
+    tft.drawString("Items: " + String(itemCount) + " pcs", 138, 96, 2);
+    tft.setTextColor(0x7BEF);
+    tft.drawString("ID: " + storePromptPay, 138, 118, 1);
+    tft.setTextColor(0x052A);
+    tft.drawString("Station M" + String(activeStation), 138, 138, 2);
+
+    // Bottom banner across left card (Y=166..232, H=66)
+    tft.fillRoundRect(6, 166, 240, 66, 4, 0x0210);
+    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+    tft.drawString("TOTAL AMOUNT:", 14, 178, 2);
     tft.setTextColor(0x07E0);
-    // Choose font size based on value length
-    int fs = (totalAmount >= 100000) ? 4 : (totalAmount >= 10000) ? 5 : 6;
-    tft.drawString("B " + String(totalAmount,2), cx, NAV_H+148, fs);
+    tft.drawString("B " + String(totalAmount, 2), 14, 206, 4);
 
-    // Received
-    tft.fillRoundRect(6, NAV_H+194, SCR_W-12, 40, 6, 0x2946);
-    tft.setTextColor(0x97FF);
-    tft.drawString("RECV  B" + String(receivedAmount,2), cx, NAV_H+214, 2);
+    // Right Column (1/5 width: X=252..316, W=64, H=198)
+    // 🟢 Big Green Button: [ ยืนยันเงินเข้า ] สำหรับพี่ติกดยืนยัน
+    tft.fillRoundRect(252, 38, 64, 136, 6, 0x052A);
+    tft.drawRoundRect(252, 38, 64, 136, 6, TFT_WHITE);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("OK", 284, 56, 4);
+    tft.drawString("ยืนยัน", 284, 86, 2);
+    tft.drawString("เงินเข้า", 284, 108, 2);
+    tft.setTextColor(TFT_YELLOW);
+    tft.drawString("TAP", 284, 140, 2);
 
-    // Change (ปรับสีให้สว่างชัดเจน ไม่กลืนกับพื้นหลัง: กรอบสีเทาเข้มอมน้ำตาล + ข้อความสีเหลืองสด TFT_YELLOW)
-    tft.fillRoundRect(6, NAV_H+240, SCR_W-12, 40, 6, 0x39E7); // กรอบสีเทาสว่างขึ้น (ชัดเจน)
-    tft.setTextColor(TFT_YELLOW); // สีเหลืองสว่าง เด่นชัดเจนมาก ไม่กลืนกับพื้นดำ
-    tft.drawString("CHANGE  B" + String(changeAmount,2), cx, NAV_H+260, 2);
+    // Cancel Button
+    tft.fillRoundRect(252, 180, 64, 56, 6, 0x52AA);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("BACK", 284, 208, 2);
+  }
+  // ─── 2. โหมดปกติ (เงินสด หรือกำลังสแกนสินค้า) ───────────────────────────
+  else {
+    // Left Column (X=4..158, W=154, H=198)
+    tft.fillRoundRect(4, 38, 154, 198, 6, 0x2124);
+    tft.setTextColor(activeStation==1 ? 0x07FF : 0xFD20);
+    tft.setTextDatum(ML_DATUM);
+    tft.drawString("Station M" + String(activeStation), 12, 52, 2);
+    uint16_t wCol = (WiFi.status()==WL_CONNECTED) ? TFT_GREEN : TFT_RED;
+    tft.fillCircle(144, 52, 5, wCol);
 
-    // Last error/status (small)
+    tft.drawFastHLine(10, 68, 142, 0x4228);
+    tft.setTextColor(0xBDF7);
+    String cName = customerName.length() > 12 ? customerName.substring(0, 11) + ".." : customerName;
+    tft.drawString("Cust: " + cName, 12, 84, 2);
+    tft.drawString("Items: " + String(itemCount) + " pcs", 12, 108, 2);
+    tft.drawString("Pay: " + paymentType, 12, 132, 2);
+    
     if (lastError.length() > 0) {
       tft.setTextColor(TFT_RED);
-      tft.drawString(lastError, cx, NAV_H+290, 1);
+      tft.drawString(lastError, 12, 168, 1);
     }
+
+    // Right Column (X=162..316, W=154, H=198)
+    // Total Card (Y=38, H=106)
+    tft.fillRoundRect(162, 38, 154, 106, 6, 0x10A2);
+    tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
+    tft.drawString("TOTAL AMOUNT", 170, 50, 2);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(0x07E0);
+    int fs = (totalAmount >= 100000) ? 4 : (totalAmount >= 10000) ? 5 : 6;
+    tft.drawString("B " + String(totalAmount, 2), 239, 92, fs);
+
+    // Recv / Change Card (Y=148, H=88)
+    tft.fillRoundRect(162, 148, 154, 88, 6, 0x2946);
+    tft.setTextColor(0x97FF); tft.setTextDatum(ML_DATUM);
+    tft.drawString("RECV:  B" + String(receivedAmount, 2), 170, 168, 2);
+    tft.setTextColor(TFT_YELLOW);
+    tft.drawString("CHANGE: B" + String(changeAmount, 2), 170, 204, 2);
   }
 }
+
+// ===== Idle Dashboard (Clock + Weather + Gold XAU/USD + AI Quota) =====
+void renderIdleDashboard() {
+  tft.fillRect(0, NAV_H, SCR_W, SCR_H - NAV_H, 0x0841);
+  drawTopNavbar();
+
+  // ─── Left Column (X=4..158, W=154) ──────────────────────────────────────
+  // Card 1: Clock & Date
+  tft.fillRoundRect(4, 38, 154, 106, 6, 0x10A2);
+  tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
+  tft.drawString("NTP Clock", 12, 48, 1);
+  
+  struct tm timeinfo;
+  char timeStr[16] = "--:--:--";
+  char dateStr[64] = "S.Mart Tha Kham";
+  if (getLocalTime(&timeinfo)) {
+    sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+    sprintf(dateStr, "%02d/%02d/%04d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
+  }
+  tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
+  tft.drawString(timeStr, 81, 78, 6);
+  tft.setTextColor(TFT_YELLOW);
+  tft.drawString(dateStr, 81, 120, 2);
+
+  // Card 2: Weather ท่าข้าม
+  tft.fillRoundRect(4, 148, 154, 88, 6, 0x18C3);
+  tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
+  tft.drawString("Weather " + weatherLoc, 12, 158, 2);
+  tft.setTextColor(0x07E0); tft.setTextDatum(MC_DATUM);
+  tft.drawString(String(weatherTemp, 1) + " C", 52, 192, 4);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString(weatherEmoji, 120, 192, 4);
+  tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
+  tft.drawString("ความชื้น: " + String(weatherHumidity) + "%", 12, 222, 2);
+
+  // ─── Right Column (X=162..316, W=154) ───────────────────────────────────
+  // Card 3: XAU/USD Gold Spot
+  tft.fillRoundRect(162, 38, 154, 106, 6, 0x2124);
+  tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
+  tft.drawString("XAU/USD Gold", 170, 48, 2);
+  tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
+  tft.drawString("LIVE", 308, 48, 2);
+  
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_YELLOW);
+  if (goldPrice > 0) {
+    tft.drawString("$" + String(goldPrice, 2), 239, 82, 4);
+  } else {
+    tft.drawString("Connecting...", 239, 82, 4);
+  }
+  tft.setTextColor(0xBDF7);
+  tft.drawString("Forex Spot Gold", 239, 120, 2);
+
+  // Card 4: AI & Station
+  tft.fillRoundRect(162, 148, 154, 88, 6, 0x2946);
+  tft.setTextColor(0xF81F); tft.setTextDatum(ML_DATUM);
+  tft.drawString("Bob AI Copilot", 170, 158, 2);
+  tft.setTextColor(0x07E0);
+  tft.drawString("Ready (LXC 104)", 170, 180, 2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("Terminal M" + String(activeStation) + " Online", 170, 202, 2);
+  tft.setTextColor(0x97FF);
+  tft.drawString("Standby for orders", 170, 222, 1);
+}
+
+// ─── ฟังก์ชันส่งยืนยันเงินเข้าเมื่อพี่ติกดยืนยันบนจอ ─────────────────────────
+void sendPaymentConfirmation() {
+  if (WiFi.status() != WL_CONNECTED) {
+    beepAlert();
+    return;
+  }
+  HTTPClient http;
+  http.begin(String(BACKEND_HOST) + "/api/v1/cashier-feed/confirm-payment");
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(2500);
+  String payload = "{\"machineId\":" + String(activeStation) + ",\"amount\":" + String(totalAmount, 2) + "}";
+  int code = http.POST(payload);
+  Serial.printf("[CONFIRM_PAY] Result HTTP %d\n", code);
+  http.end();
+
+  isPaymentConfirmed = true;
+  // แสดงผลยืนยันบนฝั่งซ้ายของจอ
+  tft.fillRoundRect(4, 38, 244, 198, 6, 0x0320); // Dark Green
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("CONFIRMED!", 126, 75, 4);
+  tft.setTextColor(TFT_YELLOW);
+  tft.drawString("B " + String(totalAmount, 2), 126, 115, 4);
+  tft.setTextColor(0x07E0);
+  tft.drawString("เงินเข้าเรียบร้อยแล้ว", 126, 155, 2);
+  tft.drawString("กำลังพิมพ์สลิปที่แคชเชียร์...", 126, 185, 2);
+}
+
+// ─── ฟังก์ชันดึง Ticker (ราคาทอง + อากาศ) ──────────────────────────────────
+void fetchTickerData() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(String(BACKEND_HOST) + "/api/v1/cashier-feed/ticker");
+  http.setTimeout(2500);
+  int code = http.GET();
+  if (code == 200) {
+    DynamicJsonDocument doc(1024);
+    DeserializationError err = deserializeJson(doc, http.getString());
+    if (!err) {
+      goldPrice = doc["gold"]["price"] | 0.0f;
+      weatherTemp = doc["weather"]["temp"] | 0.0f;
+      weatherHumidity = doc["weather"]["humidity"] | 0;
+      const char* em = doc["weather"]["emoji"] | "☀️";
+      weatherEmoji = String(em);
+      const char* loc = doc["weather"]["location"] | "ท่าข้าม";
+      weatherLoc = String(loc);
+      Serial.printf("[TICKER] Gold=%.1f Temp=%.1f Hum=%d\n", goldPrice, weatherTemp, weatherHumidity);
+    }
+  }
+  http.end();
+}
+
 
 // ===== 2. Quick QR Numpad =====
 void renderQuickQrNumpad() {
@@ -478,19 +748,38 @@ void handleNumpadTouch(int tx, int ty) {
 
 // ===== 3. Quick QR Show =====
 void renderQuickQrShow() {
-  tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, TFT_WHITE);
+  tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
   drawTopNavbar();
-  int cx=SCR_W/2;
-  String payload=generatePromptPayPayload(storePromptPay, quickAmount);
-  drawQrCode(payload, cx-44, NAV_H+12, 3);
-  int iy=NAV_H+12+87+10;
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(0x0460); tft.drawString("SCAN TO PAY",cx,iy,2);
-  tft.setTextColor(TFT_BLACK); tft.drawString("AMOUNT:",cx,iy+22,2);
-  tft.setTextColor(0xD000); tft.drawString("B "+String(quickAmount,2),cx,iy+50,4);
-  tft.setTextColor(0x7BEF); tft.drawString(storePromptPay,cx,iy+72,2);
-  tft.fillRoundRect(cx-90,SCR_H-46,180,40,8,0x052A);
-  tft.setTextColor(TFT_WHITE); tft.drawString("CLOSE / DONE",cx,SCR_H-26,2);
+
+  String payload = generatePromptPayPayload(storePromptPay, quickAmount);
+
+  // Left Card (4/5 width: X=4..248, W=244, H=198)
+  tft.fillRoundRect(4, 38, 244, 198, 6, TFT_WHITE);
+  drawQrCode(payload, 14, 46, 4);
+
+  // Details to right of QR (X=138..244)
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(0x0460);
+  tft.drawString("SCAN TO PAY", 138, 56, 2);
+  tft.setTextColor(0x4208);
+  tft.drawString("PROMPTPAY", 138, 80, 2);
+  tft.setTextColor(0x7BEF);
+  tft.drawString("ID: " + storePromptPay, 138, 108, 1);
+
+  // Bottom banner (Y=166..232, H=66)
+  tft.fillRoundRect(6, 166, 240, 66, 4, 0x0210);
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+  tft.drawString("AMOUNT:", 14, 178, 2);
+  tft.setTextColor(0x07E0);
+  tft.drawString("B " + String(quickAmount, 2), 14, 206, 4);
+
+  // Right Column (1/5 width: X=252..316, W=64, H=198)
+  tft.fillRoundRect(252, 38, 64, 198, 6, 0x052A);
+  tft.drawRoundRect(252, 38, 64, 198, 6, TFT_WHITE);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("DONE", 284, 110, 4);
+  tft.setTextColor(TFT_YELLOW);
+  tft.drawString("CLOSE", 284, 150, 2);
 }
 
 // ===== 4. Signature Pad =====
@@ -522,66 +811,107 @@ void renderSignaturePad() {
 void renderSettingsScreen() {
   tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x18C3);
   drawTopNavbar();
-  int cx=SCR_W/2, bw=SCR_W-24;
 
-  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("SETTINGS", cx, NAV_H+14, 4);
+  // ─── Layout Landscape 320x240: 2 คอลัมน์ ─────────────────────────────────
+  // ซ้าย (x=0..155): Wi-Fi Info + ปุ่ม SCAN
+  // ขวา (x=165..319): PromptPay + ปุ่ม SYNC + SET + BACK
+  const int colR = 165;            // เริ่มคอลัมน์ขวา
+  const int colW = SCR_W - colR - 4; // ความกว้างคอลัมน์ขวา
+  const int colLW = colR - 8;     // ความกว้างคอลัมน์ซ้าย
+  const int y0 = NAV_H + 4;
 
-  // Wi-Fi Status card
-  tft.fillRoundRect(8, NAV_H+28, SCR_W-16, 52, 6, 0x2124);
-  tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-  tft.drawString("SSID: " + currentSsid, 16, NAV_H+42, 2);
+  // ─── ซ้าย: Wi-Fi Status ──────────────────────────────────────────────────
+  tft.fillRoundRect(4, y0, colLW, 58, 5, 0x2124);
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+  tft.drawString("Wi-Fi", 10, y0+10, 2);
+  tft.setTextColor(0xBDF7);
+  String ssidShort = currentSsid.length() > 14 ? currentSsid.substring(0,13)+"~" : currentSsid;
+  tft.drawString(ssidShort, 10, y0+26, 2);
   tft.setTextColor(WiFi.status()==WL_CONNECTED ? TFT_GREEN : TFT_RED);
-  String ipStr = WiFi.status()==WL_CONNECTED ? "IP: " + WiFi.localIP().toString() : "STATUS: Disconnected";
-  tft.drawString(ipStr, 16, NAV_H+62, 2);
+  String ipShort = WiFi.status()==WL_CONNECTED ? WiFi.localIP().toString() : "Disconnected";
+  tft.drawString(ipShort, 10, y0+44, 2);
 
-  // Button 1: SELECT WIFI (เขียว/ฟ้าสดใส)
-  int by1=NAV_H+88;
-  tft.fillRoundRect(12, by1, bw, 36, 6, 0x053F); // Royal Blue
+  // ─── ซ้าย: ปุ่ม SELECT WIFI ──────────────────────────────────────────────
+  int byL1 = y0 + 66;
+  tft.fillRoundRect(4, byL1, colLW, 36, 6, 0x053F);
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("SELECT WIFI (SCAN)", cx, by1+18, 2);
+  tft.drawString("SCAN WIFI", 4+colLW/2, byL1+18, 2);
 
-  // Button 2: SYNC PROMPTPAY FROM POS
-  int by2=by1+44;
-  tft.fillRoundRect(12, by2, bw, 36, 6, 0x0460); // Green
-  tft.drawString("SYNC PROMPTPAY", cx, by2+18, 2);
-
-  // Button 3: SET DEFAULT PROMPTPAY
-  int by3=by2+44;
-  tft.fillRoundRect(12, by3, bw, 36, 6, 0xD400); // Orange
-  tft.drawString("SET 0622388730", cx, by3+18, 2);
-
-  // Current PromptPay display
-  tft.setTextColor(0xBDD7);
-  tft.drawString("PP: " + storePromptPay, cx, by3+48, 2);
-
-  // Back button
-  int by4=SCR_H-38;
-  tft.fillRoundRect(cx-60, by4, 120, 32, 6, 0x7BEF);
+  // ─── ซ้าย: PromptPay display ─────────────────────────────────────────────
+  int byL2 = byL1 + 44;
+  tft.fillRoundRect(4, byL2, colLW, 42, 5, 0x10A2);
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+  tft.drawString("PromptPay:", 10, byL2+10, 2);
   tft.setTextColor(TFT_WHITE);
-  tft.drawString("BACK", cx, by4+16, 2);
+  tft.drawString(storePromptPay, 10, byL2+28, 2);
+
+  // ─── ขวา: ปุ่ม SYNC PROMPTPAY ────────────────────────────────────────────
+  int byR1 = y0;
+  tft.fillRoundRect(colR, byR1, colW, 36, 6, 0x0460);
+  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
+  tft.drawString("SYNC PP", colR+colW/2, byR1+18, 2);
+
+  // ─── ขวา: ปุ่ม SET DEFAULT ────────────────────────────────────────────────
+  int byR2 = byR1 + 44;
+  tft.fillRoundRect(colR, byR2, colW, 36, 6, 0xD400);
+  tft.drawString("SET DEFAULT", colR+colW/2, byR2+18, 2);
+
+  // ─── ขวา: ปุ่ม ROTATE (สลับ 0°/180°) ────────────────────────────────────
+  int byR_rot = byR2 + 44;
+  uint8_t curRot = prefs.getUChar("rotation", 1);
+  String rotLabel = (curRot == 1) ? "USB\xE2\x86\x90 ROTATE\xE2\x86\xBB" : "USB\xE2\x86\x92 ROTATE\xE2\x86\xBB";
+  tft.fillRoundRect(colR, byR_rot, colW, 36, 6, 0x781F); // สีม่วง
+  tft.drawString("ROTATE 180", colR+colW/2, byR_rot+18, 2);
+
+  // ─── ขวา: ปุ่ม BACK ───────────────────────────────────────────────────────
+  int byR3 = SCR_H - 46;
+  tft.fillRoundRect(colR, byR3, colW, 36, 6, 0x7BEF);
+  tft.drawString("BACK", colR+colW/2, byR3+18, 2);
 }
 
 void handleSettingsTouch(int tx, int ty) {
-  int cx=SCR_W/2, bw=SCR_W-24;
-  int by1=NAV_H+88, by2=by1+44, by3=by2+44, by4=SCR_H-38;
+  const int colR  = 165;
+  const int colW  = SCR_W - colR - 4;
+  const int colLW = colR - 8;
+  const int y0    = NAV_H + 4;
+  int byL1 = y0 + 66;
+  int byR1 = y0;
+  int byR2 = byR1 + 44;
+  int byR_rot = byR2 + 44;
+  int byR3 = SCR_H - 46;
 
-  if (tx>=12 && tx<=12+bw && ty>=by1 && ty<=by1+36) {
+  if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+36) {
+    // SCAN WIFI
     beepTap();
     currentMode = MODE_WIFI_SCAN;
     startWifiScan();
-  } else if (tx>=12 && tx<=12+bw && ty>=by2 && ty<=by2+36) {
+  } else if (tx >= colR && tx <= colR+colW && ty >= byR1 && ty <= byR1+36) {
+    // SYNC PROMPTPAY
     beepTap();
     tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_YELLOW);
-    tft.drawString("Syncing...", cx, by2+18, 2);
+    tft.drawString("Syncing...", colR+colW/2, byR1+18, 2);
     syncPromptPayFromPOS();
     renderSettingsScreen(); delay(200);
-  } else if (tx>=12 && tx<=12+bw && ty>=by3 && ty<=by3+36) {
+  } else if (tx >= colR && tx <= colR+colW && ty >= byR2 && ty <= byR2+36) {
+    // SET DEFAULT PROMPTPAY
     beepTap();
-    storePromptPay="0622388730";
+    storePromptPay = "0622388730";
     prefs.putString("promptpay", storePromptPay);
     renderSettingsScreen(); delay(200);
-  } else if (tx>=cx-60 && tx<=cx+60 && ty>=by4 && ty<=by4+32) {
+  } else if (tx >= colR && tx <= colR+colW && ty >= byR_rot && ty <= byR_rot+36) {
+    // ROTATE 180° — สลับ rotation 1↔3 แล้ว restart
+    beepTap();
+    uint8_t curRot = prefs.getUChar("rotation", 1);
+    uint8_t newRot = (curRot == 1) ? 3 : 1;
+    prefs.putUChar("rotation", newRot);
+    tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, TFT_BLACK);
+    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
+    tft.drawString("Rotating...", SCR_W/2, SCR_H/2 - 10, 2);
+    tft.drawString("Restarting!", SCR_W/2, SCR_H/2 + 14, 2);
+    delay(800);
+    ESP.restart();
+  } else if (tx >= colR && tx <= colR+colW && ty >= byR3 && ty <= byR3+36) {
+    // BACK
     beepTap();
     currentMode = MODE_MONITOR_M1;
     renderMonitorScreen(); delay(200);
@@ -1095,25 +1425,49 @@ void setup() {
   // 3. TFT Display & Touch SPI
   tft.init();
   setBacklight(BL_BRIGHT_FULL);
-  tft.setRotation(0);   // Portrait
+  // โหลด rotation ที่บันทึกไว้ (default=1=Landscape 0°) — 1=0°, 3=180°
+  uint8_t savedRot = prefs.getUChar("rotation", 1);
+  tft.setRotation(savedRot);
   tft.fillScreen(TFT_BLACK);
 
   myTouchSpi.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   ts.begin(myTouchSpi);
 
-  // Splash Screen
+  // Splash Screen / Calibration Mode Branch
+#if CAL_MODE
+  // ─── Calibration Mode ────────────────────────────────────────────────────
+  initCalibrationPoints();
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
+  tft.drawString("LANDSCAPE TOUCH CALIBRATION", SCR_W/2, SCR_H/2 - 20, 2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("Rotation = 1 (320x240)", SCR_W/2, SCR_H/2 + 10, 2);
+  tft.drawString("แตะหน้าจอเพื่อเริ่ม...", SCR_W/2, SCR_H/2 + 40, 2);
+  // รอกดเริ่ม
+  while (!ts.touched()) { delay(50); }
+  delay(300);
+  drawCalTarget(0);
+  return; // ออกจาก setup ไป loop() เลย
+#else
+  // ─── Normal Mode ────────────────────────────────────────────────────────
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
   tft.drawString("S.Mart POS", SCR_W/2, 110, 4);
   tft.setTextColor(TFT_CYAN);
   tft.drawString("Connecting Wi-Fi...", SCR_W/2, 150, 2);
-
+  
   // 5. Connect to Saved Wi-Fi
   connectToSavedWifi();
+#endif
 
   tft.setTextColor(WiFi.status() == WL_CONNECTED ? TFT_GREEN : TFT_RED);
   String disp = WiFi.status() == WL_CONNECTED ? "IP: " + wifiStatus : "WiFi OFFLINE (Touch SET to setup)";
   tft.drawString(disp, SCR_W/2, 185, 2);
   delay(800);
+
+  if (WiFi.status() == WL_CONNECTED) {
+    configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+    fetchTickerData();
+  }
 
   lastActivityTime = millis();
   renderMonitorScreen();
@@ -1121,6 +1475,13 @@ void setup() {
 
 // ===== Loop =====
 void loop() {
+#if CAL_MODE
+  // ─── Calibration Mode Loop — ไม่ทำอะไรอื่นเลย ───────────────────────────
+  runCalibrationMode();
+  delay(30);
+  return;
+#endif
+
   int tx, ty;
   if (readTouch(tx, ty)) {
     // 💡 Wake up screen immediately on touch
@@ -1150,9 +1511,25 @@ void loop() {
       handleNumpadTouch(tx, ty);
     }
     else if (currentMode == MODE_QUICK_QR_SHOW) {
-      if (ty >= SCR_H - 46) {
+      if (tx >= 244 && tx <= 320 && ty >= 34 && ty <= 240) {
         beepTap();
         currentMode = MODE_MONITOR_M1; renderMonitorScreen(); delay(200);
+      }
+    }
+    else if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
+      if (paymentType == "PROMPTPAY") {
+        if (tx >= 246 && tx <= 320 && ty >= 36 && ty <= 176) {
+          // 🟢 พี่ติกดยืนยันเงินเข้า
+          beepSuccess();
+          sendPaymentConfirmation();
+          delay(400);
+        } else if (tx >= 246 && tx <= 320 && ty >= 178 && ty <= 240) {
+          // 🔙 กดยกเลิกกลับหน้า Monitor ปกติ
+          beepTap();
+          paymentType = "NONE";
+          renderMonitorScreen();
+          delay(200);
+        }
       }
     }
     else if (currentMode == MODE_SIGNATURE) {
@@ -1214,6 +1591,27 @@ void loop() {
     if (millis() - lastPollTime > POLL_INTERVAL) {
       lastPollTime = millis();
       fetchCashierStatus();
+    }
+  }
+
+  // 🕒 อัปเดตนาฬิกา NTP และ Ticker เมื่ออยู่ในหน้า Idle Dashboard (ไม่มีบิลค้าง)
+  if ((currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) && totalAmount <= 0.001 && paymentType == "NONE" && !isScreenDimmed) {
+    static unsigned long lastClockTick = 0;
+    if (millis() - lastClockTick > 1000) {
+      lastClockTick = millis();
+      struct tm timeinfo;
+      if (getLocalTime(&timeinfo)) {
+        char timeStr[16];
+        sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+        tft.fillRect(6, 60, 150, 36, 0x10A2);
+        tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
+        tft.drawString(timeStr, 81, 78, 6);
+      }
+    }
+    if (millis() - lastTickerPollTime > TICKER_INTERVAL) {
+      lastTickerPollTime = millis();
+      fetchTickerData();
+      renderIdleDashboard();
     }
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:pos_desktop/utils/snackbar_utils.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -11,6 +12,8 @@ import '../../../../services/settings_service.dart';
 import '../../../../services/mysql_service.dart';
 import '../../../../services/firebase_service.dart';
 import '../../../../services/logger_service.dart';
+import '../../../../services/cashier_feed_service.dart';
+import '../../../../services/payment_voice_service.dart';
 import '../../../../services/printing/receipt_service.dart';
 import '../../../../services/system/hardware_service.dart';
 import '../../../../models/payment_record.dart';
@@ -37,8 +40,10 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   // Retained for this open payment dialog, including a retry after an unknown
   // network outcome.  A new checkout dialog intentionally creates a new key.
   final String _orderIdempotencyKey = const Uuid().v4();
+  Timer? _paymentApprovalTimer;
 
   void disposePaymentController() {
+    _paymentApprovalTimer?.cancel();
     amountCtrl.dispose();
     noteCtrl.dispose();
     amountFocusNode.dispose();
@@ -96,18 +101,52 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         qrAmount = grandTotal.toDouble();
       }
       posState.showPaymentQr(qrAmount);
-    } else if (session.selectedPaymentType == PaymentType.credit) {
-      // ✍️ แคชเชียร์เลือกลงบัญชี -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
-      HardwareService().requestSignature(
-        customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
-        total: grandTotal.toDouble(),
-      );
-      // ⚠️ ข้อควรระวัง: ห้ามเรียก posState.updateCustomerDisplay() ตรงนี้
-      // เพราะ updateCart() ส่ง signatureRequired: false จะไปทับและยกเลิกคำสั่งขอเซ็นทันที!
+      _startPaymentApprovalPolling(posState, qrAmount);
     } else {
-      posState.updateCustomerDisplay(
-          received: totalCaptured.toDouble(), change: change.toDouble());
+      _paymentApprovalTimer?.cancel();
+      if (session.selectedPaymentType == PaymentType.credit) {
+        // ✍️ แคชเชียร์เลือกลงบัญชี -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
+        HardwareService().requestSignature(
+          customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
+          total: grandTotal.toDouble(),
+        );
+        // ⚠️ ข้อควรระวัง: ห้ามเรียก posState.updateCustomerDisplay() ตรงนี้
+        // เพราะ updateCart() ส่ง signatureRequired: false จะไปทับและยกเลิกคำสั่งขอเซ็นทันที!
+      } else {
+        posState.updateCustomerDisplay(
+            received: totalCaptured.toDouble(), change: change.toDouble());
+      }
     }
+  }
+
+  /// 📡 ดักฟังคำสั่งยืนยันเงินเข้าจากหน้าจอ ESP32 (ที่พี่ติกดยืนยัน)
+  void _startPaymentApprovalPolling(PosStateNotifier posState, double qrAmount) {
+    _paymentApprovalTimer?.cancel();
+    _paymentApprovalTimer =
+        Timer.periodic(const Duration(milliseconds: 1200), (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final approved = await CashierFeedService().checkPaymentApproved();
+      if (approved) {
+        timer.cancel();
+        debugPrint(
+            '💰 [PaymentModal] Auto-confirming payment from ESP32: ฿$qrAmount');
+
+        // 1. เพิ่มยอดชำระแบบ QR เข้า session
+        final sessionNotifier = ref.read(paymentSessionProvider.notifier);
+        sessionNotifier.setReceivedAmount(Decimal.parse(qrAmount.toString()));
+        sessionNotifier.addPayment();
+
+        // 2. ส่งเสียงพูดภาษาไทยแจ้งเตือนเงินเข้า
+        PaymentVoiceService().speakPaymentReceived(qrAmount);
+
+        // 3. จบบิลและสั่งพิมพ์สลิปอัตโนมัติ
+        final currentPosState = ref.read(posProvider.notifier);
+        await processFinish(currentPosState);
+      }
+    });
   }
 
   void showError(String msg) {

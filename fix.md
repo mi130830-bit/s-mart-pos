@@ -124,7 +124,34 @@
      - ตรวจสอบผ่าน Serial พบ `[PWR_STATUS] dimmed=0 total=0.0 idleSec=39/60` -> `54/60`
      - เมื่อครบ 60 วินาที ระบบทริกเกอร์ `[POWER] Screen turned OFF after 1 min idle (no active bill)` และเปลี่ยนสถานะเป็น `dimmed=1` หน้าจอและ Backlight ดับสนิท 100% ตามเงื่อนไขอย่างแม่นยำ
    - **Touch Wake & Auto-Wake:** แตะหน้าจอเพื่อปลุกให้สว่างเต็ม 100% ทันที (พร้อม Guard ไม่ให้แตะโดนปุ่มฟังก์ชันอื่น) และปลุกอัตโนมัติเมื่อมีบิลใหม่จาก POS เข้ามา
-   - คอมไพล์ผ่าน 100% (1,116,115 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM6 สำเร็จ 100%
+    - คอมไพล์ผ่าน 100% (1,116,115 bytes / 85% Flash, 53,764 bytes / 16% RAM) และ Flash ลง ESP32 COM6 สำเร็จ 100%
+
+4. **🔄 Landscape 320x240 Overhaul, 9-Point Touch Calibration, QR 4:1 Split & Payment Confirmation Flow:**
+   - **Touch Calibration แนวนอน (Landscape 9-Point Grid):**
+     - สร้างโหมดทดสอบจิ้ม 9 จุด (`CAL_MODE`) บันทึกค่าจริง: `CAL_RX_TOP = 384`, `CAL_RX_BOTTOM = 3675`, `CAL_RY_LEFT = 597`, `CAL_RY_RIGHT = 3656`
+     - ปรับแกนคำนวณ `readTouch()` สำหรับ Landscape (`tft.setRotation(1)`) แม่นยำ 100%
+   - **หน้าจอ Settings สองคอลัมน์ + ปุ่มสลับหัวจอ 180° (`ROTATE 180`):**
+     - ปรับเลย์เอาต์หน้าตั้งค่าเป็น 2 คอลัมน์ (ซ้าย: Wi-Fi status + Scan / ขวา: PromptPay + Rotate + Back) พอดีจอ 240px ไม่ล้น
+     - เพิ่มปุ่มหมุนจอ 180° บันทึกค่าลง Flash Preferences สลับ `rotation 1 ↔ 3` ตามทิศทางการวางสาย USB
+   - **หน้าจอ QR แนวนอนแบ่ง 4:1 (Left: QR Code + รายละเอียด / Right: ปุ่มยืนยันเงินเข้า):**
+     - แก้ปัญหาหน้าจอ QR ล้นในแนวนอน โดยแบ่งพื้นที่ 4:1 (กว้าง 244px : 64px):
+       - ฝั่งซ้าย: การ์ดสีขาวแสดง QR Code PromptPay ขนาด 116x116px (Scale 4) ชัดเจน สแกนง่าย พร้อมชื่อลูกค้า จำนวนชิ้น รหัสพร้อมเพย์ และแบนเนอร์ยอดรวมตัวเลขโตเด่นชัด
+       - ฝั่งขวา: ปุ่มสี่เหลี่ยมสีเขียวขนาดใหญ่ **`[ ยืนยันเงินเข้า ]` (CONFIRM/OK)** สำหรับพี่ติกดเมื่อได้รับเงินโอนจริง พร้อมปุ่ม BACK
+     - ปรับหน้าจอ Quick QR Show เป็นสัดส่วน 4:1 เช่นเดียวกัน (ซ้าย QR + ยอด, ขวาปุ่ม DONE/CLOSE)
+   - **แดชบอร์ดหน้าร้านตอนว่าง (Idle Dashboard - NTP Clock, Weather, Gold XAU/USD, AI Quota):**
+     - เมื่อไม่มีบิลขาย (`totalAmount == 0`) หน้าจอจะสลับเข้าสู่ Idle Dashboard อัตโนมัติ:
+       - การ์ด 1: นาฬิกาดิจิทัล NTP ขนาดใหญ่ เดินเรียลไทม์วินาทีต่อวินาที พร้อมวันที่ภาษาไทย
+       - การ์ด 2: สภาพอากาศ ต.ท่าข้าม/พุนพิน ดึงสดจาก Open-Meteo แสดงอุณหภูมิ ความชื้น และอีโมจิน่ารักๆ (☀️/⛅/🌧️/⛈️)
+       - การ์ด 3: ราคาทองคำแท่ง Spot **XAU/USD** ตลาดโลก ดึงเรียลไทม์ผ่าน Backend Ticker (`api.gold-api.com`)
+       - การ์ด 4: สถานะผู้ช่วย AI บ๊อบ และโควต้าระบบ
+     - สลับกลับหน้าคิดเงิน (Monitor Cart View) ทันทีที่แคชเชียร์เริ่มยิงบาร์โค้ดสินค้าตัวแรก
+   - **ระบบดักฟังและจบบิลอัตโนมัติบน POS Desktop (`PaymentModalController`, `CashierFeedService`, & `PaymentVoiceService`):**
+     - เมื่อแคชเชียร์เปิดหน้าชำระเงินแบบ PromptPay ระบบจะเริ่มโพลล์สัญญาณ `/api/v1/cashier-feed/payment-status` อัตโนมัติ
+     - เมื่อพี่ติกดยืนยันเงินเข้าบนจอ ESP32:
+       1. ระบบ POS Desktop ตรวจพบการอนุมัติทันที
+       2. บันทึกยอดเงินชำระ และจบบิลขาย (`processFinish()`) สั่งพิมพ์ใบเสร็จและเตะลิ้นชักอัตโนมัติ
+       3. เล่นเสียงพูดภาษาไทยผ่าน `PaymentVoiceService` (edge-tts): *"เงินเข้าแล้วค่ะ ยอด [XXX] บาท"*
+   - คอมไพล์และ Flash ลง ESP32 (COM3) สำเร็จ 100% (1,130,496 bytes / 86% Flash)
 
 
 ## [2026-09-08] ESP32 CYD POS Terminal — Touch Calibration, Portrait Mode, Signature Pad

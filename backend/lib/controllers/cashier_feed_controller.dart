@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
@@ -54,8 +55,155 @@ class CashierFeedController {
     2: DateTime.fromMillisecondsSinceEpoch(0),
   };
 
+  // ─── Ticker Cache (XAU/USD + Weather + AI Quota) ──────────────────────────
+  static Map<String, dynamic> _tickerCache = {};
+  static DateTime _tickerCacheTime = DateTime.fromMillisecondsSinceEpoch(0);
+  static const int _tickerTtlSeconds = 10; // อัปเดตทุก 10 วิ
+
+  // ─── Payment Approval Flags (พี่ติกดยืนยันเงินเข้าผ่าน ESP32) ───────────
+  static final Map<int, bool> _paymentApproved = {1: false, 2: false};
+  static final Map<int, double> _paymentApprovedAmount = {1: 0.0, 2: 0.0};
+
+  // ─── ดึงราคาทอง XAU/USD จาก gold-api.com ──────────────────────────────────
+  static Future<Map<String, dynamic>> _fetchGoldPrice() async {
+    try {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 4);
+      final req = await client.getUrl(Uri.parse('https://api.gold-api.com/price/XAU'));
+      req.headers.set('User-Agent', 'SmartPOS-Backend/1.0');
+      final resp = await req.close();
+      final body = await resp.transform(utf8.decoder).join();
+      client.close();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      return {
+        'price': (json['price'] as num?)?.toDouble() ?? 0.0,
+        'symbol': 'XAU/USD',
+        'updatedAt': json['updatedAt'] ?? '',
+      };
+    } catch (_) {
+      return {'price': 0.0, 'symbol': 'XAU/USD', 'updatedAt': ''};
+    }
+  }
+
+  // ─── ดึงสภาพอากาศท่าข้าม/พุนพิน จาก Open-Meteo ──────────────────────────
+  static Future<Map<String, dynamic>> _fetchWeather() async {
+    try {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 4);
+      final req = await client.getUrl(Uri.parse(
+        'https://api.open-meteo.com/v1/forecast?latitude=9.106&longitude=99.233'
+        '&current=temperature_2m,weather_code,relative_humidity_2m&timezone=Asia%2FBangkok',
+      ));
+      final resp = await req.close();
+      final body = await resp.transform(utf8.decoder).join();
+      client.close();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final current = json['current'] as Map<String, dynamic>? ?? {};
+      return {
+        'temp': (current['temperature_2m'] as num?)?.toDouble() ?? 0.0,
+        'humidity': (current['relative_humidity_2m'] as num?)?.toInt() ?? 0,
+        'weatherCode': (current['weather_code'] as num?)?.toInt() ?? 0,
+      };
+    } catch (_) {
+      return {'temp': 0.0, 'humidity': 0, 'weatherCode': 0};
+    }
+  }
+
+  // ─── แปลง WMO Weather Code → emoji น่ารักๆ ────────────────────────────────
+  static String _weatherEmoji(int code) {
+    if (code == 0) return '☀️';
+    if (code <= 2) return '⛅';
+    if (code == 3) return '☁️';
+    if (code <= 49) return '🌫️'; // fog/mist
+    if (code <= 67) return '🌧️'; // rain
+    if (code <= 77) return '❄️'; // snow
+    if (code <= 82) return '🌦️'; // showers
+    if (code <= 99) return '⛈️'; // thunderstorm
+    return '🌤️';
+  }
+
+
   Router get router {
     final router = Router();
+
+    // ─── NEW: GET /api/v1/cashier-feed/ticker ─────────────────────────────────
+    // รวมราคาทอง XAU/USD + สภาพอากาศท่าข้าม + payment status แคชทุก 10 วิ
+    router.get('/ticker', (Request req) async {
+      final now = DateTime.now();
+      if (now.difference(_tickerCacheTime).inSeconds >= _tickerTtlSeconds) {
+        // ดึงพร้อมกัน (parallel)
+        final results = await Future.wait([
+          _fetchGoldPrice(),
+          _fetchWeather(),
+        ]);
+        final gold = results[0];
+        final weather = results[1];
+        final weatherCode = (weather['weatherCode'] as num?)?.toInt() ?? 0;
+        _tickerCache = {
+          'gold': gold,
+          'weather': {
+            ...weather,
+            'emoji': _weatherEmoji(weatherCode),
+            'location': 'ท่าข้าม',
+          },
+          'generatedAt': now.toIso8601String(),
+        };
+        _tickerCacheTime = now;
+      }
+      return Response.ok(
+        jsonEncode(_tickerCache),
+        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+      );
+    });
+
+    // ─── NEW: GET /api/v1/cashier-feed/payment-status/<machineId> ─────────────
+    // ESP32 โพลทุก 2 วิ ตรวจสอบว่าพี่ติอนุมัติเงินเข้าแล้วหรือยัง
+    router.get('/payment-status/<id>', (Request req, String id) {
+      final mId = int.tryParse(id) ?? 1;
+      final approved = _paymentApproved[mId] ?? false;
+      final amount = _paymentApprovedAmount[mId] ?? 0.0;
+      if (approved) {
+        // Auto-clear หลังอ่าน (one-shot)
+        _paymentApproved[mId] = false;
+        _paymentApprovedAmount[mId] = 0.0;
+      }
+      return Response.ok(
+        jsonEncode({'machineId': mId, 'approved': approved, 'amount': amount}),
+        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+      );
+    });
+
+    // ─── NEW: POST /api/v1/cashier-feed/confirm-payment ──────────────────────
+    // พี่ติแตะปุ่มเขียวบน ESP32 → ยืนยันว่าเงินเข้าจริง → POS Desktop จบบิลทันที
+    router.post('/confirm-payment', (Request req) async {
+      try {
+        final bodyStr = await req.readAsString();
+        final data = jsonDecode(bodyStr) as Map<String, dynamic>;
+        final int machineId = int.tryParse(data['machineId']?.toString() ?? '1') ?? 1;
+        final double amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
+
+        _paymentApproved[machineId] = true;
+        _paymentApprovedAmount[machineId] = amount;
+
+        // Broadcast ผ่าน SSE ให้ POS Desktop รับทันที
+        _sseController.add(jsonEncode({
+          'machineId': machineId,
+          'event': 'PAYMENT_APPROVED',
+          'amount': amount,
+          'approvedAt': DateTime.now().toIso8601String(),
+        }));
+
+        return Response.ok(
+          jsonEncode({'status': 'ok', 'message': 'Payment confirmed', 'machineId': machineId}),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      } catch (e) {
+        return Response.badRequest(
+          body: jsonEncode({'error': 'Invalid request: $e'}),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+    });
 
     // 1. GET /api/v1/cashier-feed/status (Snapshot ทุกเครื่อง)
     router.get('/status', (Request req) {
