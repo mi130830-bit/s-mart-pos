@@ -76,11 +76,11 @@
     - แก้ไขข้อผิดพลาด `type 'bool' is not a subtype of type 'Supplier?' of 'result'` และ `Bad state: No element` บนเครื่อง `Miti`
     - ปุ่มยกเลิกเดิมเรียก `Navigator.pop(context, false)` ซึ่งส่งค่า `bool` ให้กับ `showDialog<Supplier?>` ทำให้เกิด Type Mismatch
     - ปรับเป็น `Navigator.pop(context, null)` ส่งค่า `null` ตามสัญญารูปแบบข้อมูล ถูกต้อง 100% ไม่กระทบโฟลว์การทำงานเดิม
-- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.1:**
-  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.1`
+- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.2:**
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.2`
   - ตรวจเช็คโค้ดผ่าน `flutter analyze` ผลลัพธ์: **No issues found (0 errors / 0 warnings)**
   - บิลด์ `flutter build windows --release` สำเร็จ 100%
-  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.1.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop (`C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\`) เรียบร้อยพร้อมติดตั้งใช้งาน
+  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.2.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop (`C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\`) เรียบร้อยพร้อมติดตั้งใช้งาน
 - **ระบบบันทึก Audit Log การกดยืนยันเงินโอนผ่านจอ ESP32 & ซ่อนแท็กไม่ให้ออกใบเสร็จ 100%:**
   - **สร้างตารางบันทึกใน MySQL Master (`cashier_payment_confirm_logs`):**
     - เก็บข้อมูล `id`, `machineId` (เครื่อง 1 หรือ 2), `amount` (ยอดเงินโอน), `deviceIp` (IP อุปกรณ์), `source` (`'ESP32'`), `status` (`'CONFIRMED'`), `createdAt` (วันเวลา)
@@ -92,6 +92,9 @@
   - **ระบบกรองแท็กไม่ให้ออกสลิป/ใบเสร็จเด็ดขาด (Receipt Sanitization Guard ตามคำสั่งพี่ติ):**
     - เพิ่ม `PrintDataHelper.sanitizeRemark(...)` กรองแท็ก `[ESP32 Confirmed]` ออกจาก `CashReceiptHandler`, `DeliveryNoteHandler`, `TaxInvoiceHandler`, และ `ThermalReceiptPdf`
     - รับประกัน 100% ว่าบนสลิปความร้อน บิลเงินสด ใบส่งของ หรือใบกำกับภาษี จะไม่มีแท็กนี้หลุดออกไปให้ลูกค้าเห็นเด็ดขาด
+- **การตรวจสอบความปลอดภัยและความสมบูรณ์ของระบบสมาชิกและ API (Loyalty & Customer-Facing APIs Security Audit):**
+  - ตรวจสอบตรรกะการแจกแต้ม (`LoyaltyAwardService`), การตัดแต้ม FIFO (`point_ledger`), เพดานการแลกแต้มบิลขาย (Redemption Cap 75%), และการป้องกันการโกงแต้มด้วยการคืนบิล (`AWARD_POINTS_ALREADY_USED`)
+  - ตรวจพบช่องโหว่ความเสี่ยงสูง 2 จุดในระบบ Backend: (1) ช่องโหว่ `POST /api/v1/shop/change-pin` ที่ข้ามการตรวจ PIN เดิมเมื่อมี LINE Token โดยไม่ตรวจสอบเจ้าของเบอร์ และ (2) เส้นทางห้องแชทพนักงาน `GET/POST /api/v1/chat/messages` ที่ไม่ได้ผูก `securedPipeline` ทำให้บุคคลภายนอกเข้าถึงได้ พร้อมรายงานสรุปแนวทางแก้ไขให้ผู้บริหารพิจารณา
 
 ## [2026-09-09]
 
