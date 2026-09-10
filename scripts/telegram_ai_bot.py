@@ -395,7 +395,7 @@ def choose_persona(text):
         
     return "JENNIE", SYSTEM_PROMPT_JENNIE
 
-def call_gemini_api(prompt, system_instruction=None, max_output_tokens=2048):
+def call_gemini_api(prompt, system_instruction=None, max_output_tokens=2048, is_json=False):
     """Executes prompt via Gemini Cloud API with retry & large output window"""
     if not GEMINI_API_KEY:
         return None
@@ -409,15 +409,19 @@ def call_gemini_api(prompt, system_instruction=None, max_output_tokens=2048):
         else:
             contents.append({"role": "user", "parts": [{"text": prompt}]})
             
+        gen_config = {
+            "temperature": 0.2,
+            "maxOutputTokens": max_output_tokens,
+            "thinkingConfig": {
+                "thinkingBudget": 0
+            }
+        }
+        if is_json:
+            gen_config["responseMimeType"] = "application/json"
+            
         payload = {
             "contents": contents,
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": 4096,
-                "thinkingConfig": {
-                    "thinkingBudget": 0
-                }
-            }
+            "generationConfig": gen_config
         }
         for attempt in range(2):
             try:
@@ -614,6 +618,10 @@ def get_hybrid_ai_response(prompt, system_instruction=SYSTEM_PROMPT_JENNIE, max_
         if local_resp and len(local_resp.strip()) > 0:
             logger.info(f"Generated via [M1 FORCED LOCAL] ({LOCAL_MODEL}) successfully")
             return local_resp.strip()
+        # Privacy Guard: Do NOT fallback to cloud if prompt contains private store database data
+        if "ข้อมูลตัวเลขจริงจากฐานข้อมูลร้าน" in prompt or "ข้อมูลจริงจากฐานข้อมูลร้าน" in prompt:
+            logger.warning(f"M1 Local ({LOCAL_MODEL}) failed. Privacy guard prevented fallback to cloud for sensitive store data.")
+            return "⚠️ ขออภัยค่ะพี่ติ ระบบ Local AI ภายในร้านประมวลผลไม่สำเร็จชั่วคราว (เพื่อความปลอดภัยสูงสุด ข้อมูลตัวเลขภายในร้านจะไม่ถูกส่งออกไปยังคลาวด์ค่ะ)"
         logger.warning(f"M1 Local ({LOCAL_MODEL}) failed, falling back to NVIDIA NIM")
         if NVIDIA_NIM_API_KEY:
             nim_resp = call_nvidia_nim_api(prompt, system_instruction, max_tokens)
@@ -4116,8 +4124,16 @@ def try_fast_format_answer(user_question, sql_data):
         bills = int(first.get('total_bills') or 0)
         period_str = first.get('period_label')
         if not period_str:
-            is_today = "วันนี้" in user_question
-            period_str = "วันนี้" if is_today else "เดือนนี้"
+            if "เมื่อวาน" in user_question:
+                period_str = "เมื่อวานนี้"
+            elif "วันนี้" in user_question:
+                period_str = "วันนี้"
+            elif any(k in user_question for k in ["สัปดาห์", "อาทิตย์"]):
+                period_str = "สัปดาห์นี้"
+            elif "ปี" in user_question:
+                period_str = "ปีนี้"
+            else:
+                period_str = "เดือนนี้"
         return (
             f"👩‍💼 <b>สรุปยอดขาย ({period_str}) ค่ะพี่ติ!</b> 💰✨\n\n"
             f"• 💵 <b>ยอดขายรวม:</b> <b>฿{sales:,.2f}</b>\n"
@@ -4360,7 +4376,7 @@ SQL Query:"""
     return clean_sql_string(raw_resp)
 
 def format_data_with_jennie(user_question, sql_data, chat_id=None, forced_mode=None):
-    if not forced_mode:
+    if not forced_mode or forced_mode == "LOCAL":
         fast_fmt = try_fast_format_answer(user_question, sql_data)
         if fast_fmt:
             return fast_fmt
@@ -4652,10 +4668,10 @@ def parse_intent_with_gemini_reader(user_text, chat_id=None):
 ตอบเฉพาะ JSON เท่านั้น ห้ามใส่ markdown block หรือข้อความอื่นนอกเหนือจาก JSON"""
 
     try:
-        raw_res = call_gemini_api(clean_text, system_instruction=system_prompt, max_output_tokens=300)
+        raw_res = call_gemini_api(clean_text, system_instruction=system_prompt, max_output_tokens=1024, is_json=True)
         if raw_res:
-            clean_json = re.sub(r'^```(?:json)?\s*', '', raw_res.strip(), flags=re.IGNORECASE)
-            clean_json = re.sub(r'\s*```$', '', clean_json.strip())
+            m = re.search(r'\{.*\}', raw_res, re.DOTALL)
+            clean_json = m.group(0) if m else raw_res.strip()
             parsed = json.loads(clean_json)
             if isinstance(parsed, dict) and "intent" in parsed:
                 logger.info(f"Gemini Intent Reader success: {parsed.get('intent')} (thought: {parsed.get('thought')})")
@@ -5034,13 +5050,22 @@ def handle_all_messages(message):
                 if sql:
                     logger.info(f"Dual-Brain Generated SQL: {sql}")
                     data = execute_safe_select_query(sql)
-                    if data is not None and len(data) > 0:
-                        # Private Local Synthesis: Local 14B synthesizes private store data in LAN
-                        target_mode = "LOCAL" if not current_mode else current_mode
-                        formatted_answer = format_data_with_jennie(norm_query, data, chat_id, forced_mode=target_mode)
-                        if formatted_answer:
-                            record_chat_turn(chat_id, text, formatted_answer, target_domain)
-                            bot.reply_to(message, formatted_answer)
+                    if data is not None:
+                        if len(data) > 0:
+                            # Private Local Synthesis: Local 14B synthesizes private store data in LAN
+                            target_mode = "LOCAL" if not current_mode else current_mode
+                            formatted_answer = format_data_with_jennie(norm_query, data, chat_id, forced_mode=target_mode)
+                            if formatted_answer:
+                                record_chat_turn(chat_id, text, formatted_answer, target_domain)
+                                bot.reply_to(message, formatted_answer)
+                                return
+                        else:
+                            if persona_choice == "ERIC":
+                                no_data_reply = "🤵‍♂️ จากการตรวจสอบฐานข้อมูล ไม่พบรายการข้อมูลที่ตรงตามเงื่อนไขครับคุณมิติ ('ตัวเลขไม่เคยโกหก' หากมีข้อมูลบันทึกเข้ามา ผมจะสามารถดึงมารายงานได้ทันทีครับ)"
+                            else:
+                                no_data_reply = "👩‍💼 น้องเจนนี่เช็คในฐานข้อมูลแล้ว ยังไม่พบข้อมูลที่ตรงกับที่พี่ติถามเลยค่ะ 😊 (อาจจะยังไม่มีรายการบันทึกเข้ามา หรือไม่มีข้อมูลที่ตรงเงื่อนไขค่ะ)"
+                            record_chat_turn(chat_id, text, no_data_reply, target_domain)
+                            bot.reply_to(message, no_data_reply)
                             return
             finally:
                 stop_heartbeat.set()
