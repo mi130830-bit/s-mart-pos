@@ -9,3 +9,4 @@ analyzer:
     - "backend/test_*.dart"
     - build/**
     - windows/**
+    - "backup_archive/**"

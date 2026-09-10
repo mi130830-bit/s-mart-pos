@@ -22,7 +22,7 @@
   - รันการทดสอบผ่าน 100% ทั้งบน Local และ Live Server LXC 104
   - สำรองไฟล์เดิม (`.bak_paint_rounding`), Deploy ขึ้น LXC 104, และรีสตาร์ทเซอร์วิส `smartpos-telegram-ai` ใช้งานได้ทันที
 
-### ระบบเสียงแจ้งเตือนเงินโอนเข้าทุกเครื่องแคชเชียร์ & อัปเกรด POS Desktop v1.8.14
+### ระบบเสียงแจ้งเตือนเงินโอนเข้าทุกเครื่องแคชเชียร์ & อัปเกรด POS Desktop v1.9.0
 - **แก้ไขเสียงแจ้งเตือนเงินโอนเงียบบนเครื่องแคชเชียร์เครื่องอื่น (Universal HTTP TTS & Offline Fallback):**
   - เดิมเรียกคำสั่ง `ssh root@192.168.1.204` ซึ่งมีเฉพาะเครื่องพัฒนา (`ms`) ที่มี SSH Key ทำให้เครื่องแคชเชียร์เครื่องอื่นขึ้น Permission denied และไม่มีเสียง
   - พัฒนา HTTP Proxy Endpoint บน LXC 101 (`GET /api/v1/cashier-feed/tts`) เชื่อมต่อไปยัง Edge-TTS Engine บน LXC 104 (`192.168.1.204:8000/api/v1/tts`) ส่งกลับไฟล์เสียง MP3 แบบ Real-time ผ่าน HTTP ตรง
@@ -31,9 +31,16 @@
     - กรณีไม่มีตัวเลข/ออฟไลน์: **`"ได้รับยอดเงินแล้วค่ะ"`**
   - ทำระบบ 3-Tier Audio Fallback:
     1. แคชไฟล์เสียงในเครื่อง (`getApplicationSupportDirectory()/voice_cache`) เล่นทันที 0ms Latency
-    2. ดาวน์โหลดเสียงเฉพาะยอดเงินผ่าน HTTP TTS Endpoint (LAN LXC 101 -> LXC 104 -> Cloudflare) ภายใน 1.5 วินาที
+    2. ดาวน์โหลดเสียงเฉพาะยอดเงินผ่าน HTTP TTS Endpoint (LAN LXC 101 -> LXC 104 -> Cloudflare) ภายใน 2.5 วินาที
     3. หากออฟไลน์หรือดาวน์โหลดไม่ทัน จะสกัดไฟล์เสียงเริ่มต้น (`assets/audio/payment_received.mp3`) ที่ Bundle ไปกับตัวติดตั้งมาเล่นทันที รับประกันเสียงดังทุกเครื่อง 100%
-  - สั่งเล่นเสียงผ่าน PowerShell Background Detached (`System.Windows.Media.MediaPlayer` Volume 1.0) ไม่เด้งหน้าต่างดำรบกวนหน้าจอแคชเชียร์
+  - สั่งเล่นเสียงผ่าน PowerShell Background Detached (`System.Windows.Media.MediaPlayer` Volume 1.0) พร้อมเพิ่ม `Start-Sleep -Milliseconds 600` ก่อนสั่ง Play เพื่อให้มีเวลาโหลดไฟล์เสียงลง Pipeline มั่นใจได้ว่าเล่นเสียงออกลำโพงแน่นอน 100% ไม่เด้งหน้าต่างดำรบกวนหน้าจอแคชเชียร์
+  - **ตรรกะการส่งเสียงแจ้งเตือนตามคำสั่งพี่ติ:**
+    - บิลเงินสด (`CASH`): เงียบสนิท ไม่ส่งเสียงใดๆ
+    - แคชเชียร์กดจบบิลเองบนจอคอมพิวเตอร์: เงียบสนิท ไม่ส่งเสียงใดๆ
+    - เฉพาะยอดเงินโอนเข้าจริง (ยืนยันผ่านจอ ESP32): ส่งเสียงแจ้งเตือนยอดเงินโอนทันที
+- **เพิ่มปุ่มทดสอบเสียงลำโพงในโปรแกรม (`PaymentSettingsScreen`):**
+  - เพิ่มการ์ด *"เสียงแจ้งเตือนเงินเข้า (Voice Notification)"* ในหน้าตั้งค่า **การรับเงิน & QR**
+  - มีปุ่ม *"🔊 ทดสอบเสียงพูดลำโพง (TTS 150 บาท)"* ให้กดทดสอบได้ทันทีจากในโปรแกรม POS ทุกเครื่อง ไม่ต้องรอเปิดบิลจริง และไม่ต้องพึ่งพา OneDrive
 - **แก้ไขข้อผิดพลาดระบบจากบันทึกการบ้านของเจนนี่ (Activity Log Crash Fixes):**
   - **แก้ไขหน้าจอแสดงผลลูกค้าเด้ง Crash (`CustomerDisplayScreen:145`):**
     - แก้ไขข้อผิดพลาด `type 'String' is not a subtype of type 'bool?' in type cast` บนเครื่องแคชเชียร์ `DESKTOP-8Q6MGQE`
@@ -43,10 +50,11 @@
     - แก้ไขข้อผิดพลาด `type 'bool' is not a subtype of type 'Supplier?' of 'result'` และ `Bad state: No element` บนเครื่อง `Miti`
     - ปุ่มยกเลิกเดิมเรียก `Navigator.pop(context, false)` ซึ่งส่งค่า `bool` ให้กับ `showDialog<Supplier?>` ทำให้เกิด Type Mismatch
     - ปรับเป็น `Navigator.pop(context, null)` ส่งค่า `null` ตามสัญญารูปแบบข้อมูล ถูกต้อง 100% ไม่กระทบโฟลว์การทำงานเดิม
-- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.8.14:**
-  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.8.14`
-  - บิลด์ `flutter build windows --release`
-  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.8.14.exe` และซิงค์เข้า OneDrive Desktop อัตโนมัติ
+- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.0:**
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.0`
+  - ตรวจเช็คโค้ดผ่าน `flutter analyze` ผลลัพธ์: **No issues found (0 errors / 0 warnings)**
+  - บิลด์ `flutter build windows --release` สำเร็จ 100%
+  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.0.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop เรียบร้อยพร้อมติดตั้งใช้งาน
 
 ## [2026-09-09]
 

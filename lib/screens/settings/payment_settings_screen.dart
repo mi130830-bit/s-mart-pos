@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/material.dart';
 import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
+import '../../services/payment_voice_service.dart';
 import '../../utils/promptpay_helper.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/custom_buttons.dart';
@@ -186,6 +187,8 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                 _buildQrModeSection(),
                 const SizedBox(height: 20),
                 _buildTestQrSection(),
+                const SizedBox(height: 20),
+                _buildVoiceTestSection(),
                 const SizedBox(height: 30),
                 SizedBox(
                   width: double.infinity,
@@ -380,6 +383,53 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                       style: const TextStyle(fontSize: 12, color: Colors.grey)),
                 ],
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceTestSection() {
+    return Card(
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.record_voice_over, size: 36, color: Colors.purple),
+                SizedBox(width: 10),
+                Text('เสียงแจ้งเตือนเงินเข้า (Voice Notification)',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const Divider(height: 25),
+            const Text(
+              'เมื่อลูกค้ายืนยันการโอนเงิน (ผ่าน ESP32) ระบบจะส่งเสียงภาษาไทยธรรมชาติออกลำโพงเครื่องแคชเชียร์ทันที',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: CustomButton(
+                onPressed: () {
+                  PaymentVoiceService().speakPaymentReceived(150.0);
+                  AlertService.show(
+                    context: context,
+                    message:
+                        'กำลังส่งเสียงทดสอบ: "ได้รับยอดเงิน 150 บาท แล้วค่ะ" ออกลำโพง...',
+                    type: 'info',
+                  );
+                },
+                icon: Icons.volume_up,
+                label: '🔊 ทดสอบเสียงพูดลำโพง (TTS 150 บาท)',
+                type: ButtonType.primary,
+                backgroundColor: Colors.purple.shade600,
+              ),
+            ),
           ],
         ),
       ),

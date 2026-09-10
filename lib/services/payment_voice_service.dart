@@ -113,7 +113,7 @@ class PaymentVoiceService {
 
       for (final urlStr in urls) {
         try {
-          final res = await http.get(Uri.parse(urlStr)).timeout(const Duration(milliseconds: 1500));
+          final res = await http.get(Uri.parse(urlStr)).timeout(const Duration(milliseconds: 2500));
           if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
             await targetFile.writeAsBytes(res.bodyBytes, flush: true);
             downloaded = true;
@@ -147,6 +147,7 @@ Add-Type -AssemblyName presentationCore
 \$player = New-Object System.Windows.Media.MediaPlayer
 \$player.Volume = 1.0
 \$player.Open('$escapedPath')
+Start-Sleep -Milliseconds 600
 \$player.Play()
 Start-Sleep -Seconds 4
 ''';
