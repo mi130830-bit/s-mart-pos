@@ -3371,11 +3371,13 @@ def match_shade_to_base(shade_name, all_bases=None):
                 
     return None
 
-def try_fast_format_answer(user_question, sql_data):
+def try_fast_format_answer(user_question, sql_data, persona=None):
     if not sql_data or len(sql_data) == 0:
         return None
     
     first = sql_data[0]
+    persona_name, _ = choose_persona(user_question)
+    is_eric = (persona == "ERIC") or (persona_name == "ERIC")
 
     # 0.00005 Customer Profile Formatter (สรุปข้อมูลลูกค้า/สมาชิก รายบุคคล)
     if first.get('query_type') == 'CUSTOMER_PROFILE':
@@ -3410,6 +3412,14 @@ def try_fast_format_answer(user_question, sql_data):
             cards.append(card)
 
         count_text = f"พบข้อมูลลูกค้าทั้งหมด <b>{len(sql_data)} รายการ</b>" if len(sql_data) > 1 else "พบข้อมูลลูกค้าตรง 1 รายการ"
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานข้อมูลลูกค้าและสถานะลูกหนี้การค้าครับคุณมิติ</b> 👤📋\n\n"
+                f"• 🔍 {count_text}:\n\n"
+                + "\n\n".join(cards) +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ผมตรวจสอบประวัติการซื้อ หรือยอดหนี้ค้างชำระอย่างละเอียด สั่งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>เจนนี่ค้นหาข้อมูลลูกค้าในระบบให้แล้วค่ะพี่ติ!</b> 👤📋✨\n\n"
             f"• 🔍 {count_text}:\n\n"
@@ -3458,7 +3468,7 @@ def try_fast_format_answer(user_question, sql_data):
         direction_emoji = "📈" if is_increase else "📉"
         direction_text = "ปรับต้นทุนขึ้น" if is_increase else "ปรับต้นทุนลง"
         persona_name, _ = choose_persona(user_question)
-        is_eric = persona_name == "ERIC"
+        is_eric = (persona == "ERIC") or (persona_name == "ERIC")
 
         for idx, it in enumerate(sql_data[:20], 1):
             name = it.get('productName', '')
@@ -3521,6 +3531,14 @@ def try_fast_format_answer(user_question, sql_data):
                 f"<b>{idx}. 📦 {name}</b>\n"
                 f"   └ 🏷️ {chg_str}\n"
                 f"   └ 👤 โดย: <b>{c_by}</b> ({c_type}) เมื่อ {dt}"
+            )
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปประวัติการปรับราคาและต้นทุนสินค้าครับคุณมิติ</b> 📋🔍\n\n"
+                f"<b>📊 ประวัติการบันทึกล่าสุด ({len(sql_data)} รายการ):</b>\n\n"
+                + "\n\n".join(lines) +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' ข้อมูลดึงจากตาราง Audit Log (product_price_history) เพื่อสอบทานการรับเข้าและการกำหนดราคาครับ</i>"
             )
         return (
             f"👩‍💼 <b>เจนนี่สรุปประวัติการปรับราคาและต้นทุนสินค้าให้แล้วค่ะพี่ติ!</b> 📋🔍✨\n\n"
@@ -3659,6 +3677,15 @@ def try_fast_format_answer(user_question, sql_data):
             
         top_p = sql_data[0].get('productName', '')
         top_profit = float(sql_data[0].get('total_profit') or 0)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานการจัดอันดับสินค้าที่สร้างกำไรสูงสุดครับคุณมิติ</b> 📈💰\n\n"
+                f"🥇 <b>สินค้าที่สร้างกำไรสูงสุดอันดับ 1:</b> <b>{top_p}</b> (กำไรสุทธิ <b>฿{top_profit:,.2f}</b>)\n\n"
+                f"<b>📊 10 อันดับสินค้าทำกำไรสูงสุด (หักต้นทุนสินค้า p.costPrice จริง):</b>\n\n"
+                + "\n\n".join(lines) +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' คำนวณจาก [ยอดขายจริง - (ราคาทุน x จำนวนที่ขาย)] จากบิลสำเร็จ หากคุณมิติต้องการให้วิเคราะห์ Margin หมวดไหนเพิ่มเติม สั่งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปอันดับสินค้าที่ทำกำไรได้มากที่สุดค่ะพี่ติ!</b> 📈💰✨\n\n"
             f"🥇 <b>สินค้าที่สร้างกำไรสูงสุดอันดับ 1 คือ:</b> <b>{top_p}</b> (กำไรจริง <b>฿{top_profit:,.2f}</b>)\n\n"
@@ -3717,6 +3744,15 @@ def try_fast_format_answer(user_question, sql_data):
             total_pos_sum += pos
             lines.append(f"<b>{idx}. 🏢 {name}</b>: ค้างจ่าย <b>{pos:,} ใบ</b> (ยอดค้าง <b>฿{amt:,.2f}</b>)")
             
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปภาระผูกพันเจ้าหนี้การค้า (ซัพพลายเออร์) ครับคุณมิติ</b> 📋💸\n\n"
+                f"ปัจจุบันร้านมียอดหนี้ค้างชำระค่าสินค้าซัพพลายเออร์ตามใบ PO ดังนี้ครับ:\n\n"
+                + "\n".join(lines) +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                f"💰 <b>รวมยอดหนี้ค้างจ่ายทั้งสิ้น: ฿{total_sum:,.2f}</b> ({total_pos_sum:,} ใบ)\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ตรวจสอบรอบวางบิล หรือเตรียมตัดจ่ายซัพพลายเออร์รายใด แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปยอดเงินค้างจ่ายซัพพลายเออร์ (เจ้าหนี้การค้า) ค่ะพี่ติ!</b> 📋💸\n\n"
             f"ปัจจุบันร้านเรามียอดค้างจ่ายค่าสินค้าซัพพลายเออร์ดังนี้ค่ะ:\n\n"
@@ -3779,6 +3815,12 @@ def try_fast_format_answer(user_question, sql_data):
             trip_str = f" <i>(ค่าเที่ยววิ่ง +฿{trip:,.2f}/รอบ)</i>" if trip > 0 else ""
             lines.append(f"• 👤 <b>พี่{name}</b> ({role}): {rate_str}{trip_str}")
             
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานโครงสร้างอัตราค่าจ้างพนักงานประจำร้านครับคุณมิติ</b> 💵💼\n\n"
+                + "\n".join(lines) +
+                f"\n\n💡 <i>'ตัวเลขไม่เคยโกหก' หากต้องการให้สรุปงบเงินเดือนรอบล่าสุด หรือรายการหักเบิกล่วงหน้า แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปอัตราค่าจ้างพนักงานประจำร้าน ส.บริการ ท่าข้าม ค่ะพี่ติ!</b> 💵💼\n\n"
             + "\n".join(lines) +
@@ -3802,6 +3844,13 @@ def try_fast_format_answer(user_question, sql_data):
             summary_s = f"<b>{idx}. 🏢 {name}</b>{phone_str}\n   └ ⏳ {status_str}"
             lines.append(summary_s)
             
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปซัพพลายเออร์ที่ไม่มีความเคลื่อนไหวเกิน 3 เดือนครับคุณมิติ</b> 📦📋\n\n"
+                f"จากการตรวจสอบประวัติใบสั่งซื้อ (PO) ในระบบ พบซัพพลายเออร์ที่ไม่มีการสั่งซื้อดังนี้ครับ:\n\n"
+                + "\n\n".join(lines) +
+                f"\n\n💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ตรวจสอบรายการสินค้าของซัพพลายเออร์รายใด แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปรายชื่อซัพพลายเออร์ที่ไม่มีการสั่งซื้อเกิน 3 เดือนค่ะพี่ติ!</b> 📦📋\n\n"
             f"จากการตรวจสอบประวัติใบสั่งซื้อ (PO) ในระบบร้านเรา พบซัพพลายเออร์ที่ไม่ได้เคลื่อนไหวดังนี้ค่ะ:\n\n"
@@ -3819,6 +3868,13 @@ def try_fast_format_answer(user_question, sql_data):
             lines.append(f"<b>{idx}. 🏢 {name}</b>: สั่งซื้อ <b>{pos:,} ใบ</b> (ยอดรวม <b>฿{amt:,.2f}</b>)")
             
         top_s = sql_data[0].get('name', '')
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปยอดสั่งซื้อสินค้าซัพพลายเออร์สูงสุดครับคุณมิติ</b> 🏆📦\n\n"
+                f"🥇 <b>ซัพพลายเออร์อันดับ 1:</b> <b>{top_s}</b>\n\n"
+                + "\n".join(lines) +
+                f"\n\n💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ตรวจสอบประวัติยอดเงินหรือใบ PO แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปซัพพลายเออร์ที่ร้านสั่งของเข้ามากที่สุดค่ะพี่ติ!</b> 🏆📦\n\n"
             f"🥇 <b>ซัพพลายเออร์อันดับ 1 คือ:</b> <b>{top_s}</b>\n\n"
@@ -3872,6 +3928,17 @@ def try_fast_format_answer(user_question, sql_data):
                 f"   • 💵 <b>ยอดรวมที่ต้องชำระ: ฿{total:,.2f}</b>"
             )
         debtors_text = "\n\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานการจัดชั้นอายุหนี้ผิดนัดชำระ & คำนวณดอกเบี้ย 3% ตามระเบียบครับคุณมิติ</b> 📋⚖️\n\n"
+                f"{debtors_text}\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"💰 <b>สรุปยอดรวมภาระหนี้สิน ({len(sql_data)} ราย):</b>\n"
+                f"• 💵 เงินต้นค้างชำระรวม: <b>฿{total_debt_sum:,.2f}</b>\n"
+                f"• 📈 ดอกเบี้ยผิดนัดชำระ 3% รวม: <b>฿{total_interest_sum:,.2f}</b>\n"
+                f"• 🪙 <b>ยอดหนี้สุทธิที่ต้องเรียกเก็บ: ฿{(total_debt_sum + total_interest_sum):,.2f}</b>\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' แอริคขอแนะนำให้ออกหนังสือแจ้งเตือนหนี้ หรือจัดทำใบวางบิลติดตามหนี้ทันทีครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปรายงานลูกหนี้ผิดนัดชำระ & คำนวณดอกเบี้ย 3% ให้แล้วค่ะพี่ติ!</b> 📋✨\n\n"
             f"{debtors_text}\n\n"
@@ -3961,6 +4028,12 @@ def try_fast_format_answer(user_question, sql_data):
     # 5. Total out of stock count
     if 'total_out_of_stock' in first or 'out_of_stock_count' in first:
         cnt = first.get('total_out_of_stock') or first.get('out_of_stock_count') or 0
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสินค้าคงคลังที่ขาดสต็อกครับคุณมิติ</b> 📦⚠️\n\n"
+                f"จากการตรวจสอบฐานข้อมูลสต็อก ปัจจุบันมีสินค้าที่<b>ขาดสต็อก (คงเหลือ ≤ 0)</b> ทั้งหมด <b>{int(cnt):,} รายการ</b> ครับ\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้คัดกรองเฉพาะสินค้าหมุนเวียนใน 90 วัน หรือดูตามกลุ่มสินค้า แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>รายงานสินค้าขาดสต็อกค่ะพี่ติ!</b> 📦⚠️\n\n"
             f"ตอนนี้ในระบบมีสินค้าที่<b>ขาดสต็อก (คงเหลือ ≤ 0)</b> ทั้งหมด <b>{int(cnt):,} รายการ</b> ค่ะ\n\n"
@@ -3981,6 +4054,19 @@ def try_fast_format_answer(user_question, sql_data):
         diff = cash_sales - purchases
         diff_label = "เงินสดรับมากกว่ายอดรับเข้า" if diff >= 0 else "ยอดรับเข้ามากกว่าเงินสดรับ"
         
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานการกระทบยอดขายและยอดรับเข้าสินค้า ({period}) ครับคุณมิติ</b> 💼⚖️\n\n"
+                f"💰 <b>1. ฝั่งยอดขายหน้าร้าน (Sales Revenue):</b>\n"
+                f"   • 💵 <b>ยอดเงินสดรับจริง (Cash-Basis):</b> <b>฿{cash_sales:,.2f}</b> <i>(อิงรายงาน POS)</i>\n"
+                f"   • 🧾 <b>ยอดเปิดบิลขายรวม (Accrual-Basis):</b> <b>฿{sales:,.2f}</b> ({bills:,} บิล)\n\n"
+                f"📥 <b>2. ฝั่งจัดซื้อและรับเข้าคลัง (Stock In / PO):</b>\n"
+                f"   • 📦 <b>ยอดรับเข้าสินค้าสุทธิ:</b> <b>฿{purchases:,.2f}</b> ({pos:,} ใบรับเข้า/PO)\n"
+                f"   • 📑 <i>ชำระเงินแล้ว: ฿{paid:,.2f} | ⏳ ภาระหนี้ค้างจ่าย (AP): ฿{unpaid:,.2f}</i>\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"⚖️ <b>ผลต่างสุทธิ (เงินสดรับจริง - ยอดรับเข้า):</b> <b>฿{abs(diff):,.2f}</b> <i>({diff_label})</i>\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการวิเคราะห์กำไรขั้นต้น (GP) หรือแยกหมวดหมู่สินค้า สั่งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปรายงานยอดขายและยอดรับของเข้า ({period}) ค่ะพี่ติ!</b> 📊📦✨\n\n"
             f"💰 <b>1. ฝั่งยอดขายหน้าร้าน (Sales):</b>\n"
@@ -4001,6 +4087,15 @@ def try_fast_format_answer(user_question, sql_data):
         paid = float(first.get('paid_amount') or 0)
         unpaid = float(first.get('unpaid_amount') or 0)
         period = first.get('period_label', 'ช่วงเวลาที่เลือก')
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปยอดรับสินค้าเข้าคลัง (Stock In / PO) ({period}) ครับคุณมิติ</b> 📥📦\n\n"
+                f"• 💵 <b>ยอดรับของเข้ารวมสุทธิ:</b> <b>฿{purchases:,.2f}</b>\n"
+                f"• 📑 <b>จำนวนใบรับของ / PO:</b> <b>{pos:,} ใบ</b>\n"
+                f"• ✅ <b>ชำระเงินแล้ว:</b> ฿{paid:,.2f}\n"
+                f"• ⏳ <b>ค้างชำระ (เจ้าหนี้การค้า AP):</b> ฿{unpaid:,.2f}\n\n"
+                f"💡 <i>หากคุณมิติต้องการดูรายชื่อซัพพลายเออร์ที่ค้างจ่าย แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปยอดรับสินค้าเข้าคลัง (Stock In / PO) ({period}) ค่ะพี่ติ!</b> 📥📦✨\n\n"
             f"• 💵 <b>ยอดรับของเข้ารวมสุทธิ:</b> <b>฿{purchases:,.2f}</b>\n"
@@ -4021,6 +4116,20 @@ def try_fast_format_answer(user_question, sql_data):
         total_outflow = supplier_paid + expenses
         net_cash = received - total_outflow
 
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานงบกระแสเงินสด & รายรับ-รายจ่าย (Cash Flow Statement) ({period}) ครับคุณมิติ</b> 💼📑\n\n"
+                f"📥 <b>1. ฝั่งกระแสเงินสดรับเข้า (Cash Inflow):</b>\n"
+                f"   • 🧾 ยอดขายรวมตามบิล: <b>฿{sales:,.2f}</b> ({bills:,} บิล)\n"
+                f"   • 💰 <b>กระแสเงินสดรับชำระจริง:</b> <b>฿{received:,.2f}</b>\n\n"
+                f"📤 <b>2. ฝั่งกระแสเงินสดจ่ายออก (Cash Outflow):</b>\n"
+                f"   • 🏢 จ่ายชำระค่าสินค้าซัพพลายเออร์: <b>฿{supplier_paid:,.2f}</b>\n"
+                f"   • ⚙️ ค่าใช้จ่ายในการดำเนินงาน: <b>฿{expenses:,.2f}</b>\n"
+                f"   • 💸 <b>รวมเงินสดจ่ายออกสุทธิ:</b> <b>฿{total_outflow:,.2f}</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"💎 <b>กระแสเงินสดสุทธิ (Net Cash Flow):</b> <b>฿{net_cash:,.2f}</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' งบกระแสเงินสดนี้กระทบยอดจากข้อมูลจริงในระบบบัญชีร้าน 100% ครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปรายงานกระแสเงินสด & รายรับ-รายจ่าย ({period}) ค่ะพี่ติ!</b> 💵📊\n\n"
             f"📥 <b>1. ฝั่งกระแสเงินสดรับเข้า (Cash Inflow):</b>\n"
@@ -4050,6 +4159,14 @@ def try_fast_format_answer(user_question, sql_data):
             lines.append(f"{emoji} <b>{dname}:</b> ยอดขาย <b>฿{s:,.2f}</b> ({b:,} บิล | เฉลี่ย ฿{avg:,.2f}/บิล)")
         
         days_text = "\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสถิติ 'วันสร้างรายได้สูงสุดในแต่ละสัปดาห์' ครับคุณมิติ</b> 📅🏆\n\n"
+                f"🌟 <b>วันที่มียอดขายสูงสุดอันดับ 1:</b> <b>{best_day}</b> (ยอดขายรวม <b>฿{best_sales:,.2f}</b>)\n\n"
+                f"📊 <b>อันดับยอดขายแยกตามวันในสัปดาห์ (ปี 2569):</b>\n\n"
+                f"{days_text}\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' ข้อมูลสถิติด้านบนช่วยในการวางแผนจัดตารางกำลังคนและการจัดการสภาพคล่องเงินสดในแต่ละวันครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปสถิติ 'วันไหนขายดีที่สุดในแต่ละสัปดาห์' ค่ะพี่ติ!</b> 📅🏆✨\n\n"
             f"🌟 <b>วันที่ขายดีที่สุดอันดับ 1 คือ:</b> <b>{best_day}</b> (ยอดขายรวม <b>฿{best_sales:,.2f}</b>)\n\n"
@@ -4072,6 +4189,14 @@ def try_fast_format_answer(user_question, sql_data):
             lines.append(f"{emoji} <b>เดือน{mname}:</b> ยอดขาย <b>฿{s:,.2f}</b> ({b:,} บิล)")
         
         months_text = "\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสถิติ 'เดือนที่มียอดขายสูงสุด' ของปี 2569 ครับคุณมิติ</b> 🗓️🏆\n\n"
+                f"🌟 <b>เดือนที่มียอดขายสูงสุดอันดับ 1:</b> <b>เดือน{best_month}</b> (ยอดขาย <b>฿{best_sales:,.2f}</b>)\n\n"
+                f"📊 <b>จัดอันดับยอดขายทุกเดือนในปี 2569:</b>\n\n"
+                f"{months_text}\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' รายงานอ้างอิงจากฐานข้อมูลบิลขายจริงของร้านครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปสถิติ 'เดือนไหนขายดีที่สุด' ของปี 2569 ค่ะพี่ติ!</b> 🗓️🏆✨\n\n"
             f"🌟 <b>เดือนที่มียอดขายสูงสุดอันดับ 1 คือ:</b> <b>เดือน{best_month}</b> (ยอดขาย <b>฿{best_sales:,.2f}</b>)\n\n"
@@ -4091,6 +4216,14 @@ def try_fast_format_answer(user_question, sql_data):
         
         hours_text = "\n".join(lines)
         top_h = int(sql_data[0].get('hour_num') or 0)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสถิติ 'ช่วงเวลาสร้างรายได้สูงสุดของวัน' ครับคุณมิติ</b> ⏰📊\n\n"
+                f"🌟 <b>ช่วงเวลาที่มียอดขายสูงสุด:</b> <b>{top_h:02d}:00 - {top_h+1:02d}:00 น.</b>\n\n"
+                f"📊 <b>อันดับช่วงเวลาที่มียอดขายสูงสุด:</b>\n\n"
+                f"{hours_text}\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' สถิติแสดงความหนาแน่นของการเปิดบิลชำระเงินที่เคาน์เตอร์แคชเชียร์ครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปสถิติ 'ช่วงเวลาที่ขายดีที่สุดของวัน' ค่ะพี่ติ!</b> ⏰🔥✨\n\n"
             f"🌟 <b>ช่วงเวลาที่ลูกค้าซื้อเยอะที่สุดคือ:</b> <b>{top_h:02d}:00 - {top_h+1:02d}:00 น.</b>\n\n"
@@ -4112,6 +4245,12 @@ def try_fast_format_answer(user_question, sql_data):
             lines.append(f"{emoji} <b>{pname}</b>\n   └ 💵 ยอดขาย: <b>฿{amt:,.2f}</b> (ขายได้ {qty:,.0f} หน่วย)")
         
         items_text = "\n\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานจัดอันดับ 'สินค้าขายดีที่สุด ({period})' ครับคุณมิติ</b> 🏆📦\n\n"
+                f"{items_text}\n\n"
+                f"💡 <i>'ตัวเลขไม่เคยโกหก' หากต้องการดูต้นทุนจริงและมาร์จิ้นกำไรของแต่ละรายการ แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>จัดอันดับ 'สินค้าขายดีที่สุด ({period})' ค่ะพี่ติ!</b> 🏆📦✨\n\n"
             f"{items_text}\n\n"
@@ -4134,6 +4273,13 @@ def try_fast_format_answer(user_question, sql_data):
                 period_str = "ปีนี้"
             else:
                 period_str = "เดือนนี้"
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปยอดขาย ({period_str}) ครับคุณมิติ</b> 💼📊\n\n"
+                f"• 💵 <b>ยอดขายรวม:</b> <b>฿{sales:,.2f}</b>\n"
+                f"• 🧾 <b>จำนวนบิลที่เปิด:</b> <b>{bills:,} บิล</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ผมวิเคราะห์ต้นทุน กำไรขั้นต้น (GP Margin) หรือแยกตามประเภทการชำระเงิน แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปยอดขาย ({period_str}) ค่ะพี่ติ!</b> 💰✨\n\n"
             f"• 💵 <b>ยอดขายรวม:</b> <b>฿{sales:,.2f}</b>\n"
@@ -4151,6 +4297,19 @@ def try_fast_format_answer(user_question, sql_data):
         ap_suppliers = int(first.get('total_ap_suppliers') or 0)
         ap_pos = int(first.get('total_ap_pos') or 0)
 
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปสถานะลูกหนี้การค้า (AR) และเจ้าหนี้การค้า (AP) รวมครับคุณมิติ</b> 📊⚖️\n\n"
+                f"👥 <b>1. ฝั่งลูกหนี้การค้า (Accounts Receivable - AR):</b>\n"
+                f"   • 💸 ยอดลูกหนี้คงค้างรวม: <b>฿{ar_debt:,.2f}</b>\n"
+                f"   • 📋 จำนวน: <b>{ar_debtors:,} ราย</b> ({ar_bills:,} บิลคงค้าง)\n\n"
+                f"🏢 <b>2. ฝั่งเจ้าหนี้การค้า (Accounts Payable - AP):</b>\n"
+                f"   • 💳 ยอดหนี้คงค้างซัพพลายเออร์: <b>฿{ap_debt:,.2f}</b>\n"
+                f"   • 📦 จำนวน: <b>{ap_suppliers:,} เจ้า</b> ({ap_pos:,} ใบรับเข้า/PO)\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"⚖️ <b>ดุลสภาพคล่องสุทธิ (ลูกหนี้ - เจ้าหนี้):</b> <b>฿{(ar_debt - ap_debt):,.2f}</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' รายงานเพื่อการบริหารสภาพคล่องทางการเงินครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปสถานะหนี้สินทั้งหมดของร้านค่ะพี่ติ!</b> 📊✨\n\n"
             f"👥 <b>1. ฝั่งลูกหนี้ (เงินที่ลูกค้าติดร้าน / AR):</b>\n"
@@ -4169,6 +4328,13 @@ def try_fast_format_answer(user_question, sql_data):
         ap_debt = float(first.get('total_payable') or 0)
         ap_suppliers = int(first.get('total_suppliers') or 0)
         ap_pos = int(first.get('total_pending_pos') or 0)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานยอดเจ้าหนี้การค้า / ยอดค้างชำระซัพพลายเออร์ครับคุณมิติ</b> 🏢📦\n\n"
+                f"• 🏢 <b>จำนวนซัพพลายเออร์ที่ค้างชำระ:</b> <b>{ap_suppliers:,} เจ้า</b> ({ap_pos:,} ใบรับเข้า/PO)\n"
+                f"• 💳 <b>ยอดภาระหนี้สินค้างจ่ายรวม:</b> <b>฿{ap_debt:,.2f}</b>\n\n"
+                f"<i>หากคุณมิติต้องการดูรายละเอียดแยกรายซัพพลายเออร์ แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปยอดเจ้าหนี้ / ค่าของค้างจ่ายซัพพลายเออร์ค่ะพี่ติ!</b> 🏢📦\n\n"
             f"• 🏢 <b>จำนวนซัพพลายเออร์ที่ค้างจ่าย:</b> <b>{ap_suppliers:,} เจ้า</b> ({ap_pos:,} ใบรับเข้า/PO)\n"
@@ -4190,6 +4356,14 @@ def try_fast_format_answer(user_question, sql_data):
                 f"   • 💳 ยอดค้างจ่าย: <b>฿{p_debt:,.2f}</b> ({p_count:,} ใบรับเข้า)"
             )
         ap_text = "\n\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานรายชื่อเจ้าหนี้การค้าซัพพลายเออร์ที่มียอดค้างชำระครับคุณมิติ</b> 🏢📋\n\n"
+                f"{ap_text}\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"💳 <b>ยอดภาระหนี้สินค้างจ่ายรวม ({len(sql_data)} เจ้า):</b> <b>฿{total_ap:,.2f}</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' ข้อมูลดึงตรงจากระบบรับเข้าสินค้า (Purchase Orders) เพื่อการวางแผนการเงินครับ</i>"
+            )
         return (
             f"👩‍💼 <b>รายชื่อซัพพลายเออร์ที่มียอดค้างจ่ายสูงสุดค่ะพี่ติ!</b> 🏢📋\n\n"
             f"{ap_text}\n\n"
@@ -4214,6 +4388,14 @@ def try_fast_format_answer(user_question, sql_data):
                 f"   • 💸 ยอดหนี้คงค้าง: <b>฿{debt:,.2f}</b> ({bcount:,} บิล)"
             )
         ar_text = "\n\n".join(lines)
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานรายชื่อลูกหนี้การค้าที่มียอดค้างชำระครับคุณมิติ</b> 📋⚖️\n\n"
+                f"{ar_text}\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"💸 <b>ยอดลูกหนี้การค้าคงค้างรวม ({len(sql_data)} ราย):</b> <b>฿{total_ar:,.2f}</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' ข้อมูลตรงกับระบบบริหารลูกหนี้ POS เพื่อการติดตามหนี้สินครับ</i>"
+            )
         return (
             f"👩‍💼 <b>รายชื่อลูกหนี้ที่มียอดค้างชำระค่ะพี่ติ!</b> 📋✨\n\n"
             f"{ar_text}\n\n"
@@ -4228,6 +4410,13 @@ def try_fast_format_answer(user_question, sql_data):
         count = int(first.get('total_debtors') or 0)
         bills = int(first.get('total_bills') or 0)
         bills_text = f" ({bills:,} บิลคงค้าง)" if bills > 0 else ""
+        if is_eric:
+            return (
+                f"🤵‍♂️ <b>รายงานสรุปยอดลูกหนี้การค้าคงค้างรวมครับคุณมิติ</b> 📋⚖️\n\n"
+                f"• 👥 <b>จำนวนลูกหนี้คงค้าง:</b> <b>{count:,} ราย</b>{bills_text}\n"
+                f"• 💸 <b>ยอดลูกหนี้การค้าคงค้างรวม:</b> <b>฿{debt:,.2f}</b>\n\n"
+                f"<i>'ตัวเลขไม่เคยโกหก' ยอดนี้ตรงกับหน้าจอลูกหนี้บน POS Desktop หากต้องการดูรายชื่อลูกหนี้ แจ้งผมได้เลยครับ</i>"
+            )
         return (
             f"👩‍💼 <b>สรุปยอดลูกหนี้คงค้างรวมค่ะพี่ติ!</b> 📋✨\n\n"
             f"• 👥 <b>จำนวนลูกหนี้คงค้าง:</b> <b>{count:,} ราย</b>{bills_text}\n"
@@ -4295,6 +4484,24 @@ def try_fast_format_answer(user_question, sql_data):
             )
         else:
             cost_tip = f"\n\n━━━━━━━━━━━━━━━━━━━━\n💡 <i>พี่ติต้องการเช็คราคาส่ง/ทุน หรือดูรายละเอียดตัวไหนเพิ่มเติม บอกเจนนี่ได้เลยนะคะ 😊💖</i>"
+
+        if is_eric:
+            more_str_eric = f"\n<i>(แสดงตัวอย่าง 8 รายการแรก จากทั้งหมด {total_count:,} รายการครับ)</i>" if total_count > 8 else ""
+            if is_cost_inquiry:
+                cost_tip_eric = (
+                    f"\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💡 <b>ระบบต้นทุน 2 มิติประจำร้าน:</b>\n"
+                    f"• <b>ต้นทุนล่าสุด (Last Cost):</b> คือราคาซื้อรอบล่าสุดจากใบรับเข้าสินค้า PO\n"
+                    f"• <b>ต้นทุนเฉลี่ย (Moving WAC):</b> คือต้นทุนเฉลี่ยถ่วงน้ำหนักจากการรับเข้าสต็อกจริง อ้างอิงคำนวณกำไรสุทธิครับ"
+                )
+            else:
+                cost_tip_eric = f"\n\n━━━━━━━━━━━━━━━━━━━━\n💡 <i>'ตัวเลขไม่เคยโกหก' หากคุณมิติต้องการให้ผมเจาะลึกต้นทุนเฉลี่ยหรือประวัติการซื้อของรายการใด แจ้งผมได้เลยครับ</i>"
+            return (
+                f"🤵‍♂️ <b>รายงานผลการตรวจสอบรายการสินค้าและสต็อกคงเหลือครับคุณมิติ</b> 📦📋\n\n"
+                f"• 📋 <b>พบสินค้าตรงตามเงื่อนไข:</b> <b>{total_count:,} รายการ</b>\n\n"
+                f"<b>📊 รายการสินค้า สต็อก และระดับราคา:</b>\n\n"
+                + "\n\n".join(lines) + more_str_eric + paint_note + cost_tip_eric
+            )
 
         return (
             f"👩‍💼 <b>สรุปผลการตรวจสอบรายการสินค้าในระบบให้แล้วค่ะพี่ติ!</b> 🎨📦✨\n\n"
@@ -4375,13 +4582,17 @@ SQL Query:"""
     raw_resp = get_hybrid_ai_response(prompt, system_instruction="You are an expert SQL generator. Output ONLY clean SQL inside ```sql ... ```", max_tokens=1024)
     return clean_sql_string(raw_resp)
 
-def format_data_with_jennie(user_question, sql_data, chat_id=None, forced_mode=None):
+def format_data_with_jennie(user_question, sql_data, chat_id=None, forced_mode=None, persona=None):
     if not forced_mode or forced_mode == "LOCAL":
-        fast_fmt = try_fast_format_answer(user_question, sql_data)
+        fast_fmt = try_fast_format_answer(user_question, sql_data, persona=persona)
         if fast_fmt:
             return fast_fmt
 
-    persona_name, active_prompt = choose_persona(user_question)
+    if persona:
+        persona_name = persona
+        active_prompt = SYSTEM_PROMPT_ERIC if persona == "ERIC" else SYSTEM_PROMPT_JENNIE
+    else:
+        persona_name, active_prompt = choose_persona(user_question)
     history_ctx = get_recent_history_context(chat_id) if chat_id else ""
     live_ctx = get_live_system_context()
     mem_ctx = get_mem0_context(user_question)
@@ -4474,8 +4685,12 @@ def fetch_live_news_summary(query_topic, chat_id=None, forced_mode=None):
         ans += f"\n\n<i>[⚙️ ตอบโดย {mode_labels.get(forced_mode, forced_mode)}]</i>"
     return ans
 
-def ask_jennie(prompt, chat_id=None, forced_mode=None):
-    persona_name, active_prompt = choose_persona(prompt)
+def ask_jennie(prompt, chat_id=None, forced_mode=None, persona=None):
+    if persona:
+        persona_name = persona
+        active_prompt = SYSTEM_PROMPT_ERIC if persona == "ERIC" else SYSTEM_PROMPT_JENNIE
+    else:
+        persona_name, active_prompt = choose_persona(prompt)
     history_ctx = get_recent_history_context(chat_id) if chat_id else ""
     live_ctx = get_live_system_context()
     mem_ctx = get_mem0_context(prompt)
@@ -5054,7 +5269,7 @@ def handle_all_messages(message):
                         if len(data) > 0:
                             # Private Local Synthesis: Local 14B synthesizes private store data in LAN
                             target_mode = "LOCAL" if not current_mode else current_mode
-                            formatted_answer = format_data_with_jennie(norm_query, data, chat_id, forced_mode=target_mode)
+                            formatted_answer = format_data_with_jennie(norm_query, data, chat_id, forced_mode=target_mode, persona=persona_choice)
                             if formatted_answer:
                                 record_chat_turn(chat_id, text, formatted_answer, target_domain)
                                 bot.reply_to(message, formatted_answer)
@@ -5069,6 +5284,21 @@ def handle_all_messages(message):
                             return
             finally:
                 stop_heartbeat.set()
+
+        # 5. GENERAL_CHAT & CONCAL: ปรึกษาคำถามทั่วไป หรือสูตรช่าง ConCal ผ่าน Dual-Brain Router
+        if intent_type in ["GENERAL_CHAT", "CONCAL"]:
+            stop_heartbeat = threading.Event()
+            heartbeat_thread = threading.Thread(target=send_typing_heartbeat, args=(chat_id, stop_heartbeat))
+            heartbeat_thread.daemon = True
+            heartbeat_thread.start()
+            try:
+                ai_response = ask_jennie(norm_query or text, chat_id, forced_mode=current_mode, persona=persona_choice)
+            finally:
+                stop_heartbeat.set()
+            if ai_response:
+                record_chat_turn(chat_id, text, ai_response, target_domain)
+                bot.reply_to(message, ai_response)
+                return
 
     # 0.5. Fallback Long-term Memory Fact Registration (Mem0)
     # Support addressing bot by name: "เจนนี่...", "น้องเจนนี่...", "คุณแอริค..."
@@ -5223,42 +5453,61 @@ def handle_all_messages(message):
         heartbeat_thread.start()
         
         try:
+            p_choice, _ = choose_persona(text)
             sql = generate_sql_for_query(text, chat_id)
             if sql:
                 logger.info(f"Generated SQL: {sql}")
                 data = execute_safe_select_query(sql)
                 if data is not None:
                     if len(data) > 0:
-                        formatted_answer = format_data_with_jennie(text, data, chat_id, forced_mode=current_mode)
+                        formatted_answer = format_data_with_jennie(text, data, chat_id, forced_mode=current_mode, persona=p_choice)
                         if formatted_answer:
                             active_t = topic or get_last_active_topic(chat_id)
                             record_chat_turn(chat_id, text, formatted_answer, active_t)
                             bot.reply_to(message, formatted_answer)
                             return
                         else:
-                            ans = f"👩‍💼 <b>เจนนี่ค้นพบข้อมูลจากฐานข้อมูลดังนี้ค่ะพี่ติ:</b>\n\n{json.dumps(data, ensure_ascii=False, indent=2, default=str)}"
+                            if p_choice == "ERIC":
+                                ans = f"🤵‍♂️ <b>ข้อมูลตัวเลขจริงจากฐานข้อมูลครับคุณมิติ:</b>\n\n{json.dumps(data, ensure_ascii=False, indent=2, default=str)}"
+                            else:
+                                ans = f"👩‍💼 <b>เจนนี่ค้นพบข้อมูลจากฐานข้อมูลดังนี้ค่ะพี่ติ:</b>\n\n{json.dumps(data, ensure_ascii=False, indent=2, default=str)}"
                             record_chat_turn(chat_id, text, ans, topic)
                             bot.reply_to(message, ans)
                             return
                     else:
                         if any(k in clean_text for k in ["ปรับราคา", "ขึ้นราคา", "ลดราคา", "ประวัติราคา"]):
-                            ans = (
-                                "👩‍💼 <b>เจนนี่ตรวจสอบประวัติใบสั่งซื้อ/รับเข้า (PO) ให้แล้วค่ะพี่ติ</b> 📋✨\n\n"
-                                "ไม่พบรายการสินค้าที่มีการปรับราคาทุนในช่วงเวลาที่ระบุเลยค่ะ (ต้นทุนของสินค้าที่สั่งซื้อเข้ามายังคงเดิมตามใบรับเข้าค่ะ) 😊💖\n\n"
-                                "<i>(💡 หมายเหตุ: ระบบสต็อกหลักของร้านเราเก็บเฉพาะราคาปัจจุบัน ข้อมูลประวัติราคาจึงอิงจากใบรับเข้าสินค้า PO จากซัพพลายเออร์ค่ะ หากพี่ติต้องการดูราคาปัจจุบันของสินค้าตัวไหน พิมพ์บอกชื่อสินค้าได้เลยนะคะ)</i>"
-                            )
+                            if p_choice == "ERIC":
+                                ans = (
+                                    "🤵‍♂️ <b>รายงานการตรวจสอบประวัติใบสั่งซื้อ/รับเข้า (PO) ครับคุณมิติ</b> 📋\n\n"
+                                    "ไม่พบรายการสินค้าที่มีการปรับราคาทุนในช่วงเวลาที่ระบุครับ ต้นทุนสินค้ายังคงเดิมตามใบรับเข้าจากซัพพลายเออร์ครับ"
+                                )
+                            else:
+                                ans = (
+                                    "👩‍💼 <b>เจนนี่ตรวจสอบประวัติใบสั่งซื้อ/รับเข้า (PO) ให้แล้วค่ะพี่ติ</b> 📋✨\n\n"
+                                    "ไม่พบรายการสินค้าที่มีการปรับราคาทุนในช่วงเวลาที่ระบุเลยค่ะ (ต้นทุนของสินค้าที่สั่งซื้อเข้ามายังคงเดิมตามใบรับเข้าค่ะ) 😊💖\n\n"
+                                    "<i>(💡 หมายเหตุ: ระบบสต็อกหลักของร้านเราเก็บเฉพาะราคาปัจจุบัน ข้อมูลประวัติราคาจึงอิงจากใบรับเข้าสินค้า PO จากซัพพลายเออร์ค่ะ หากพี่ติต้องการดูราคาปัจจุบันของสินค้าตัวไหน พิมพ์บอกชื่อสินค้าได้เลยนะคะ)</i>"
+                                )
                         else:
-                            ans = "👩‍💼 เจนนี่ตรวจสอบในฐานข้อมูลให้แล้ว ไม่พบรายการข้อมูลที่ตรงกับเงื่อนไขนี้เลยค่ะพี่ติ 😊💖"
+                            if p_choice == "ERIC":
+                                ans = "🤵‍♂️ จากการตรวจสอบฐานข้อมูล ไม่พบรายการข้อมูลที่ตรงตามเงื่อนไขครับคุณมิติ"
+                            else:
+                                ans = "👩‍💼 เจนนี่ตรวจสอบในฐานข้อมูลให้แล้ว ไม่พบรายการข้อมูลที่ตรงกับเงื่อนไขนี้เลยค่ะพี่ติ 😊💖"
                         record_chat_turn(chat_id, text, ans, topic)
                         bot.reply_to(message, ans)
                         return
                 else:
-                    ans = "👩‍💼 ขออภัยค่ะพี่ติ เจนนี่ตรวจสอบคำสั่งข้อมูลส่วนนี้แล้วไม่สามารถดึงข้อมูลได้ในขณะนี้ พี่ติลองระบุช่วงเวลาหรือชื่อสินค้าใหม่อีกครั้งนะคะ 😊💖"
+                    if p_choice == "ERIC":
+                        ans = "🤵‍♂️ ขออภัยครับคุณมิติ ตรวจสอบคำสั่งข้อมูลส่วนนี้แล้วไม่สามารถดึงข้อมูลได้ในขณะนี้ กรุณาระบุเงื่อนไขหรือช่วงเวลาใหม่อีกครั้งครับ"
+                    else:
+                        ans = "👩‍💼 ขออภัยค่ะพี่ติ เจนนี่ตรวจสอบคำสั่งข้อมูลส่วนนี้แล้วไม่สามารถดึงข้อมูลได้ในขณะนี้ พี่ติลองระบุช่วงเวลาหรือชื่อสินค้าใหม่อีกครั้งนะคะ 😊💖"
                     record_chat_turn(chat_id, text, ans, topic)
                     bot.reply_to(message, ans)
                     return
             else:
-                ans = "👩‍💼 เจนนี่กำลังพยายามค้นหาข้อมูลส่วนนี้ให้พี่ติ แต่ยังไม่พบตารางข้อมูลที่ตรงกัน พี่ติลองถามแบบระบุเจาะจงดูนะคะ 😊💖"
+                if p_choice == "ERIC":
+                    ans = "🤵‍♂️ กำลังพยายามค้นหาข้อมูลส่วนนี้ให้คุณมิติ แต่ยังไม่พบตารางข้อมูลที่ตรงกัน กรุณาระบุคำถามให้เจาะจงขึ้นครับ"
+                else:
+                    ans = "👩‍💼 เจนนี่กำลังพยายามค้นหาข้อมูลส่วนนี้ให้พี่ติ แต่ยังไม่พบตารางข้อมูลที่ตรงกัน พี่ติลองถามแบบระบุเจาะจงดูนะคะ 😊💖"
                 record_chat_turn(chat_id, text, ans, topic)
                 bot.reply_to(message, ans)
                 return
@@ -5272,7 +5521,8 @@ def handle_all_messages(message):
     heartbeat_thread.start()
     
     try:
-        ai_response = ask_jennie(text, chat_id, forced_mode=current_mode)
+        p_choice, _ = choose_persona(text)
+        ai_response = ask_jennie(text, chat_id, forced_mode=current_mode, persona=p_choice)
     finally:
         stop_heartbeat.set()
 
@@ -5280,7 +5530,10 @@ def handle_all_messages(message):
         record_chat_turn(chat_id, text, ai_response, topic)
         bot.reply_to(message, ai_response)
     else:
-        bot.reply_to(message, "👩‍💼 น้องเจนนี่พร้อมช่วยงานพี่ติเสมอค่ะ พี่ติลองบอกสิ่งที่ต้องการให้เจนนี่ช่วยดูได้เลยนะคะ 😊💖")
+        if p_choice == "ERIC":
+            bot.reply_to(message, "🤵‍♂️ ผมพร้อมดูแลตัวเลขและการเงินให้คุณมิติเสมอครับ มีส่วนไหนต้องการให้ตรวจสอบแจ้งได้เลยครับ")
+        else:
+            bot.reply_to(message, "👩‍💼 น้องเจนนี่พร้อมช่วยงานพี่ติเสมอค่ะ พี่ติลองบอกสิ่งที่ต้องการให้เจนนี่ช่วยดูได้เลยนะคะ 😊💖")
 
 @bot.callback_query_handler(func=lambda call: True)
 def handle_callback_query(call):
