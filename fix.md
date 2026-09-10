@@ -2,6 +2,37 @@
 
 ## [2026-09-10]
 
+### 🔐 Security Fix: Lock `/chat` ด้วย JWT Middleware + 🔔 FCM Push Notification สำหรับห้องแชทพนักงาน (S-Link + Backend)
+
+#### งาน A: Lock `/chat` ด้วย JWT (Backend — LXC 101)
+- **ช่องโหว่ที่แก้**: `router.mount('/chat', ChatController().router.call)` ไม่มี Middleware ใดเลย ทำให้คนภายนอกสามารถอ่านและเขียนข้อความในห้องแชทพนักงานได้โดยไม่ต้องล็อกอิน
+- **วิธีแก้**: เปลี่ยนบรรทัด 180 ของ `api_router.dart` เป็น `router.mount('/chat', securedPipeline.addHandler(ChatController().router.call))` ครอบด้วย `jwtMiddleware()` เหมือนกับ endpoint อื่นๆ ทั้งหมด
+- **ผลลัพธ์**: ทุก request ไปยัง `/api/v1/chat/*` จะถูกปฏิเสธด้วย 401 ถ้าไม่มี JWT token ที่ valid
+
+#### งาน B: FCM Background Push Notification (MySQL Approach)
+**หลักการ**: พนักงานที่ปิดแอปหรือล็อกหน้าจอจะยังได้รับการแจ้งเตือนเมื่อมีข้อความใหม่ในห้องแชท
+
+**Backend Changes (LXC 101):**
+- `employee_controller.dart`: เพิ่ม endpoint `PUT /api/v1/employees/fcm-token` รับ FCM token จาก S-Link บันทึกลง MySQL `user.fcm_token` (ใช้ JWT context `user` ระบุ user_id)
+- `chat_controller.dart`: เพิ่ม method `_sendFcmToChannel()` — query `fcm_token` ของผู้ใช้ทุกคน (ยกเว้นผู้ส่งเอง) แล้วยิง FCM Legacy HTTP API (`https://fcm.googleapis.com/fcm/send`) แบบ fire-and-forget ไม่บล็อก response
+
+**MySQL Migration (LXC 100):**
+- เพิ่ม column `fcm_token VARCHAR(255) NULL` ใน `user` table (ชื่อตาราง `user` ไม่ใช่ `users`)
+
+**S-Link Changes:**
+- `pos_api_service.dart`: เพิ่ม method `putRaw()` รองรับ HTTP PUT request (AuthHttpClient inject JWT อัตโนมัติ)
+- `fcm_token_service.dart` (NEW): Service สำหรับ get FCM token จาก Firebase แล้ว PUT ขึ้น Backend, รองรับ token refresh listener, skip upload ถ้า token ไม่เปลี่ยน, ลบ token เมื่อ logout
+- `auth_provider.dart`: hook `FcmTokenService.registerToken()` หลัง login สำเร็จ และ `FcmTokenService.clearToken()` ก่อน logout
+
+**การตั้งค่าที่ต้องทำเพิ่ม (Manual):**
+- ต้องตั้งค่า env variable `FCM_SERVER_KEY` บน LXC 101 ด้วย Firebase Cloud Messaging Server Key (Legacy) จาก Firebase Console → Project Settings → Cloud Messaging
+
+**ผลการทดสอบ:**
+- `dart analyze` Backend: ✅ No issues found
+- `flutter analyze` S-Link: ✅ No issues found (183.2s)
+- Backend compile & deploy LXC 101: ✅ `active (running)`
+- MySQL migration: ✅ `fcm_token varchar(255) YES NULL`
+
 ### น้องเจนนี่ & คุณแอริค: สอนกฎคำนวณราคาสูตรผสมสี (ปัดเศษสตางค์ลงเฉพาะราคาสี) & สถาปัตยกรรม Dual-Brain Air-Gapped รองรับทั้งสอง Persona สมบูรณ์แบบ
 - **สอนความรู้เฉพาะทางระบบผสมสีคอมพิวเตอร์ (`shop_knowledge.json`):**
   - บรรจุความรู้ลงหมวด `specialized_modules.paint_tinting.pricing_rules` แยกเป็นสัดส่วน ไม่ใส่กระจัดกระจายไปทั่วตามคำสั่งพี่ติ

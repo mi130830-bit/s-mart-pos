@@ -7,8 +7,54 @@ class EmployeeController {
   Router get router {
     final router = Router();
     router.get('/drivers', _getDrivers);
+    router.put('/fcm-token', _updateFcmToken);
     return router;
   }
+
+  // ── PUT /employees/fcm-token — บันทึก FCM token หลัง login ────────────────
+  Future<Response> _updateFcmToken(Request request) async {
+    try {
+      final bodyStr = await request.readAsString();
+      final data = jsonDecode(bodyStr) as Map<String, dynamic>;
+      final fcmToken = data['fcm_token']?.toString() ?? '';
+
+      if (fcmToken.isEmpty) {
+        return Response.badRequest(
+          body: jsonEncode({'success': false, 'message': 'fcm_token is required'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+
+      // ดึง user_id จาก JWT payload ที่ jwtMiddleware inject ไว้ใน context ด้วย key 'user'
+      final jwtPayload = request.context['user'] as Map<String, dynamic>?;
+      final userId = jwtPayload?['id']?.toString() ?? jwtPayload?['sub']?.toString() ?? '';
+
+      if (userId.isEmpty) {
+        return Response.forbidden(
+          jsonEncode({'success': false, 'message': 'Cannot identify user from token'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+
+      final conn = await DbConfig().connection;
+      await conn.execute(
+        'UPDATE user SET fcm_token = :token WHERE id = :uid',
+        {'token': fcmToken, 'uid': userId},
+      );
+
+      return Response.ok(
+        jsonEncode({'success': true, 'message': 'FCM token updated'}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'success': false, 'error': 'Failed to update FCM token: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+
 
   Future<Response> _getDrivers(Request request) async {
     try {

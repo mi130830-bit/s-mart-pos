@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
@@ -308,6 +309,15 @@ class ChatController {
         }),
       );
 
+      // Push FCM notification ไปยังพนักงานคนอื่น (fire-and-forget ไม่บล็อก response)
+      _sendFcmToChannel(
+        channel: channel,
+        senderName: senderName,
+        senderId: senderId,
+        messageType: messageType,
+        content: content,
+      );
+
       return Response.ok(
         jsonEncode({'success': true, 'message': messageObj}),
         headers: {'Content-Type': 'application/json'},
@@ -483,4 +493,99 @@ class ChatController {
       );
     }
   }
+
+  // ── 6. Send FCM Push Notification to Channel Members ────────────────────
+  Future<void> _sendFcmToChannel({
+    required String channel,
+    required String senderName,
+    required String senderId,
+    required String messageType,
+    required String content,
+  }) async {
+    try {
+      final fcmServerKey = EnvConfig()['FCM_SERVER_KEY'] ?? '';
+      if (fcmServerKey.isEmpty) {
+        stderr.writeln('⚠️ [ChatController/FCM] FCM_SERVER_KEY not set — skipping push');
+        return;
+      }
+
+      final conn = await DbConfig().connection;
+
+      // Query fcm_token ของ users ทุกคน (ยกเว้นผู้ส่งเอง)
+      final tokenRes = await conn.execute(
+        '''
+        SELECT id, fcm_token FROM user
+        WHERE fcm_token IS NOT NULL
+          AND fcm_token != ''
+          AND id != :senderId
+        ''',
+        {'senderId': senderId},
+      );
+
+      if (tokenRes.rows.isEmpty) return;
+
+      // สร้าง notification body จาก messageType
+      final String notifBody = switch (messageType) {
+        'image' => '📷 ส่งรูปภาพ',
+        'leave_request' => '📝 ขอลางาน',
+        _ => content.length > 80 ? '${content.substring(0, 80)}...' : content,
+      };
+
+      // ชื่อ channel ภาษาไทย
+      final String channelLabel = switch (channel) {
+        'logistics' => 'แชทหลังบ้าน',
+        'storefront' => 'แชทหน้าบ้าน',
+        _ => 'แชทรวม',
+      };
+
+      // ยิง FCM แบบ Legacy HTTP ไปหาแต่ละ token
+      for (final row in tokenRes.rows) {
+        final token = row.colByName('fcm_token') ?? '';
+        if (token.isEmpty) continue;
+
+        final body = jsonEncode({
+          'to': token,
+          'priority': 'high',
+          'data': {
+            'type': 'chat_message',
+            'channel': channel,
+            'title': '$senderName • $channelLabel',
+            'body': notifBody,
+          },
+          'notification': {
+            'title': '$senderName • $channelLabel',
+            'body': notifBody,
+            'sound': 'default',
+          },
+          'android': {
+            'priority': 'high',
+            'notification': {
+              'channel_id': 'slink_notify_default',
+              'sound': 'default',
+            },
+          },
+        });
+
+        try {
+          final response = await http.post(
+            Uri.parse('https://fcm.googleapis.com/fcm/send'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'key=$fcmServerKey',
+            },
+            body: body,
+          ).timeout(const Duration(seconds: 5));
+
+          if (response.statusCode != 200) {
+            stderr.writeln('⚠️ [ChatController/FCM] Push failed (${response.statusCode}): ${response.body}');
+          }
+        } catch (e) {
+          stderr.writeln('⚠️ [ChatController/FCM] Push error for token $token: $e');
+        }
+      }
+    } catch (e) {
+      stderr.writeln('⚠️ [ChatController/FCM] Outer error: $e');
+    }
+  }
 }
+

@@ -177,7 +177,7 @@ class ApiRouter {
       securedPipeline.addHandler(gpsController.jobRouter.call),
     );
     router.mount('/gps', gpsController.publicRouter.call);
-    router.mount('/chat', ChatController().router.call);
+    router.mount('/chat', securedPipeline.addHandler(ChatController().router.call));
 
     return router;
   }
