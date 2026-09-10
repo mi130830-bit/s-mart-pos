@@ -127,7 +127,7 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
       ),
       actions: [
         CustomButton(
-          onPressed: () => Navigator.pop(context, false), // Return False
+          onPressed: () => Navigator.pop(context, null),
           label: 'ยกเลิก',
           type: ButtonType.secondary,
         ),

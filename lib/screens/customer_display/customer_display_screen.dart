@@ -125,6 +125,16 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     });
   }
 
+  bool _safeBool(dynamic val, {bool defaultValue = true}) {
+    if (val == null) return defaultValue;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    final s = val.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1') return true;
+    if (s == 'false' || s == '0') return false;
+    return defaultValue;
+  }
+
   Future<void> _loadSettings() async {
     final settings = SettingsService();
     final prefs = await SharedPreferences.getInstance();
@@ -142,7 +152,7 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
       _bankAccount = settings.getString('bank_account') ?? prefs.getString('bank_account');
       _showLineOa = settings.getString('show_line_oa_on_display') != null
           ? settings.getBool('show_line_oa_on_display', defaultValue: true)
-          : (prefs.getBool('show_line_oa_on_display') ?? true);
+          : _safeBool(prefs.get('show_line_oa_on_display'), defaultValue: true);
       _lineOaQrBase64 = (settings.getString('line_oa_qr_image_base64')?.isNotEmpty ?? false)
           ? settings.getString('line_oa_qr_image_base64')
           : prefs.getString('line_oa_qr_image_base64');

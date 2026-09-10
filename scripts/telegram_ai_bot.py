@@ -14,6 +14,7 @@ import telebot
 from telebot import types
 import pymysql
 import base64
+import math
 
 # Configure Logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -347,6 +348,7 @@ SYSTEM_PROMPT_JENNIE = """คุณคือ "น้องเจนนี่" (J
    - รองพื้น พื้นที่/35 แกลลอน, ทับหน้า 2 เที่ยว พื้นที่/17 แกลลอน
    - กฎเหล็กการเชื่อมโยงสต็อกสีผสม: สีผสมคอมพิวเตอร์ (Beger Cool 2in1, เบเยอร์กริปเทค 2in1, สีผสม TOA) ทุกรหัสเฉดสีไม่ได้ผลิตเป็นถังสำเร็จรูปแยกเบอร์ไว้ แต่ใช้ "ถังเบสหลัก (Base A, Base B, Base C, Base D)" ตามขนาดบรรจุ (1 กล. หรือ 2.5 กล.) มาหยอดแม่สีด้วยเครื่องผสมสี
    - คติประจำร้าน: "ถังเบสหลักเหลือเท่าไหร่ เราก็ผสมขายได้แค่นั้น" สต็อกที่พร้อมผสมขายได้จริงจึงถูกจำกัดด้วยสต็อกของถังเบสหลัก (Base A/B/C/D) เสมอ
+   - กฎการตั้งราคาสูตรผสมสี (Paint Pricing Rule): เวลาสร้างสูตรสี ในส่วนของราคาขาย หากมีเศษสตางค์ ให้ปัดลงเป็นจำนวนเต็มบาทเสมอ (เช่น ฿856.75 ปัดลงเป็น ฿856.00 ห้ามมีเศษสตางค์) โดยกฎการปัดเศษสตางค์ลงนี้ใช้เฉพาะราคาสีผสมคอมพิวเตอร์เท่านั้น ห้ามนำไปใช้กับสินค้าหมวดอื่นในร้านเด็ดขาด
 6. ระบบต้นทุน 2 มิติและประวัติราคาสินค้าประจำร้าน (Dual Cost Architecture):
    - product.costPrice = "ต้นทุนล่าสุด (Last Cost)": ราคาต้นทุนจากการสั่งซื้อรับของเข้าครั้งล่าสุดจาก PO หรือที่ระบุตั้งต้น ใช้ดูทิศทางราคาตลาดล่าสุดและตั้งราคาขายปลีก/ส่ง
    - product.averageCostPrice = "ต้นทุนเฉลี่ยถ่วงน้ำหนัก (Moving WAC)": คำนวณอัตโนมัติทุกครั้งที่ตรวจรับของเข้า PO ตามสูตร ((สต็อกเดิม x ทุนเฉลี่ยเดิม) + (จำนวนรับใหม่ x ทุนใหม่)) / สต็อกรวมใหม่ ใช้สำหรับดูต้นทุนแท้จริงและคำนวณกำไรเนื้อแท้
@@ -965,7 +967,10 @@ def parse_paint_screens(image_paths):
             col_price = float(gem_data.get('price_colorant', 0.0))
             total_price = float(gem_data.get('price_total', 0.0))
             if total_price == 0.0 and base_price > 0.0:
-                total_price = round((base_price + col_price) * 1.07, 2)
+                total_price = (base_price + col_price) * 1.07
+            # ปัดเศษสตางค์ลงเป็นจำนวนเต็มบาทเสมอตามคำสั่งพี่ติ (เฉพาะสีผสม Beger เท่านั้น ห้ามกระทบสินค้าอื่น)
+            if total_price > 0:
+                total_price = float(math.floor(total_price))
             cost_price = round((base_price * 0.7) + col_price, 2)
 
             # Map Colorants accurately to COLORANT_ID_MAP
@@ -1090,6 +1095,10 @@ def parse_paint_screens(image_paths):
             total_price = round(subtotal + vat, 2)
         else:
             total_price = 0.0
+
+        # ปัดเศษสตางค์ลงเป็นจำนวนเต็มบาทเสมอตามคำสั่งพี่ติ (เฉพาะสีผสม Beger เท่านั้น ห้ามกระทบสินค้าอื่น)
+        if total_price > 0:
+            total_price = float(math.floor(total_price))
             
         # 6. Extract Base Letter (A, B, C, D)
         base_letter_m = re.search(r'เบส\s*(?:BC\s*2in1Plus\s*กึ่งเงา\s*)?([ABCD0O])', combined_text, re.IGNORECASE)
@@ -2550,12 +2559,19 @@ def try_fast_heuristic_sql(text, chat_id=None):
         """.strip()
 
     # 0.01 Price & Cost Changes / Adjustments Intent (สินค้าที่มีการปรับราคาขึ้น/ลง, ปรับต้นทุนขึ้น, สินค้าขึ้นราคา)
-    is_price_adj = any(k in clean for k in [
-        "ปรับราคา", "ขึ้นราคา", "ลดราคา", "เปลี่ยนราคา", "ราคาขึ้น", "ราคาลง", 
-        "ประวัติราคา", "ราคาเปลี่ยน", "ปรับขึ้น", "ปรับลง",
-        "ปรับต้นทุน", "ต้นทุนขึ้น", "ต้นทุนลง", "ประวัติต้นทุน", "ต้นทุนเปลี่ยน",
-        "ต้นทุนปรับ", "ปรับสูงขึ้น", "สูงขึ้น", "แพงขึ้น", "เพิ่มขึ้น", "ลดลง", "ถูกลง"
-    ]) or (("ต้นทุน" in clean or "ราคาทุน" in clean or "ราคา" in clean) and any(k in clean for k in ["ปรับ", "ขึ้น", "ลง", "แพง", "เพิ่ม", "สูง", "ต่าง", "%"]))
+    # Anti-confusion guard: skip if context is about paint formulas, rounding, or teaching memory
+    is_price_adj = False
+    is_paint_or_rounding_or_teach = any(k in clean for k in [
+        "สูตรสี", "ผสมสี", "สีผสม", "สร้างสูตร", "เศษสตางค์", "ปัดลง", "ปีดลง", "ปัดเศษ",
+        "จำไว้", "จำเรื่อง", "ช่วยจำ", "บันทึกไว้", "สอน"
+    ])
+    if not is_paint_or_rounding_or_teach:
+        is_price_adj = any(k in clean for k in [
+            "ปรับราคา", "ขึ้นราคา", "ลดราคา", "เปลี่ยนราคา", "ราคาขึ้น", "ราคาลง", 
+            "ประวัติราคา", "ราคาเปลี่ยน", "ปรับขึ้น", "ปรับลง",
+            "ปรับต้นทุน", "ต้นทุนขึ้น", "ต้นทุนลง", "ประวัติต้นทุน", "ต้นทุนเปลี่ยน",
+            "ต้นทุนปรับ", "ปรับสูงขึ้น", "สูงขึ้น", "แพงขึ้น", "เพิ่มขึ้น", "ลดลง", "ถูกลง"
+        ]) or (("ต้นทุน" in clean or "ราคาทุน" in clean) and any(k in clean for k in ["ปรับ", "ขึ้น", "ลง", "แพง", "เพิ่ม", "สูง", "ต่าง", "%"]))
     if is_price_adj:
         interval = "2 MONTH"
         period_label = "2 เดือนที่ผ่านมา"
@@ -4880,15 +4896,30 @@ def handle_all_messages(message):
         return
 
     # 0.5. Long-term Memory Fact Registration (Mem0)
-    memory_prefixes = ["จำไว้ว่า", "บันทึกว่า", "ช่วยจำว่า", "จำว่า", "บันทึกไว้ว่า", "ช่วยจำหน่อยว่า"]
-    matched_prefix = next((p for p in memory_prefixes if text.startswith(p)), None)
+    # Support addressing bot by name: "เจนนี่...", "น้องเจนนี่...", "คุณแอริค..."
+    stripped_for_mem = re.sub(r'^(?:น้อง)?(?:เจนนี่|คุณแอริค|แอริค)\s*(?:ครับ|ค่ะ)?\s*', '', text, flags=re.IGNORECASE).strip()
+    memory_prefixes = [
+        "จำเรื่องนี้ไว้หน่อยนะ", "จำเรื่องนี้ไว้หน่อย", "ช่วยจำเรื่องนี้ไว้หน่อยนะ", "ช่วยจำเรื่องนี้ไว้หน่อย",
+        "จำเรื่องนี้ไว้ว่า", "จำเรื่องนี้ไว้", "จำไว้หน่อยนะ", "จำไว้หน่อย", 
+        "ช่วยจำหน่อยนะ", "ช่วยจำหน่อยว่า", "ช่วยจำหน่อย", "ช่วยจำไว้ว่า", "ช่วยจำไว้",
+        "จำไว้ว่า", "บันทึกว่า", "ช่วยจำว่า", "จำว่า", "บันทึกไว้ว่า", "บันทึกไว้หน่อยนะ", "บันทึกไว้หน่อย",
+        "จดไว้ว่า", "จดจำว่า", "จำไว้นะ", "จำนะ"
+    ]
+    matched_prefix = next((p for p in memory_prefixes if stripped_for_mem.startswith(p)), None)
     if matched_prefix:
-        fact_content = text[len(matched_prefix):].strip()
+        fact_content = stripped_for_mem[len(matched_prefix):].strip()
+        fact_content = re.sub(r'^(?:ว่า|นะ|คือ|:\s*|,\s*|-\s*)+', '', fact_content).strip()
         if fact_content:
             success = add_mem0_fact(fact_content, "admin_miti")
             p_name, _ = choose_persona(fact_content)
             if success:
-                if p_name == "ERIC":
+                if "สูตรสี" in fact_content and any(k in fact_content for k in ["เศษสตางค์", "ปัดลง", "ปีดลง"]):
+                    ans = (
+                        f"🧠 <b>น้องเจนนี่บันทึกกฎการสร้างสูตรผสมสีเข้าสมองเรียบร้อยแล้วค่ะพี่ติ!</b> 🎨✨\n\n"
+                        f"📌 <i>\"{fact_content}\"</i>\n\n"
+                        f"<i>(💡 เจนนี่จะจดจำไว้ว่าเวลาสร้างสูตรสีผสม หากมีเศษสตางค์จะปัดลงเป็นจำนวนเต็มบาทเสมอ และใช้เฉพาะราคาสีผสมเท่านั้น ไม่กระทบสินค้าอื่นในร้านค่ะ 😊💖)</i>"
+                    )
+                elif p_name == "ERIC":
                     ans = f"🤵‍♂️ <b>ผมบันทึกข้อมูลนี้ลงในระบบความจำถาวรเรียบร้อยแล้วครับคุณมิติ:</b>\n\n📌 <i>\"{fact_content}\"</i>\n\n<i>'ตัวเลขและความจำไม่เคยโกหก' ผมจะนำข้อมูลนี้มาใช้ประกอบการวิเคราะห์ในครั้งถัดไปครับ</i>"
                 else:
                     ans = f"🧠 <b>น้องเจนนี่บันทึกเรื่องนี้เข้าสมองเรียบร้อยแล้วค่ะพี่ติ!</b> ✨\n\n📌 <i>\"{fact_content}\"</i>\n\n<i>เจนนี่จะจดจำไว้และนำมาใช้ช่วยงานพี่ติตลอดไปนะคะ 😊💖</i>"
@@ -5215,7 +5246,8 @@ def handle_callback_query(call):
                 if cur.fetchone():
                     barcode = f"{random.randint(10000000, 99999999)}"
                     
-                # 2. Check existing name
+                # 2. Check existing name & ensure price has no satang (Floor)
+                final_retail_price = float(math.floor(float(paint_info['total_price'])))
                 cur.execute("SELECT id, barcode FROM product WHERE name = %s", (paint_info['prod_name'],))
                 existing = cur.fetchone()
                 if existing:
@@ -5225,7 +5257,7 @@ def handle_callback_query(call):
                         UPDATE product
                         SET retailPrice = %s, costPrice = %s, productType = 3, isActive = 1, deletedAt = NULL, updatedAt = NOW()
                         WHERE id = %s
-                    """, (paint_info['total_price'], paint_info['cost_price'], pid))
+                    """, (final_retail_price, paint_info['cost_price'], pid))
                 else:
                     barcode_to_show = barcode
                     cur.execute("""
@@ -5240,7 +5272,7 @@ def handle_callback_query(call):
                             0, 0, 0, %s, 1, 0.00,
                             '', 1, 1, NOW(), NOW()
                         )
-                    """, (barcode, paint_info['prod_name'], paint_info['cost_price'], paint_info['total_price'], paint_info['base_stock']))
+                    """, (barcode, paint_info['prod_name'], paint_info['cost_price'], final_retail_price, paint_info['base_stock']))
                     pid = cur.lastrowid
                     
                 # 3. BOM Link (Base + แม่สี 1-12)

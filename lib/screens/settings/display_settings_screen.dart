@@ -43,13 +43,23 @@ class _DisplaySettingsScreenState extends ConsumerState<DisplaySettingsScreen> {
     super.dispose();
   }
 
+  bool _safeBool(dynamic val, {bool defaultValue = false}) {
+    if (val == null) return defaultValue;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    final s = val.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1') return true;
+    if (s == 'false' || s == '0') return false;
+    return defaultValue;
+  }
+
   Future<void> _loadSettings() async {
     final settings = SettingsService();
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _darkMode = prefs.getBool('dark_mode') ?? false;
-      _autoOpenDisplay = prefs.getBool('auto_open_customer_display') ?? false;
+      _darkMode = _safeBool(prefs.get('dark_mode'), defaultValue: false);
+      _autoOpenDisplay = _safeBool(prefs.get('auto_open_customer_display'), defaultValue: false);
       _lineOaUrlCtrl.text = (settings.getString('line_oa_url')?.isNotEmpty ?? false)
           ? settings.getString('line_oa_url')!
           : prefs.getString('line_oa_url') ?? '';
@@ -61,10 +71,10 @@ class _DisplaySettingsScreenState extends ConsumerState<DisplaySettingsScreen> {
           : prefs.getString('line_oa_qr_image_base64');
       _showLineOaOnDisplay = settings.getString('show_line_oa_on_display') != null
           ? settings.getBool('show_line_oa_on_display', defaultValue: true)
-          : (prefs.getBool('show_line_oa_on_display') ?? true);
+          : _safeBool(prefs.get('show_line_oa_on_display'), defaultValue: true);
       _showLineOaOnReceipt = settings.getString('show_line_oa_on_receipt') != null
           ? settings.getBool('show_line_oa_on_receipt', defaultValue: true)
-          : (prefs.getBool('show_line_oa_on_receipt') ?? true);
+          : _safeBool(prefs.get('show_line_oa_on_receipt'), defaultValue: true);
       _isLoading = false;
     });
   }

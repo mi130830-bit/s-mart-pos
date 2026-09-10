@@ -14,6 +14,15 @@
     2. ดาวน์โหลดเสียงเฉพาะยอดเงินผ่าน HTTP TTS Endpoint (LAN LXC 101 -> LXC 104 -> Cloudflare) ภายใน 1.5 วินาที
     3. หากออฟไลน์หรือดาวน์โหลดไม่ทัน จะสกัดไฟล์เสียงเริ่มต้น (`assets/audio/payment_received.mp3`) ที่ Bundle ไปกับตัวติดตั้งมาเล่นทันที รับประกันเสียงดังทุกเครื่อง 100%
   - สั่งเล่นเสียงผ่าน PowerShell Background Detached (`System.Windows.Media.MediaPlayer` Volume 1.0) ไม่เด้งหน้าต่างดำรบกวนหน้าจอแคชเชียร์
+- **แก้ไขข้อผิดพลาดระบบจากบันทึกการบ้านของเจนนี่ (Activity Log Crash Fixes):**
+  - **แก้ไขหน้าจอแสดงผลลูกค้าเด้ง Crash (`CustomerDisplayScreen:145`):**
+    - แก้ไขข้อผิดพลาด `type 'String' is not a subtype of type 'bool?' in type cast` บนเครื่องแคชเชียร์ `DESKTOP-8Q6MGQE`
+    - สาเหตุเกิดจากการอ่านค่า `show_line_oa_on_display` ผ่าน `prefs.getBool()` โดยตรงในขณะที่ค่าถูกบันทึกค้างไว้เป็น String ใน SharedPreferences
+    - เพิ่มฟังก์ชัน `_safeBool` ป้องกัน Type Cast Error ใน `CustomerDisplayScreen`, `DisplaySettingsScreen`, และ `CashReceiptHandler` รองรับทั้ง boolean, string (`'true'`/`'false'`), และตัวเลข ปลอดภัย 100%
+  - **แก้ไขปุ่มยกเลิกในหน้าต่างเพิ่ม/แก้ไขผู้ขายเด้งหลุด (`SupplierFormDialog:130`):**
+    - แก้ไขข้อผิดพลาด `type 'bool' is not a subtype of type 'Supplier?' of 'result'` และ `Bad state: No element` บนเครื่อง `Miti`
+    - ปุ่มยกเลิกเดิมเรียก `Navigator.pop(context, false)` ซึ่งส่งค่า `bool` ให้กับ `showDialog<Supplier?>` ทำให้เกิด Type Mismatch
+    - ปรับเป็น `Navigator.pop(context, null)` ส่งค่า `null` ตามสัญญารูปแบบข้อมูล ถูกต้อง 100% ไม่กระทบโฟลว์การทำงานเดิม
 - **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.8.14:**
   - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.8.14`
   - บิลด์ `flutter build windows --release`

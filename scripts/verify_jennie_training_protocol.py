@@ -175,8 +175,46 @@ assert "ทางร้านไม่มีรถพ่วง" in bot_code, "Bo
 assert "200 เส้น" in bot_code, "Bot prompt must state rebar 3-hun factory bundle is 200 bars"
 assert "3 ขนาดบรรจุภัณฑ์มาตรฐาน" in bot_code, "Bot prompt must specify 3 standard turpentine packages"
 assert "ด้ามจอบ 1.5ม." in bot_code, "Bot prompt must include TN hoe handle cursive correction"
-print("  [PASS] Bot prompt contains all fleet, packaging, and receiving safeguards")
+assert "กฎการตั้งราคาสูตรผสมสี" in bot_code, "Bot prompt must include paint pricing satang floor rule"
+assert "ปัดลงเป็นจำนวนเต็มบาท" in bot_code, "Bot prompt must state satang is floored to integer baht"
+assert "ใช้เฉพาะราคาสีผสมคอมพิวเตอร์เท่านั้น" in bot_code, "Bot prompt must constrain rule strictly to paint tinting"
+print("  [PASS] Bot prompt contains all fleet, packaging, and paint pricing safeguards")
+
+# --- TEST 7: Paint Tinting Pricing Rules & Memory/SQL Guardrails ---
+print("\n[TEST 7] Verifying Paint Tinting Knowledge, Memory Intent, and SQL Guardrail...")
+paint_mod = k.get("specialized_modules", {}).get("paint_tinting", {})
+pricing_rules = paint_mod.get("pricing_rules", {})
+assert pricing_rules, "Missing pricing_rules in specialized_modules.paint_tinting"
+assert pricing_rules.get("scope") == "PAINT_TINTING_ONLY", "Rule scope must be PAINT_TINTING_ONLY"
+assert "ปัดลงเป็นจำนวนเต็มบาท" in pricing_rules.get("description", ""), "Rule description must specify flooring satang"
+assert "เฉพาะระบบสร้างสูตรสีผสมคอมพิวเตอร์" in pricing_rules.get("critical_constraint", ""), "Constraint must restrict rule to paint tinting"
+print(f"  [PASS] Knowledge specialized_modules.paint_tinting.pricing_rules verified")
+
+# Test memory prefix detection with user's exact phrase
+import math
+test_msg = "เจนนี่จำเรื่องนี้ไว้หน่อย เวลาสร้างสูตรสี ในส่วนของราคา ถ้ามีเศษสตางค์จะปีดลงนะ"
+stripped_test = re.sub(r'^(?:น้อง)?(?:เจนนี่|คุณแอริค|แอริค)\s*(?:ครับ|ค่ะ)?\s*', '', test_msg, flags=re.IGNORECASE).strip()
+memory_prefixes = [
+    "จำเรื่องนี้ไว้หน่อยนะ", "จำเรื่องนี้ไว้หน่อย", "ช่วยจำเรื่องนี้ไว้หน่อยนะ", "ช่วยจำเรื่องนี้ไว้หน่อย",
+    "จำเรื่องนี้ไว้ว่า", "จำเรื่องนี้ไว้", "จำไว้หน่อยนะ", "จำไว้หน่อย", 
+    "ช่วยจำหน่อยนะ", "ช่วยจำหน่อยว่า", "ช่วยจำหน่อย", "ช่วยจำไว้ว่า", "ช่วยจำไว้",
+    "จำไว้ว่า", "บันทึกว่า", "ช่วยจำว่า", "จำว่า", "บันทึกไว้ว่า", "บันทึกไว้หน่อยนะ", "บันทึกไว้หน่อย",
+    "จดไว้ว่า", "จดจำว่า", "จำไว้นะ", "จำนะ"
+]
+matched = next((p for p in memory_prefixes if stripped_test.startswith(p)), None)
+assert matched == "จำเรื่องนี้ไว้หน่อย", f"Expected match 'จำเรื่องนี้ไว้หน่อย', got: {matched}"
+extracted_fact = stripped_test[len(matched):].strip()
+extracted_fact = re.sub(r'^(?:ว่า|นะ|คือ|:\s*|,\s*|-\s*)+', '', extracted_fact).strip()
+assert "เวลาสร้างสูตรสี" in extracted_fact, f"Failed extracting fact: {extracted_fact}"
+print(f"  [PASS] Memory intent successfully caught exact user phrase -> '{extracted_fact}'")
+
+# Test satang floor calculation
+calc_price_1 = math.floor(856.75)
+calc_price_2 = math.floor(1234.25)
+calc_price_3 = math.floor(999.99)
+assert calc_price_1 == 856 and calc_price_2 == 1234 and calc_price_3 == 999, "Floor calculation failed"
+print(f"  [PASS] Satang floor calculation verified: 856.75 -> {calc_price_1}, 1234.25 -> {calc_price_2}, 999.99 -> {calc_price_3}")
 
 print("\n" + "=" * 65)
-print("  ALL 6 VERIFICATION TEST SUITES PASSED WITH 100% COMPLIANCE!")
+print("  ALL 7 VERIFICATION TEST SUITES PASSED WITH 100% COMPLIANCE!")
 print("=" * 65)

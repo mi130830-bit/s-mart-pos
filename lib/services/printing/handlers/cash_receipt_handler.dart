@@ -18,13 +18,23 @@ import '../../pdf/delivery_note_pdf.dart';
 import '../../settings_service.dart';
 
 class CashReceiptHandler {
+  static bool _safeBool(dynamic val, {bool defaultValue = true}) {
+    if (val == null) return defaultValue;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    final s = val.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1') return true;
+    if (s == 'false' || s == '0') return false;
+    return defaultValue;
+  }
+
   static Future<({bool showLineOa, String? lineOaUrl, String? lineOaId, Uint8List? lineOaQrBytes})> _getLineOaParams() async {
     final settings = SettingsService();
     final prefs = await SharedPreferences.getInstance();
 
     final showLineOa = settings.getString('show_line_oa_on_receipt') != null
         ? settings.getBool('show_line_oa_on_receipt', defaultValue: true)
-        : (prefs.getBool('show_line_oa_on_receipt') ?? true);
+        : _safeBool(prefs.get('show_line_oa_on_receipt'), defaultValue: true);
     final lineOaUrl = (settings.getString('line_oa_url')?.isNotEmpty ?? false)
         ? settings.getString('line_oa_url')
         : prefs.getString('line_oa_url');
