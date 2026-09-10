@@ -27,6 +27,7 @@ class TaxInvoiceHandler {
   }) async {
     try {
       final pageFormat = PdfPageFormat.a4;
+      final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
       final shopInfo = await PrintDataHelper.getShopInfo();
       final shopLogoBytes = await PrintDataHelper.getShopLogoBytes();
       final validCustomer = await PrintDataHelper.refreshCustomer(customer);
@@ -41,7 +42,7 @@ class TaxInvoiceHandler {
         shopInfo: shopInfo,
         shopLogoBytes: shopLogoBytes,
         pageFormat: pageFormat,
-        remark: remark,
+        remark: cleanRemark,
       );
 
       final printer = printerOverride ?? await PrintSettingsHelper.getPrinterBySettingKey(PrintSettingsHelper.keyTaxPrinter);

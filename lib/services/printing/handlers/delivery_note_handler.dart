@@ -83,6 +83,8 @@ class DeliveryNoteHandler {
           )
         : pageFormat;
 
+    final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
+
     return DeliveryNotePdf.generate(
       orderId: orderId,
       items: items,
@@ -92,7 +94,7 @@ class DeliveryNoteHandler {
       grandTotalOverride: grandTotalOverride,
       shopInfo: shopInfo,
       showRuler: showRuler,
-      remark: remark,
+      remark: cleanRemark,
       pageFormat: finalPageFormat,
       shopLogoBytes: shopLogoBytes,
       signatureBytes: signatureBytes,

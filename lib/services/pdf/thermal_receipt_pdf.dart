@@ -88,6 +88,10 @@ class ThermalReceiptPdf {
       ),
     );
 
+    final cleanPdfRemark = remark
+        ?.replaceAll(RegExp(r'\[ESP32.*?\]', caseSensitive: false), '')
+        .trim();
+
     pdf.addPage(
       pw.Page(
         // ✅ พื้นหลังขาวเสมอ ป้องกัน transparent บนพื้นหลังมืดใน Line
@@ -354,8 +358,8 @@ class ThermalReceiptPdf {
                   _buildTotalRow(
                       'เงินทอน', moneyFmt.format(change), fontBold, bodySize),
 
-                  // --- REMARK / หมายเหตุ ---
-                  if (remark != null && remark.trim().isNotEmpty) ...[
+                  // --- REMARK / หมายเหตุ (กรองแท็กระบบ [ESP32 Confirmed] ออกเสมอตามคำสั่งพี่ติ) ---
+                  if (cleanPdfRemark != null && cleanPdfRemark.isNotEmpty) ...[
                     pw.SizedBox(height: 4),
                     pw.Container(
                       width: double.infinity,
@@ -363,7 +367,7 @@ class ThermalReceiptPdf {
                       decoration: const pw.BoxDecoration(
                         color: PdfColors.grey100,
                       ),
-                      child: pw.Text('หมายเหตุ: ${remark.trim()}',
+                      child: pw.Text('หมายเหตุ: $cleanPdfRemark',
                           style: pw.TextStyle(
                               font: fontBold,
                               fontSize: bodySize,

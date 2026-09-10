@@ -68,6 +68,17 @@
   - ตรวจเช็คโค้ดผ่าน `flutter analyze` ผลลัพธ์: **No issues found (0 errors / 0 warnings)**
   - บิลด์ `flutter build windows --release` สำเร็จ 100%
   - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.1.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop (`C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\`) เรียบร้อยพร้อมติดตั้งใช้งาน
+- **ระบบบันทึก Audit Log การกดยืนยันเงินโอนผ่านจอ ESP32 & ซ่อนแท็กไม่ให้ออกใบเสร็จ 100%:**
+  - **สร้างตารางบันทึกใน MySQL Master (`cashier_payment_confirm_logs`):**
+    - เก็บข้อมูล `id`, `machineId` (เครื่อง 1 หรือ 2), `amount` (ยอดเงินโอน), `deviceIp` (IP อุปกรณ์), `source` (`'ESP32'`), `status` (`'CONFIRMED'`), `createdAt` (วันเวลา)
+    - เพิ่ม Endpoint `GET /api/v1/cashier-feed/confirm-logs` บน LXC 101 สำหรับให้ผู้บริหาร/คุณแอริคตรวจสอบย้อนหลัง
+    - ปรับปรุง `POST /api/v1/cashier-feed/confirm-payment` ให้บันทึกลงตารางทันทีทุกครั้งที่กดปุ่ม CONFIRM บน ESP32
+    - Deploy และคอมไพล์ Native Binary รันบน LXC 101 พร้อมรีสตาร์ทเซอร์วิส `smartpos-backend` สำเร็จ 100%
+  - **บันทึก Remark ตรวจสอบในตารางบิลขาย (`order.note`):**
+    - ฝั่ง POS Desktop เมื่อได้รับสัญญาณยืนยันจาก ESP32 จะใส่แท็ก `[ESP32 Confirmed]` กำกับในฟิลด์ `note` ของบิลขาย
+  - **ระบบกรองแท็กไม่ให้ออกสลิป/ใบเสร็จเด็ดขาด (Receipt Sanitization Guard ตามคำสั่งพี่ติ):**
+    - เพิ่ม `PrintDataHelper.sanitizeRemark(...)` กรองแท็ก `[ESP32 Confirmed]` ออกจาก `CashReceiptHandler`, `DeliveryNoteHandler`, `TaxInvoiceHandler`, และ `ThermalReceiptPdf`
+    - รับประกัน 100% ว่าบนสลิปความร้อน บิลเงินสด ใบส่งของ หรือใบกำกับภาษี จะไม่มีแท็กนี้หลุดออกไปให้ลูกค้าเห็นเด็ดขาด
 
 ## [2026-09-09]
 

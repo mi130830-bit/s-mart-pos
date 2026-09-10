@@ -41,6 +41,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   // network outcome.  A new checkout dialog intentionally creates a new key.
   final String _orderIdempotencyKey = const Uuid().v4();
   Timer? _paymentApprovalTimer;
+  bool _isEsp32Approved = false;
 
   void disposePaymentController() {
     _paymentApprovalTimer?.cancel();
@@ -131,6 +132,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       final approved = await CashierFeedService().checkPaymentApproved();
       if (approved) {
         timer.cancel();
+        _isEsp32Approved = true;
         debugPrint(
             '💰 [PaymentModal] Auto-confirming payment from ESP32: ฿$qrAmount');
 
@@ -452,11 +454,17 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         return;
       }
 
+      // ✅ ถ้าได้รับสัญญาณยืนยันจาก ESP32 ให้บันทึก [ESP32 Confirmed] ในฐานข้อมูล (ถูกกรองทิ้งตอนพิมพ์สลิปตามคำสั่งพี่ติ)
+      final rawNote = noteCtrl.text.trim();
+      final finalDbNote = _isEsp32Approved
+          ? (rawNote.isEmpty ? '[ESP32 Confirmed]' : '[ESP32 Confirmed] $rawNote')
+          : (rawNote.isEmpty ? null : rawNote);
+
       final orderId = await posState.saveOrder(
         payments: finalPayments,
         idempotencyKey: _orderIdempotencyKey,
         deliveryType: session.deliveryType,
-        note: noteCtrl.text.trim(),
+        note: finalDbNote,
       );
 
       if (mounted) {

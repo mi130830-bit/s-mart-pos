@@ -78,6 +78,7 @@ class CashReceiptHandler {
     String? remark,
   }) async {
     try {
+      final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
       final validCustomer = await PrintDataHelper.refreshCustomer(customer);
       final pageFormat = pageFormatOverride ??
           (useCashBillSettings
@@ -108,7 +109,7 @@ class CashReceiptHandler {
           pageFormat: pageFormat,
           shopInfo: shopInfo,
           cashierName: cashierName,
-          remark: remark,
+          remark: cleanRemark,
           shopLogoBytes: shopLogoBytes,
           showLineOa: lineOa.showLineOa,
           lineOaUrl: lineOa.lineOaUrl,
@@ -135,7 +136,7 @@ class CashReceiptHandler {
           customer: validCustomer,
           discount: discount,
           shopInfo: shopInfo,
-          remark: remark,
+          remark: cleanRemark,
           pageFormat: finalPageFormat,
           documentTitleTh: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',
           documentTitleEn: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',

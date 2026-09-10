@@ -194,6 +194,34 @@ class CashierFeedController {
           'approvedAt': DateTime.now().toIso8601String(),
         }));
 
+        // ─── บันทึกลง MySQL Database (Audit Log) ───
+        try {
+          final conn = await DbConfig().connection;
+          String clientIp = '';
+          final connInfo =
+              req.context['shelf.io.connection_info'] as HttpConnectionInfo?;
+          if (connInfo != null) {
+            clientIp = connInfo.remoteAddress.address;
+          }
+          if (clientIp.isEmpty) {
+            clientIp = req.headers['x-forwarded-for'] ??
+                req.headers['x-real-ip'] ??
+                '';
+          }
+
+          await conn.execute(
+            "INSERT INTO cashier_payment_confirm_logs (machineId, amount, deviceIp, source, status, createdAt) "
+            "VALUES (:machineId, :amount, :deviceIp, 'ESP32', 'CONFIRMED', NOW())",
+            {
+              'machineId': machineId,
+              'amount': amount,
+              'deviceIp': clientIp.isNotEmpty ? clientIp : null,
+            },
+          );
+        } catch (dbErr) {
+          stderr.writeln('⚠️ [CashierFeed] Failed to save confirm log to DB: $dbErr');
+        }
+
         return Response.ok(
           jsonEncode({'status': 'ok', 'message': 'Payment confirmed', 'machineId': machineId}),
           headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
@@ -202,6 +230,34 @@ class CashierFeedController {
         return Response.badRequest(
           body: jsonEncode({'error': 'Invalid request: $e'}),
           headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+    });
+
+    // ─── NEW: GET /api/v1/cashier-feed/confirm-logs ───────────────────────────
+    // ดึงประวัติการกดยืนยันเงินเข้าผ่าน ESP32 สำหรับตรวจสอบย้อนหลังและให้คุณแอริคสรุปยอด
+    router.get('/confirm-logs', (Request req) async {
+      try {
+        final conn = await DbConfig().connection;
+        final res = await conn.execute(
+          'SELECT id, machineId, amount, deviceIp, source, status, createdAt '
+          'FROM cashier_payment_confirm_logs ORDER BY id DESC LIMIT 50',
+        );
+        final logs = res.rows.map((row) => row.assoc()).toList();
+        return Response.ok(
+          jsonEncode({'status': 'ok', 'logs': logs}),
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*'
+          },
+        );
+      } catch (e) {
+        return Response.internalServerError(
+          body: jsonEncode({'error': 'Failed to fetch logs: $e'}),
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*'
+          },
         );
       }
     });

@@ -58,4 +58,12 @@ class PrintDataHelper {
     }
     return customer;
   }
+
+  /// กรองข้อความกำกับระบบภายใน (เช่น [ESP32 Confirmed]) ออกจากหมายเหตุบนใบเสร็จทุกประเภท
+  static String? sanitizeRemark(String? raw) {
+    if (raw == null) return null;
+    final cleaned =
+        raw.replaceAll(RegExp(r'\[ESP32.*?\]', caseSensitive: false), '').trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
 }
