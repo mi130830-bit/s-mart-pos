@@ -32,7 +32,7 @@
   - สำรองไฟล์เดิมบน LXC 104 (`/opt/smartpos_ai/backups/dual_brain_deploy_20260910/telegram_ai_bot.py.bak`)
   - Deploy โค้ดใหม่ขึ้น Live Server LXC 104 และรีสตาร์ทเซอร์วิส `smartpos-telegram-ai` เรียบร้อย สถานะ Active (Running) พร้อมให้บริการทันที
 
-### ระบบเสียงแจ้งเตือนเงินโอนเข้าทุกเครื่องแคชเชียร์ & อัปเกรด POS Desktop v1.9.0
+### ระบบเสียงแจ้งเตือนเงินโอนเข้าทุกเครื่องแคชเชียร์ & อัปเกรด POS Desktop v1.9.1
 - **แก้ไขเสียงแจ้งเตือนเงินโอนเงียบบนเครื่องแคชเชียร์เครื่องอื่น (Universal HTTP TTS & Offline Fallback):**
   - เดิมเรียกคำสั่ง `ssh root@192.168.1.204` ซึ่งมีเฉพาะเครื่องพัฒนา (`ms`) ที่มี SSH Key ทำให้เครื่องแคชเชียร์เครื่องอื่นขึ้น Permission denied และไม่มีเสียง
   - พัฒนา HTTP Proxy Endpoint บน LXC 101 (`GET /api/v1/cashier-feed/tts`) เชื่อมต่อไปยัง Edge-TTS Engine บน LXC 104 (`192.168.1.204:8000/api/v1/tts`) ส่งกลับไฟล์เสียง MP3 แบบ Real-time ผ่าน HTTP ตรง
@@ -63,11 +63,11 @@
     - แก้ไขข้อผิดพลาด `type 'bool' is not a subtype of type 'Supplier?' of 'result'` และ `Bad state: No element` บนเครื่อง `Miti`
     - ปุ่มยกเลิกเดิมเรียก `Navigator.pop(context, false)` ซึ่งส่งค่า `bool` ให้กับ `showDialog<Supplier?>` ทำให้เกิด Type Mismatch
     - ปรับเป็น `Navigator.pop(context, null)` ส่งค่า `null` ตามสัญญารูปแบบข้อมูล ถูกต้อง 100% ไม่กระทบโฟลว์การทำงานเดิม
-- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.0:**
-  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.0`
+- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.1:**
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.1`
   - ตรวจเช็คโค้ดผ่าน `flutter analyze` ผลลัพธ์: **No issues found (0 errors / 0 warnings)**
   - บิลด์ `flutter build windows --release` สำเร็จ 100%
-  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.0.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop เรียบร้อยพร้อมติดตั้งใช้งาน
+  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.1.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop (`C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\`) เรียบร้อยพร้อมติดตั้งใช้งาน
 
 ## [2026-09-09]
 
