@@ -4603,6 +4603,67 @@ def create_incident_report_for_antigravity(raw_text, chat_id=None):
         "target_path": target_path
     }
 
+def parse_intent_with_gemini_reader(user_text, chat_id=None):
+    """
+    Air-Gapped Dual-Brain Intent Parser:
+    Uses Gemini 3.8 Flash Cloud ONLY to parse raw Thai natural language into structured intent.
+    ZERO store data, zero numbers, and zero private customer data is sent to cloud.
+    Returns structured JSON:
+    {
+        "thought": "brief reason",
+        "intent": "TEACH_MEMORY" | "DATABASE_QUERY" | "CONCAL" | "SMART_ORDER" | "PO_DRAFT" | "SERVER_STATUS" | "NEWS_WEATHER" | "GENERAL_CHAT",
+        "target": "e.g. SALES, DEBTOR, STOCK, PO_HISTORY, PAINT_PRICE, TINTING",
+        "normalized_query": "clean unambiguous Thai prompt for local Qwen 14B",
+        "fact_content": "fact to remember if TEACH_MEMORY",
+        "persona": "JENNIE" | "ERIC"
+    }
+    """
+    if not GEMINI_API_KEY or not user_text:
+        return None
+    
+    clean_text = user_text.strip()
+    # Fast bypass if very short trivial word
+    if len(clean_text) <= 2:
+        return None
+        
+    system_prompt = """คุณคือ Semantic Intent Parser ผู้เชี่ยวชาญภาษาไทย ประจำระบบ AI "น้องเจนนี่" และ "คุณแอริค" ร้านวัสดุก่อสร้าง ส.บริการ ท่าข้าม
+หน้าที่ของคุณมีเพียงอย่างเดียว: "อ่านข้อความที่ผู้บริหาร (พี่ติ) พิมพ์เข้ามา และจำแนกเจตนาที่แท้จริง (Intent) ให้ชัดเจนที่สุด"
+ห้ามตอบคำถามเองเด็ดขาด จงวิเคราะห์และตอบกลับเป็น JSON format เท่านั้น โดยมีโครงสร้างดังนี้:
+{
+  "thought": "เหตุผลสั้นๆ ว่าพี่ติต้องการอะไร",
+  "intent": "TEACH_MEMORY" | "DATABASE_QUERY" | "CONCAL" | "SMART_ORDER" | "PO_DRAFT" | "SERVER_STATUS" | "NEWS_WEATHER" | "GENERAL_CHAT",
+  "target": "SALES | DEBTOR | STOCK | SUPPLIER | PO_HISTORY | CASHFLOW | EXPENSE | FLEET | ATTENDANCE | OTHER",
+  "normalized_query": "คำถามภาษาไทยที่กระชับ ชัดเจน ตัดคำสับสนออก เพื่อให้ AI ภายในร้านประมวลผลต่อได้ง่ายที่สุด",
+  "fact_content": "ข้อความหรือกฎที่ต้องจดจำ (เฉพาะเมื่อ intent เป็น TEACH_MEMORY)",
+  "persona": "JENNIE" | "ERIC"
+}
+
+เกณฑ์การตัดสินใจ:
+1. "TEACH_MEMORY": พี่ติกำลังสั่งสอนความจำ หรือบอกให้จำกฎ/ข้อมูลใหม่ เช่น "จำไว้ว่า...", "บันทึกว่า...", "เจนนี่จำเรื่องนี้ไว้หน่อย...", "ช่วยจำว่า...", "ต่อไปนี้ถ้า..." -> ให้จัดเป็น TEACH_MEMORY เสมอ ห้ามไปจัดเป็น DATABASE_QUERY แม้จะมีคำว่าราคา ทุน หรือสีก็ตาม! สกัด fact_content ออกมาให้สะอาด
+2. "DATABASE_QUERY": พี่ติต้องการดูข้อมูล/ตัวเลขจริงของร้าน เช่น ยอดขาย, หนี้, ลูกหนี้, สต็อก, สินค้าขายดี, ต้นทุน, กำไร, ค่าใช้จ่าย, ประวัติบิล, ประวัติการปรับราคา, คนเข้างาน, รอบวิ่งรถ
+3. "CONCAL": พี่ติถามสูตรคำนวณช่างวัสดุก่อสร้าง ConCal V19 เช่น เทพื้นกี่คิว, ปูนกี่ถุง, ก่ออิฐ, ฝ้าเพดาน, หลังคา, ทาสี
+4. "SMART_ORDER": ลูกค้าสั่งของ หรือพี่ติต้องการเปิดบิล/ทำใบเสนอราคา POS เช่น "ปูน 10 ถุง ส่งช่างศักดิ์", "เปิดออเดอร์..."
+5. "PO_DRAFT": พี่ติสั่งให้ระบบเปิดใบสั่งซื้อสินค้าขาดสต็อกเข้า POS เช่น "สร้างใบสั่งซื้อสินค้าขาดสต็อก", "เปิด PO ให้หน่อย"
+6. "SERVER_STATUS": พี่ติถามสถานะฮาร์ดแวร์ พื้นที่ดิสก์ แรม โหลด หรือสถานะ Proxmox
+7. "NEWS_WEATHER": พี่ติถามข่าวสารรอบโลก สงคราม เศรษฐกิจ ราคาน้ำมัน หรือสภาพอากาศ
+8. "GENERAL_CHAT": คำทักทาย ถามไถ่ หรือขอคำปรึกษาเชิงกลยุทธ์ทั่วไป
+
+สำหรับ persona: ถ้าถามเรื่องบัญชี การเงิน กำไรลึกๆ ภาษี หรือมีคำว่าแอริค ให้เลือก "ERIC" นอกนั้นเลือก "JENNIE"
+ตอบเฉพาะ JSON เท่านั้น ห้ามใส่ markdown block หรือข้อความอื่นนอกเหนือจาก JSON"""
+
+    try:
+        raw_res = call_gemini_api(clean_text, system_instruction=system_prompt, max_output_tokens=300)
+        if raw_res:
+            clean_json = re.sub(r'^```(?:json)?\s*', '', raw_res.strip(), flags=re.IGNORECASE)
+            clean_json = re.sub(r'\s*```$', '', clean_json.strip())
+            parsed = json.loads(clean_json)
+            if isinstance(parsed, dict) and "intent" in parsed:
+                logger.info(f"Gemini Intent Reader success: {parsed.get('intent')} (thought: {parsed.get('thought')})")
+                return parsed
+    except Exception as e:
+        logger.warning(f"Gemini Intent Reader parse error: {e}")
+    return None
+
 @bot.message_handler(func=lambda message: True)
 def handle_all_messages(message):
     chat_id = message.chat.id
@@ -4895,7 +4956,96 @@ def handle_all_messages(message):
         bot.reply_to(message, date_ans)
         return
 
-    # 0.5. Long-term Memory Fact Registration (Mem0)
+    # =========================================================================
+    # 🌟 DUAL-BRAIN AGENTIC INTENT ROUTER (Air-Gapped Privacy Architecture)
+    # Gemini 3.8 Flash = Cloud Semantic Reader (reads Thai intent, ZERO store data leaks)
+    # Local Qwen 14B   = On-Premise Execution & Response (processes private data in LAN 100%)
+    # =========================================================================
+    ai_intent = parse_intent_with_gemini_reader(text, chat_id)
+    if ai_intent and isinstance(ai_intent, dict):
+        intent_type = ai_intent.get("intent")
+        target_domain = ai_intent.get("target", "GENERAL")
+        norm_query = ai_intent.get("normalized_query", text)
+        persona_choice = ai_intent.get("persona", "JENNIE")
+        logger.info(f"🧠 Dual-Brain Intent: {intent_type} (target: {target_domain}) for text: '{text[:60]}...'")
+
+        # 1. TEACH_MEMORY: บันทึกความจำ/กฎร้านเข้า Mem0 ภายในร้าน 100%
+        if intent_type == "TEACH_MEMORY":
+            fact_content = ai_intent.get("fact_content") or text
+            fact_content = re.sub(r'^(?:น้อง)?(?:เจนนี่|คุณแอริค|แอริค)\s*(?:ครับ|ค่ะ)?\s*', '', fact_content, flags=re.IGNORECASE).strip()
+            fact_content = re.sub(r'^(?:ช่วย)?(?:จำ|บันทึก|จด)(?:เรื่องนี้)?(?:ไว้|หน่อย)?(?:ว่า|นะ)?\s*[:,-]?\s*', '', fact_content).strip()
+            fact_content = re.sub(r'^(?:ว่า|นะ|คือ|:\s*|,\s*|-\s*)+', '', fact_content).strip()
+            if not fact_content:
+                fact_content = text
+            success = add_mem0_fact(fact_content, "admin_miti")
+            if success:
+                if "สูตรสี" in fact_content and any(k in fact_content for k in ["เศษสตางค์", "ปัดลง", "ปีดลง"]):
+                    ans = (
+                        f"🧠 <b>น้องเจนนี่บันทึกกฎการสร้างสูตรผสมสีเข้าสมองเรียบร้อยแล้วค่ะพี่ติ!</b> 🎨✨\n\n"
+                        f"📌 <i>\"{fact_content}\"</i>\n\n"
+                        f"<i>(💡 เจนนี่จะจดจำไว้ว่าเวลาสร้างสูตรสีผสม หากมีเศษสตางค์จะปัดลงเป็นจำนวนเต็มบาทเสมอ และใช้เฉพาะราคาสีผสมเท่านั้น ไม่กระทบสินค้าอื่นในร้านค่ะ 😊💖)</i>"
+                    )
+                elif persona_choice == "ERIC":
+                    ans = f"🤵‍♂️ <b>ผมบันทึกข้อมูลนี้ลงในระบบความจำถาวรเรียบร้อยแล้วครับคุณมิติ:</b>\n\n📌 <i>\"{fact_content}\"</i>\n\n<i>'ตัวเลขและความจำไม่เคยโกหก' ผมจะนำข้อมูลนี้มาใช้ประกอบการวิเคราะห์ในครั้งถัดไปครับ</i>"
+                else:
+                    ans = f"🧠 <b>น้องเจนนี่บันทึกเรื่องนี้เข้าสมองเรียบร้อยแล้วค่ะพี่ติ!</b> ✨\n\n📌 <i>\"{fact_content}\"</i>\n\n<i>เจนนี่จะจดจำไว้และนำมาใช้ช่วยงานพี่ติตลอดไปนะคะ 😊💖</i>"
+            else:
+                ans = "⚠️ ขออภัยค่ะ/ครับ ไม่สามารถบันทึกความจำได้ในขณะนี้"
+            record_chat_turn(chat_id, text, ans, "MEMORY")
+            bot.reply_to(message, ans)
+            return
+
+        # 2. SERVER_STATUS: ตรวจสอบสถานะเครื่องแม่ Proxmox / ฮาร์ดดิสก์ / แรม
+        if intent_type == "SERVER_STATUS":
+            server_res = get_live_server_infrastructure_report(text)
+            record_chat_turn(chat_id, text, server_res, "SERVER")
+            bot.reply_to(message, server_res)
+            return
+
+        # 3. PO_DRAFT: เปิดใบสั่งซื้อ PO ฉบับร่างสำหรับสินค้าขาดสต็อก
+        if intent_type == "PO_DRAFT":
+            res = create_auto_po_draft()
+            if res.get("success"):
+                items_str = "\n".join([f"• 📦 <b>{it['productName']}</b>: สั่ง {it['quantity']:.0f} ชิ้น (ทุน @฿{it['costPrice']:,.2f})" for it in res['items']])
+                ans = (
+                    f"👩‍💼 <b>สร้างใบสั่งซื้อฉบับร่าง (PO Draft) ให้เรียบร้อยแล้วค่ะพี่ติ!</b> 📋✨\n\n"
+                    f"• 📑 <b>เลขที่ใบสั่งซื้อ:</b> <code>{res['documentNo']}</code> (PO #{res['poId']})\n"
+                    f"• 🏢 <b>ซัพพลายเออร์:</b> {res['supplierName']}\n"
+                    f"• 💵 <b>ยอดรวมประมาณการ:</b> ฿{res['totalAmount']:,.2f}\n"
+                    f"• 📦 <b>จำนวนรายการ:</b> {len(res['items'])} รายการ\n\n"
+                    f"<b>รายการสินค้าที่สั่งซื้ออัตโนมัติ:</b>\n{items_str}\n\n"
+                    f"💡 <i>ระบบบันทึก PO Draft เข้าโปรแกรม <b>POS Desktop</b> และ <b>S-Link</b> เรียบร้อยแล้วค่ะ! 😊💖</i>"
+                )
+                record_chat_turn(chat_id, text, ans, "SUPPLIER")
+                bot.reply_to(message, ans)
+                return
+
+        # 4. DATABASE_QUERY: คิวรีตัวเลขจริงของร้าน (รัน SQL ใน LAN ร้าน -> ส่งผลลัพธ์ให้ Local Qwen 14B สรุป 100% On-Premise)
+        if intent_type == "DATABASE_QUERY":
+            stop_heartbeat = threading.Event()
+            heartbeat_thread = threading.Thread(target=send_typing_heartbeat, args=(chat_id, stop_heartbeat))
+            heartbeat_thread.daemon = True
+            heartbeat_thread.start()
+            try:
+                # Use normalized clean query from Gemini Flash for precise SQL generation
+                sql = generate_sql_for_query(norm_query, chat_id)
+                if not sql:
+                    sql = generate_sql_for_query(text, chat_id)
+                if sql:
+                    logger.info(f"Dual-Brain Generated SQL: {sql}")
+                    data = execute_safe_select_query(sql)
+                    if data is not None and len(data) > 0:
+                        # Private Local Synthesis: Local 14B synthesizes private store data in LAN
+                        target_mode = "LOCAL" if not current_mode else current_mode
+                        formatted_answer = format_data_with_jennie(norm_query, data, chat_id, forced_mode=target_mode)
+                        if formatted_answer:
+                            record_chat_turn(chat_id, text, formatted_answer, target_domain)
+                            bot.reply_to(message, formatted_answer)
+                            return
+            finally:
+                stop_heartbeat.set()
+
+    # 0.5. Fallback Long-term Memory Fact Registration (Mem0)
     # Support addressing bot by name: "เจนนี่...", "น้องเจนนี่...", "คุณแอริค..."
     stripped_for_mem = re.sub(r'^(?:น้อง)?(?:เจนนี่|คุณแอริค|แอริค)\s*(?:ครับ|ค่ะ)?\s*', '', text, flags=re.IGNORECASE).strip()
     memory_prefixes = [

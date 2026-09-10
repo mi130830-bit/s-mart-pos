@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
+import '../../services/payment_voice_service.dart';
 import '../../widgets/common/custom_buttons.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/settings_section_header.dart';
@@ -145,6 +146,15 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                 const SizedBox(height: 10),
                 _buildPointAccumulationCard(),
 
+                // ── Voice Notification Test ──────────────────────────────────
+                const SizedBox(height: 20),
+                const SettingsSectionHeader(
+                  title: 'ระบบเสียงแจ้งเตือนเงินโอน (Voice Notification)',
+                  icon: Icons.record_voice_over,
+                  color: Colors.purple,
+                ),
+                _buildVoiceTestCard(),
+
                 // ── Security ──────────────────────────────────────────────
                 const SizedBox(height: 20),
                 const SettingsSectionHeader(
@@ -157,6 +167,53 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                 const SizedBox(height: 30),
               ],
             ),
+    );
+  }
+
+  Widget _buildVoiceTestCard() {
+    return Card(
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.volume_up, size: 28, color: Colors.purple),
+                SizedBox(width: 10),
+                Text('ทดสอบเสียงลำโพงเครื่อง (Voice Test)',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const Divider(height: 20),
+            const Text(
+              'เมื่อลูกค้ายืนยันการโอนเงิน (ผ่านจอ ESP32) ระบบจะส่งเสียงภาษาไทยแจ้งเตือนออกลำโพงเครื่องแคชเชียร์ทันที',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: CustomButton(
+                onPressed: () {
+                  PaymentVoiceService().speakPaymentReceived(150.0);
+                  AlertService.show(
+                    context: context,
+                    message:
+                        '🔊 กำลังส่งเสียงพูด: "ได้รับยอดเงิน 150 บาท แล้วค่ะ" ออกลำโพง...',
+                    type: 'info',
+                  );
+                },
+                icon: Icons.volume_up,
+                label: '🔊 กดทดสอบเสียงพูดลำโพง (TTS 150 บาท)',
+                type: ButtonType.primary,
+                backgroundColor: Colors.purple.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

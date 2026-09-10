@@ -1,8 +1,11 @@
+import 'dart:ffi';
 import 'dart:io';
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
+import 'package:win32/win32.dart';
 import 'settings_service.dart';
 
 /// PaymentVoiceService
@@ -138,15 +141,50 @@ class PaymentVoiceService {
     }
   }
 
-  /// เล่นไฟล์เสียงผ่าน Windows Media Player (PowerShell background detached)
+  /// เล่นไฟล์เสียงภาษาไทยแจ้งเตือนเงินเข้า
+  /// - ชั้นที่ 1: เล่นผ่าน Native Win32 Multimedia MCI (winmm.dll) - เร็วที่สุด 0ms ทำงานตรงกับ sound card โดยไม่ต้องพึ่ง PowerShell
+  /// - ชั้นที่ 2: Fallback ผ่าน Windows Media Player (PowerShell detached)
   void _playAudio(String path) {
+    // 1. Native Windows Multimedia (MCI)
     try {
-      final escapedPath = path.replaceAll("'", "''");
+      final cleanPath = path.replaceAll('/', '\\');
+
+      final closeCmd = 'close pos_voice'.toNativeUtf16();
+      mciSendString(closeCmd, nullptr, 0, 0);
+      free(closeCmd);
+
+      final openCmd = 'open "$cleanPath" type mpegvideo alias pos_voice'.toNativeUtf16();
+      final openRes = mciSendString(openCmd, nullptr, 0, 0);
+      free(openCmd);
+
+      if (openRes == 0) {
+        final playCmd = 'play pos_voice'.toNativeUtf16();
+        final playRes = mciSendString(playCmd, nullptr, 0, 0);
+        free(playCmd);
+        if (playRes == 0) {
+          if (kDebugMode) {
+            debugPrint('🔊 [PaymentVoiceService] Native MCI playing: $cleanPath');
+          }
+          return;
+        }
+      }
+      if (kDebugMode) {
+        debugPrint('⚠️ [PaymentVoiceService] MCI open/play code: $openRes, falling back to PowerShell');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('⚠️ [PaymentVoiceService] Native MCI error: $e');
+      }
+    }
+
+    // 2. Fallback ผ่าน Windows Media Player
+    try {
+      final cleanPath = path.replaceAll('/', '\\').replaceAll("'", "''");
       final psCmd = '''
 Add-Type -AssemblyName presentationCore
 \$player = New-Object System.Windows.Media.MediaPlayer
 \$player.Volume = 1.0
-\$player.Open('$escapedPath')
+\$player.Open([System.Uri]'$cleanPath')
 Start-Sleep -Milliseconds 600
 \$player.Play()
 Start-Sleep -Seconds 4
