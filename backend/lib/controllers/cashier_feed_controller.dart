@@ -206,6 +206,36 @@ class CashierFeedController {
       }
     });
 
+    // ─── NEW: GET /api/v1/cashier-feed/tts ────────────────────────────────────
+    // บริการดึงไฟล์เสียง MP3 ภาษาไทยธรรมชาติผ่าน HTTP (แคชบน Server LXC 101)
+    router.get('/tts', (Request req) async {
+      try {
+        final text = req.url.queryParameters['text'] ?? 'ได้รับยอดเงินแล้วค่ะ';
+        final client = HttpClient();
+        client.connectionTimeout = const Duration(seconds: 5);
+        final encodedText = Uri.encodeQueryComponent(text);
+        final uri = Uri.parse('http://192.168.1.204:8000/api/v1/tts?text=$encodedText');
+        final forwardReq = await client.getUrl(uri);
+        final forwardResp = await forwardReq.close();
+        if (forwardResp.statusCode == 200) {
+          final bytes = await forwardResp.fold<List<int>>([], (prev, elem) => prev..addAll(elem));
+          client.close();
+          return Response.ok(
+            bytes,
+            headers: {
+              'Content-Type': 'audio/mpeg',
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'public, max-age=86400',
+            },
+          );
+        }
+        client.close();
+        return Response.internalServerError(body: 'TTS generation failed');
+      } catch (e) {
+        return Response.internalServerError(body: 'TTS error: $e');
+      }
+    });
+
     // 1. GET /api/v1/cashier-feed/status (Snapshot ทุกเครื่อง)
     router.get('/status', (Request req) {
       return Response.ok(

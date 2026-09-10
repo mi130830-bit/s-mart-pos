@@ -1,5 +1,24 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-10]
+
+### ระบบเสียงแจ้งเตือนเงินโอนเข้าทุกเครื่องแคชเชียร์ & อัปเกรด POS Desktop v1.8.14
+- **แก้ไขเสียงแจ้งเตือนเงินโอนเงียบบนเครื่องแคชเชียร์เครื่องอื่น (Universal HTTP TTS & Offline Fallback):**
+  - เดิมเรียกคำสั่ง `ssh root@192.168.1.204` ซึ่งมีเฉพาะเครื่องพัฒนา (`ms`) ที่มี SSH Key ทำให้เครื่องแคชเชียร์เครื่องอื่นขึ้น Permission denied และไม่มีเสียง
+  - พัฒนา HTTP Proxy Endpoint บน LXC 101 (`GET /api/v1/cashier-feed/tts`) เชื่อมต่อไปยัง Edge-TTS Engine บน LXC 104 (`192.168.1.204:8000/api/v1/tts`) ส่งกลับไฟล์เสียง MP3 แบบ Real-time ผ่าน HTTP ตรง
+  - ปรับปรุงข้อความเสียงพูดตามคำสั่งพี่ติ:
+    - กรณีมียอดเงินโอน: **`"ได้รับยอดเงิน [ยอดที่โอน] บาท แล้วค่ะ"`** (เช่น *"ได้รับยอดเงิน 150 บาท แล้วค่ะ"*)
+    - กรณีไม่มีตัวเลข/ออฟไลน์: **`"ได้รับยอดเงินแล้วค่ะ"`**
+  - ทำระบบ 3-Tier Audio Fallback:
+    1. แคชไฟล์เสียงในเครื่อง (`getApplicationSupportDirectory()/voice_cache`) เล่นทันที 0ms Latency
+    2. ดาวน์โหลดเสียงเฉพาะยอดเงินผ่าน HTTP TTS Endpoint (LAN LXC 101 -> LXC 104 -> Cloudflare) ภายใน 1.5 วินาที
+    3. หากออฟไลน์หรือดาวน์โหลดไม่ทัน จะสกัดไฟล์เสียงเริ่มต้น (`assets/audio/payment_received.mp3`) ที่ Bundle ไปกับตัวติดตั้งมาเล่นทันที รับประกันเสียงดังทุกเครื่อง 100%
+  - สั่งเล่นเสียงผ่าน PowerShell Background Detached (`System.Windows.Media.MediaPlayer` Volume 1.0) ไม่เด้งหน้าต่างดำรบกวนหน้าจอแคชเชียร์
+- **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.8.14:**
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.8.14`
+  - บิลด์ `flutter build windows --release`
+  - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.8.14.exe` และซิงค์เข้า OneDrive Desktop อัตโนมัติ
+
 ## [2026-09-09]
 
 ### เจนนี่: เตรียมสินค้าใหม่และใบรับเข้ารอตรวจรับผ่าน Telegram & ระบบอ่านบิล Vision ปัจจุบัน

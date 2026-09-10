@@ -82,6 +82,7 @@ drawer_log.txt
 voice_cache/
 registered_faces/
 *.mp3
+!assets/audio/*.mp3
 
 # Server Backups & Tools
 server-backups/

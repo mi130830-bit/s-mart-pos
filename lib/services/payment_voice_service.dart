@@ -1,53 +1,135 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
+import 'settings_service.dart';
 
 /// PaymentVoiceService
-/// จัดการเล่นเสียงภาษาไทยแจ้งเตือนเงินเข้า ("เงินเข้าแล้ว ยอด [XXX] บาทค่ะ")
-/// ผ่าน edge-tts บนสมองกล AI LXC 104 และเล่นเสียงออกลำโพงคอมพิวเตอร์ผ่าน Windows Media Player
+/// จัดการเล่นเสียงภาษาไทยแจ้งเตือนเงินเข้า ("ได้รับยอดเงิน [XXX] บาท แล้วค่ะ")
+/// - ดึงเสียง MP3 จาก Edge-TTS ผ่าน HTTP API บน LXC 101 / LXC 104
+/// - เก็บแคชไฟล์เสียงไว้ใน Local Application Support Directory ของแต่ละเครื่อง
+/// - หากดึงไม่ทันหรือไม่มีเน็ต จะเล่นไฟล์เสียงเริ่มต้นที่ Bundle มากับแอปทันที
+/// - เล่นเสียงผ่าน Windows Media Player (PowerShell detached) ทำงานได้บน Windows ทุกเครื่อง
 class PaymentVoiceService {
   static final PaymentVoiceService _instance = PaymentVoiceService._internal();
   factory PaymentVoiceService() => _instance;
   PaymentVoiceService._internal();
 
-  static const String _voiceCacheDir = r'C:\pos_desktop\voice_cache';
+  String? _cachedDirPath;
+
+  /// ดึงโฟลเดอร์แคชเสียงของแต่ละเครื่อง
+  Future<String> _getCacheDirPath() async {
+    if (_cachedDirPath != null) return _cachedDirPath!;
+    try {
+      final appSupport = await getApplicationSupportDirectory();
+      final dir = Directory('${appSupport.path}\\voice_cache');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      _cachedDirPath = dir.path;
+      return _cachedDirPath!;
+    } catch (e) {
+      // Fallback เผื่อเข้าถึง AppSupport ไม่ได้
+      final fallbackDir = Directory(r'C:\pos_desktop\voice_cache');
+      if (!await fallbackDir.exists()) {
+        await fallbackDir.create(recursive: true);
+      }
+      _cachedDirPath = fallbackDir.path;
+      return _cachedDirPath!;
+    }
+  }
+
+  /// ดึงรายชื่อ TTS URL ตามลำดับความสำคัญ (LAN -> Custom -> Cloudflare)
+  List<String> _getTtsUrls(String sentence) {
+    final encoded = Uri.encodeQueryComponent(sentence);
+    final settingsApi = SettingsService().getString('api_url');
+    final urls = <String>[
+      'http://192.168.1.202:8080/api/v1/cashier-feed/tts?text=$encoded',
+      'http://192.168.1.204:8000/api/v1/tts?text=$encoded',
+    ];
+    if (settingsApi != null && settingsApi.isNotEmpty) {
+      final clean = settingsApi.replaceAll(RegExp(r'/+$'), '');
+      urls.add('$clean/cashier-feed/tts?text=$encoded');
+    }
+    urls.add('https://api.namecheap.work/api/v1/cashier-feed/tts?text=$encoded');
+    return urls;
+  }
+
+  /// สกัดไฟล์เสียงเริ่มต้นจาก assets ถ้ายังไม่มีในเครื่อง
+  Future<File?> _ensureDefaultAssetAudio(String cacheDir) async {
+    final defaultFile = File('$cacheDir\\payment_default.mp3');
+    if (await defaultFile.exists() && await defaultFile.length() > 0) {
+      return defaultFile;
+    }
+    try {
+      final data = await rootBundle.load('assets/audio/payment_received.mp3');
+      final bytes = data.buffer.asUint8List();
+      await defaultFile.writeAsBytes(bytes, flush: true);
+      return defaultFile;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('⚠️ [PaymentVoiceService] Failed to extract asset audio: $e');
+      }
+      return null;
+    }
+  }
 
   /// เล่นไฟล์เสียงภาษาไทยแจ้งเตือนเงินเข้า
+  /// รูปแบบเสียง:
+  /// - หากมียอด: "ได้รับยอดเงิน [ยอดที่โอน] บาท แล้วค่ะ"
+  /// - ค่าเริ่มต้น/ออฟไลน์: "ได้รับยอดเงินแล้วค่ะ"
   Future<void> speakPaymentReceived(double amount) async {
     try {
-      final cacheDir = Directory(_voiceCacheDir);
-      if (!await cacheDir.exists()) {
-        await cacheDir.create(recursive: true);
+      final cacheDir = await _getCacheDirPath();
+      final defaultFile = await _ensureDefaultAssetAudio(cacheDir);
+
+      final String sentence;
+      final String fileName;
+
+      if (amount > 0) {
+        final amountStr = (amount == amount.truncateToDouble())
+            ? amount.toInt().toString()
+            : amount.toStringAsFixed(2);
+        sentence = 'ได้รับยอดเงิน $amountStr บาท แล้วค่ะ';
+        fileName = 'payment_${amountStr.replaceAll('.', '_')}.mp3';
+      } else {
+        sentence = 'ได้รับยอดเงินแล้วค่ะ';
+        fileName = 'payment_default.mp3';
       }
 
-      final amountText = amount > 0 ? '${amount.toStringAsFixed(0)} บาท' : '';
-      final sentence = 'เงินเข้าแล้วค่ะ ยอด $amountText';
-      final fileName = 'payment_${amount.toInt()}.mp3';
-      final filePath = '$_voiceCacheDir\\$fileName';
-      final defaultFilePath = '$_voiceCacheDir\\payment_received.mp3';
+      final targetPath = '$cacheDir\\$fileName';
+      final targetFile = File(targetPath);
 
-      final file = File(filePath);
-      final defaultFile = File(defaultFilePath);
+      // 1. ถ้ามีไฟล์ในแคชอยู่แล้ว เล่นทันที 0ms Latency
+      if (await targetFile.exists() && await targetFile.length() > 0) {
+        _playAudio(targetPath);
+        return;
+      }
 
-      // ถ้ามีไฟล์เฉพาะยอดนี้ ให้เล่นทันที
-      if (await file.exists()) {
-        _playAudio(filePath);
-      } else {
-        // ถ้ายังไม่มี ให้เล่น default ทันที แล้วสร้างไฟล์ยอดนี้เก็บในแคช
-        if (await defaultFile.exists()) {
-          _playAudio(defaultFilePath);
-        }
+      // 2. ถ้ายังไม่มีในแคช พยายามดาวน์โหลดผ่าน HTTP TTS ภายใน 1.5 วินาที
+      bool downloaded = false;
+      final urls = _getTtsUrls(sentence);
+
+      for (final urlStr in urls) {
         try {
-          final res = await Process.run('ssh', [
-            'root@192.168.1.204',
-            'edge-tts --voice th-TH-PremwadeeNeural --text "$sentence" --write-media /tmp/$fileName',
-          ]).timeout(const Duration(seconds: 4));
-          if (res.exitCode == 0) {
-            await Process.run('scp', [
-              'root@192.168.1.204:/tmp/$fileName',
-              filePath,
-            ]).timeout(const Duration(seconds: 3));
+          final res = await http.get(Uri.parse(urlStr)).timeout(const Duration(milliseconds: 1500));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            await targetFile.writeAsBytes(res.bodyBytes, flush: true);
+            downloaded = true;
+            break;
           }
-        } catch (_) {}
+        } catch (_) {
+          // ลอง URL ถัดไป
+        }
+      }
+
+      // 3. หากดาวน์โหลดสำเร็จ เล่นไฟล์ที่เพิ่งโหลดมา
+      if (downloaded && await targetFile.exists()) {
+        _playAudio(targetPath);
+      } else if (defaultFile != null && await defaultFile.exists()) {
+        // หากโหลดไม่ทันหรือเน็ตหลุด เล่นเสียงเริ่มต้นทันที
+        _playAudio(defaultFile.path);
       }
     } catch (e) {
       if (kDebugMode) {
@@ -56,16 +138,23 @@ class PaymentVoiceService {
     }
   }
 
+  /// เล่นไฟล์เสียงผ่าน Windows Media Player (PowerShell background detached)
   void _playAudio(String path) {
     try {
+      final escapedPath = path.replaceAll("'", "''");
       final psCmd = '''
 Add-Type -AssemblyName presentationCore
 \$player = New-Object System.Windows.Media.MediaPlayer
-\$player.Open('$path')
+\$player.Volume = 1.0
+\$player.Open('$escapedPath')
 \$player.Play()
 Start-Sleep -Seconds 4
 ''';
-      Process.start('powershell', ['-NoProfile', '-Command', psCmd]);
+      Process.start(
+        'powershell',
+        ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd],
+        mode: ProcessStartMode.detached,
+      );
     } catch (e) {
       if (kDebugMode) {
         debugPrint('⚠️ [PaymentVoiceService] Play audio error: $e');
