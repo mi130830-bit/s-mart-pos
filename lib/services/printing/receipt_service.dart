@@ -145,27 +145,63 @@ class ReceiptService {
     );
   }
 
+  Future<Uint8List> generateTaxInvoiceBytes({
+    required int orderId,
+    required List<OrderItem> items,
+    required double total,
+    double discount = 0.0,
+    required double grandTotal,
+    double vatRate = 7.0,
+    required Customer customer,
+    PdfPageFormat? pageFormat,
+    String? cashierName,
+    String? remark,
+    bool isCopy = false,
+  }) async {
+    return TaxInvoiceHandler.generateTaxInvoiceBytes(
+      orderId: orderId,
+      items: items,
+      total: total,
+      discount: discount,
+      grandTotal: grandTotal,
+      vatRate: vatRate,
+      customer: customer,
+      pageFormat: pageFormat,
+      cashierName: cashierName,
+      remark: remark,
+      isCopy: isCopy,
+    );
+  }
+
   Future<void> printTaxInvoice({
     required int orderId,
     required List<OrderItem> items,
     required double total,
+    double discount = 0.0,
     required double grandTotal,
-    required double vatRate,
+    double vatRate = 7.0,
     required Customer customer,
+    PdfPageFormat? pageFormatOverride,
     Printer? printerOverride,
     bool isPreview = false,
+    String? cashierName,
     String? remark,
+    bool isCopy = false,
   }) async {
     return TaxInvoiceHandler.printTaxInvoice(
       orderId: orderId,
       items: items,
       total: total,
+      discount: discount,
       grandTotal: grandTotal,
       vatRate: vatRate,
       customer: customer,
+      pageFormat: pageFormatOverride,
       printerOverride: printerOverride,
       isPreview: isPreview,
+      cashierName: cashierName,
       remark: remark,
+      isCopy: isCopy,
     );
   }
 

@@ -5,20 +5,27 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../models/order_item.dart';
 import '../../models/customer.dart';
 import '../../models/shop_info.dart';
+import '../utils/thai_baht_text.dart';
 import 'pdf_helper.dart';
 
+/// ตัวสร้างไฟล์ PDF ใบกำกับภาษี / ใบเสร็จรับเงินเต็มรูป (Tax Invoice / Receipt)
+/// ถูกต้องตามมาตรา 86/4 แห่งประมวลรัษฎากร (กรมสรรพากร)
+/// รองรับทั้งขนาด A4 (เต็มแผ่น) และ A5 (ครึ่งแผ่น)
 class TaxInvoicePdf {
   static Future<Uint8List> generate({
     required int orderId,
     required List<OrderItem> items,
     required double total,
+    double discount = 0.0,
     required double grandTotal,
-    required double vatRate,
+    double vatRate = 7.0,
     required Customer customer,
     required PdfPageFormat pageFormat,
     required ShopInfo shopInfo,
+    String? cashierName,
     String? remark,
     Uint8List? shopLogoBytes,
+    bool isCopy = false,
   }) async {
     final font = await PdfHelper.getFontRegular();
     final fontBold = await PdfHelper.getFontBold();
@@ -31,95 +38,121 @@ class TaxInvoicePdf {
     final logo = shopLogoBytes != null ? pw.MemoryImage(shopLogoBytes) : null;
     final moneyFmt = NumberFormat('#,##0.00');
 
-    // Calculate VAT components
-    final double vatAmount = total * (vatRate / 100);
+    // 1. คำนวณตัวเลขและภาษีมูลค่าเพิ่ม (ถอดใน VAT Inclusive) ทศนิยม 2 ตำแหน่งเป๊ะ
+    final double finalGrandTotal =
+        grandTotal > 0 ? grandTotal : (total - discount);
+    final double netBeforeVat =
+        ((finalGrandTotal * 100 / (100 + vatRate)) * 100).round() / 100;
+    final double vatAmount =
+        ((finalGrandTotal - netBeforeVat) * 100).round() / 100;
 
-    // [Standardized Styling matched with DeliveryNotePdf]
-    const double globalFontSize = 10.0;
-    const double headerFontSize = 10.0;
-    const double titleFontSize = 12.0;
+    // ตัวหนังสือภาษาไทยกำกับยอดสุทธิ
+    final String bahtText = ThaiBahtText.format(finalGrandTotal);
 
-    const double spaceBeforeTable =
-        0.5; // cm? actually in points or relative? Usually just pixels in pdf lib unless * cm
-    // In DeliveryNote it was just 0.5. Assuming points/logical pixels.
-    // Wait, in DeliveryNote it was `SizedBox(height: spaceBeforeTable)` -> 0.5 is TINY if points.
-    // Let's check DeliveryNote usage. `SizedBox(height: spaceBeforeTable)`.
-    // If it's 0.5 points, it's invisible. Maybe it meant * Cm?
-    // In DeliveryNote: `const double spaceBeforeTable = 0.5;` used as `SizedBox(height: spaceBeforeTable)`.
-    // That renders as 0.5 points. Effectively zero.
-    // I will stick to exact clone of DeliveryNote values.
+    // 2. ปรับ Layout ตามขนาดกระดาษ (A4 vs A5)
+    final bool isA4 = pageFormat.height > 700;
+    final int itemsPerPage = isA4 ? 18 : 8;
 
-    const double tableHeaderPadding = 1.0;
-    const double tableRowPadding = 0.85;
-    const double spaceAfterTable = 0.25;
-    const double spaceBeforeSignature = 4.0;
+    final double globalFontSize = isA4 ? 9.5 : 8.0;
+    final double headerFontSize = isA4 ? 10.0 : 8.0;
+    final double titleFontSize = isA4 ? 15.0 : 12.0;
+    final double shopNameFontSize = isA4 ? 15.0 : 12.5;
+    final double cellPaddingVertical = isA4 ? 3.0 : 1.5;
 
-    // Pagination Logic for A4 vs A5
-    // A4 height ~842 pts, A5 height ~595 pts
-    final bool isA5 = pageFormat.height < 600;
+    final int totalPages =
+        items.isEmpty ? 1 : (items.length / itemsPerPage).ceil();
 
-    // A5: Reduced items to prevent overflow. A4: Standard amount.
-    final int itemsPerPage = isA5 ? 12 : 22;
+    final now = DateTime.now();
+    final dateStr = DateFormat('dd/MM/yyyy').format(now);
+    final timeStr = DateFormat('HH:mm').format(now);
+    final invoiceNumber = 'INV-${orderId.toString().padLeft(6, '0')}';
 
-    final int totalPages = (items.length / itemsPerPage).ceil();
-
-    final loopCount = totalPages == 0 ? 1 : totalPages;
-
-    for (int i = 0; i < loopCount; i++) {
-      final start = i * itemsPerPage;
-      final end = (start + itemsPerPage < items.length)
+    for (int i = 0; i < totalPages; i++) {
+      final int start = i * itemsPerPage;
+      final int end = (start + itemsPerPage < items.length)
           ? start + itemsPerPage
           : items.length;
-      final chunkItems =
-          (items.isNotEmpty) ? items.sublist(start, end) : <OrderItem>[];
+      final List<OrderItem> chunkItems =
+          items.isNotEmpty ? items.sublist(start, end) : <OrderItem>[];
+      final bool isLastPage = (i == totalPages - 1);
 
       pdf.addPage(
         pw.Page(
           pageTheme: pw.PageTheme(
             pageFormat: pageFormat,
-            // Margin Zero for Ruler (Red Box)
-            margin: pw.EdgeInsets.zero,
+            margin: pw.EdgeInsets.all(
+              isA4 ? 1.0 * PdfPageFormat.cm : 0.6 * PdfPageFormat.cm,
+            ),
             theme: pw.ThemeData.withFont(base: font, bold: fontBold),
-            buildBackground: (context) =>
-                PdfHelper.buildRuler(pageFormat.width, pageFormat.height, font),
           ),
           build: (pw.Context context) {
-            return pw.Padding(
-              // Padding for Content (Yellow Box)
-              padding: const pw.EdgeInsets.only(
-                  left: 1.0 * PdfPageFormat.cm,
-                  right: 1.0 * PdfPageFormat.cm,
-                  top: 1.0 * PdfPageFormat.cm,
-                  bottom: 0.5 * PdfPageFormat.cm),
-              child: pw.Column(
-                children: [
-                  // --- HEADER (Every Page) ---
-                  _buildHeader(shopInfo, logo, customer, orderId, font,
-                      fontBold, headerFontSize, titleFontSize, globalFontSize),
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                // 1. หัวเอกสาร: ข้อมูลผู้ขาย & ข้อมูลใบกำกับภาษี
+                _buildHeader(
+                  shopInfo: shopInfo,
+                  logo: logo,
+                  invoiceNumber: invoiceNumber,
+                  dateStr: dateStr,
+                  timeStr: timeStr,
+                  cashierName: cashierName,
+                  isCopy: isCopy,
+                  pageNumber: i + 1,
+                  totalPages: totalPages,
+                  font: font,
+                  fontBold: fontBold,
+                  shopNameFontSize: shopNameFontSize,
+                  headerFontSize: headerFontSize,
+                  titleFontSize: titleFontSize,
+                ),
 
-                  pw.SizedBox(height: spaceBeforeTable),
-                  pw.Divider(thickness: 0.5),
+                pw.SizedBox(height: isA4 ? 6 : 3),
+                pw.Divider(thickness: 0.5, color: PdfColors.grey500),
+                pw.SizedBox(height: isA4 ? 6 : 3),
 
-                  // --- TABLE (Chunk) ---
-                  pw.Expanded(
-                    child: _buildTable(
-                        chunkItems,
-                        moneyFmt,
-                        font,
-                        globalFontSize,
-                        tableHeaderPadding,
-                        tableRowPadding,
-                        start + 1),
+                // 2. ข้อมูลผู้ซื้อ (ลูกค้า)
+                _buildCustomerSection(
+                  customer: customer,
+                  font: font,
+                  fontBold: fontBold,
+                  fontSize: globalFontSize,
+                  isA4: isA4,
+                ),
+
+                pw.SizedBox(height: isA4 ? 8 : 4),
+
+                // 3. ตารางรายการสินค้า
+                pw.Expanded(
+                  child: _buildTable(
+                    items: chunkItems,
+                    startIndex: start + 1,
+                    itemsPerPage: itemsPerPage,
+                    moneyFmt: moneyFmt,
+                    font: font,
+                    fontBold: fontBold,
+                    fontSize: globalFontSize,
+                    paddingVertical: cellPaddingVertical,
                   ),
+                ),
 
-                  pw.Divider(thickness: 0.5),
-                  pw.SizedBox(height: spaceAfterTable),
+                pw.SizedBox(height: isA4 ? 4 : 2),
 
-                  // --- FOOTER (Every Page) ---
-                  _buildFooter(total, vatAmount, grandTotal, moneyFmt, font,
-                      fontBold, globalFontSize, spaceBeforeSignature, remark: remark),
-                ],
-              ),
+                // 4. ส่วนสรุปยอดเงิน ภาษี ตัวหนังสือ และช่องลงนาม (แสดงทุกหน้าแต่ยอดเงินเต็มหน้าสุดท้าย)
+                _buildFooter(
+                  netBeforeVat: netBeforeVat,
+                  vatAmount: vatAmount,
+                  grandTotal: finalGrandTotal,
+                  bahtText: bahtText,
+                  moneyFmt: moneyFmt,
+                  font: font,
+                  fontBold: fontBold,
+                  fontSize: globalFontSize,
+                  remark: remark,
+                  isA4: isA4,
+                  isLastPage: isLastPage,
+                ),
+              ],
             );
           },
         ),
@@ -129,251 +162,482 @@ class TaxInvoicePdf {
     return pdf.save();
   }
 
-  static pw.Widget _buildHeader(
-      ShopInfo shopInfo,
-      pw.ImageProvider? logo,
-      Customer customer,
-      int orderId,
-      pw.Font font,
-      pw.Font fontBold,
-      double headerFontSize,
-      double titleFontSize,
-      double globalFontSize) {
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.center,
+  // ── Header ──────────────────────────────────────────────────────────────────
+  static pw.Widget _buildHeader({
+    required ShopInfo shopInfo,
+    required pw.ImageProvider? logo,
+    required String invoiceNumber,
+    required String dateStr,
+    required String timeStr,
+    required String? cashierName,
+    required bool isCopy,
+    required int pageNumber,
+    required int totalPages,
+    required pw.Font font,
+    required pw.Font fontBold,
+    required double shopNameFontSize,
+    required double headerFontSize,
+    required double titleFontSize,
+  }) {
+    return pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        // 1. SHOP INFO ROW (Logo + Details)
-        pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            if (logo != null)
-              pw.Container(
-                width: 60,
-                height: 60,
-                margin: const pw.EdgeInsets.only(right: 15),
-                child: pw.Image(logo),
+        // ฝั่งซ้าย: โลโก้ & ข้อมูลร้านผู้ขาย (สำนักงานใหญ่)
+        if (logo != null)
+          pw.Container(
+            width: 48,
+            height: 48,
+            margin: const pw.EdgeInsets.only(right: 10),
+            child: pw.Image(logo),
+          ),
+        pw.Expanded(
+          flex: 6,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                shopInfo.name.isNotEmpty ? shopInfo.name : 'ร้าน ส.บริการ ท่าข้าม',
+                style: pw.TextStyle(font: fontBold, fontSize: shopNameFontSize),
               ),
-            pw.Expanded(
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(shopInfo.name,
-                      style: pw.TextStyle(font: fontBold, fontSize: 18)),
-                  pw.Text(shopInfo.address,
-                      style:
-                          pw.TextStyle(font: font, fontSize: headerFontSize)),
-                  pw.Row(children: [
-                    if (shopInfo.phone.isNotEmpty)
-                      pw.Text('โทร: ${shopInfo.phone}',
-                          style: pw.TextStyle(
-                              font: font, fontSize: headerFontSize)),
-                    if (shopInfo.phone.isNotEmpty && shopInfo.taxId.isNotEmpty)
-                      pw.SizedBox(width: 10),
-                    if (shopInfo.taxId.isNotEmpty)
-                      pw.Text('เลขผู้เสียภาษี: ${shopInfo.taxId}',
-                          style: pw.TextStyle(
-                              font: font, fontSize: headerFontSize)),
-                  ]),
-                ],
+              pw.SizedBox(height: 2),
+              pw.Text(
+                shopInfo.address.isNotEmpty
+                    ? shopInfo.address
+                    : '115 หมู่ 2 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67190',
+                style: pw.TextStyle(font: font, fontSize: headerFontSize),
+                maxLines: 2,
               ),
-            ),
-          ],
+              pw.SizedBox(height: 1),
+              pw.Row(children: [
+                pw.Text(
+                  'เลขประจำตัวผู้เสียภาษี: ${shopInfo.taxId.isNotEmpty ? shopInfo.taxId : "-"}',
+                  style: pw.TextStyle(font: fontBold, fontSize: headerFontSize),
+                ),
+                pw.SizedBox(width: 8),
+                pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: pw.BoxDecoration(
+                    border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey700),
+                    borderRadius: pw.BorderRadius.circular(2),
+                  ),
+                  child: pw.Text(
+                    'สำนักงานใหญ่',
+                    style: pw.TextStyle(font: font, fontSize: headerFontSize - 1),
+                  ),
+                ),
+              ]),
+              if (shopInfo.phone.isNotEmpty)
+                pw.Text(
+                  'โทร: ${shopInfo.phone}',
+                  style: pw.TextStyle(font: font, fontSize: headerFontSize),
+                ),
+            ],
+          ),
         ),
 
-        pw.SizedBox(height: 10),
-        pw.Divider(thickness: 1),
-        pw.SizedBox(height: 5),
+        pw.SizedBox(width: 10),
 
-        // 2. DOCUMENT TITLE
-        pw.Center(
-            child: pw.Text("ใบกำกับภาษี / ใบเสร็จรับเงิน",
-                style: pw.TextStyle(font: fontBold, fontSize: titleFontSize))),
-
-        pw.SizedBox(height: 10),
-
-        // 3. META DATA & CUSTOMER (Left: Customer, Right: Bill Info)
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            // Left: Customer Info
-            pw.Expanded(
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                      'ลูกค้า: ${customer.firstName} ${customer.lastName ?? ""}',
-                      style: pw.TextStyle(
-                          font: fontBold, fontSize: globalFontSize)),
-                  pw.Text('ที่อยู่: ${customer.address ?? "-"}',
-                      style: pw.TextStyle(font: font, fontSize: globalFontSize),
-                      maxLines: 2),
-                  pw.Text('เลขผู้เสียภาษี: ${customer.taxId ?? "-"}',
-                      style:
-                          pw.TextStyle(font: font, fontSize: globalFontSize)),
-                  if ((customer.phone ?? '').isNotEmpty)
-                    pw.Text('โทร: ${customer.phone}',
-                        style:
-                            pw.TextStyle(font: font, fontSize: globalFontSize)),
-                ],
+        // ฝั่งขวา: ชื่อเอกสาร & ข้อมูลบิล
+        pw.Expanded(
+          flex: 4,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Text(
+                'ใบกำกับภาษี / ใบเสร็จรับเงิน',
+                style: pw.TextStyle(font: fontBold, fontSize: titleFontSize),
               ),
-            ),
-            pw.SizedBox(width: 20),
-            // Right: Bill Info (Table)
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              pw.Text(
+                'TAX INVOICE / RECEIPT',
+                style: pw.TextStyle(font: font, fontSize: headerFontSize - 1),
+              ),
+              pw.SizedBox(height: 3),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: pw.BoxDecoration(
+                  color: isCopy ? PdfColors.grey200 : PdfColors.grey100,
+                  border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey700),
+                  borderRadius: pw.BorderRadius.circular(3),
+                ),
+                child: pw.Text(
+                  isCopy ? '[ สำเนา / COPY ]' : '[ ต้นฉบับ / ORIGINAL ]',
+                  style: pw.TextStyle(
+                    font: fontBold,
+                    fontSize: headerFontSize,
+                    color: PdfColors.black,
+                  ),
+                ),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Text('เลขที่ (No.): $invoiceNumber',
+                  style: pw.TextStyle(font: fontBold, fontSize: headerFontSize)),
+              pw.Text('วันที่ (Date): $dateStr $timeStr',
+                  style: pw.TextStyle(font: font, fontSize: headerFontSize)),
+              if (cashierName != null && cashierName.isNotEmpty)
+                pw.Text('ผู้ทำรายการ: $cashierName',
+                    style: pw.TextStyle(font: font, fontSize: headerFontSize - 1)),
+              pw.Text('หน้า (Page): $pageNumber / $totalPages',
+                  style: pw.TextStyle(font: font, fontSize: headerFontSize - 1)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Customer Info ───────────────────────────────────────────────────────────
+  static pw.Widget _buildCustomerSection({
+    required Customer customer,
+    required pw.Font font,
+    required pw.Font fontBold,
+    required double fontSize,
+    required bool isA4,
+  }) {
+    final fullName = customer.name.isNotEmpty
+        ? customer.name
+        : '${customer.firstName} ${customer.lastName ?? ""}'.trim();
+    final displayName = fullName.isNotEmpty ? fullName : 'ลูกค้าทั่วไป (สด)';
+
+    final rawTaxId = (customer.taxId != null && customer.taxId!.trim().isNotEmpty)
+        ? customer.taxId!.trim()
+        : (customer.nationalId != null && customer.nationalId!.trim().isNotEmpty)
+            ? customer.nationalId!.trim()
+            : '-';
+
+    final address = customer.address?.trim().isNotEmpty == true
+        ? customer.address!.trim()
+        : '-';
+
+    return pw.Container(
+      padding: pw.EdgeInsets.all(isA4 ? 6 : 4),
+      decoration: pw.BoxDecoration(
+        border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey400),
+        borderRadius: pw.BorderRadius.circular(4),
+      ),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          // ฝั่งซ้าย: ชื่อและที่อยู่ผู้ซื้อ
+          pw.Expanded(
+            flex: 6,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                _buildMetaRow('เลขที่', orderId.toString().padLeft(6, '0'),
-                    font, globalFontSize),
-                _buildMetaRow(
-                    'วันที่',
-                    DateFormat('dd/MM/yyyy').format(DateTime.now()),
-                    font,
-                    globalFontSize),
-                _buildMetaRow(
-                    'เวลา',
-                    DateFormat('HH:mm').format(DateTime.now()),
-                    font,
-                    globalFontSize),
+                pw.Row(children: [
+                  pw.Text('ชื่อผู้ซื้อ: ',
+                      style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                  pw.Expanded(
+                    child: pw.Text(displayName,
+                        style: pw.TextStyle(font: fontBold, fontSize: fontSize),
+                        overflow: pw.TextOverflow.clip),
+                  ),
+                ]),
+                pw.SizedBox(height: 2),
+                pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text('ที่อยู่: ',
+                      style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                  pw.Expanded(
+                    child: pw.Text(address,
+                        style: pw.TextStyle(font: font, fontSize: fontSize),
+                        maxLines: 2),
+                  ),
+                ]),
               ],
             ),
-          ],
-        ),
-      ],
+          ),
+          pw.SizedBox(width: 10),
+          // ฝั่งขวา: เลขผู้เสียภาษีและสาขา
+          pw.Expanded(
+            flex: 4,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Row(children: [
+                  pw.Text('เลขผู้เสียภาษี: ',
+                      style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                  pw.Text(rawTaxId,
+                      style: pw.TextStyle(font: font, fontSize: fontSize)),
+                ]),
+                pw.SizedBox(height: 2),
+                pw.Row(children: [
+                  pw.Text('สาขา: ',
+                      style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                  pw.Text('สำนักงานใหญ่',
+                      style: pw.TextStyle(font: font, fontSize: fontSize)),
+                ]),
+                if ((customer.phone ?? '').isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Row(children: [
+                    pw.Text('โทร: ',
+                        style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                    pw.Text(customer.phone!,
+                        style: pw.TextStyle(font: font, fontSize: fontSize)),
+                  ]),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  static pw.Widget _buildMetaRow(
-      String label, String value, pw.Font font, double fontSize) {
-    return pw.Row(
-      mainAxisSize: pw.MainAxisSize.min,
-      children: [
-        pw.Text('$label : ',
-            style: pw.TextStyle(font: font, fontSize: fontSize)),
-        pw.Text(value, style: pw.TextStyle(font: font, fontSize: fontSize)),
-      ],
-    );
-  }
-
-  static pw.Widget _buildTable(
-      List<OrderItem> items,
-      NumberFormat moneyFmt,
-      pw.Font font,
-      double globalFontSize,
-      double headerPadding,
-      double rowPadding,
-      int startIndex) {
+  // ── Table ───────────────────────────────────────────────────────────────────
+  static pw.Widget _buildTable({
+    required List<OrderItem> items,
+    required int startIndex,
+    required int itemsPerPage,
+    required NumberFormat moneyFmt,
+    required pw.Font font,
+    required pw.Font fontBold,
+    required double fontSize,
+    required double paddingVertical,
+  }) {
     return pw.Table(
-      border: pw.TableBorder.all(width: 0.5),
+      border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey500),
       columnWidths: {
-        0: const pw.FlexColumnWidth(1),
-        1: const pw.FlexColumnWidth(4),
-        2: const pw.FlexColumnWidth(
-            1.2), // Adjusted to match DeliveryNote logic where possible, though TaxInvoice needs 'Price/Unit' vs 'Price'
-        3: const pw.FlexColumnWidth(1.5),
-        4: const pw.FlexColumnWidth(1.5),
+        0: pw.FixedColumnWidth(fontSize * 3.8), // ลำดับ
+        1: const pw.FlexColumnWidth(5.0), // รายการ
+        2: pw.FixedColumnWidth(fontSize * 4.0), // จำนวน
+        3: pw.FixedColumnWidth(fontSize * 6.5), // ราคา/หน่วย
+        4: pw.FixedColumnWidth(fontSize * 7.0), // จำนวนเงิน
       },
       children: [
+        // Table Header
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
-            PdfHelper.buildTableHeader('ลำดับ', font, globalFontSize,
-                padding: headerPadding),
-            PdfHelper.buildTableHeader('รายการ', font, globalFontSize,
-                padding: headerPadding),
-            PdfHelper.buildTableHeader('จำนวน', font, globalFontSize,
-                padding: headerPadding),
-            PdfHelper.buildTableHeader('ราคา/หน่วย', font, globalFontSize,
-                align: pw.TextAlign.right, padding: headerPadding),
-            PdfHelper.buildTableHeader('จำนวนเงิน', font, globalFontSize,
-                align: pw.TextAlign.right, padding: headerPadding),
+            _cell('ลำดับ', fontBold, fontSize,
+                align: pw.TextAlign.center, paddingVertical: paddingVertical + 1),
+            _cell('รายการสินค้า / บริการ (Description)', fontBold, fontSize,
+                align: pw.TextAlign.left, paddingVertical: paddingVertical + 1),
+            _cell('จำนวน', fontBold, fontSize,
+                align: pw.TextAlign.center, paddingVertical: paddingVertical + 1),
+            _cell('ราคา/หน่วย', fontBold, fontSize,
+                align: pw.TextAlign.right, paddingVertical: paddingVertical + 1),
+            _cell('จำนวนเงิน (บาท)', fontBold, fontSize,
+                align: pw.TextAlign.right, paddingVertical: paddingVertical + 1),
           ],
         ),
+
+        // Table Rows (Items)
         ...items.asMap().entries.map((entry) {
-          final i = entry.value;
-          return pw.TableRow(children: [
-            PdfHelper.buildTableCell(
-                '${startIndex + entry.key}', font, globalFontSize,
-                align: pw.TextAlign.center, padding: rowPadding),
-            PdfHelper.buildTableCell(i.productName, font, globalFontSize,
-                align: pw.TextAlign.left, padding: rowPadding),
-            PdfHelper.buildTableCell('${i.quantity}', font, globalFontSize,
-                align: pw.TextAlign.center,
-                padding:
-                    rowPadding), // DeliveryNote uses no explicit align -> left? No, Quantity usually Center. DeliveryNote used Center? Step 414: No, DeliveryNote used Center for quantity? Let's check? Step 414 line 178 didn't show quantity align. Wait, Step 186 in DeliveryNote used Center? I will assume Center for Quantity is best.
-            PdfHelper.buildTableCell(moneyFmt.format(i.price.toDouble()), font,
-                globalFontSize, // FIXED: .toDouble()
-                align: pw.TextAlign.right,
-                padding: rowPadding),
-            PdfHelper.buildTableCell(
-                moneyFmt.format((i.price * i.quantity).toDouble()),
-                font,
-                globalFontSize, // FIXED: .toDouble()
-                align: pw.TextAlign.right,
-                padding: rowPadding),
-          ]);
+          final item = entry.value;
+          final double priceVal = item.price.toDouble();
+          final double rowTotalVal = (item.price * item.quantity).toDouble();
+
+          return pw.TableRow(
+            children: [
+              _cell('${startIndex + entry.key}', font, fontSize,
+                  align: pw.TextAlign.center, paddingVertical: paddingVertical),
+              _cell(item.productName, font, fontSize,
+                  align: pw.TextAlign.left, paddingVertical: paddingVertical),
+              _cell('${item.quantity}', font, fontSize,
+                  align: pw.TextAlign.center, paddingVertical: paddingVertical),
+              _cell(moneyFmt.format(priceVal), font, fontSize,
+                  align: pw.TextAlign.right, paddingVertical: paddingVertical),
+              _cell(moneyFmt.format(rowTotalVal), font, fontSize,
+                  align: pw.TextAlign.right, paddingVertical: paddingVertical),
+            ],
+          );
         }),
+
+        // Empty dummy rows to maintain table height if few items
+        ...List.generate(
+          (itemsPerPage - items.length).clamp(0, itemsPerPage),
+          (_) => pw.TableRow(
+            children: [
+              _cell('', font, fontSize, paddingVertical: paddingVertical),
+              _cell('', font, fontSize, paddingVertical: paddingVertical),
+              _cell('', font, fontSize, paddingVertical: paddingVertical),
+              _cell('', font, fontSize, paddingVertical: paddingVertical),
+              _cell('', font, fontSize, paddingVertical: paddingVertical),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  static pw.Widget _buildFooter(
-      double total,
-      double vatAmount,
-      double grandTotal,
-      NumberFormat moneyFmt,
-      pw.Font font,
-      pw.Font fontBold,
-      double globalFontSize,
-      double spaceBeforeSignature,
-      {String? remark}) {
+  // ── Footer ──────────────────────────────────────────────────────────────────
+  static pw.Widget _buildFooter({
+    required double netBeforeVat,
+    required double vatAmount,
+    required double grandTotal,
+    required String bahtText,
+    required NumberFormat moneyFmt,
+    required pw.Font font,
+    required pw.Font fontBold,
+    required double fontSize,
+    required String? remark,
+    required bool isA4,
+    required bool isLastPage,
+  }) {
     return pw.Column(
       children: [
-        // Aggregates & Remarks
         pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
+            // ฝั่งซ้าย: หมายเหตุ & ตัวหนังสือภาษาไทย
             pw.Expanded(
-              child: (remark != null && remark.trim().isNotEmpty)
-                  ? pw.Column(
+              flex: 6,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Container(
+                    width: double.infinity,
+                    padding: pw.EdgeInsets.all(isA4 ? 6 : 4),
+                    decoration: pw.BoxDecoration(
+                      color: PdfColors.grey100,
+                      border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey400),
+                      borderRadius: pw.BorderRadius.circular(3),
+                    ),
+                    child: pw.Row(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        pw.Text('หมายเหตุ: ${remark.trim()}',
-                            style: pw.TextStyle(
-                                font: font, fontSize: globalFontSize)),
+                        pw.Text('ตัวอักษร: ',
+                            style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+                        pw.Expanded(
+                          child: pw.Text(
+                            isLastPage ? bahtText : '(ต่อหน้าถัดไป...)',
+                            style: pw.TextStyle(font: fontBold, fontSize: fontSize),
+                          ),
+                        ),
                       ],
-                    )
-                  : pw.SizedBox(),
+                    ),
+                  ),
+                  if (remark != null && remark.trim().isNotEmpty) ...[
+                    pw.SizedBox(height: 3),
+                    pw.Text('หมายเหตุ: ${remark.trim()}',
+                        style: pw.TextStyle(font: font, fontSize: fontSize - 0.5)),
+                  ],
+                  pw.SizedBox(height: 3),
+                  pw.Text('* ราคาสินค้ารวมภาษีมูลค่าเพิ่ม 7% เรียบร้อยแล้ว',
+                      style: pw.TextStyle(font: font, fontSize: fontSize - 1.5, color: PdfColors.grey700)),
+                ],
+              ),
             ),
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Text('รวมเป็นเงิน: ${moneyFmt.format(total)}',
-                    style: pw.TextStyle(font: font, fontSize: globalFontSize)),
-                pw.Text('ภาษีมูลค่าเพิ่ม 7%: ${moneyFmt.format(vatAmount)}',
-                    style: pw.TextStyle(font: font, fontSize: globalFontSize)),
-                pw.Text('จำนวนเงินทั้งสิ้น: ${moneyFmt.format(grandTotal)}',
-                    style: pw.TextStyle(
-                        font: fontBold, fontSize: globalFontSize + 2)),
-              ],
+
+            pw.SizedBox(width: 8),
+
+            // ฝั่งขวา: ตารางยอดเงินและภาษี (จุดทศนิยม 2 ตำแหน่งเป๊ะ)
+            pw.Expanded(
+              flex: 4,
+              child: pw.Container(
+                decoration: pw.BoxDecoration(
+                  border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey500),
+                ),
+                child: pw.Column(
+                  children: [
+                    _buildSummaryRow(
+                      'รวมมูลค่าสินค้าก่อนภาษี:',
+                      isLastPage ? moneyFmt.format(netBeforeVat) : '-',
+                      font,
+                      fontBold,
+                      fontSize,
+                    ),
+                    pw.Divider(height: 1, thickness: 0.5, color: PdfColors.grey400),
+                    _buildSummaryRow(
+                      'ภาษีมูลค่าเพิ่ม (VAT 7%):',
+                      isLastPage ? moneyFmt.format(vatAmount) : '-',
+                      font,
+                      fontBold,
+                      fontSize,
+                    ),
+                    pw.Divider(height: 1, thickness: 0.5, color: PdfColors.grey400),
+                    _buildSummaryRow(
+                      'จำนวนเงินรวมทั้งสิ้น:',
+                      isLastPage ? moneyFmt.format(grandTotal) : '-',
+                      font,
+                      fontBold,
+                      fontSize + 1,
+                      isBold: true,
+                      bgColor: PdfColors.grey200,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
-        pw.SizedBox(height: spaceBeforeSignature), // Use the constant
-        // Signatures
-        pw.SizedBox(
-            height:
-                20),
+
+        pw.SizedBox(height: isA4 ? 12 : 6),
+
+        // ช่องลายมือชื่อ
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
           children: [
-            PdfHelper.buildSignatureBox('ผู้รับสินค้า', font, fontBold),
-            PdfHelper.buildSignatureBox(
-                'ผู้รับเงิน/ผู้ออกใบกำกับภาษี', font, fontBold),
+            _buildSignatureBox('ผู้รับสินค้า / บริการ', '(..................................................)', font, fontBold, fontSize),
+            _buildSignatureBox('ผู้รับเงิน / ผู้มีอำนาจลงนาม', '(..................................................)', font, fontBold, fontSize),
           ],
         ),
       ],
+    );
+  }
+
+  static pw.Widget _buildSummaryRow(
+    String label,
+    String value,
+    pw.Font font,
+    pw.Font fontBold,
+    double fontSize, {
+    bool isBold = false,
+    PdfColor? bgColor,
+  }) {
+    return pw.Container(
+      color: bgColor,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(label,
+              style: pw.TextStyle(
+                  font: isBold ? fontBold : font, fontSize: fontSize)),
+          pw.Text(value,
+              style: pw.TextStyle(
+                  font: isBold ? fontBold : font, fontSize: fontSize)),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _buildSignatureBox(
+    String role,
+    String underline,
+    pw.Font font,
+    pw.Font fontBold,
+    double fontSize,
+  ) {
+    return pw.Column(
+      children: [
+        pw.SizedBox(height: 18),
+        pw.Text(underline,
+            style: pw.TextStyle(font: font, fontSize: fontSize - 1)),
+        pw.SizedBox(height: 3),
+        pw.Text(role,
+            style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
+        pw.SizedBox(height: 2),
+        pw.Text('วันที่ ......./......./............',
+            style: pw.TextStyle(font: font, fontSize: fontSize - 1.5)),
+      ],
+    );
+  }
+
+  static pw.Widget _cell(
+    String text,
+    pw.Font font,
+    double fontSize, {
+    pw.TextAlign align = pw.TextAlign.left,
+    double paddingVertical = 2.0,
+  }) {
+    return pw.Padding(
+      padding: pw.EdgeInsets.symmetric(horizontal: 4.0, vertical: paddingVertical),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(font: font, fontSize: fontSize),
+        maxLines: 2,
+      ),
     );
   }
 }

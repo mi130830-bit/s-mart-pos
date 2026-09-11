@@ -37,10 +37,17 @@ Future<void> showReprintOrderDialog({
         _printOption(ctx, 'DELIVERY_A5', Icons.local_shipping, Colors.orange,
             '5. ใบส่งของ A5'),
         const Divider(),
+        _printOption(ctx, 'TAX_INVOICE_A4', Icons.receipt_long, Colors.indigo,
+            '6. ใบกำกับภาษี A4 (เต็มแผ่น)'),
+        _printOption(ctx, 'TAX_INVOICE_A5', Icons.receipt_long, Colors.indigo,
+            '7. ใบกำกับภาษี A5 (ครึ่งแผ่น)'),
+        _printOption(ctx, 'PREVIEW_TAX_INVOICE', Icons.visibility, Colors.purple,
+            '8. ดูตัวอย่าง / บันทึก PDF ใบกำกับภาษี'),
+        const Divider(),
         _printOption(ctx, 'SAVE_RECEIPT_PDF', Icons.picture_as_pdf, Colors.red,
-            '6. ดาวน์โหลดบิลเงินสด (PDF)'),
+            '9. ดาวน์โหลดบิลเงินสด (PDF)'),
         _printOption(ctx, 'SAVE_DELIVERY_PDF', Icons.picture_as_pdf,
-            Colors.red, '7. ดาวน์โหลดใบส่งของ (PDF)'),
+            Colors.red, '10. ดาวน์โหลดใบส่งของ (PDF)'),
       ],
     ),
   );
@@ -53,13 +60,27 @@ Future<void> showReprintOrderDialog({
   final order = result['order'] as Map<String, dynamic>;
   final items = (result['items'] as List<OrderItem>?) ?? [];
 
-  final customer = Customer.fromJson({
-    'id': int.tryParse(order['customerId'].toString()) ?? 0,
-    'firstName': order['firstName'] ?? '',
-    'lastName': order['lastName'] ?? '',
-    'phone': order['phone'] ?? '',
-    'address': order['address'] ?? '',
-  });
+  final cid = int.tryParse(order['customerId']?.toString() ?? '0') ?? 0;
+  Customer customer;
+  if (cid > 0) {
+    final real = await CustomerRepository().getCustomerById(cid);
+    customer = real ??
+        Customer.fromJson({
+          'id': cid,
+          'firstName': order['firstName'] ?? 'ลูกค้าทั่วไป (สด)',
+          'lastName': order['lastName'] ?? '',
+          'phone': order['phone'] ?? '',
+          'address': order['address'] ?? '',
+        });
+  } else {
+    customer = Customer.fromJson({
+      'id': 0,
+      'firstName': order['firstName'] ?? 'ลูกค้าทั่วไป (สด)',
+      'lastName': order['lastName'] ?? '',
+      'phone': order['phone'] ?? '',
+      'address': order['address'] ?? '',
+    });
+  }
 
   final String? orderNote =
       order['notes']?.toString() ?? order['note']?.toString();
@@ -101,6 +122,52 @@ Future<void> showReprintOrderDialog({
       isPreview: false,
       pageFormatOverride: choice == 'DELIVERY_A4' ? PdfPageFormat.a4 : null,
       remark: orderNote,
+    );
+  } else if (choice == 'TAX_INVOICE_A4') {
+    await ReceiptService().printTaxInvoice(
+      orderId: orderId,
+      items: items,
+      total: double.tryParse(order['total'].toString()) ?? 0,
+      discount: double.tryParse(order['discount'].toString()) ?? 0,
+      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+      vatRate: 7.0,
+      customer: customer,
+      pageFormatOverride: PdfPageFormat.a4,
+      isPreview: false,
+      remark: orderNote,
+      isCopy: true,
+    );
+  } else if (choice == 'TAX_INVOICE_A5') {
+    await ReceiptService().printTaxInvoice(
+      orderId: orderId,
+      items: items,
+      total: double.tryParse(order['total'].toString()) ?? 0,
+      discount: double.tryParse(order['discount'].toString()) ?? 0,
+      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+      vatRate: 7.0,
+      customer: customer,
+      pageFormatOverride: const PdfPageFormat(
+        148 * PdfPageFormat.mm,
+        210 * PdfPageFormat.mm,
+        marginAll: 0,
+      ),
+      isPreview: false,
+      remark: orderNote,
+      isCopy: true,
+    );
+  } else if (choice == 'PREVIEW_TAX_INVOICE') {
+    await ReceiptService().printTaxInvoice(
+      orderId: orderId,
+      items: items,
+      total: double.tryParse(order['total'].toString()) ?? 0,
+      discount: double.tryParse(order['discount'].toString()) ?? 0,
+      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+      vatRate: 7.0,
+      customer: customer,
+      pageFormatOverride: PdfPageFormat.a4,
+      isPreview: true,
+      remark: orderNote,
+      isCopy: true,
     );
   } else if (choice == 'SAVE_RECEIPT_PDF') {
     await ReceiptService().printReceipt(

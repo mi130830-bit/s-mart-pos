@@ -38,10 +38,17 @@ class DashboardReprintDialog {
           _option(ctx, 'DELIVERY_A5', Icons.local_shipping, Colors.orange,
               '5. ใบส่งของ A5'),
           const Divider(),
+          _option(ctx, 'TAX_INVOICE_A4', Icons.receipt_long, Colors.indigo,
+              '6. ใบกำกับภาษี A4 (เต็มแผ่น)'),
+          _option(ctx, 'TAX_INVOICE_A5', Icons.receipt_long, Colors.indigo,
+              '7. ใบกำกับภาษี A5 (ครึ่งแผ่น)'),
+          _option(ctx, 'PREVIEW_TAX_INVOICE', Icons.visibility, Colors.purple,
+              '8. ดูตัวอย่าง / บันทึก PDF ใบกำกับภาษี'),
+          const Divider(),
           _option(ctx, 'SAVE_RECEIPT_PDF', Icons.picture_as_pdf, Colors.red,
-              '6. ดาวน์โหลดบิลเงินสด (PDF)'),
+              '9. ดาวน์โหลดบิลเงินสด (PDF)'),
           _option(ctx, 'SAVE_DELIVERY_PDF', Icons.picture_as_pdf, Colors.red,
-              '7. ดาวน์โหลดใบส่งของ (PDF)'),
+              '10. ดาวน์โหลดใบส่งของ (PDF)'),
         ],
       ),
     );
@@ -54,13 +61,27 @@ class DashboardReprintDialog {
     final order = result['order'] as Map<String, dynamic>;
     final items = (result['items'] as List<OrderItem>?) ?? [];
 
-    final customer = Customer.fromJson({
-      'id': int.tryParse(order['customerId'].toString()) ?? 0,
-      'firstName': order['firstName'] ?? '',
-      'lastName': order['lastName'] ?? '',
-      'phone': order['phone'] ?? '',
-      'address': order['address'] ?? '',
-    });
+    final cid = int.tryParse(order['customerId']?.toString() ?? '0') ?? 0;
+    Customer customer;
+    if (cid > 0) {
+      final real = await CustomerRepository().getCustomerById(cid);
+      customer = real ??
+          Customer.fromJson({
+            'id': cid,
+            'firstName': order['firstName'] ?? 'ลูกค้าทั่วไป (สด)',
+            'lastName': order['lastName'] ?? '',
+            'phone': order['phone'] ?? '',
+            'address': order['address'] ?? '',
+          });
+    } else {
+      customer = Customer.fromJson({
+        'id': 0,
+        'firstName': order['firstName'] ?? 'ลูกค้าทั่วไป (สด)',
+        'lastName': order['lastName'] ?? '',
+        'phone': order['phone'] ?? '',
+        'address': order['address'] ?? '',
+      });
+    }
 
     final String? orderNote =
         order['notes']?.toString() ?? order['note']?.toString();
@@ -104,6 +125,52 @@ class DashboardReprintDialog {
           pageFormatOverride:
               choice == 'DELIVERY_A4' ? PdfPageFormat.a4 : null,
           remark: orderNote,
+        );
+      case 'TAX_INVOICE_A4':
+        await ReceiptService().printTaxInvoice(
+          orderId: orderId,
+          items: items,
+          total: double.tryParse(order['total'].toString()) ?? 0,
+          discount: double.tryParse(order['discount'].toString()) ?? 0,
+          grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+          vatRate: 7.0,
+          customer: customer,
+          pageFormatOverride: PdfPageFormat.a4,
+          isPreview: false,
+          remark: orderNote,
+          isCopy: true,
+        );
+      case 'TAX_INVOICE_A5':
+        await ReceiptService().printTaxInvoice(
+          orderId: orderId,
+          items: items,
+          total: double.tryParse(order['total'].toString()) ?? 0,
+          discount: double.tryParse(order['discount'].toString()) ?? 0,
+          grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+          vatRate: 7.0,
+          customer: customer,
+          pageFormatOverride: const PdfPageFormat(
+            148 * PdfPageFormat.mm,
+            210 * PdfPageFormat.mm,
+            marginAll: 0,
+          ),
+          isPreview: false,
+          remark: orderNote,
+          isCopy: true,
+        );
+      case 'PREVIEW_TAX_INVOICE':
+        await ReceiptService().printTaxInvoice(
+          orderId: orderId,
+          items: items,
+          total: double.tryParse(order['total'].toString()) ?? 0,
+          discount: double.tryParse(order['discount'].toString()) ?? 0,
+          grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+          vatRate: 7.0,
+          customer: customer,
+          pageFormatOverride: PdfPageFormat.a4,
+          isPreview: true,
+          remark: orderNote,
+          isCopy: true,
         );
       case 'SAVE_RECEIPT_PDF':
         await ReceiptService().printReceipt(

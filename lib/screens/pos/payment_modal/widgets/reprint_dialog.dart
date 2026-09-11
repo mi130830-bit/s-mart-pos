@@ -95,6 +95,60 @@ class ReprintDialog extends StatelessWidget {
     Navigator.pop(ctx);
   }
 
+  void _printTaxInvoiceA4(BuildContext ctx) {
+    final effectiveCustomer = customer ??
+        Customer(
+          id: 0,
+          memberCode: '-',
+          firstName: 'ลูกค้าทั่วไป (สด)',
+          currentPoints: 0,
+        );
+
+    receiptService.printTaxInvoice(
+      orderId: orderId,
+      items: items,
+      total: total,
+      discount: discount,
+      grandTotal: grandTotal,
+      vatRate: 7.0,
+      customer: effectiveCustomer,
+      pageFormatOverride: PdfPageFormat.a4,
+      cashierName: cashierName,
+      remark: remark,
+      isCopy: false,
+    );
+    Navigator.pop(ctx);
+  }
+
+  void _printTaxInvoiceA5(BuildContext ctx) {
+    final effectiveCustomer = customer ??
+        Customer(
+          id: 0,
+          memberCode: '-',
+          firstName: 'ลูกค้าทั่วไป (สด)',
+          currentPoints: 0,
+        );
+
+    receiptService.printTaxInvoice(
+      orderId: orderId,
+      items: items,
+      total: total,
+      discount: discount,
+      grandTotal: grandTotal,
+      vatRate: 7.0,
+      customer: effectiveCustomer,
+      pageFormatOverride: const PdfPageFormat(
+        148 * PdfPageFormat.mm,
+        210 * PdfPageFormat.mm,
+        marginAll: 0,
+      ),
+      cashierName: cashierName,
+      remark: remark,
+      isCopy: false,
+    );
+    Navigator.pop(ctx);
+  }
+
   @override
   Widget build(BuildContext context) {
     return BarcodeListenerWrapper(
@@ -108,15 +162,51 @@ class ReprintDialog extends StatelessWidget {
           children: [
             Icon(Icons.print, color: Colors.blue, size: 28),
             SizedBox(width: 10),
-            Text('พิมพ์ใบเสร็จซ้ำหรือไม่?'),
+            Text('พิมพ์เอกสารซ้ำหรือไม่?'),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-                'สามารถเลือกพิมพ์สลิปซ้ำ (80มม.) หรือพิมพ์บิลเงินสด (A5) ได้'),
-            const SizedBox(height: 8),
+                'เลือกพิมพ์สลิป, บิลเงินสด หรือใบกำกับภาษีเต็มรูป (A4 / A5) ได้ทันที:'),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.receipt_long, size: 18),
+                  label: const Text('สลิป 80มม.'),
+                  onPressed: () => _print80mm(context),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.description, size: 18),
+                  label: const Text('บิลเงินสด A5'),
+                  onPressed: () => _printA5(context),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.picture_as_pdf, size: 18),
+                  label: const Text('ใบกำกับภาษี A4'),
+                  onPressed: () => _printTaxInvoiceA4(context),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.teal.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.picture_as_pdf, size: 18),
+                  label: const Text('ใบกำกับภาษี A5'),
+                  onPressed: () => _printTaxInvoiceA5(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -124,7 +214,7 @@ class ReprintDialog extends StatelessWidget {
                     size: 14, color: Colors.grey.shade500),
                 const SizedBox(width: 4),
                 Text(
-                  'หรือสแกนบาร์โค้ดสินค้าถัดไปเพื่อเริ่มขายทันที',
+                  'หรือสแกนบาร์โค้ดสินค้าถัดไปเพื่อเริ่มขายต่อทันที',
                   style: TextStyle(
                       fontSize: 12,
                       color: Colors.grey.shade600,
@@ -135,23 +225,10 @@ class ReprintDialog extends StatelessWidget {
           ],
         ),
         actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.receipt_long),
-            label: const Text('พิมพ์ 80มม.'),
-            onPressed: () => _print80mm(context),
-          ),
-          TextButton.icon(
-            icon: const Icon(Icons.description),
-            label: const Text('พิมพ์ A5 (บิลเงินสด)'),
-            onPressed: () => _printA5(context),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.grey.shade200,
-              foregroundColor: Colors.black87,
-            ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700),
             onPressed: () => Navigator.pop(context),
-            child: const Text('ไม่พิมพ์ (เสร็จสิ้น)'),
+            child: const Text('ปิด (ไม่พิมพ์)'),
           ),
         ],
       ),
