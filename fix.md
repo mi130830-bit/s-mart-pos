@@ -27,6 +27,24 @@
    - แก้ไขทุกจุดที่เรียก QR: Monitor M1/M2 Portrait, Monitor Landscape, Quick QR Portrait, Quick QR Landscape
    - Flash ลง ESP32 COM8 สำเร็จ Exit 0
 
+4. **📺 แก้ไขจอกระพริบแว๊บๆ (Screen Flicker)**:
+   - **สาเหตุที่ 1 (หลัก)**: `fetchCashierStatus()` เรียก `renderMonitorScreen()` ทุกครั้งที่เกิด HTTP error (ทุก 2 วินาที) → วาดใหม่ทั้งจอซ้ำๆ = กระพริบ → แก้: เช็ค `if (newErr != lastError)` ก่อน render เฉพาะเมื่อ error เปลี่ยนค่าจริงๆ
+   - **สาเหตุที่ 2**: `beepAlert()` 3 จังหวะ block main loop รวม 420ms → จอค้างแล้วแว๊บ → ลดเป็น 1 จังหวะ 80ms
+   - **สาเหตุที่ 3**: `updateIdleClockDisplay()` (ทุก 1 วิ) กับ `renderIdleDashboard()` (ทุก 15 วิ) รันในลำดับ if-if เดิม → อาจทำงานพร้อมกัน → เปลี่ยนเป็น `if / else if` และ reset `lastClockTick` หลัง full redraw เพื่อป้องกัน double-draw
+   - Flash ลง ESP32 COM8 สำเร็จ Exit 0, Git commit `18bcd23`
+
+5. **✨ สร้างเฟิร์มแวร์เฉพาะกิจ ESP32 CYD v2 (`scripts/esp32_cyd_v2/esp32_cyd_v2.ino`)**:
+   - **วัตถุประสงค์**: ทำเป็นเฟิร์มแวร์ 2-in-1 ขนาดกะทัดรัดสำหรับจอตัวที่ 2 รองรับ 2 งานหลัก: (1) สร้าง QR Code PromptPay ตามยอดที่กดบนจอ สำหรับรับเงินค่านอกระบบ POS (ส่งพัสดุ, บริการทั่วไป) และ (2) เป็น Signature Pad สำหรับลูกค้าเซ็นบิลเงินเชื่อ (Auto-popup จากระบบ POS หน้าร้าน)
+   - **ตัดสิ่งที่ไม่จำเป็นออกทั้งหมด**:
+     - ตัด Navbar 5 แท็บ, ตัดหน้าจอ Monitor M1/M2, ตัด Idle Dashboard (นาฬิกา/ทอง/สภาพอากาศ), ตัดหน้า Settings/Wi-Fi Scanner, ตัดระบบเสียง Beep, ตัดระบบ Auto-dim
+   - **สถาปัตยกรรม UI 4 โหมดหลัก (Portrait 240x320)**:
+     - `MODE_STANDBY`: หน้าพักหน้าจอ แสดงโลโก้ร้าน "S.MART THA KHAM" + ปุ่มใหญ่ "[ TAP TO PAY ]" + สถานะ Wi-Fi / IP ด้านล่าง แตะตรงไหนก็ได้เพื่อเปิด Numpad
+     - `MODE_QR_INPUT`: แป้น Numpad ตัวเลขขนาดใหญ่ 3x4 + ปุ่มคีย์ลัดยอดเงินด่วน [20] [50] [100] [500] พร้อมกล่องแสดงยอดเงินชัดเจน และปุ่ม `< BACK` กลับหน้าแรก
+     - `MODE_QR_SHOW`: แสดง QR Code PromptPay (เวอร์ชัน 5, ECC Low, scale 3 = 111x111px) กลางจอกรอบขาว 132x132px พร้อมยอดชำระตัวเลขใหญ่สีเขียว และปุ่มกดยกเลิก/ทำรายการใหม่
+     - `MODE_SIGNATURE`: Auto-popup อัตโนมัติเมื่อ POS สั่ง `signatureRequired = true` มีชื่อลูกค้า + ยอดบิล + เส้นประไกด์ + พื้นที่เซ็นขาวเต็มจอ + ปุ่ม CLEAR / CONFIRM ส่ง Base64 BMP เข้า POS อัตโนมัติ
+   - **Hardcode เครือข่าย**: Wi-Fi `Kankanda_2.4G`, Backend `http://192.168.1.202:8080`, PromptPay `0622388730`
+   - **คอมไพล์ทดสอบ**: ผ่านฉลุย 100% (Flash 1,097,428 bytes 83%, RAM 53,400 bytes 16%) **ยังไม่ทำการ Flash ตามคำสั่งพี่ติ** (รอเสียบบอร์ดใหม่ก่อน)
+
 
 ### 🔒 ปรับปรุงระบบสมาชิก Web Shop (LIFF) & 🔔 ระบบแจ้งเตือนขอลางานผ่าน Telegram บอท POS notfy
 
