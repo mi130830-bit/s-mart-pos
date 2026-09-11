@@ -190,18 +190,47 @@ function renderFeatured() {
 
     container.innerHTML = featuredProducts.map(p => {
         const inCartQty = cart[p.id]?.quantity || 0;
+        const isGuest = !currentUser.isLoggedIn || !currentMember;
+        const isPriceLocked = Boolean(currentMember && currentMember.canViewPrice === false);
+        const priceText = isGuest ? '🔒 เข้าสู่ระบบสมาชิก' : (isPriceLocked ? '🔒 ระงับสิทธิ์' : `฿${formatMoney(p.retailPrice)}`);
+        
+        let actionBtn = '';
+        if (isGuest) {
+            actionBtn = `<button type="button" class="btn-add-featured" onclick="event.stopPropagation();switchTab('member')" style="background:#f59e0b;color:#fff;">เข้าสู่ระบบ</button>`;
+        } else if (isPriceLocked) {
+            actionBtn = `<button type="button" class="btn-add-featured" onclick="event.stopPropagation();promptContactShopForPrice()" style="background:#64748b;color:#fff;">ติดต่อร้าน</button>`;
+        } else {
+            actionBtn = `<button type="button" class="btn-add-featured ${inCartQty > 0 ? 'in-cart' : ''}">
+                ${inCartQty > 0 ? `✓ ในตะกร้า (${inCartQty})` : '+ ใส่ตะกร้า'}
+            </button>`;
+        }
+
         return `
             <div class="featured-item-card" onclick="addToCart('${p.id}')">
                 <div class="featured-item-info">
                     <strong>${escapeHtml(p.name)}</strong>
-                    <span>฿${formatMoney(p.retailPrice)}</span>
+                    <span style="${isGuest || isPriceLocked ? 'font-size:11px;color:#b45309;font-weight:700;' : ''}">${priceText}</span>
                 </div>
-                <button type="button" class="btn-add-featured ${inCartQty > 0 ? 'in-cart' : ''}">
-                    ${inCartQty > 0 ? `✓ ในตะกร้า (${inCartQty})` : '+ ใส่ตะกร้า'}
-                </button>
+                ${actionBtn}
             </div>
         `;
     }).join('');
+}
+
+function promptContactShopForPrice() {
+    Swal.fire({
+        title: "สิทธิ์ดูราคาถูกระงับ",
+        html: `
+            <div style="text-align:left;font-size:13px;line-height:1.6;color:#334155;">
+                เนื่องจากท่านยังไม่มีประวัติการซื้อสินค้าที่ร้านภายใน 3 วันหลังจากลงทะเบียนสมาชิก<br><br>
+                กรุณาติดต่อหน้าร้าน <strong>ส.บริการ ท่าข้าม</strong> หรือสั่งซื้อสินค้าหน้าร้านอย่างน้อย 1 บิล เพื่อเปิดสิทธิ์ดูราคาสินค้าครับ<br><br>
+                📞 โทร: <strong>085-1377402, 086-1991923</strong>
+            </div>
+        `,
+        icon: "warning",
+        confirmButtonText: "รับทราบ",
+        confirmButtonColor: "#059669"
+    });
 }
 
 function openFeaturedSheet() {
@@ -281,6 +310,52 @@ function renderProductGrid() {
         const unitText = p.unit ? ` / ${escapeHtml(p.unit)}` : '';
         const outOfStock = isOutOfStock(p);
 
+        const isGuest = !currentUser.isLoggedIn || !currentMember;
+        const isPriceLocked = Boolean(currentMember && currentMember.canViewPrice === false);
+
+        let priceRowHtml = '';
+        let footerHtml = '';
+
+        if (isGuest) {
+            priceRowHtml = `
+                <div style="background:#fef3c7;border:1px solid #fde68a;border-radius:6px;padding:3px 6px;color:#b45309;font-size:11px;font-weight:700;line-height:1.3;">
+                    🔒 เข้าสู่ระบบสมาชิกเพื่อดูราคา
+                </div>
+            `;
+            footerHtml = `
+                <button type="button" class="btn-add-cart" onclick="switchTab('member')" style="background:#f59e0b;font-size:12px;">
+                    🔑 เข้าสู่ระบบสมาชิก
+                </button>
+            `;
+        } else if (isPriceLocked) {
+            priceRowHtml = `
+                <div style="background:#fee2e2;border:1px solid #fecaca;border-radius:6px;padding:3px 6px;color:#b91c1c;font-size:11px;font-weight:700;line-height:1.3;">
+                    🔒 สิทธิ์ดูราคาถูกระงับ
+                </div>
+            `;
+            footerHtml = `
+                <button type="button" class="btn-add-cart" onclick="promptContactShopForPrice()" style="background:#64748b;font-size:12px;">
+                    📞 ติดต่อร้านค้า
+                </button>
+            `;
+        } else {
+            priceRowHtml = `
+                <span class="product-price">฿${formatMoney(p.retailPrice)}</span>
+                <span class="product-unit">${unitText}</span>
+            `;
+            footerHtml = inCartQty > 0 ? `
+                <div class="grid-qty-stepper">
+                    <button type="button" onclick="changeCartQty('${p.id}', -1)" aria-label="ลดจำนวน">−</button>
+                    <input type="number" class="qty-input" value="${inCartQty}" min="1" step="1" inputmode="numeric" onfocus="this.select()" onchange="setCartQty('${p.id}', this.value, this)" onkeyup="if(event.key==='Enter') this.blur()" aria-label="ระบุจำนวน">
+                    <button type="button" onclick="changeCartQty('${p.id}', 1)" ${outOfStock ? 'disabled' : ''} aria-label="เพิ่มจำนวน">+</button>
+                </div>
+            ` : `
+                <button type="button" class="btn-add-cart" onclick="addToCart('${p.id}')" ${outOfStock ? 'disabled' : ''}>
+                    ${outOfStock ? 'สินค้าหมด' : '+ ใส่ตะกร้า'}
+                </button>
+            `;
+        }
+
         return `
             <div class="product-card ${outOfStock ? 'is-out-of-stock' : ''}" id="productCard-${p.id}">
                 <div class="product-img-wrapper">
@@ -293,22 +368,11 @@ function renderProductGrid() {
                 <div class="product-card-body">
                     <div class="product-title" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
                     <div class="product-price-row">
-                        <span class="product-price">฿${formatMoney(p.retailPrice)}</span>
-                        <span class="product-unit">${unitText}</span>
+                        ${priceRowHtml}
                     </div>
                 </div>
                 <div class="product-card-footer">
-                    ${inCartQty > 0 ? `
-                        <div class="grid-qty-stepper">
-                            <button type="button" onclick="changeCartQty('${p.id}', -1)" aria-label="ลดจำนวน">−</button>
-                            <input type="number" class="qty-input" value="${inCartQty}" min="1" step="1" inputmode="numeric" onfocus="this.select()" onchange="setCartQty('${p.id}', this.value, this)" onkeyup="if(event.key==='Enter') this.blur()" aria-label="ระบุจำนวน">
-                            <button type="button" onclick="changeCartQty('${p.id}', 1)" ${outOfStock ? 'disabled' : ''} aria-label="เพิ่มจำนวน">+</button>
-                        </div>
-                    ` : `
-                        <button type="button" class="btn-add-cart" onclick="addToCart('${p.id}')" ${outOfStock ? 'disabled' : ''}>
-                            ${outOfStock ? 'สินค้าหมด' : '+ ใส่ตะกร้า'}
-                        </button>
-                    `}
+                    ${footerHtml}
                 </div>
             </div>
         `;

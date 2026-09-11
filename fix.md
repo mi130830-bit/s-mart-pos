@@ -1,5 +1,42 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-11]
+
+### 🔒 ปรับปรุงระบบสมาชิก Web Shop (LIFF) & 🔔 ระบบแจ้งเตือนขอลางานผ่าน Telegram บอท POS notfy
+
+#### 1. 🔔 Telegram แจ้งเตือนใบขอลางาน (Backend — LXC 101)
+- **ไฟล์ที่แก้ไข:** `backend/lib/env_config.dart`, `backend/lib/controllers/chat_controller.dart`
+- **การทำงาน:**
+  - เพิ่มการเชื่อมต่อบอท `POS notfy` (Bot Token: `7839145001:...`, Chat ID: `-5576020223`)
+  - เมื่อพนักงานส่งข้อความประเภท `leave_request` ในแชท S-Link ระบบจะส่งข้อความแจ้งเตือนเข้ากลุ่ม Telegram ทันที ระบุชื่อพนักงาน, บทบาท, ประเภทการลา, รูปแบบ (เต็มวัน/ครึ่งวัน), วันที่ และเหตุผล
+  - เมื่อหัวหน้างานกดอนุมัติ (APPROVED) หรือปฏิเสธ (REJECTED) ในแอป S-Link ระบบจะส่งข้อความอัปเดตผลการพิจารณาเข้ากลุ่ม Telegram ให้ผู้บริหารทราบโดยอัตโนมัติ
+
+#### 2. 🛡️ บังคับตั้งรหัส PIN ครั้งแรก & ปิดช่องโหว่ Change-PIN (Security Hardening)
+- **ไฟล์ที่แก้ไข:** `backend/lib/controllers/shop_controller.dart`, `backend/public/shop/shop-member.js`
+- **การทำงาน:**
+  - **`_registerMember`**: บังคับต้องกำหนดรหัส PIN 4 ถึง 6 หลัก (`PIN_REQUIRED`) ในฟอร์มสมัครสมาชิกใหม่ ยกเลิกการ fallback ไปใช้ 4 ตัวท้ายของเบอร์โทรศัพท์ เพื่อความปลอดภัย
+  - **`_changePin`**: ปิดช่องโหว่การ bypass รหัส PIN เดิม โดยอนุญาตให้ข้ามการตรวจสอบ Current PIN ด้วย LINE Token ได้ก็ต่อเมื่อ LINE User ID นั้นผูกเป็นเจ้าของบัญชีลูกค้านี้จริงในระบบ (`customer_identity_owner` หรือ `customer.line_user_id`)
+  - **บังคับตั้ง PIN สำหรับสมาชิกเดิม**: เมื่อสมาชิกเข้าสู่ระบบแล้วพบว่า `pin_code` ยังเป็นค่าว่างหรือตรงกับเลขท้าย 4 ตัว (`requireSetPin === true`) หน้าเว็บจะแสดง Modal บังคับให้ตั้งรหัส PIN 4-6 หลักก่อนใช้งาน
+
+#### 3. 🛍️ ซ่อนราคาสินค้าสำหรับคนทั่วไป (Guest) & กฎ 3 วัน (3-Day Rule)
+- **ไฟล์ที่แก้ไข:** `backend/lib/services/member_tier_service.dart`, `backend/public/shop/shop.js`, `backend/public/shop/cart.js`
+- **การทำงาน:**
+  - **ซ่อนราคาจาก Guest:** ผู้เยี่ยมชมที่ยังไม่ได้เข้าสู่ระบบสมาชิก จะเห็นป้าย `🔒 เข้าสู่ระบบสมาชิกเพื่อดูราคา` แทนราคาจริง และปุ่มเปลี่ยนเป็น `🔑 เข้าสู่ระบบสมาชิก` นำทางไปยังหน้าสมาชิกทันที และบล็อกการกดใส่ตะกร้า
+  - **กฎ 3 วัน (3-Day Rule):** 
+    - ตรวจสอบประวัติการซื้อทั้งหมดของสมาชิกจากตาราง `order` (`orderCount`)
+    - หากสมาชิกเคยซื้อสินค้าแล้วอย่างน้อย 1 ครั้ง (`hasPurchased === true`) จะได้รับสิทธิ์ดูราคาตลอดไป
+    - หากยังไม่เคยซื้อเลย (`orderCount === 0`) และสมัครสมาชิกเกิน 3 วัน (72 ชั่วโมง) ระบบจะระงับสิทธิ์ดูราคา (`canViewPrice = false`, `priceLockedReason = 'NO_PURCHASE_3_DAYS'`)
+    - บนหน้าเว็บจะแสดงป้าย `🔒 สิทธิ์ดูราคาถูกระงับ` และปุ่ม `📞 ติดต่อร้านค้า` แนะนำให้สั่งซื้อสินค้าหน้าร้านอย่างน้อย 1 ครั้งเพื่อเปิดสิทธิ์
+
+#### 4. 🚀 การทดสอบและการ Deploy
+- `dart analyze lib/`: ✅ ผ่านฉลุย 100% (No issues found)
+- ซิงค์ไฟล์ Services (`shop_catalog_service.dart` ฯลฯ) ขึ้น LXC 101 ครบถ้วน
+- คอมไพล์ AOT Binary `bin/server_bin` บน LXC 101 สำเร็จ และรีสตาร์ทเซอร์วิส `smartpos-backend` ขึ้นสถานะ `active (running)` เรียบร้อย
+- ทดสอบยิง API:
+  - `POST /register` โดยไม่ส่ง PIN ➔ ได้รับ Error `PIN_REQUIRED` ถูกต้อง
+  - `POST /change-pin` โดยส่ง Current PIN ผิด ➔ ได้รับ Error `INVALID_CURRENT_PIN` ถูกต้อง
+  - ส่งข้อความทดสอบเข้าบอท Telegram `POS notfy` ➔ ได้รับ `ok: True` ในกลุ่มสำเร็จ 100%
+
 ## [2026-09-10]
 
 ### 🔐 Security Fix: Lock `/chat` ด้วย JWT Middleware + 🔔 FCM Push Notification สำหรับห้องแชทพนักงาน (S-Link + Backend)

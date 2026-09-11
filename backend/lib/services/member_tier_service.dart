@@ -333,7 +333,7 @@ class MemberTierService {
     final customer = await conn.execute(
       '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
                 c.address, c.shippingAddress, c.line_display_name,
-                c.line_picture_url, c.tierId,
+                c.line_picture_url, c.tierId, c.pin_code, c.createdAt,
                 COALESCE(t.name, 'ทั่วไป') AS member_tier,
                 COALESCE(t.pointsMultiplier, 1.0) AS permanent_multiplier,
                 COALESCE(t.loyaltySegment, 'CUSTOMER') AS loyalty_segment
@@ -392,6 +392,50 @@ class MemberTierService {
         : nextExpiry.rows.first.assoc();
     final monthlySpend = _double(spend.rows.first.assoc()['monthly_spend']);
     final permanentMultiplier = _double(row['permanent_multiplier'], 1);
+
+    // ── ตรวจสอบประวัติการซื้อทั้งหมดของลูกค้า ──────────────────────────────
+    final orderHistoryRes = await conn.execute(
+      '''SELECT COUNT(*) as total_orders
+         FROM `order`
+         WHERE customerId = :customerId
+           AND (status != 'VOID' AND status != 'CANCELLED' OR status IS NULL)''',
+      {'customerId': customerId},
+    );
+    final totalOrders = int.tryParse(
+          orderHistoryRes.rows.first.assoc()['total_orders']?.toString() ?? '0',
+        ) ??
+        0;
+    final hasPurchased = totalOrders > 0;
+
+    // ── กฎ 3 วัน (3-Day Rule): หากยังไม่เคยซื้อเลย และสมัครเกิน 3 วัน ระงับสิทธิ์ดูราคา ──
+    bool canViewPrice = true;
+    String? priceLockedReason;
+    int daysRemaining = 3;
+    final rawCreatedAt = row['createdAt']?.toString();
+    DateTime? memberCreatedDate;
+    if (rawCreatedAt != null && rawCreatedAt.isNotEmpty) {
+      memberCreatedDate = DateTime.tryParse(rawCreatedAt);
+    }
+
+    if (!hasPurchased) {
+      if (memberCreatedDate != null) {
+        final effectiveNow = now ?? DateTime.now();
+        final diffHours = effectiveNow.difference(memberCreatedDate).inHours;
+        final remainingHours = 72 - diffHours;
+        daysRemaining = (remainingHours / 24).ceil().clamp(0, 3);
+        if (diffHours >= 72) {
+          canViewPrice = false;
+          priceLockedReason = 'NO_PURCHASE_3_DAYS';
+        }
+      }
+    }
+
+    // ── ตรวจสอบการตั้งรหัส PIN ครั้งแรก ──────────────────────────────────
+    final savedPin = (row['pin_code'] ?? '').toString().trim();
+    final cleanPhone = (row['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : cleanPhone;
+    final requireSetPin = savedPin.isEmpty || (defaultPin.isNotEmpty && savedPin == defaultPin);
+
     final entitlement = MemberTierRules.deriveEntitlement(
       monthlySpend: monthlySpend,
       threshold: settings['monthlyThreshold'] as double,
@@ -449,6 +493,13 @@ class MemberTierService {
       'benefitTextEn': settings['benefitTextEn'],
       'timezone': settings['timezone'],
       'programStartedAt': settings['programStartedAt'],
+      'hasPurchased': hasPurchased,
+      'orderCount': totalOrders,
+      'canViewPrice': canViewPrice,
+      'priceLockedReason': priceLockedReason,
+      'daysRemaining': daysRemaining,
+      'requireSetPin': requireSetPin,
+      'isPinConfigured': !requireSetPin,
     };
   }
 

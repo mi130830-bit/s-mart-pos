@@ -117,6 +117,13 @@ async function fetchCustomerProfile() {
 
             saveMemberSession(currentUser);
             prefillCustomerForm(currentUser);
+
+            // 🔐 บังคับตั้งรหัส PIN ครั้งแรก หากยังไม่เคยตั้ง
+            if (cust.requireSetPin) {
+                setTimeout(() => {
+                    promptFirstTimePinSetup(cust.phone);
+                }, 600);
+            }
         } else {
             currentMember = null;
             currentUser.isLoggedIn = false;
@@ -464,12 +471,12 @@ function promptNewMemberRegister(initialPhone = "") {
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">📱 เบอร์โทรศัพท์ *</label>
                 <input id="swalRegPhone" class="swal2-input" type="tel" style="margin:0 0 12px;width:100%;font-size:14px;" placeholder="เช่น 0812345678" value="${escapeHtml(initialPhone)}">
                 
-                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔒 กำหนดรหัส PIN (4-6 หลัก)</label>
-                <input id="swalRegPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:14px;letter-spacing:2px;" placeholder="เว้นว่าง = ใช้เลขท้าย 4 ตัวของเบอร์">
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔒 กำหนดรหัส PIN (ตัวเลข 4-6 หลัก) *</label>
+                <input id="swalRegPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:14px;letter-spacing:2px;" placeholder="ระบุตัวเลข 4-6 หลัก เช่น 123456">
                 
                 <div style="background:#f0fdf4;border:1px solid #d1fae5;border-radius:8px;padding:8px 10px;margin-top:6px;">
                     <small style="color:#047857;display:block;font-size:11px;line-height:1.4;">
-                        🎁 สมัครสมาชิกเพื่อสะสมแต้มทุกการสั่งซื้อ และรับสิทธิประโยชน์ราคาส่ง
+                        🎁 สมัครสมาชิกเพื่อสะสมแต้มทุกการสั่งซื้อ ดูราคาสินค้า และรับสิทธิประโยชน์ราคาส่ง
                     </small>
                 </div>
             </div>
@@ -488,6 +495,10 @@ function promptNewMemberRegister(initialPhone = "") {
             }
             if (!phone || phone.length < 9) {
                 Swal.showValidationMessage("กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง (9-10 หลัก) ครับ");
+                return false;
+            }
+            if (!pin || pin.length < 4 || pin.length > 6 || !/^\d{4,6}$/.test(pin)) {
+                Swal.showValidationMessage("กรุณากำหนดรหัส PIN เป็นตัวเลข 4 ถึง 6 หลักครับ");
                 return false;
             }
             return { name, phone, pin };
@@ -1439,5 +1450,69 @@ async function loadMemberHistory() {
         console.error("Error loading history:", e);
         listEl.innerHTML = '<div class="member-empty">ไม่สามารถโหลดประวัติได้ในขณะนี้</div>';
     }
+}
+
+function promptFirstTimePinSetup(phone = "") {
+    Swal.fire({
+        title: "🔒 กรุณาตั้งรหัส PIN บัญชีสมาชิก",
+        html: `
+            <div style="text-align:left;font-size:13px;padding:4px 0;">
+                <p style="color:#64748b;margin-bottom:12px;line-height:1.5;">
+                    เพื่อความปลอดภัยในการสะสมแต้มและดูราคาสินค้า กรุณากำหนดรหัส PIN ตัวเลข 4 ถึง 6 หลักสำหรับใช้งานประจำตัวครับ
+                </p>
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔑 กำหนดรหัส PIN ใหม่ (4-6 หลัก) *</label>
+                <input id="swalNewPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 12px;width:100%;font-size:16px;letter-spacing:4px;text-align:center;" placeholder="เช่น 123456" autofocus>
+                
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔑 ยืนยันรหัส PIN อีกครั้ง *</label>
+                <input id="swalConfirmPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:16px;letter-spacing:4px;text-align:center;" placeholder="กรอกรหัสเดียวกัน">
+            </div>
+        `,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        confirmButtonText: "💾 บันทึกรหัส PIN",
+        confirmButtonColor: "#059669",
+        preConfirm: () => {
+            const p1 = document.getElementById("swalNewPin")?.value?.trim() || "";
+            const p2 = document.getElementById("swalConfirmPin")?.value?.trim() || "";
+            if (!p1 || p1.length < 4 || p1.length > 6 || !/^\d{4,6}$/.test(p1)) {
+                Swal.showValidationMessage("รหัส PIN ต้องเป็นตัวเลข 4 ถึง 6 หลักครับ");
+                return false;
+            }
+            if (p1 !== p2) {
+                Swal.showValidationMessage("รหัส PIN ทั้งสองช่องไม่ตรงกันครับ");
+                return false;
+            }
+            return p1;
+        }
+    }).then(async (res) => {
+        if (res.isConfirmed && res.value) {
+            try {
+                Swal.fire({
+                    title: "กำลังบันทึกรหัส PIN...",
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+                const targetPhone = phone || currentUser.phone;
+                const postRes = await fetch(`${API_BASE}/change-pin`, {
+                    method: "POST",
+                    headers: liffBearerHeaders(true),
+                    body: JSON.stringify({
+                        phone: targetPhone,
+                        newPin: res.value
+                    })
+                });
+                const json = await postRes.json();
+                if (json.status === "success") {
+                    if (currentMember) currentMember.requireSetPin = false;
+                    Swal.fire("ตั้งรหัส PIN สำเร็จ!", "ท่านสามารถใช้รหัส PIN นี้ในการเข้าสู่ระบบครั้งถัดไปได้ทันทีครับ", "success");
+                } else {
+                    Swal.fire("ไม่สามารถตั้งรหัส PIN ได้", json.message || "เกิดข้อผิดพลาด", "error")
+                        .then(() => promptFirstTimePinSetup(targetPhone));
+                }
+            } catch (e) {
+                Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้", "error");
+            }
+        }
+    });
 }
 

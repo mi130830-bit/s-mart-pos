@@ -318,6 +318,15 @@ class ChatController {
         content: content,
       );
 
+      // ส่งแจ้งเตือน Telegram (POS notfy) ทันทีหากเป็นคำขอลางาน
+      if (messageType == 'leave_request' && metadata != null) {
+        _notifyLeaveRequestSubmitted(
+          senderName: senderName,
+          senderRole: senderRole,
+          metadata: metadata,
+        );
+      }
+
       return Response.ok(
         jsonEncode({'success': true, 'message': messageObj}),
         headers: {'Content-Type': 'application/json'},
@@ -356,7 +365,7 @@ class ChatController {
 
       // 1. Fetch current chat message
       final msgRes = await conn.execute(
-        'SELECT channel_id, metadata FROM chat_messages WHERE id = :id LIMIT 1',
+        'SELECT channel_id, metadata, sender_name FROM chat_messages WHERE id = :id LIMIT 1',
         {'id': messageId},
       );
       if (msgRes.rows.isEmpty) {
@@ -365,6 +374,7 @@ class ChatController {
 
       final row = msgRes.rows.first;
       final channel = row.colByName('channel_id') ?? 'general';
+      final senderName = row.colByName('sender_name') ?? 'พนักงาน';
       final rawMeta = row.colByName('metadata');
       Map<String, dynamic> metadata = {};
       if (rawMeta != null && rawMeta.isNotEmpty) {
@@ -437,6 +447,14 @@ class ChatController {
           'approved_by_name': approverName,
           'metadata': metadata,
         }),
+      );
+
+      // ส่งแจ้งเตือนอัปเดตผลการพิจารณาใบลาเข้า Telegram
+      _notifyLeaveStatusChanged(
+        senderName: senderName,
+        action: action,
+        approverName: approverName,
+        metadata: metadata,
       );
 
       return Response.ok(
@@ -586,6 +604,96 @@ class ChatController {
     } catch (e) {
       stderr.writeln('⚠️ [ChatController/FCM] Outer error: $e');
     }
+  }
+
+  // ── 7. Send Telegram Notification (POS notfy) ───────────────────────────
+  Future<void> _sendTelegramNotification(String message) async {
+    try {
+      final token = EnvConfig().telegramNotifyToken;
+      final chatId = EnvConfig().telegramNotifyChatId;
+      if (token.isEmpty || chatId.isEmpty) {
+        stderr.writeln('⚠️ [ChatController/Telegram] Token or Chat ID is empty');
+        return;
+      }
+
+      final url = Uri.parse('https://api.telegram.org/bot$token/sendMessage');
+      final response = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'chat_id': chatId,
+          'text': message,
+          'parse_mode': 'HTML',
+        }),
+      ).timeout(const Duration(seconds: 5));
+
+      if (response.statusCode != 200) {
+        stderr.writeln('⚠️ [ChatController/Telegram] Send failed (${response.statusCode}): ${response.body}');
+      }
+    } catch (e) {
+      stderr.writeln('⚠️ [ChatController/Telegram] Send error: $e');
+    }
+  }
+
+  void _notifyLeaveRequestSubmitted({
+    required String senderName,
+    required String senderRole,
+    required Map<String, dynamic> metadata,
+  }) {
+    final leaveType = switch (metadata['leave_type']?.toString().toUpperCase()) {
+      'SICK' => 'ลาป่วย 🤒',
+      'BUSINESS' || 'PERSONAL' => 'ลากิจ 💼',
+      'ANNUAL' || 'VACATION' => 'ลาพักร้อน 🌴',
+      _ => metadata['leave_type']?.toString() ?? 'ลางาน',
+    };
+
+    final leaveFormat = switch (metadata['leave_format']?.toString().toUpperCase()) {
+      'HALF_DAY_MORNING' => 'ครึ่งวันเช้า',
+      'HALF_DAY_AFTERNOON' => 'ครึ่งวันบ่าย',
+      _ => 'เต็มวัน',
+    };
+
+    final start = metadata['start_date'] ?? '-';
+    final end = metadata['end_date'] ?? start;
+    final totalDays = metadata['total_days'] ?? 1.0;
+    final reason = metadata['reason']?.toString().trim();
+    final cleanReason = (reason != null && reason.isNotEmpty) ? reason : '-';
+
+    final text = '📝 <b>มีคำขอลางานใหม่! (S-Link)</b>\n\n'
+        '👤 <b>พนักงาน:</b> $senderName ($senderRole)\n'
+        '🏷️ <b>ประเภท:</b> $leaveType ($leaveFormat)\n'
+        '📅 <b>วันที่:</b> $start ถึง $end\n'
+        '⏳ <b>รวม:</b> $totalDays วัน\n'
+        '💬 <b>เหตุผล:</b> $cleanReason\n\n'
+        '👉 <i>ตรวจสอบและกดอนุมัติได้ในห้องแชท S-Link</i>';
+
+    _sendTelegramNotification(text);
+  }
+
+  void _notifyLeaveStatusChanged({
+    required String senderName,
+    required String action,
+    required String approverName,
+    required Map<String, dynamic> metadata,
+  }) {
+    final statusText = action == 'APPROVED' ? '✅ อนุมัติเรียบร้อย' : '❌ ปฏิเสธคำขอ';
+    final leaveType = switch (metadata['leave_type']?.toString().toUpperCase()) {
+      'SICK' => 'ลาป่วย',
+      'BUSINESS' || 'PERSONAL' => 'ลากิจ',
+      'ANNUAL' || 'VACATION' => 'ลาพักร้อน',
+      _ => metadata['leave_type']?.toString() ?? 'ลางาน',
+    };
+    final start = metadata['start_date'] ?? '-';
+    final end = metadata['end_date'] ?? start;
+
+    final text = '📋 <b>อัปเดตผลการพิจารณาคำขอลางาน</b>\n\n'
+        '👤 <b>พนักงาน:</b> $senderName\n'
+        '🏷️ <b>ประเภท:</b> $leaveType ($start ถึง $end)\n'
+        '📌 <b>ผลการพิจารณา:</b> <b>$statusText</b>\n'
+        '✍️ <b>ผู้ดำเนินการ:</b> $approverName\n\n'
+        '<i>ระบบลงเวลาและห้องแชทอัปเดตสถานะเรียบร้อยแล้ว</i>';
+
+    _sendTelegramNotification(text);
   }
 }
 

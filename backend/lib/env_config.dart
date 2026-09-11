@@ -44,6 +44,14 @@ class EnvConfig {
   String get telegramGpsChatId =>
       (_env['TELEGRAM_GPS_CHAT_ID'] ?? _env['TELEGRAM_CHAT_ID'] ?? '-5507041706').trim();
 
+  /// Telegram POS Notify bot token (บอท POS notfy สำหรับแจ้งเตือนยอดขาย, ใบขอลางาน, สต็อก)
+  String get telegramNotifyToken =>
+      (_env['TELEGRAM_NOTIFY_TOKEN'] ?? '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8').trim();
+
+  /// Telegram POS Notify chat ID (กลุ่ม POS notify)
+  String get telegramNotifyChatId =>
+      (_env['TELEGRAM_NOTIFY_CHAT_ID'] ?? '-5576020223').trim();
+
   /// Get writable data directory for storing dynamic files (like bills).
   /// Never writes inside C:\Program Files\ to avoid Access Denied errors.
   String get writableDir {

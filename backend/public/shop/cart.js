@@ -15,6 +15,26 @@ function setShopCoordinates(lat, lng) {
 }
 
 function addToCart(productId) {
+    if (!currentUser.isLoggedIn || !currentMember) {
+        Swal.fire({
+            title: "กรุณาเข้าสู่ระบบสมาชิก",
+            text: "ท่านต้องเข้าสู่ระบบสมาชิกก่อนจึงจะสามารถเลือกซื้อสินค้าได้ครับ",
+            icon: "info",
+            confirmButtonText: "🔑 เข้าสู่ระบบ / สมัครสมาชิก",
+            confirmButtonColor: "#059669"
+        }).then(() => {
+            if (typeof switchTab === "function") switchTab("member");
+        });
+        return;
+    }
+
+    if (currentMember.canViewPrice === false) {
+        if (typeof promptContactShopForPrice === "function") {
+            promptContactShopForPrice();
+        }
+        return;
+    }
+
     const product = allProducts.find(p => String(p.id) === String(productId)) || 
                     featuredProducts.find(p => String(p.id) === String(productId));
     if (!product) return;

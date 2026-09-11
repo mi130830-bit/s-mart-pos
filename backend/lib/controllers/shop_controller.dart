@@ -1010,6 +1010,18 @@ class ShopController {
         );
       }
 
+      // บังคับต้องกำหนดรหัส PIN 4-6 หลักตั้งแต่ครั้งแรก
+      if (rawPin.isEmpty || !RegExp(r'^[0-9]{4,6}$').hasMatch(rawPin)) {
+        return Response.ok(
+          jsonEncode({
+            'status': 'error',
+            'code': 'PIN_REQUIRED',
+            'message': 'กรุณากำหนดรหัส PIN ตัวเลข 4 ถึง 6 หลักเพื่อความปลอดภัยของบัญชีครับ',
+          }),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+
       final conn = await DbConfig().connection;
 
       // 1. Check if phone already exists
@@ -1042,10 +1054,7 @@ class ShopController {
         nextId = (int.tryParse(lastCust.rows.first.assoc()['id']?.toString() ?? '') ?? 0) + 1;
       }
       final memberCode = 'MB${nextId.toString().padLeft(5, '0')}';
-      final defaultPin = cleanPhone.length >= 4
-          ? cleanPhone.substring(cleanPhone.length - 4)
-          : '1234';
-      final pinToSave = rawPin.isNotEmpty ? rawPin : defaultPin;
+      final pinToSave = rawPin;
 
       // 3. Extract LINE info if present
       final identity = request.context[lineIdentityContextKey];
@@ -1166,11 +1175,30 @@ class ShopController {
       final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : cleanPhone;
       final expectedPin = savedPin.isNotEmpty ? savedPin : defaultPin;
 
-      // ตรวจสอบ currentPin ถ้าส่งมา (ยกเว้นถ้าล็อกอินผ่าน LINE Verified)
+      final customerId = int.parse(row['id']!);
+
+      // ตรวจสอบความถูกต้องของสิทธิ์:
+      // อนุญาตให้ข้ามการตรวจสอบ currentPin ได้ก็ต่อเมื่อ LINE Identity นั้น
+      // เป็นเจ้าของบัญชีลูกค้านี้จริงในระบบ (ผูกใน customer_identity_owner หรือ customer.line_user_id)
       final identity = request.context[lineIdentityContextKey];
       final isLineVerified = identity is LineIdentity;
+      bool isVerifiedAccountOwner = false;
 
-      if (!isLineVerified && currentPin != expectedPin) {
+      if (isLineVerified) {
+        final lineSub = identity.subject;
+        final ownerCheck = await conn.execute(
+          '''SELECT 1 FROM customer_identity_owner 
+             WHERE provider = 'LINE' AND subject = :sub AND customer_id = :cid
+             UNION
+             SELECT 1 FROM customer WHERE id = :cid AND line_user_id = :sub
+             LIMIT 1''',
+          {'sub': lineSub, 'cid': customerId},
+        );
+        isVerifiedAccountOwner = ownerCheck.rows.isNotEmpty;
+      }
+
+      // หากไม่ใช่เจ้าของ LINE ที่ยืนยันตัวตนแล้ว จะต้องตรวจ currentPin ให้ตรงเสมอ
+      if (!isVerifiedAccountOwner && currentPin != expectedPin) {
         return Response.ok(
           jsonEncode({
             'status': 'error',
@@ -1181,7 +1209,6 @@ class ShopController {
         );
       }
 
-      final customerId = int.parse(row['id']!);
       await conn.execute(
         'UPDATE customer SET pin_code = :newPin WHERE id = :id',
         {'newPin': newPin, 'id': customerId},
