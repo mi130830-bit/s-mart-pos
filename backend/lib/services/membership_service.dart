@@ -810,11 +810,18 @@ class MembershipService {
     final conn = await DbConfig().connection;
     final rows = await conn.execute(
       '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
+                c.pin_code, c.createdAt,
+                COALESCE(c.price_access_override, 0) AS price_access_override,
                 COALESCE(c.currentDebt, 0) AS current_debt,
                 EXISTS(
                   SELECT 1 FROM customer_identity_owner o
                   WHERE o.provider = 'LINE' AND o.customer_id = c.id
                 ) AS is_linked,
+                EXISTS(
+                  SELECT 1 FROM `order` ord
+                  WHERE ord.customerId = c.id
+                    AND (ord.status != 'VOID' AND ord.status != 'CANCELLED' OR ord.status IS NULL)
+                ) AS has_purchased,
                 COALESCE((
                   SELECT SUM(pl.points_earned - pl.points_used)
                   FROM point_ledger pl
@@ -1303,6 +1310,25 @@ class MembershipService {
     ].whereType<String>().where((part) => part.trim().isNotEmpty).join(' ');
     final normalizedPhone = _normalizeStoredPhone(row['phone']);
     final debt = double.tryParse(row['current_debt'] ?? '0') ?? 0;
+    final hasPurchased = row['has_purchased'] == '1';
+    final priceOverride = int.tryParse(row['price_access_override'] ?? '0') == 1;
+    final pinCode = (row['pin_code'] ?? '').toString().trim();
+    final cleanPhone = normalizedPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : '1234';
+    final isPinConfigured = pinCode.isNotEmpty && pinCode != defaultPin;
+
+    // คำนวณสิทธิ์ดูราคาตามกฎ 3 วัน
+    bool canViewPrice = true;
+    if (!hasPurchased && !priceOverride) {
+      final rawCreated = row['createdAt'];
+      if (rawCreated != null && rawCreated.isNotEmpty) {
+        final created = DateTime.tryParse(rawCreated);
+        if (created != null && DateTime.now().difference(created).inHours >= 72) {
+          canViewPrice = false;
+        }
+      }
+    }
+
     return {
       'id': int.parse(row['id']!),
       'memberCode': row['memberCode'] ?? '',
@@ -1312,6 +1338,11 @@ class MembershipService {
       'linkedStatus': row['is_linked'] == '1' ? 'LINKED' : 'UNLINKED',
       'currentPoints': int.tryParse(row['ledger_points'] ?? '0') ?? 0,
       'hasDebt': debt > 0,
+      'hasPurchased': hasPurchased,
+      'priceAccessOverride': priceOverride,
+      'canViewPrice': canViewPrice,
+      'isPinConfigured': isPinConfigured,
+      'currentPin': pinCode.isNotEmpty ? pinCode : defaultPin,
     };
   }
 
@@ -1405,5 +1436,59 @@ class MembershipService {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final random = Random.secure();
     return 'SM-${List.generate(10, (_) => chars[random.nextInt(chars.length)]).join()}';
+  }
+
+  Future<Map<String, dynamic>> resetCustomerPin(int customerId, {String? newPin}) async {
+    final conn = await DbConfig().connection;
+    final cust = await conn.execute(
+      'SELECT id, phone, firstName FROM customer WHERE id = :id AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1',
+      {'id': customerId},
+    );
+    if (cust.rows.isEmpty) {
+      throw const MembershipException(404, 'CUSTOMER_NOT_FOUND', 'ไม่พบข้อมูลสมาชิก');
+    }
+    final row = cust.rows.first.assoc();
+    final cleanPhone = (row['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : '1234';
+    final pinToSet = (newPin != null && newPin.trim().isNotEmpty) ? newPin.trim() : defaultPin;
+
+    await conn.execute(
+      'UPDATE customer SET pin_code = :pin, updatedAt = NOW() WHERE id = :id',
+      {'pin': pinToSet, 'id': customerId},
+    );
+
+    return {
+      'success': true,
+      'customerId': customerId,
+      'resetPin': pinToSet,
+      'message': 'รีเซ็ตรหัส PIN เรียบร้อยแล้ว (รหัสใหม่: $pinToSet)',
+    };
+  }
+
+  Future<Map<String, dynamic>> toggleCustomerPriceAccess(int customerId) async {
+    final conn = await DbConfig().connection;
+    final cust = await conn.execute(
+      'SELECT id, price_access_override FROM customer WHERE id = :id AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1',
+      {'id': customerId},
+    );
+    if (cust.rows.isEmpty) {
+      throw const MembershipException(404, 'CUSTOMER_NOT_FOUND', 'ไม่พบข้อมูลสมาชิก');
+    }
+    final currentOverride = int.tryParse(cust.rows.first.assoc()['price_access_override']?.toString() ?? '0') ?? 0;
+    final newOverride = currentOverride == 1 ? 0 : 1;
+
+    await conn.execute(
+      'UPDATE customer SET price_access_override = :val, updatedAt = NOW() WHERE id = :id',
+      {'val': newOverride, 'id': customerId},
+    );
+
+    return {
+      'success': true,
+      'customerId': customerId,
+      'priceAccessOverride': newOverride == 1,
+      'message': newOverride == 1 
+          ? 'เปิดสิทธิ์ดูราคาพิเศษให้ลูกค้ารายนี้เรียบร้อยแล้ว' 
+          : 'ยกเลิกสิทธิ์พิเศษและกลับไปใช้กฎ 3 วันตามปกติแล้ว',
+    };
   }
 }

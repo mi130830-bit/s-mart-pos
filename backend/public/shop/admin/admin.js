@@ -520,12 +520,84 @@ function renderCustomerRows(customers) {
   if (!customers.length) return '<div class="empty">ไม่พบสมาชิก</div>';
   return customers.map((customer) => {
     const id = Number.parseInt(customer.id, 10);
-    return `<article class="admin-list-item"><div><strong>${escapeHtml(customer.name || 'สมาชิก')} · ${escapeHtml(customer.memberCode || '')}</strong><small>${escapeHtml(customer.phoneMasked || '')} · ${Number(customer.currentPoints || 0).toLocaleString('th-TH')} แต้ม · ${escapeHtml(customer.linkedStatus || '')}</small>${customer.hasDebt ? '<small class="debt-warning">⚠️ มียอดค้างชำระ โปรดตรวจสอบก่อนผูกบัญชี</small>' : ''}</div><div class="admin-actions"><button data-pair-customer="${Number.isSafeInteger(id) ? id : ''}" ${customer.linkedStatus === 'LINKED' ? 'disabled' : ''}>ออก QR ผูก LINE</button></div></article>`;
+    const hasOverride = customer.priceAccessOverride === true;
+    const canView = customer.canViewPrice === true;
+    const hasBought = customer.hasPurchased === true;
+    
+    let priceBadge = '';
+    if (hasBought) {
+      priceBadge = '<span style="color:#059669;font-weight:700;">✅ ดูราคาได้ (ซื้อแล้ว)</span>';
+    } else if (hasOverride) {
+      priceBadge = '<span style="color:#2563eb;font-weight:700;">🔓 ปลดล็อคดูราคาพิเศษ</span>';
+    } else if (canView) {
+      priceBadge = '<span style="color:#d97706;font-weight:700;">⏱️ ดูราคาได้ (โควตา 3 วัน)</span>';
+    } else {
+      priceBadge = '<span style="color:#dc2626;font-weight:700;">🔒 ระงับดูราคา (ไม่ซื้อใน 3 วัน)</span>';
+    }
+
+    const pinBadge = customer.isPinConfigured ? '<span style="color:#475569;">🔑 มี PIN แล้ว</span>' : '<span style="color:#b45309;">⚠️ PIN เริ่มต้น</span>';
+
+    return `
+      <article class="admin-list-item" id="custItem-${id}">
+        <div>
+          <strong>${escapeHtml(customer.name || 'สมาชิก')} · ${escapeHtml(customer.memberCode || '')}</strong>
+          <small>${escapeHtml(customer.phoneMasked || '')} · ${Number(customer.currentPoints || 0).toLocaleString('th-TH')} แต้ม · ${escapeHtml(customer.linkedStatus || '')}</small>
+          <small style="margin-top:3px;display:block;">${priceBadge} · ${pinBadge}</small>
+          ${customer.hasDebt ? '<small class="debt-warning">⚠️ มียอดค้างชำระ โปรดตรวจสอบก่อนผูกบัญชี</small>' : ''}
+        </div>
+        <div class="admin-actions" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <button type="button" class="btn-action-pin" data-reset-pin="${id}" style="background:#475569;color:#fff;font-size:11px;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;">🔑 รีเซ็ต PIN</button>
+          <button type="button" class="btn-action-price" data-toggle-price="${id}" style="background:${hasOverride ? '#dc2626' : '#0284c7'};color:#fff;font-size:11px;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;">
+            ${hasOverride ? '🔒 ล็อคตามกฎ' : '🔓 ปลดล็อคราคา'}
+          </button>
+          <button type="button" data-pair-customer="${Number.isSafeInteger(id) ? id : ''}" ${customer.linkedStatus === 'LINKED' ? 'disabled' : ''} style="font-size:11px;padding:5px 8px;">ออก QR ผูก LINE</button>
+        </div>
+      </article>
+    `;
   }).join('');
 }
 
 function bindCustomerActions(root) {
-  root.querySelectorAll('[data-pair-customer]').forEach((button) => button.addEventListener('click', () => showPairing(Number(button.dataset.pairCustomer), button.closest('.admin-list-item'))));
+  root.querySelectorAll('[data-pair-customer]').forEach((button) => {
+    button.addEventListener('click', () => showPairing(Number(button.dataset.pairCustomer), button.closest('.admin-list-item')));
+  });
+
+  root.querySelectorAll('[data-reset-pin]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = Number(button.dataset.resetPin);
+      if (!id) return;
+      const newPin = prompt('กรุณาระบุรหัส PIN ใหม่ที่ต้องการตั้งให้ลูกค้า (ตัวเลข 4-6 หลัก)\nหรือกด "ตกลง" โดยเว้นว่างไว้เพื่อรีเซ็ตกลับเป็นเลขท้าย 4 ตัวของเบอร์โทรศัพท์:');
+      if (newPin === null) return;
+      try {
+        const res = await request(`/membership-admin/customers/${id}/reset-pin`, {
+          method: 'POST',
+          body: JSON.stringify({ newPin: newPin.trim() })
+        });
+        alert(res.data?.message || 'รีเซ็ตรหัส PIN สำเร็จแล้ว');
+        $('memberSearchForm').dispatchEvent(new Event('submit'));
+      } catch (e) {
+        alert(e.message || 'เกิดข้อผิดพลาดในการรีเซ็ต PIN');
+      }
+    });
+  });
+
+  root.querySelectorAll('[data-toggle-price]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = Number(button.dataset.togglePrice);
+      if (!id) return;
+      if (!confirm('ต้องการเปลี่ยนสถานะสิทธิ์ดูราคาพิเศษของลูกค้ารายนี้ใช่หรือไม่?')) return;
+      try {
+        const res = await request(`/membership-admin/customers/${id}/toggle-price-access`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        });
+        alert(res.data?.message || 'อัปเดตสิทธิ์เรียบร้อยแล้ว');
+        $('memberSearchForm').dispatchEvent(new Event('submit'));
+      } catch (e) {
+        alert(e.message || 'เกิดข้อผิดพลาดในการอัปเดตสิทธิ์');
+      }
+    });
+  });
 }
 
 async function showPairing(customerId, host) {

@@ -27,6 +27,8 @@ class MembershipController {
     router.get('/customers/search', _searchCustomers);
     router.post('/customers/quick-create', _quickCreate);
     router.post('/customers/<id>/pairing', _createPairing);
+    router.post('/customers/<id>/reset-pin', _resetCustomerPin);
+    router.post('/customers/<id>/toggle-price-access', _togglePriceAccess);
     router.get('/requests', _listRequests);
     router.post('/requests/<uuid>/approve', _approve);
     router.post('/requests/<uuid>/reject', _reject);
@@ -108,6 +110,44 @@ class MembershipController {
       );
       return Response.ok(
         jsonEncode({'success': true, 'data': data}),
+        headers: {'content-type': 'application/json'},
+      );
+    });
+  }
+
+  Future<Response> _resetCustomerPin(Request request, String id) async {
+    return _handle(() async {
+      final customerId = int.tryParse(id);
+      if (customerId == null || customerId <= 0) {
+        throw const MembershipException(
+          400,
+          'INVALID_CUSTOMER',
+          'Invalid customer ID',
+        );
+      }
+      final body = _body(await request.readAsString());
+      final newPin = body['newPin']?.toString();
+      final result = await _service.resetCustomerPin(customerId, newPin: newPin);
+      return Response.ok(
+        jsonEncode({'success': true, 'data': result}),
+        headers: {'content-type': 'application/json'},
+      );
+    });
+  }
+
+  Future<Response> _togglePriceAccess(Request request, String id) async {
+    return _handle(() async {
+      final customerId = int.tryParse(id);
+      if (customerId == null || customerId <= 0) {
+        throw const MembershipException(
+          400,
+          'INVALID_CUSTOMER',
+          'Invalid customer ID',
+        );
+      }
+      final result = await _service.toggleCustomerPriceAccess(customerId);
+      return Response.ok(
+        jsonEncode({'success': true, 'data': result}),
         headers: {'content-type': 'application/json'},
       );
     });

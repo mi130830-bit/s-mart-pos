@@ -37,6 +37,33 @@
   - `POST /change-pin` โดยส่ง Current PIN ผิด ➔ ได้รับ Error `INVALID_CURRENT_PIN` ถูกต้อง
   - ส่งข้อความทดสอบเข้าบอท Telegram `POS notfy` ➔ ได้รับ `ok: True` ในกลุ่มสำเร็จ 100%
 
+#### 5. 🛠️ หน้าแอดมิน (Web Admin `/shop/admin/`) — จัดการรหัส PIN & ปลดล็อคสิทธิ์ดูราคาพิเศษ
+- **ไฟล์ที่แก้ไข:** 
+  - `backend/lib/services/membership_service.dart`
+  - `backend/lib/services/member_tier_service.dart`
+  - `backend/lib/controllers/membership_controller.dart`
+  - `backend/public/shop/admin/admin.js`
+- **ฐานข้อมูล MySQL (LXC 100):**
+  - เพิ่มคอลัมน์ `price_access_override TINYINT(1) DEFAULT 0` ในตาราง `customer`
+- **การทำงาน:**
+  - **🔑 รีเซ็ตรหัส PIN สมาชิก (`POST /api/v1/membership-admin/customers/<id>/reset-pin`)**:
+    - แอดมินสามารถกดปุ่ม "🔑 รีเซ็ต PIN" ในหน้ารายชื่อสมาชิกของ Web Admin
+    - หากกรอกรหัสใหม่ (ตัวเลข 4-6 หลัก) ระบบจะบันทึกเป็นรหัสนั้น
+    - หากเว้นว่างไว้ ระบบจะรีเซ็ตกลับเป็นรหัสเริ่มต้น (เลขท้าย 4 ตัวของเบอร์โทรศัพท์ลูกค้า) โดยอัตโนมัติ
+  - **🔓 สลับสิทธิ์ดูราคาพิเศษ Manual Override (`POST /api/v1/membership-admin/customers/<id>/toggle-price-access`)**:
+    - สำหรับปลดล็อคให้สมาชิกล่วงหน้า (เช่น ลูกค้า VIP / โทรมาคุย / กำลังจะสั่งของ) แม้ยังไม่เคยซื้อสินค้าและเกิน 3 วันไปแล้ว
+    - กดปุ่ม "🔓 ปลดล็อคราคา" เพื่อเปิดสิทธิ์ดูราคาได้ตลอดเวลา หรือกด "🔒 ล็อคตามกฎ" เพื่อกลับไปใช้เงื่อนไขตามระบบปกติ
+  - **แสดง Badge สถานะชัดเจนในหน้ารายชื่อสมาชิก:**
+    - `✅ ดูราคาได้ (ซื้อแล้ว)`
+    - `🔓 ปลดล็อคดูราคาพิเศษ`
+    - `⏱️ ดูราคาได้ (โควตา 3 วัน)`
+    - `🔒 ระงับดูราคา (ไม่ซื้อใน 3 วัน)`
+    - `🔑 มี PIN แล้ว` / `⚠️ PIN เริ่มต้น`
+- **การทดสอบ & Deploy:**
+  - Unit Tests ผ่านครบ 54/54 ข้อ
+  - ทดสอบ Integration Test บน LXC 101 จริง (Search ค้นหา, Toggle ปลดล็อค/ล็อคกลับ, Reset PIN สำเร็จ 200 OK)
+  - Deploy ขึ้น LXC 101 พร้อมรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อยแล้ว
+
 ## [2026-09-10]
 
 ### 🔐 Security Fix: Lock `/chat` ด้วย JWT Middleware + 🔔 FCM Push Notification สำหรับห้องแชทพนักงาน (S-Link + Backend)

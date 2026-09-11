@@ -334,6 +334,7 @@ class MemberTierService {
       '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
                 c.address, c.shippingAddress, c.line_display_name,
                 c.line_picture_url, c.tierId, c.pin_code, c.createdAt,
+                COALESCE(c.price_access_override, 0) AS price_access_override,
                 COALESCE(t.name, 'ทั่วไป') AS member_tier,
                 COALESCE(t.pointsMultiplier, 1.0) AS permanent_multiplier,
                 COALESCE(t.loyaltySegment, 'CUSTOMER') AS loyalty_segment
@@ -406,6 +407,7 @@ class MemberTierService {
         ) ??
         0;
     final hasPurchased = totalOrders > 0;
+    final isPriceAccessOverridden = int.tryParse(row['price_access_override']?.toString() ?? '0') == 1;
 
     // ── กฎ 3 วัน (3-Day Rule): หากยังไม่เคยซื้อเลย และสมัครเกิน 3 วัน ระงับสิทธิ์ดูราคา ──
     bool canViewPrice = true;
@@ -417,7 +419,7 @@ class MemberTierService {
       memberCreatedDate = DateTime.tryParse(rawCreatedAt);
     }
 
-    if (!hasPurchased) {
+    if (!hasPurchased && !isPriceAccessOverridden) {
       if (memberCreatedDate != null) {
         final effectiveNow = now ?? DateTime.now();
         final diffHours = effectiveNow.difference(memberCreatedDate).inHours;
@@ -498,6 +500,7 @@ class MemberTierService {
       'canViewPrice': canViewPrice,
       'priceLockedReason': priceLockedReason,
       'daysRemaining': daysRemaining,
+      'priceAccessOverride': isPriceAccessOverridden,
       'requireSetPin': requireSetPin,
       'isPinConfigured': !requireSetPin,
     };
