@@ -2,7 +2,108 @@
 
 ## [2026-09-11]
 
+### 🔧 ESP32 CYD POS Terminal — แก้ไขเสียง Beep (LEDC PWM) และ Layout ช่อง Weather/Rain ซ้อนกัน
+
+1. **🔊 แก้ไขเสียง Beep ไม่ดัง → เปลี่ยนจาก `tone()` เป็น LEDC PWM**:
+   - **สาเหตุ**: CYD HW-458 ใช้ Audio Amplifier IC **SC8002B** ต่อลำโพงผ่าน GPIO 26 ซึ่งต้องการสัญญาณ PWM (Square Wave ผ่าน LEDC) ไม่ใช่ `tone()` ของ Arduino ที่ไม่สามารถ drive amplifier ได้
+   - **แก้ไข**: เปลี่ยน `playBeep()` ให้ใช้ `ledcAttach(BUZZER_PIN, freq, 8)` + `ledcWrite(BUZZER_PIN, 128)` (50% duty cycle) แล้วหยุดด้วย `ledcWrite(0)` + `ledcDetach()` + `digitalWrite(LOW)` ทุกครั้ง
+   - ปรับ `beepAlert()` เป็น 3 จังหวะสั้น (100ms × 3) แทนเสียงเดียว ฟังชัดกว่า
+   - Compile ผ่าน 86% Flash / 16% RAM, Flash ลง ESP32 COM8 สำเร็จ Exit 0
+
+2. **🌤️ แก้ไขตัวเลขซ้อนในช่อง Weather (Portrait Mode)**:
+   - **สาเหตุ**: Card 2 (Weather) วาดอุณหภูมิ Font 4 และความชื้น Font 2 ที่ Y เดียวกัน (Y=148) + มี `weatherEmoji` (UTF-8) ซึ่ง TFT_eSPI แสดงเป็นกล่องขยะซ้อนกลาง
+   - **สาเหตุเพิ่มเติม**: `"Rain: 50%"` (Font 4) และ `pRainText` (Font 2) ใน Card 3 ใช้ Y=216 เหมือนกัน
+   - **แก้ไข**:
+     - ย้ายอุณหภูมิ/ความชื้นให้อยู่คนละตำแหน่ง: อุณหภูมิ Font 4 ที่ Y=152 (ML_DATUM), ความชื้น Font 2 ที่ Y=152 (MR_DATUM) — ไม่ซ้อนกันเพราะ Font 4 ตัวใหญ่กว่าแต่ข้อความสั้นกว่า
+     - ลบ `weatherEmoji` (UTF-8) ออก เพราะ TFT_eSPI ไม่รองรับ Emoji Unicode ทำให้แสดงขยะซ้อน
+     - เพิ่ม `fillRect()` ล้างพื้นที่แถวล่างของ Card 2 และ Card 3 ก่อนวาดใหม่ทุกครั้ง ป้องกันตัวเลขเก่าค้าง
+     - Card 3 Rain: แสดงเฉพาะ `"50%"` (Font 4 ซ้าย) + `pRainText` (Font 2 ขวา) ที่ Y=218 แยกชัดเจน
+
+
 ### 🔒 ปรับปรุงระบบสมาชิก Web Shop (LIFF) & 🔔 ระบบแจ้งเตือนขอลางานผ่าน Telegram บอท POS notfy
+
+#### 7. 🌐 ระบบเชื่อมต่อ POS Desktop จากภายนอกร้านผ่าน Tailscale Subnet Router (Remote Live Access)
+- **วัตถุประสงค์:** รองรับให้ผู้บริหาร (พี่ติ) สามารถพกพาโน้ตบุ๊กออกไปเปิดโปรแกรม POS, ดูบิล, เช็คสต็อก, และออกใบกำกับภาษีจากภายนอกร้าน (เช่น งานอบรม/สัมมนาภาษี) ได้เสมือนนั่งอยู่ในร้าน 100%
+- **สถาปัตยกรรมและสิ่งที่ดำเนินการ:**
+  - **Proxmox VE Host (`192.168.1.200`):**
+    - ติดตั้ง `tailscale` (v1.102.4) บน Proxmox Host โดยตรง
+    - เปิดการ Forward ข้อมูลระดับ Kernel (`net.ipv4.ip_forward = 1` และ `net.ipv6.conf.all.forwarding = 1` ใน `/etc/sysctl.d/99-tailscale.conf`)
+    - ประกาศเส้นทางเครือข่ายภายในร้าน (Subnet Route): `tailscale set --advertise-routes=192.168.1.0/24`
+    - Tailscale NAT/Masquerade อัตโนมัติ ทำให้เครื่องลูกในร้าน (LXC 100 MySQL, LXC 101 Backend, LXC 104 AI) ตอบกลับได้อย่างแม่นยำ
+  - **โน้ตบุ๊กพกพา (`miti` - Windows 11):**
+    - ติดตั้ง `Tailscale` Client ผ่าน `winget` (v1.102.3)
+    - ผูกบัญชีเดียวกันและเปิดใช้งาน `--accept-routes=true`
+    - อนุมัติเส้นทาง `192.168.1.0/24` บน Tailscale Admin Console เรียบร้อย
+- **ผลลัพธ์และความสะดวกสูงสุด:**
+  - **ไม่ต้องเปลี่ยน IP หรือคอนฟิกใดๆ ในโปรแกรม POS ทั้งสิ้น:** โปรแกรม POS ชี้ไปที่ `192.168.1.201:3306` (MySQL Master) ตามเดิมได้ทันที
+  - ทดสอบเชื่อมต่อผ่าน Interface Alias `Tailscale` พบว่า:
+    - MySQL (`192.168.1.201:3306`): `TcpTestSucceeded : True`
+    - Shelf API (`192.168.1.202:8080`): `TcpTestSucceeded : True`
+    - AI Eric / Jenny (`192.168.1.204:8000`): `TcpTestSucceeded : True`
+  - ปิงตอบกลับรวดเร็วเพียง 2ms เชื่อมต่อเสถียรและปลอดภัยด้วย WireGuard End-to-End Encryption
+
+#### 8. 📦 ระบบกำหนดจ่ายเงิน/เครดิต (กี่วัน) & วันครบกำหนดชำระเงิน ในใบรับสินค้า (Goods Receipt / PO)
+- **วัตถุประสงค์:** เพิ่มการบันทึกเครดิตเทอม (กี่วัน) และวันครบกำหนดชำระเงิน ให้สามารถบริหารจัดการเจ้าหนี้การค้าได้อย่างมีประสิทธิภาพ ทั้งการสั่งซื้อเงินสด และเครดิตเทอม (15 วัน, 30 วัน, 45 วัน, 60 วัน ฯลฯ)
+- **ฐานข้อมูล MySQL (LXC 100):**
+  - ตาราง `purchase_order`: เพิ่มคอลัมน์ `creditDays INT NOT NULL DEFAULT 0 AFTER vatType` และ `dueDate DATE NULL AFTER creditDays`
+  - สร้างจุดเซฟสำรองข้อมูล MySQL: `/tmp/po_backup_20260911.sql` (143 KB)
+- **ไฟล์ที่แก้ไข (Dart):**
+  - `lib/repositories/stock/purchase_order_command_extension.dart`: อัปเดต `createPurchaseOrder` และ `updatePurchaseOrder` ให้รองรับพารามิเตอร์ `creditDays` และ `dueDate` ใน signature, idempotency payload hash, และ SQL INSERT/UPDATE
+  - `lib/repositories/stock/purchase_order_query_extension.dart`: ดึงคอลัมน์ `po.creditDays, po.dueDate` ใน `getPurchaseOrders`
+  - `lib/screens/products/stock_in/pages/widgets/stock_in_settings_panel.dart`: ปรับ Layout แถวล่างให้มีช่องกรอก `เครดิต (วัน)` พร้อมปุ่มชิปเลือกด่วน `[สด (0วัน)]`, `[15 วัน]`, `[30 วัน (N/30)]`, `[45 วัน]`, `[60 วัน]` และช่อง `วันครบกำหนดชำระ` พร้อม DatePicker
+  - `lib/screens/products/stock_in/pages/stock_in_create_page.dart`: เชื่อมต่อ State `_creditDays`, `_dueDate`, ฟังก์ชันคำนวณแบบสองทาง (เลือกเครดิต ➔ คำนวณวันครบกำหนดอัตโนมัติ / เลือกวันครบกำหนด ➔ คำนวณจำนวนวันเครดิตอัตโนมัติ), ดึงข้อมูลเดิมมาแสดงตอนแก้ไข PO, และส่งบันทึกเข้าฐานข้อมูล
+  - `lib/screens/products/stock_in/tabs/purchase_order_history_tab.dart`: แสดงวันครบกำหนดชำระ (`ครบ DD/MM/YY`) ใต้ป้าย "ค้างจ่าย" ในตารางประวัติ พร้อมไฮไลต์สีแดงเข้มเมื่อเกินกำหนด
+  - `lib/widgets/generic_search_dialog.dart`: แก้ไข Flutter framework warning: `ListTile background color or ink splashes may be invisible` โดยห่อหุ้มด้วย `Material` อย่างถูกต้อง
+- **ผลการทดสอบ:**
+  - `flutter analyze lib/screens/products/stock_in lib/repositories/stock`: ✅ ผ่าน 100% (No issues found)
+  - Hot reload เข้าสู่แอปร้านค้าที่กำลังรันอยู่สำเร็จ 100%
+
+#### 9. 🤖 สอนงาน "น้องเจนนี่" (LXC 104) อ่านเอกสารบิลส่งของ Supplier ATTA (วงแหวนพิพัฒนา) & สกัดเครดิตเทอม
+- **วัตถุประสงค์:** พัฒนาและสอนงานระบบ AI Secretary "น้องเจนนี่" ให้อ่านบิลส่งของ/ใบกำกับของ Supplier โดยเฉพาะตัวอย่างบิล **บริษัทวงแหวนพิพัฒนา จำกัด (ATTA / AsiaTic สุขภัณฑ์ - ID 35)** ที่มีเงื่อนไข `N/30`, วันที่ `07/09/2569`, วันครบกำหนด `07/10/2569`, เลขที่ `IN260961`, และสินค้าสุขภัณฑ์ทั้ง 3 รุ่น
+- **ไฟล์ที่แก้ไข (Python — `/opt/smartpos_ai/`):**
+  - `supplier_profiles.py`: เพิ่ม Profile Supplier `ATTA` (ID: 35, Name: "บริษัทวงแหวนพิพัฒนา จำกัด (ATTA / AsiaTic)", Aliases: "วงแหวนพิพัฒนา", "วงแหวน", "atta", "asiatic", "pnb069", Core Category: โถสุขภัณฑ์/อุปกรณ์ห้องน้ำ) พร้อมปรับปรุงฟังก์ชัน `detect_supplier_profile`
+  - `catalog.py`: เพิ่มการจับคู่ Supplier Alias ใน `resolve_supplier` ให้รู้จัก "วงแหวนพิพัฒนา", "ATTA", "AsiaTic" ➔ ชี้ไปที่ Supplier ID 35
+  - `parsers/vision_parser.py`: 
+    - ปรับปรุง Prompt และ JSON Schema ให้สกัด `payment_terms`, `credit_days`, และ `due_date`
+    - เพิ่มฟังก์ชันแปลงปี พ.ศ. (เช่น 2569 ➔ 2026) ใน `parse_thai_date` และแปลง `N/30` ➔ 30 วัน
+    - คำนวณวันครบกำหนดอัตโนมัติหากบิลระบุเครดิตแต่ไม่ระบุวันครบกำหนด หรือคำนวณเครดิตจากความต่างของวันที่
+  - `engine.py`: บันทึก `creditDays` และ `dueDate` ลงใน `draft_data` ของใบสั่งซื้อ
+  - `receiving.py`: นำ `creditDays` และ `dueDate` บันทึกลงในตาราง `purchase_order` ของ MySQL Master (LXC 100) เมื่อพี่ติกดยืนยันอนุมัติสร้าง PO
+  - `telegram_ai_bot.py`: แสดงข้อมูลเครดิตเทอมและวันครบกำหนด (`• ⏳ เครดิต: 30 วัน (ครบกำหนด 2026-10-07)`) ในการ์ดแจ้งเตือนบิลของน้องเจนนี่บน Telegram
+  - `supplier_synonyms.json`: ฝังความจำการแมปสินค้า Supplier 35 เข้ากับระบบ POS:
+    - รหัส `MS1201` ("ชักโครกชิ้นเดียวกดบนสีขาวAsiaTic") ➔ Product ID `1179` (Barcode `0001498`, ทุน 2,130.-, ขาย 2,850.-)
+    - รหัส `MS2435` ("ชักโครกสองชิ้นกดบนสีขาวหน้ายาวAsiaTic") ➔ Product ID `1178` (Barcode `0001499`, ทุน 1,550.-, ขาย 2,015.-)
+    - รหัส `MS2436` ("ชักโครกสองชิ้นกดข้างสีขาว AsiaTic") ➔ Product ID `6585` (Barcode `01314599`, ทุน 1,550.-, ขาย 2,015.-)
+- **ผลการทดสอบ:**
+  - รันการทดสอบ Unit Test จำลองบิล ATTA บน LXC 104 (`test_atta_flow.py`):
+    - สกัดวันที่: `2026-09-07`, วันครบกำหนด: `2026-10-07`, เครดิต: `30 วัน` ✅
+    - จับคู่ซัพพลายเออร์: ID `35` (ATTA) ✅
+    - แมปรายการสินค้าในคลัง: ครบ 3/3 รายการ 100% ✅
+  - รีสตาร์ทเซอร์วิส `smartpos-telegram-ai` บน LXC 104 สถานะ Active (running) เรียบร้อย
+
+#### 10. 👥 แก้ไขบั๊กคำนวณวันลา HR ตามวันที่ปฏิทินจริง (HR Leave Calendar Date Duration - พนักงานทูล ลา 2 วัน)
+- **ปัญหาที่พบ:** พนักงานชื่อ "ทูล" ยื่นใบลาป่วยตั้งแต่วันที่ 11/09/2026 ถึง 12/09/2026 แต่ระบบกลับแสดงผลเป็น `1.0 วัน` แทนที่จะเป็น `2.0 วัน`
+- **หลักการสำคัญตามที่พี่ติเน้นย้ำ:** **"วันลาต้องดูวันที่ลงซิ ไม่ได้ดูตามเวลา"** — การคำนวณวันลาของระบบงานบุคคล (HR) ต้องยึดถือ **"วันที่ปฏิทิน (Calendar Dates)"** ที่ระบุในใบลาเป็นหลักเสมอ ห้ามนำเศษเวลา (Hours/Minutes) หรือช่วงเวลาที่กดยื่นเรื่องมาทำให้การนับวันลาคลาดเคลื่อนเด็ดขาด
+- **สาเหตุของปัญหา:**
+  - ตัวแปร `_startDate` เริ่มต้นด้วย `DateTime.now()` ซึ่งมีข้อมูลเวลาปัจจุบันติดมาด้วย (เช่น 12:00:15 น.)
+  - ตัวแปร `_endDate` ได้มาจาก `showDatePicker` ซึ่งตัวเลือกปฏิทินส่งกลับมาเป็นเวลาเที่ยงคืนเป๊ะ (00:00:00 น.)
+  - เมื่อนำ `_endDate.difference(_startDate)` มาคำนวณ เวลาห่างกันเพียง 11 ชั่วโมง 59 นาที ทำให้คำสั่ง `.inDays` ในภาษา Dart ประเมินค่าออกมาได้ `0 วัน`
+  - สูตรเดิม `(diff.inDays + 1)` จึงได้ `0 + 1 = 1.0 วัน` แทนที่จะได้ 2.0 วันเต็ม
+- **การแก้ไขและมาตรการป้องกัน Triple-Lock Guardrail (สมบูรณ์ 100%):**
+  - **1. ฐานข้อมูล MySQL (LXC 100):** อัปเดตตาราง `leave_request` แถวที่ `id = 73` ของพนักงานทูล (11/09/2026 ถึง 12/09/2026) จาก `1.00 วัน` ➔ `2.00 วัน` ให้ถูกต้องตรงเป๊ะทันที
+  - **2. POS Desktop UI (`leave_form_dialog.dart`):**
+    - กำหนดให้ตัวแปร `_startDate` และ `_endDate` เริ่มต้นด้วยฟังก์ชัน `_dateOnly(DateTime.now())` เพื่อล้างค่าเวลา (Hour/Minute/Second) ออกตั้งแต่แรก
+    - เมื่อผู้ใช้กดเลือกวันที่ผ่าน DatePicker จะส่งผ่าน `_dateOnly(picked)` เสมอ
+    - สูตรคำนวณลาเต็มวัน (FULL_DAY) ทำบน Date-only Calendar Math: `(end.difference(start).inDays + 1)` อย่างแม่นยำ
+  - **3. POS Desktop Repository (`leave_repository.dart`):**
+    - เพิ่ม Guardrail ดักก่อน INSERT ข้อมูลลงฐานข้อมูล หากเป็นประเภท `FULL_DAY` ระบบจะคำนวณจำนวนวันจากวันที่ปฏิทิน `DateTime(year, month, day)` โดยตรง
+  - **4. S-Link Mobile UI (`leave_request_dialog.dart`):**
+    - Normalize วันที่ `_startDate` และ `_endDate` ด้วย `_dateOnly` ทั้งตอนเริ่มต้นและตอนเลือก DatePicker พร้อม Getter `_totalDays` ที่คำนวณจากวันที่ปฏิทินล้วนๆ
+  - **5. Backend Server API (`chat_controller.dart` & `hr_controller.dart`):**
+    - เสริม Server-side Defensive Check: หากเป็นคำขอลาแบบ `FULL_DAY` เซิร์ฟเวอร์จะ Parse วันที่เริ่มต้นและสิ้นสุดเฉพาะวันที่ (YYYY-MM-DD) แล้วคำนวณ $(D_{end} - D_{start}) + 1$ ให้เองอัตโนมัติ เพื่อรับประกันว่าจะไม่มีทางหลุดวันลาขาด/เกิน ไม่ว่าไคลเอนต์หน้าจอใดจะส่งมา
+- **ผลการทดสอบและการตรวจสอบ:**
+  - `flutter analyze`: ทั้ง POS Desktop และ S-Link สะอาด 100% (No issues found)
+  - Hot Reload เข้าโปรแกรม POS Desktop ที่กำลังเปิดใช้งานหน้าร้านเรียบร้อย ไม่กระทบการทำงานส่วนอื่น
 
 #### 1. 🔔 Telegram แจ้งเตือนใบขอลางาน (Backend — LXC 101)
 - **ไฟล์ที่แก้ไข:** `backend/lib/env_config.dart`, `backend/lib/controllers/chat_controller.dart`

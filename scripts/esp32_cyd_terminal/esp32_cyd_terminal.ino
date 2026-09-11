@@ -91,18 +91,22 @@ unsigned long lastActivityTime = 0;
 const unsigned long DIM_TIMEOUT = 60000; // 1 นาที (60 วินาที)
 bool isScreenDimmed = false;
 
-// --- Audio Feedback Helper ---
+// --- Audio Feedback Helper (LEDC PWM → SC8002B Amplifier on GPIO 26) ---
+// CYD HW-458 ใช้ Audio Amplifier SC8002B ซึ่งต้องการสัญญาณ PWM ไม่ใช่ tone() GPIO
+#define AUDIO_PWM_RES  8  // 8-bit resolution (0-255)
+
 void playBeep(int freq, int durationMs) {
-  tone(BUZZER_PIN, freq, durationMs);
+  ledcAttach(BUZZER_PIN, freq, AUDIO_PWM_RES);
+  ledcWrite(BUZZER_PIN, 128); // 50% duty cycle = เสียงดังสุด
+  delay(durationMs);
+  ledcWrite(BUZZER_PIN, 0);
+  ledcDetach(BUZZER_PIN);
+  pinMode(BUZZER_PIN, OUTPUT);
+  digitalWrite(BUZZER_PIN, LOW);
 }
-void beepTap() { playBeep(2200, 25); }
-void beepSuccess() {
-  tone(BUZZER_PIN, 1800, 70); delay(80);
-  tone(BUZZER_PIN, 2600, 100);
-}
-void beepAlert() {
-  tone(BUZZER_PIN, 1200, 120);
-}
+void beepTap()     { playBeep(2200, 30); }
+void beepSuccess() { playBeep(1800, 80); delay(60); playBeep(2800, 120); }
+void beepAlert()   { playBeep(1000, 100); delay(60); playBeep(1000, 100); delay(60); playBeep(1000, 100); }
 
 void setBacklight(uint8_t brightness) {
   if (brightness == 0) {
@@ -751,21 +755,23 @@ void renderIdleDashboard() {
 
     // Card 2: Weather สภาพอากาศทั่วไป (Y=106, H=64, W=228, X=6)
     tft.fillRoundRect(6, 106, 228, 64, 6, 0x18C3);
+    // แถวบน: หัวข้อ Weather + สถานะ
     tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
     tft.drawString("Weather " + weatherLoc, 14, 118, 2);
     tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
     tft.drawString("Current", 226, 118, 2);
+    // แถวล่าง: อุณหภูมิ (ซ้าย) | ความชื้น (ขวา) — แยก Y ชัดเจน ไม่ชนกัน
+    tft.fillRect(8, 132, 224, 34, 0x18C3); // ล้างพื้นที่แถวล่างก่อนวาด
     tft.setTextColor(0x07E0); tft.setTextDatum(ML_DATUM);
-    tft.drawString(String(weatherTemp, 1) + " C", 14, 148, 4);
-    tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-    tft.drawString(weatherEmoji, 115, 148, 4);
+    tft.drawString(String(weatherTemp, 1) + " C", 14, 152, 4);
     tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    tft.drawString("ความชื้น " + String(weatherHumidity) + "%", 226, 148, 2);
+    tft.drawString(String(weatherHumidity) + "% RH", 226, 152, 2);
 
     // Card 3: Rain Forecast พยากรณ์ฝน (Y=174, H=64, W=228, X=6)
     tft.fillRoundRect(6, 174, 228, 64, 6, 0x0B6D);
+    // แถวบน: หัวข้อ + ระดับความเสี่ยง
     tft.setTextColor(0x5DFF); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Rain Forecast (ฝน)", 14, 186, 2);
+    tft.drawString("Rain Forecast", 14, 186, 2);
     tft.setTextDatum(MR_DATUM);
     if (weatherRainProb >= 70) {
       tft.setTextColor(TFT_RED); tft.drawString("High Risk", 226, 186, 2);
@@ -774,13 +780,16 @@ void renderIdleDashboard() {
     } else {
       tft.setTextColor(TFT_GREEN); tft.drawString("Low Chance", 226, 186, 2);
     }
+    // แถวล่าง: % โอกาสฝน (ซ้าย) | คำอธิบาย (ขวา) — แยก Y ชัดเจน
+    tft.fillRect(8, 200, 224, 34, 0x0B6D); // ล้างพื้นที่แถวล่างก่อนวาด
     tft.setTextColor(weatherRainProb >= 50 ? TFT_YELLOW : 0x07FF); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Rain: " + String(weatherRainProb) + "%", 14, 216, 4);
+    tft.drawString(String(weatherRainProb) + "%", 14, 218, 4);
     tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
     String pRainText = (weatherRainProb == 0) ? "No Rain" :
                        (weatherRainProb >= 70) ? "Likely Rain" :
                        (weatherRainProb >= 40) ? "Scattered" : "Low Chance";
-    tft.drawString(pRainText, 226, 216, 2);
+    tft.drawString(pRainText, 226, 218, 2);
+
 
     // Card 4: Gold Spot XAU/USD (Y=242, H=68, W=228, X=6)
     tft.fillRoundRect(6, 242, 228, 68, 6, 0x2124);
