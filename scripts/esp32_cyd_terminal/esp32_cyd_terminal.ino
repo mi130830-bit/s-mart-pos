@@ -106,7 +106,7 @@ void playBeep(int freq, int durationMs) {
 }
 void beepTap()     { playBeep(2200, 30); }
 void beepSuccess() { playBeep(1800, 80); delay(60); playBeep(2800, 120); }
-void beepAlert()   { playBeep(1000, 100); delay(60); playBeep(1000, 100); delay(60); playBeep(1000, 100); }
+void beepAlert()   { playBeep(1200, 80); } // เสียงสั้น ไม่บล็อก loop
 
 void setBacklight(uint8_t brightness) {
   if (brightness == 0) {
@@ -440,14 +440,18 @@ String generatePromptPayPayload(String target, float amount) {
 }
 
 void drawQrCode(String payload, int x0, int y0, int scale) {
-  QRCode qr; uint8_t buf[qrcode_getBufferSize(3)];
-  qrcode_initText(&qr, buf, 3, 0, payload.c_str());
+  // Version 5, ECC=1 (Low) รองรับ payload ยาวสูงสุด ~106 chars
+  // PromptPay payload ปกติ ~80-90 chars — version 3 Medium รองรับแค่ 47 ไม่พอ
+  QRCode qr;
+  uint8_t buf[qrcode_getBufferSize(5)];
+  qrcode_initText(&qr, buf, 5, 1, payload.c_str());
   tft.fillRect(x0-4, y0-4, qr.size*scale+8, qr.size*scale+8, TFT_WHITE);
   for (uint8_t r = 0; r < qr.size; r++)
     for (uint8_t c = 0; c < qr.size; c++)
       tft.fillRect(x0+c*scale, y0+r*scale, scale, scale,
                    qrcode_getModule(&qr, c, r) ? TFT_BLACK : TFT_WHITE);
 }
+
 
 // ===== Navbar =====
 void drawTopNavbar() {
@@ -508,7 +512,7 @@ void renderMonitorScreen() {
       // ── แนวนอน 320x240: แบ่งสัดส่วน 4:1 (ซ้าย QR+รายละเอียด, ขวาปุ่มยืนยันเงินเข้า) ──
       // Left Card (4/5 width: X=4..248, W=244, H=198)
       tft.fillRoundRect(4, 38, 244, 198, 6, TFT_WHITE);
-      drawQrCode(serverQrPayload, 14, 46, 4);
+      drawQrCode(serverQrPayload, 14, 44, 3);
       
       // Details to the right of QR (X=138..244)
       tft.setTextDatum(ML_DATUM);
@@ -555,9 +559,9 @@ void renderMonitorScreen() {
       String cName = customerName.length() > 9 ? customerName.substring(0, 8) + ".." : customerName;
       tft.drawString(cName, 226, 52, 2);
 
-      // Center QR Frame (scale 4 = 116px, frame width 126px centered at X=57)
-      tft.fillRoundRect(57, 68, 126, 126, 6, TFT_WHITE);
-      drawQrCode(serverQrPayload, 62, 73, 4);
+      // Center QR Frame (scale 3 = 111px, frame 128px centered at X=56)
+      tft.fillRoundRect(54, 66, 132, 132, 6, TFT_WHITE);
+      drawQrCode(serverQrPayload, 60, 72, 3);
 
       // Total Amount Card (Y=198, H=42, W=228, X=6)
       tft.fillRoundRect(6, 198, 228, 42, 6, 0x0210);
@@ -962,7 +966,7 @@ void renderQuickQrShow() {
   if (isLandscape) {
     // Left Card (4/5 width: X=4..248, W=244, H=198)
     tft.fillRoundRect(4, 38, 244, 198, 6, TFT_WHITE);
-    drawQrCode(payload, 14, 46, 4);
+    drawQrCode(payload, 14, 44, 3);
 
     // Details to right of QR (X=138..244)
     tft.setTextDatum(ML_DATUM);
@@ -993,9 +997,9 @@ void renderQuickQrShow() {
     tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
     tft.drawString("PROMPTPAY - QUICK PAY", 120, 52, 2);
 
-    // Center QR
-    tft.fillRoundRect(57, 68, 126, 126, 6, TFT_WHITE);
-    drawQrCode(payload, 62, 73, 4);
+    // Center QR (scale 3 = 111px, frame 128px centered)
+    tft.fillRoundRect(54, 66, 132, 132, 6, TFT_WHITE);
+    drawQrCode(payload, 60, 72, 3);
 
     // Amount Box
     tft.fillRoundRect(6, 198, 228, 42, 6, 0x0210);
@@ -1681,8 +1685,14 @@ void fetchCashierStatus() {
       }
     }
   } else {
-    lastError = "HTTP " + String(code);
-    renderMonitorScreen();
+    // HTTP error — อัปเดตแค่ข้อความ error ไม่ redraw ทั้งจอ (ป้องกันกระพริบ)
+    String newErr = "HTTP " + String(code);
+    if (newErr != lastError) {
+      lastError = newErr;
+      if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
+        renderMonitorScreen();
+      }
+    }
   }
   http.end();
 }
@@ -1969,14 +1979,18 @@ void loop() {
                  !isScreenDimmed);
   if (inIdle) {
     static unsigned long lastClockTick = 0;
-    if (millis() - lastClockTick > 1000) {
-      lastClockTick = millis();
-      updateIdleClockDisplay();
-    }
+
+    // อัปเดต Ticker (weather/gold) ทุก 15 วิ → วาดใหม่ทั้งหน้า Idle
     if (millis() - lastTickerPollTime > TICKER_INTERVAL) {
       lastTickerPollTime = millis();
+      lastClockTick = millis(); // reset clock tick เพื่อป้องกัน double-draw ทันทีหลัง full redraw
       fetchTickerData();
       renderIdleDashboard();
+    }
+    // อัปเดตนาฬิกา ทุก 1 วิ — เฉพาะตอนไม่ได้ทำ full redraw
+    else if (millis() - lastClockTick > 1000) {
+      lastClockTick = millis();
+      updateIdleClockDisplay();
     }
   }
 

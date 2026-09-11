@@ -19,6 +19,14 @@
      - เพิ่ม `fillRect()` ล้างพื้นที่แถวล่างของ Card 2 และ Card 3 ก่อนวาดใหม่ทุกครั้ง ป้องกันตัวเลขเก่าค้าง
      - Card 3 Rain: แสดงเฉพาะ `"50%"` (Font 4 ซ้าย) + `pRainText` (Font 2 ขวา) ที่ Y=218 แยกชัดเจน
 
+3. **📱 แก้ไข QR Code สแกนไม่ได้ — อัปเกรด version 3 → 5**:
+   - **สาเหตุ**: `drawQrCode()` ใช้ QR **version 3, ECC Medium** รองรับข้อมูลสูงสุด **47 ตัวอักษร** แต่ PromptPay payload จริงยาว **~85 ตัวอักษร** (เบอร์โทรศัพท์ + ยอดเงิน + CRC16) → QR library สร้าง QR ไม่ครบหรือ overflow buffer → สแกนไม่ได้
+   - **แก้ไข**: เปลี่ยนเป็น **version 5, ECC Low (1)** รองรับสูงสุด **106 ตัวอักษร** ครอบคลุม payload ทุกกรณี
+   - ปรับ `scale` ทุกจุดจาก `4` → `3` (version 5 มี 37×37 modules, scale 4 = 148px เกินจอ)
+   - ปรับขนาด frame กรอบขาว: `126×126` → `132×132` และตำแหน่ง X/Y ให้ centered ถูกต้อง
+   - แก้ไขทุกจุดที่เรียก QR: Monitor M1/M2 Portrait, Monitor Landscape, Quick QR Portrait, Quick QR Landscape
+   - Flash ลง ESP32 COM8 สำเร็จ Exit 0
+
 
 ### 🔒 ปรับปรุงระบบสมาชิก Web Shop (LIFF) & 🔔 ระบบแจ้งเตือนขอลางานผ่าน Telegram บอท POS notfy
 
