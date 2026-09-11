@@ -43,7 +43,7 @@
      - `MODE_QR_SHOW`: แสดง QR Code PromptPay (เวอร์ชัน 5, ECC Low, scale 3 = 111x111px) กลางจอกรอบขาว 132x132px พร้อมยอดชำระตัวเลขใหญ่สีเขียว และปุ่มกดยกเลิก/ทำรายการใหม่
      - `MODE_SIGNATURE`: Auto-popup อัตโนมัติเมื่อ POS สั่ง `signatureRequired = true` มีชื่อลูกค้า + ยอดบิล + เส้นประไกด์ + พื้นที่เซ็นขาวเต็มจอ + ปุ่ม CLEAR / CONFIRM ส่ง Base64 BMP เข้า POS อัตโนมัติ
    - **Hardcode เครือข่าย**: Wi-Fi `Kankanda_2.4G`, Backend `http://192.168.1.202:8080`, PromptPay `0622388730`
-   - **คอมไพล์ทดสอบ**: ผ่านฉลุย 100% (Flash 1,097,428 bytes 83%, RAM 53,400 bytes 16%) **ยังไม่ทำการ Flash ตามคำสั่งพี่ติ** (รอเสียบบอร์ดใหม่ก่อน)
+   - **การคอมไพล์และติดตั้ง**: คอมไพล์ผ่าน 100% (Flash 1,097,428 bytes 83%, RAM 53,400 bytes 16%) และ Flash ลง ESP32 CYD บอร์ดใหม่ (MAC: `a4:f0:0f:5b:c5:a4`) ผ่านพอร์ต COM8 สำเร็จสมบูรณ์ 100% (Exit Code 0)
 
 
 ### 🔒 ปรับปรุงระบบสมาชิก Web Shop (LIFF) & 🔔 ระบบแจ้งเตือนขอลางานผ่าน Telegram บอท POS notfy
