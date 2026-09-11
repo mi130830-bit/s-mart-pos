@@ -1,7 +1,10 @@
 /* ==============================================================================
    ESP32-2432S028R (CYD 2.8" HW-458) — Compact POS Companion v2
    Dedicated 2-in-1:
-   1. QR PromptPay Generator (สำหรับรับเงินนอกระบบ / ส่งพัสดุ / บริการ)
+   1. QR PromptPay Generator:
+      - หน้าแรก Standby เป็น Static QR ทันที (สแกนจ่ายใส่ยอดเองในมือถือได้เลย)
+      - มีปุ่ม [ ฿ ระบุยอดเงิน ] แตะเพื่อเปิด Numpad ล็อคยอด (ส่งพัสดุ/บริการ)
+      - มีระบบดับหน้าจออัตโนมัติเมื่อไม่มีการใช้งาน 2 นาที (แตะปลุกจอได้ทันที)
    2. Digital Signature Pad (Auto-popup สำหรับเซ็นบิลเงินเชื่อจากระบบ POS)
    ============================================================================== */
 
@@ -42,12 +45,17 @@ TFT_eSPI tft = TFT_eSPI();
 
 // --- Terminal Modes ---
 enum TerminalMode {
-  MODE_STANDBY,       // หน้าหลัก โลโก้ร้าน + ปุ่มเริ่มสร้าง QR
+  MODE_STANDBY,       // หน้าหลัก Static PromptPay QR + ปุ่มใส่ยอดเงิน
   MODE_QR_INPUT,      // Numpad ใส่ยอดเงิน
-  MODE_QR_SHOW,       // แสดง QR Code PromptPay ให้ลูกค้าสแกน
+  MODE_QR_SHOW,       // แสดง QR Code PromptPay ล็อคยอด
   MODE_SIGNATURE      // หน้าจอเซ็นชื่อดิจิทัล (Auto-popup จาก POS)
 };
 TerminalMode currentMode = MODE_STANDBY;
+
+// --- Power Management / Screen Off ---
+unsigned long lastActivityTime = 0;
+const unsigned long SCREEN_OFF_TIMEOUT = 120000; // ดับจอหลังไม่มีการใช้งาน 2 นาที (120 วิ)
+bool isScreenOff = false;
 
 // --- Quick QR State ---
 String quickAmountStr = "";
@@ -87,6 +95,29 @@ void sendSignatureToPOS();
 void drawQrCode(String payload, int x0, int y0, int scale);
 String generatePromptPayPayload(String target, float amount);
 bool readTouch(int &sx, int &sy);
+void setBacklight(bool on);
+void wakeScreen();
+
+// ===== Power / Backlight Control =====
+void setBacklight(bool on) {
+  if (!on) {
+    pinMode(TFT_BL_PIN, OUTPUT);
+    digitalWrite(TFT_BL_PIN, LOW); // ดับไฟ Backlight สนิท
+    tft.writecommand(0x28);        // ILI9341 DISPOFF
+  } else {
+    tft.writecommand(0x29);        // ILI9341 DISPON
+    pinMode(TFT_BL_PIN, OUTPUT);
+    digitalWrite(TFT_BL_PIN, HIGH);// เปิดไฟ Backlight 100%
+  }
+}
+
+void wakeScreen() {
+  lastActivityTime = millis();
+  if (isScreenOff) {
+    isScreenOff = false;
+    setBacklight(true);
+  }
+}
 
 // ===== Touch Reading =====
 bool readTouch(int &sx, int &sy) {
@@ -135,7 +166,6 @@ String generatePromptPayPayload(String target, float amount) {
 
 // ===== QR Code Drawer =====
 void drawQrCode(String payload, int x0, int y0, int scale) {
-  // Version 5, ECC Low (1) -> รองรับสูงสุด 106 chars
   QRCode qr;
   uint8_t buf[qrcode_getBufferSize(5)];
   qrcode_initText(&qr, buf, 5, 1, payload.c_str());
@@ -207,14 +237,12 @@ String buildBmpBase64() {
   uint8_t header[62];
   memset(header, 0, 62);
 
-  // BMP Header (14 bytes)
   header[0] = 0x42; header[1] = 0x4D; // "BM"
   uint32_t totalSize = SIG_BMP_TOTAL_SIZE;
   memcpy(&header[2], &totalSize, 4);
   uint32_t offset = 62;
   memcpy(&header[10], &offset, 4);
 
-  // DIB Header (40 bytes)
   uint32_t biSize = 40;
   memcpy(&header[14], &biSize, 4);
   int32_t w = SIG_BMP_W;
@@ -233,7 +261,6 @@ String buildBmpBase64() {
   uint32_t clrUsed = 2;
   memcpy(&header[46], &clrUsed, 4);
 
-  // Palette: Color 0 = White, Color 1 = Black
   header[54] = 0xFF; header[55] = 0xFF; header[56] = 0xFF; header[57] = 0x00;
   header[58] = 0x00; header[59] = 0x00; header[60] = 0x00; header[61] = 0x00;
 
@@ -248,43 +275,47 @@ String buildBmpBase64() {
 }
 
 // ==============================================================================
-// 1. Screen: STANDBY (หน้าหลัก)
+// 1. Screen: STANDBY (หน้าหลัก — Static PromptPay QR พร้อมให้สแกนทันที)
 // ==============================================================================
 void renderStandbyScreen() {
   tft.fillScreen(0x0841); // Dark navy background
 
-  // Header Brand
-  tft.fillRoundRect(8, 12, SCR_W - 16, 56, 8, 0x10A2);
-  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("S.MART THA KHAM", SCR_W / 2, 30, 4);
+  // 1. Top Header Banner
+  tft.fillRoundRect(6, 4, SCR_W - 12, 28, 4, 0x10A2);
+  tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MC_DATUM);
+  tft.drawString("S.MART - PROMPTPAY", SCR_W / 2, 18, 2);
+
+  // 2. Static PromptPay QR Code (Amount = 0.0 -> Customer inputs amount on phone)
+  String staticPayload = generatePromptPayPayload(STORE_PROMPTPAY, 0.0);
+  tft.fillRoundRect(54, 36, 132, 132, 6, TFT_WHITE);
+  drawQrCode(staticPayload, 60, 42, 3);
+
+  // 3. PromptPay Target & Guidance
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("062-238-8730", SCR_W / 2, 180, 4);
+  tft.setTextColor(0x07FF);
+  tft.drawString("SCAN TO PAY (INPUT AMOUNT)", SCR_W / 2, 202, 2);
+
+  // 4. Big Button: [ ฿ SET AMOUNT (LOCK) ]
+  tft.fillRoundRect(8, 218, SCR_W - 16, 48, 8, 0x0460); // Forest Green
+  tft.drawRoundRect(8, 218, SCR_W - 16, 48, 8, TFT_WHITE);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("[ SET AMOUNT / LOCK ]", SCR_W / 2, 234, 2);
   tft.setTextColor(TFT_YELLOW);
-  tft.drawString("POS COMPANION v2", SCR_W / 2, 54, 2);
+  tft.drawString("(TAP TO SPECIFY AMOUNT)", SCR_W / 2, 252, 1);
 
-  // Center Tap Card (Big Button to start QR Pay)
-  tft.fillRoundRect(12, 80, SCR_W - 24, 150, 10, 0x0460); // Forest Green
-  tft.drawRoundRect(12, 80, SCR_W - 24, 150, 10, TFT_WHITE);
-
-  tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-  tft.drawString("QR PROMPTPAY", SCR_W / 2, 114, 4);
-  tft.drawString("CREATE PAYMENT", SCR_W / 2, 142, 2);
-
-  tft.fillRoundRect(28, 166, SCR_W - 56, 44, 8, TFT_WHITE);
-  tft.setTextColor(0x03E0);
-  tft.drawString("[ TAP TO PAY ]", SCR_W / 2, 188, 4);
-
-  // Footer: Wi-Fi Status & Station Info
-  tft.fillRoundRect(8, 242, SCR_W - 16, 68, 6, 0x18C3);
+  // 5. Footer: Wi-Fi Status & Station Info
+  tft.fillRoundRect(8, 272, SCR_W - 16, 42, 4, 0x18C3);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_CYAN);
-  tft.drawString("Station: M" + String(ACTIVE_STATION) + " (Online)", 20, 258, 2);
+  tft.drawString("M" + String(ACTIVE_STATION) + " Ready | IP: " + wifiIp, 16, 285, 2);
 
   uint16_t wCol = (WiFi.status() == WL_CONNECTED) ? TFT_GREEN : TFT_RED;
-  tft.fillCircle(SCR_W - 24, 258, 5, wCol);
+  tft.fillCircle(SCR_W - 22, 285, 4, wCol);
 
   tft.setTextColor(0xBDF7);
-  tft.drawString("WiFi: " + String(WIFI_SSID), 20, 278, 2);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("IP: " + wifiIp, 20, 296, 2);
+  tft.drawString("WiFi: " + String(WIFI_SSID), 16, 303, 1);
 }
 
 // ==============================================================================
@@ -294,7 +325,7 @@ void renderQrInputScreen() {
   tft.fillScreen(0x0841);
 
   // Top Bar: Back button + Title
-  tft.fillRoundRect(6, 6, 68, 30, 4, 0x52AA); // Gray back button
+  tft.fillRoundRect(6, 6, 68, 30, 4, 0x52AA);
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
   tft.drawString("< BACK", 40, 21, 2);
 
@@ -409,7 +440,6 @@ void handleNumpadTouch(int tx, int ty) {
         }
       }
 
-      // Re-render input screen to update display box
       renderQrInputScreen();
       delay(180);
     }
@@ -417,7 +447,7 @@ void handleNumpadTouch(int tx, int ty) {
 }
 
 // ==============================================================================
-// 3. Screen: QR SHOW (แสดง QR PromptPay)
+// 3. Screen: QR SHOW (แสดง QR PromptPay ล็อคยอด)
 // ==============================================================================
 void renderQrShowScreen() {
   tft.fillScreen(0x0841);
@@ -472,7 +502,7 @@ void renderSignaturePad() {
   // Canvas guideline (dashed line)
   int lineY = SCR_H - 90;
   for (int x = 10; x < SCR_W - 10; x += 8) {
-    tft.drawFastHLine(x, lineY, 4, 0xC618); // Light gray dash
+    tft.drawFastHLine(x, lineY, 4, 0xC618);
   }
 
   // Bottom Buttons: CLEAR (left) & CONFIRM (right)
@@ -492,7 +522,6 @@ void renderSignaturePad() {
 void sendSignatureToPOS() {
   if (WiFi.status() != WL_CONNECTED) return;
 
-  // Overlay feedback
   tft.fillRect(16, SCR_H / 2 - 24, SCR_W - 32, 48, TFT_BLACK);
   tft.drawRect(16, SCR_H / 2 - 24, SCR_W - 32, 48, TFT_YELLOW);
   tft.setTextDatum(MC_DATUM);
@@ -550,6 +579,7 @@ void fetchPosStatus() {
       // 🚨 Auto-popup Signature Pad: Edge trigger false -> true
       if (sigReq) {
         if (!lastSigReqState && currentMode != MODE_SIGNATURE) {
+          wakeScreen();
           lastSigReqState = true;
           totalAmount = nTotal;
           customerName = nCust;
@@ -579,8 +609,7 @@ void setup() {
   Serial.println("\n[POS-CYD v2] Starting Companion Terminal...");
 
   // Backlight setup
-  pinMode(TFT_BL_PIN, OUTPUT);
-  digitalWrite(TFT_BL_PIN, HIGH);
+  setBacklight(true);
 
   // TFT Display Setup
   tft.init();
@@ -614,20 +643,31 @@ void setup() {
     Serial.println("\n[WiFi] Connection Failed!");
   }
 
+  lastActivityTime = millis();
   renderStandbyScreen();
 }
 
 void loop() {
   int tx, ty;
   if (readTouch(tx, ty)) {
+    bool wasOff = isScreenOff;
+    wakeScreen();
+    if (wasOff) {
+      // แตะเพื่อปลุกจอครั้งแรก จะไม่กดปุ่มใดๆ ข้างใต้
+      delay(250);
+      return;
+    }
+
     // ── Mode 1: STANDBY ──
     if (currentMode == MODE_STANDBY) {
-      // Tap anywhere on standby to open Quick QR Input
-      currentMode = MODE_QR_INPUT;
-      quickAmountStr = "";
-      quickAmount = 0.0;
-      renderQrInputScreen();
-      delay(200);
+      // แตะที่ปุ่ม [ ฿ SET AMOUNT ] (ช่วง Y=210..270) หรือแตะครึ่งจอล่างเพื่อใส่ยอดเงิน
+      if (ty >= 210) {
+        currentMode = MODE_QR_INPUT;
+        quickAmountStr = "";
+        quickAmount = 0.0;
+        renderQrInputScreen();
+        delay(200);
+      }
     }
     // ── Mode 2: QR INPUT ──
     else if (currentMode == MODE_QR_INPUT) {
@@ -635,7 +675,6 @@ void loop() {
     }
     // ── Mode 3: QR SHOW ──
     else if (currentMode == MODE_QR_SHOW) {
-      // Button: Done / New transaction (Y=234..278) or Back (Y=284..314)
       if (ty >= 230) {
         quickAmountStr = "";
         quickAmount = 0.0;
@@ -651,16 +690,13 @@ void loop() {
         sigPrevX = -1; sigPrevY = -1;
         sigPrevBmpX = -1; sigPrevBmpY = -1;
         if (tx < SCR_W / 2) {
-          // Clear
           clearSignatureBitmap();
           renderSignaturePad();
         } else {
-          // Confirm
           sendSignatureToPOS();
         }
         delay(200);
       } else if (ty > 48 && ty < btnY) {
-        // Drawing stroke
         int bmpX = constrain(tx, 0, SIG_BMP_W - 1);
         int bmpY = map(constrain(ty, 48, btnY - 4), 48, btnY - 4, 0, SIG_BMP_H - 1);
 
@@ -698,6 +734,19 @@ void loop() {
   if (millis() - lastPollTime > POLL_INTERVAL) {
     lastPollTime = millis();
     fetchPosStatus();
+  }
+
+  // 🛡️ Auto Screen-Off Power Saver (2 นาที เมื่อไม่มีการสัมผัส)
+  if (!isScreenOff && (millis() - lastActivityTime > SCREEN_OFF_TIMEOUT)) {
+    isScreenOff = true;
+    setBacklight(false);
+    Serial.println("[POWER] Screen turned OFF after 2 min idle");
+    if (currentMode == MODE_QR_INPUT || currentMode == MODE_QR_SHOW) {
+      currentMode = MODE_STANDBY;
+      quickAmountStr = "";
+      quickAmount = 0.0;
+      renderStandbyScreen();
+    }
   }
 
   // Auto-timeout for signature screen (60s)
