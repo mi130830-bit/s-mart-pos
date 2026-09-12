@@ -18,6 +18,9 @@
    - **ผลการทดสอบ**:
      - `flutter analyze`: ✅ ผ่านสมบูรณ์ (No issues found!)
      - โค้ดคอมไพล์ผ่าน 100% ไม่กระทบ Flow บิลที่ชำระเงินแล้วตามปกติ
+   - **การปล่อยเวอร์ชัน (Release)**:
+     - อัปเกรดเวอร์ชันแอปเป็น **`5.1.0+139`** ใน `c:\s_link\pubspec.yaml` และ `version_check_service.dart`
+     - ดำเนินการบิลด์ไฟล์ **`app-release.aab`** (Android App Bundle) พร้อมคัดลอกไฟล์ไปยังโฟลเดอร์ `SmartPOS_Builds` บน Desktop เพื่อเตรียมอัปโหลดขึ้น Google Play Console
 
 ## [2026-09-11]
 
