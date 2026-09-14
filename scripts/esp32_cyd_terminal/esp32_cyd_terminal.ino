@@ -65,8 +65,9 @@ int SCR_H = 320;
 
 // --- Modes ---
 enum TerminalMode {
-  MODE_MONITOR_M1,
-  MODE_MONITOR_M2,
+  MODE_MONITOR,
+  MODE_MONITOR_M1 = MODE_MONITOR,
+  MODE_MONITOR_M2 = MODE_MONITOR,
   MODE_QUICK_QR_INPUT,
   MODE_QUICK_QR_SHOW,
   MODE_SIGNATURE,
@@ -74,7 +75,7 @@ enum TerminalMode {
   MODE_WIFI_SCAN,
   MODE_WIFI_KEYBOARD
 };
-TerminalMode currentMode = MODE_MONITOR_M1;
+TerminalMode currentMode = MODE_MONITOR;
 int activeStation = 1;
 
 // --- Wi-Fi Configuration Storage ---
@@ -456,18 +457,18 @@ void drawQrCode(String payload, int x0, int y0, int scale) {
 // ===== Navbar =====
 void drawTopNavbar() {
   tft.fillRect(0, 0, SCR_W, NAV_H, 0x1207);
-  const char* labels[] = {"M1","M2","QR","SIGN","SET"};
-  uint16_t activeColors[]   = {0x052A, 0x052A, 0xD400, 0x001F, 0x7BEF};
-  uint16_t inactiveColors[] = {0x2124, 0x2124, 0x4220, 0x2110, 0x3186};
+  String stationLabel = "M" + String(activeStation);
+  const char* labels[] = {stationLabel.c_str(), "QR", "SIGN", "SET"};
+  uint16_t activeColors[]   = {0x052A, 0xD400, 0x001F, 0x7BEF};
+  uint16_t inactiveColors[] = {0x2124, 0x4220, 0x2110, 0x3186};
   bool active[] = {
-    currentMode==MODE_MONITOR_M1,
-    currentMode==MODE_MONITOR_M2,
+    currentMode==MODE_MONITOR || currentMode==MODE_MONITOR_M1 || currentMode==MODE_MONITOR_M2,
     currentMode==MODE_QUICK_QR_INPUT || currentMode==MODE_QUICK_QR_SHOW,
     currentMode==MODE_SIGNATURE,
     currentMode==MODE_SETTINGS
   };
-  int gap=3, tabW=(SCR_W - gap*6)/5;
-  for (int i=0; i<5; i++) {
+  int gap=3, tabW=(SCR_W - gap*5)/4;
+  for (int i=0; i<4; i++) {
     int x = gap + i*(tabW+gap);
     tft.fillRoundRect(x, 4, tabW, 26, 4, active[i] ? activeColors[i] : inactiveColors[i]);
     tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
@@ -477,8 +478,8 @@ void drawTopNavbar() {
 
 int hitNavbar(int tx, int ty) {
   if (ty > 42) return -1;
-  int gap=3, tabW=(SCR_W - gap*6)/5;
-  for (int i=0; i<5; i++) {
+  int gap=3, tabW=(SCR_W - gap*5)/4;
+  for (int i=0; i<4; i++) {
     int x = gap + i*(tabW+gap);
     if (tx >= x && tx <= x+tabW) return i;
   }
@@ -1054,29 +1055,42 @@ void renderSettingsScreen() {
     const int y0 = NAV_H + 4;
 
     // ซ้าย: Wi-Fi Status
-    tft.fillRoundRect(4, y0, colLW, 58, 5, 0x2124);
+    tft.fillRoundRect(4, y0, colLW, 48, 5, 0x2124);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Wi-Fi", 10, y0+10, 2);
+    tft.drawString("Wi-Fi", 10, y0+8, 2);
     tft.setTextColor(0xBDF7);
     String ssidShort = currentSsid.length() > 14 ? currentSsid.substring(0,13)+"~" : currentSsid;
-    tft.drawString(ssidShort, 10, y0+26, 2);
+    tft.drawString(ssidShort, 10, y0+24, 2);
     tft.setTextColor(WiFi.status()==WL_CONNECTED ? TFT_GREEN : TFT_RED);
     String ipShort = WiFi.status()==WL_CONNECTED ? WiFi.localIP().toString() : "Disconnected";
-    tft.drawString(ipShort, 10, y0+44, 2);
+    tft.drawString(ipShort, 10, y0+40, 2);
+
+    // ซ้าย: การ์ดเลือก Station (M1 / M2 / M3)
+    int byL_STA = y0 + 52;
+    tft.fillRoundRect(4, byL_STA, colLW, 40, 5, 0x10A2);
+    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+    tft.drawString("STA:", 8, byL_STA+20, 2);
+    for (int s = 1; s <= 3; s++) {
+      int bx = 46 + (s - 1) * 36;
+      bool isCur = (activeStation == s);
+      tft.fillRoundRect(bx, byL_STA+5, 32, 30, 4, isCur ? 0x052A : 0x2124);
+      if (isCur) tft.drawRoundRect(bx, byL_STA+5, 32, 30, 4, TFT_WHITE);
+      tft.setTextColor(isCur ? TFT_WHITE : 0x8410);
+      tft.setTextDatum(MC_DATUM);
+      tft.drawString("M" + String(s), bx + 16, byL_STA+20, 2);
+    }
 
     // ซ้าย: ปุ่ม SCAN WIFI
-    int byL1 = y0 + 64;
-    tft.fillRoundRect(4, byL1, colLW, 34, 6, 0x053F);
+    int byL1 = byL_STA + 44;
+    tft.fillRoundRect(4, byL1, colLW, 32, 6, 0x053F);
     tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-    tft.drawString("SCAN WIFI", 4+colLW/2, byL1+17, 2);
+    tft.drawString("SCAN WIFI", 4+colLW/2, byL1+16, 2);
 
     // ซ้าย: PromptPay display
-    int byL2 = byL1 + 40;
-    tft.fillRoundRect(4, byL2, colLW, 44, 5, 0x10A2);
+    int byL2 = byL1 + 36;
+    tft.fillRoundRect(4, byL2, colLW, 34, 5, 0x2124);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
-    tft.drawString("PromptPay:", 10, byL2+10, 2);
-    tft.setTextColor(TFT_WHITE);
-    tft.drawString(storePromptPay, 10, byL2+28, 2);
+    tft.drawString("PP: " + storePromptPay, 10, byL2+17, 2);
 
     // ขวา: ปุ่ม SYNC PROMPTPAY
     int byR1 = y0;
@@ -1103,40 +1117,50 @@ void renderSettingsScreen() {
   else {
     // ─── Layout Portrait 240x320: เรียงการ์ดและปุ่มแนวตั้ง ─────────────────
     // Wi-Fi Status card
-    tft.fillRoundRect(6, 38, 228, 48, 6, 0x2124);
+    tft.fillRoundRect(6, 38, 228, 44, 6, 0x2124);
     tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
     String ssidShort = currentSsid.length() > 18 ? currentSsid.substring(0,17)+"~" : currentSsid;
-    tft.drawString("SSID: " + ssidShort, 14, 50, 2);
+    tft.drawString("SSID: " + ssidShort, 14, 48, 2);
     tft.setTextColor(WiFi.status()==WL_CONNECTED ? TFT_GREEN : TFT_RED);
     String ipStr = WiFi.status()==WL_CONNECTED ? "IP: " + WiFi.localIP().toString() : "STATUS: Disconnected";
-    tft.drawString(ipStr, 14, 70, 2);
+    tft.drawString(ipStr, 14, 68, 2);
+
+    // การ์ดเลือก Station (M1 / M2 / M3)
+    tft.fillRoundRect(6, 86, 228, 42, 6, 0x10A2);
+    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
+    tft.drawString("STATION:", 12, 107, 2);
+    for (int s = 1; s <= 3; s++) {
+      int bx = 84 + (s - 1) * 48;
+      bool isCur = (activeStation == s);
+      tft.fillRoundRect(bx, 90, 44, 34, 4, isCur ? 0x052A : 0x2124);
+      if (isCur) tft.drawRoundRect(bx, 90, 44, 34, 4, TFT_WHITE);
+      tft.setTextColor(isCur ? TFT_WHITE : 0x8410);
+      tft.setTextDatum(MC_DATUM);
+      tft.drawString("M" + String(s), bx + 22, 107, 2);
+    }
 
     // Button 1: SELECT WIFI (SCAN)
-    tft.fillRoundRect(6, 92, 228, 34, 6, 0x053F); // Royal Blue
+    tft.fillRoundRect(6, 132, 228, 32, 6, 0x053F); // Royal Blue
     tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
-    tft.drawString("SELECT WIFI (SCAN)", 120, 109, 2);
+    tft.drawString("SELECT WIFI (SCAN)", 120, 148, 2);
 
     // Button 2: SYNC PROMPTPAY
-    tft.fillRoundRect(6, 130, 228, 34, 6, 0x0460); // Green
-    tft.drawString("SYNC PROMPTPAY", 120, 147, 2);
+    tft.fillRoundRect(6, 168, 228, 32, 6, 0x0460); // Green
+    tft.drawString("SYNC PROMPTPAY", 120, 184, 2);
 
-    // Button 3: SET DEFAULT PROMPTPAY
-    tft.fillRoundRect(6, 168, 228, 34, 6, 0xD400); // Orange
-    tft.drawString("SET 0622388730", 120, 185, 2);
-
-    // Button 4: 🔄 SWITCH TO LANDSCAPE (สลับเป็นแนวนอน) สีม่วงเด่นชัด
-    tft.fillRoundRect(6, 206, 228, 36, 6, 0x780F); // Violet Purple
-    tft.drawRoundRect(6, 206, 228, 36, 6, TFT_WHITE);
-    tft.drawString("TO LANDSCAPE (แนวนอน)", 120, 224, 2);
+    // Button 3: 🔄 SWITCH TO LANDSCAPE (สลับเป็นแนวนอน) สีม่วงเด่นชัด
+    tft.fillRoundRect(6, 204, 228, 34, 6, 0x780F); // Violet Purple
+    tft.drawRoundRect(6, 204, 228, 34, 6, TFT_WHITE);
+    tft.drawString("TO LANDSCAPE (แนวนอน)", 120, 221, 2);
 
     // PromptPay display
     tft.setTextColor(0xBDF7);
-    tft.drawString("PP: " + storePromptPay, 120, 256, 2);
+    tft.drawString("PP: " + storePromptPay, 120, 252, 2);
 
     // Back button
-    tft.fillRoundRect(40, 276, 160, 34, 6, 0x7BEF);
+    tft.fillRoundRect(40, 272, 160, 34, 6, 0x7BEF);
     tft.setTextColor(TFT_WHITE);
-    tft.drawString("BACK", 120, 293, 2);
+    tft.drawString("BACK", 120, 289, 2);
   }
 }
 
@@ -1146,13 +1170,24 @@ void handleSettingsTouch(int tx, int ty) {
     const int colW  = SCR_W - colR - 4;
     const int colLW = colR - 8;
     const int y0    = NAV_H + 4;
-    int byL1    = y0 + 64;
+    int byL_STA = y0 + 52;
+    int byL1    = byL_STA + 44;
     int byR1    = y0;
     int byR2    = byR1 + 38;
     int byR_ROT = byR2 + 38;
     int byR3    = SCR_H - 42;
 
-    if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+34) {
+    // เลือก Station ใน Landscape
+    if (tx >= 46 && tx <= 154 && ty >= byL_STA+5 && ty <= byL_STA+35) {
+      int chosen = (tx < 82) ? 1 : ((tx < 118) ? 2 : 3);
+      if (chosen != activeStation) {
+        beepTap();
+        activeStation = chosen;
+        prefs.putInt("station", activeStation);
+        renderSettingsScreen();
+        delay(150);
+      }
+    } else if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+32) {
       // SCAN WIFI
       beepTap();
       currentMode = MODE_WIFI_SCAN;
@@ -1182,30 +1217,34 @@ void handleSettingsTouch(int tx, int ty) {
     } else if (tx >= colR && tx <= colR+colW && ty >= byR3 && ty <= byR3+34) {
       // BACK
       beepTap();
-      currentMode = MODE_MONITOR_M1;
+      currentMode = MODE_MONITOR;
       renderMonitorScreen(); delay(200);
     }
   } else {
     // ── Touch Handling ใน Portrait (240x320) ──
-    if (tx >= 6 && tx <= 234 && ty >= 92 && ty <= 126) {
+    // 1. เลือก Station (ty: 86..128, tx: 84..228)
+    if (tx >= 84 && tx <= 228 && ty >= 86 && ty <= 128) {
+      int chosen = (tx < 132) ? 1 : ((tx < 180) ? 2 : 3);
+      if (chosen != activeStation) {
+        beepTap();
+        activeStation = chosen;
+        prefs.putInt("station", activeStation);
+        renderSettingsScreen();
+        delay(150);
+      }
+    } else if (tx >= 6 && tx <= 234 && ty >= 132 && ty <= 164) {
       // SCAN WIFI
       beepTap();
       currentMode = MODE_WIFI_SCAN;
       startWifiScan();
-    } else if (tx >= 6 && tx <= 234 && ty >= 130 && ty <= 164) {
+    } else if (tx >= 6 && tx <= 234 && ty >= 168 && ty <= 200) {
       // SYNC PROMPTPAY
       beepTap();
       tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_YELLOW);
-      tft.drawString("Syncing...", 120, 147, 2);
+      tft.drawString("Syncing...", 120, 184, 2);
       syncPromptPayFromPOS();
       renderSettingsScreen(); delay(200);
-    } else if (tx >= 6 && tx <= 234 && ty >= 168 && ty <= 202) {
-      // SET DEFAULT
-      beepTap();
-      storePromptPay = "0622388730";
-      prefs.putString("promptpay", storePromptPay);
-      renderSettingsScreen(); delay(200);
-    } else if (tx >= 6 && tx <= 234 && ty >= 206 && ty <= 242) {
+    } else if (tx >= 6 && tx <= 234 && ty >= 204 && ty <= 238) {
       // 🔄 SWITCH TO LANDSCAPE
       beepSuccess();
       prefs.putBool("is_landscape", true);
@@ -1214,10 +1253,10 @@ void handleSettingsTouch(int tx, int ty) {
       tft.drawString("Rebooting to LANDSCAPE...", SCR_W/2, SCR_H/2, 2);
       delay(700);
       ESP.restart();
-    } else if (tx >= 40 && tx <= 200 && ty >= 276 && ty <= 310) {
+    } else if (tx >= 40 && tx <= 200 && ty >= 272 && ty <= 306) {
       // BACK
       beepTap();
-      currentMode = MODE_MONITOR_M1;
+      currentMode = MODE_MONITOR;
       renderMonitorScreen(); delay(200);
     }
   }
@@ -1656,7 +1695,7 @@ void fetchCashierStatus() {
     } else {
       lastSigReqState = false;
       if (currentMode == MODE_SIGNATURE) {
-        currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
+        currentMode = MODE_MONITOR;
         clearSignatureBitmap();
         renderMonitorScreen();
       }
@@ -1724,7 +1763,7 @@ void sendSignatureToPOS() {
   lastSigReqState = false;    // ✅ รีเซ็ตสถานะทันที เพื่อให้พร้อมรับการเซ็นชื่อบิลใหม่ 100%
   completedDismissed = true; // บิลเซ็นเสร็จสมบูรณ์
 
-  currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
+  currentMode = MODE_MONITOR;
   renderMonitorScreen();
 }
 
@@ -1768,7 +1807,7 @@ void setup() {
   storePromptPay = prefs.getString("promptpay", "0622388730");
   isLandscape    = prefs.getBool("is_landscape", false); // default false = Portrait
   activeStation  = prefs.getInt("station", 1);           // default 1 = Station M1
-  currentMode    = (activeStation == 2) ? MODE_MONITOR_M2 : MODE_MONITOR_M1;
+  currentMode    = MODE_MONITOR;
 
   // 3. TFT Display & Dynamic Dimensions
   tft.init();
@@ -1852,28 +1891,20 @@ void loop() {
       }
       switch(tab) {
         case 0: 
-          currentMode = MODE_MONITOR_M1; 
-          activeStation = 1; 
-          prefs.putInt("station", 1);
+          currentMode = MODE_MONITOR; 
           renderMonitorScreen(); 
           break;
         case 1: 
-          currentMode = MODE_MONITOR_M2; 
-          activeStation = 2; 
-          prefs.putInt("station", 2);
-          renderMonitorScreen(); 
-          break;
-        case 2: 
           currentMode = MODE_QUICK_QR_INPUT; 
           quickAmountStr = ""; 
           quickAmount = 0;
           renderQuickQrNumpad(); 
           break;
-        case 3: 
+        case 2: 
           currentMode = MODE_SIGNATURE; 
           renderSignaturePad(); 
           break;
-        case 4: 
+        case 3: 
           currentMode = MODE_SETTINGS; 
           renderSettingsScreen(); 
           break;
@@ -1887,12 +1918,12 @@ void loop() {
       if (isLandscape) {
         if (tx >= 244 && tx <= 320 && ty >= 34 && ty <= 240) {
           beepTap();
-          currentMode = MODE_MONITOR_M1; renderMonitorScreen(); delay(200);
+          currentMode = MODE_MONITOR; renderMonitorScreen(); delay(200);
         }
       } else {
         if (ty >= 246) {
           beepTap();
-          currentMode = MODE_MONITOR_M1; renderMonitorScreen(); delay(200);
+          currentMode = MODE_MONITOR; renderMonitorScreen(); delay(200);
         }
       }
     }
@@ -2037,7 +2068,7 @@ void loop() {
   if (currentMode == MODE_SIGNATURE && millis() - signStartTime > 60000) {
     clearSignatureBitmap();
     lastSigReqState = false; // ✅ รีเซ็ตสถานะเมื่อหมดเวลา
-    currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
+    currentMode = MODE_MONITOR;
     renderMonitorScreen();
   }
 

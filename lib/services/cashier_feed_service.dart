@@ -27,6 +27,19 @@ class CashierFeedService {
     }
   }
 
+  // หมายเลขเครื่องแคชเชียร์ (Station ID): ล็อคจับคู่ 1-to-1 กับจอ ESP32
+  int get machineId {
+    final savedId = SettingsService().getInt('cashier_machine_id');
+    if (savedId > 0) return savedId;
+
+    // ตรวจจับตาม Hostname คอมพิวเตอร์อัตโนมัติ (MITI/MS = 2, เครื่องแคชเชียร์ = 1)
+    final name = deviceName.toUpperCase();
+    if (name.contains('MITI') || name.contains('MS')) {
+      return 2;
+    }
+    return 1;
+  }
+
   // URL ปลายทาง (ลองต่อ LAN ตรง 192.168.1.202 ก่อนเพื่อความเร็วสูงสุด)
   List<String> get _targetUrls {
     final settingsApi = SettingsService().getString('api_url');
@@ -156,10 +169,11 @@ class CashierFeedService {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
           final machines = data['machines'] as List<dynamic>? ?? [];
 
-          // หาเครื่องที่ตรงกับ deviceName หรือเครื่อง active
+          // หาเครื่องที่ตรงกับ machineId หรือ deviceName
           for (final m in machines) {
             final mKey = m['deviceKey']?.toString() ?? '';
-            if (mKey == deviceName || mKey.isEmpty) {
+            final mId = int.tryParse(m['machineId']?.toString() ?? '0') ?? 0;
+            if (mId == machineId || (mKey.isNotEmpty && mKey == deviceName)) {
               final sig = m['signatureBase64']?.toString() ?? '';
               Uint8List? bytes;
               if (sig.isNotEmpty && sig.startsWith('data:image')) {
@@ -181,10 +195,11 @@ class CashierFeedService {
   }
 
   /// 🔍 ตรวจสอบว่ามีสัญญาณยืนยันเงินเข้าจากหน้าจอ ESP32 (ที่พี่ติกดยืนยัน) หรือไม่
-  Future<bool> checkPaymentApproved({int machineId = 1}) async {
+  Future<bool> checkPaymentApproved({int? targetMachineId}) async {
+    final mId = targetMachineId ?? machineId;
     for (final url in _targetUrls) {
       try {
-        final checkUrl = url.replaceAll('/update', '/payment-status/$machineId');
+        final checkUrl = url.replaceAll('/update', '/payment-status/$mId');
         final res = await _client
             .get(Uri.parse(checkUrl))
             .timeout(const Duration(milliseconds: 1000));
@@ -192,7 +207,7 @@ class CashierFeedService {
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
           if (data['approved'] == true) {
-            debugPrint('💰 [CashierFeed] Payment APPROVED received from ESP32 for M$machineId!');
+            debugPrint('💰 [CashierFeed] Payment APPROVED received from ESP32 for M$mId!');
             return true;
           }
         }
@@ -202,7 +217,8 @@ class CashierFeedService {
   }
 
   /// 🧹 ล้างลายเซ็นที่ค้างบน Backend ทันที (ป้องกันลายเซ็นเก่าติดบิลถัดไป)
-  void clearSignature() {
+  void clearSignature({int? targetMachineId}) {
+    final mId = targetMachineId ?? machineId;
     unawaited(() async {
       for (final url in _targetUrls) {
         final sigUrl = url.replaceAll('/update', '/signature');
@@ -211,7 +227,7 @@ class CashierFeedService {
               .post(
                 Uri.parse(sigUrl),
                 headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({'machineId': 1, 'signature': '', 'clear': true}),
+                body: jsonEncode({'machineId': mId, 'signature': '', 'clear': true}),
               )
               .timeout(const Duration(milliseconds: 1500));
           break; // สำเร็จแค่ตัวแรกก็พอ
@@ -224,7 +240,9 @@ class CashierFeedService {
   void _sendFeed(Map<String, dynamic> data) {
     unawaited(() async {
       try {
-        final payload = jsonEncode(data);
+        final payloadData = Map<String, dynamic>.from(data);
+        payloadData['machineId'] = machineId;
+        final payload = jsonEncode(payloadData);
         final now = DateTime.now();
 
         // ป้องกันส่งข้อมูลเดิมซ้ำภายใน 300ms

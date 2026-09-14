@@ -97,8 +97,21 @@
      - **บันทึก Station M1/M2 ลงหน่วยความจำถาวร (`Preferences`)**:
        - ใน `setup()`: โหลดค่า `activeStation = prefs.getInt("station", 1);` และตั้งโหมดเริ่มต้นให้ตรงกับ Station ที่เคยเลือกไว้ทันที
        - ใน `loop()`: เมื่อแตะสลับแท็บ M1 หรือ M2 ให้สั่ง `prefs.putInt("station", 1)` หรือ `prefs.putInt("station", 2)` ลง ROM ถาวร บอร์ดจำค่าเดิมได้แม้ไฟดับหรือเปิดเครื่องใหม่
-   - **ผลการตรวจสอบ**:
-     - ตรวจสอบความถูกต้องของซอร์สโค้ดผ่าน `git diff` ครบถ้วน สะอาด สมบูรณ์แบบ 100%
+   - **ยกระดับสู่ระบบ "เครื่องใครเครื่องมัน" (Dedicated 1-to-1 Pairing) แบบ A ตามที่พี่ติเลือก**:
+     1. **ปรับลด Navbar เหลือ 4 แท็บ (กว้างขึ้น แตะง่ายขึ้น)**:
+        - รวมปุ่ม `[M1]` และ `[M2]` ให้เหลือปุ่มเดียวบน Navbar: แสดงชื่อเครื่องชัดเจน เช่น **`[ M1 ]`** (หรือ `[ M2 ]` / `[ M3 ]` ตาม Station ที่ตั้งไว้)
+        - แท็บบน Navbar: `{ [ M1 ], [ QR ], [ SIGN ], [ SET ] }` ตัดโอกาสที่พนักงานจะเผลอไปกดสลับเครื่องเล่นหน้าร้าน 100%
+        - ความกว้างของแต่ละแท็บเพิ่มขึ้นจาก 44px เป็น 56px (Portrait) และ 76px (Landscape) สัมผัสแม่นยำขึ้นมาก
+     2. **เพิ่มตัวเลือกตั้ง Station ในหน้า `[SET]` (Settings) ทั้ง 2 โหมด**:
+        - **Portrait (240x320)**: เพิ่มการ์ด `STATION:` พร้อมปุ่ม `[ M1 ]  [ M2 ]  [ M3 ]` แตะเปลี่ยนเครื่องได้ทันที บันทึกลง Flash Memory (`Preferences`) ถาวร
+        - **Landscape (320x240)**: เพิ่มบล็อก `STA:` พร้อมปุ่ม 3 เครื่องในคอลัมน์ซ้าย
+     3. **ปรับปรุง POS Desktop (`c:\pos_desktop\lib\services\cashier_feed_service.dart`)**:
+        - เพิ่ม getter `machineId`: ตรวจจับจาก `SettingsService().getInt('cashier_machine_id')` หรือ Hostname เครื่องอัตโนมัติ (เครื่อง `MITI` / `ms` = เครื่อง 2, แคชเชียร์หลัก = เครื่อง 1)
+        - แนบ `'machineId': machineId` ไปในทุก Request ที่ยิงเข้า `/api/v1/cashier-feed/update` เพื่อข้ามระบบ Auto-Slotting ของ Server ไม่มีการแย่งสล็อตกันอีกต่อไป
+        - ปรับปรุง `fetchLatestSignature`, `clearSignature` และ `checkPaymentApproved` ให้ผูกกับ Machine ID ประจำเครื่อง ไม่ Hardcode เลข 1
+   - **ผลการทดสอบ & ตรวจสอบ**:
+     - `flutter analyze lib/services/cashier_feed_service.dart`: ✅ ผ่านสมบูรณ์ 100% (**No issues found!**)
+     - ตรวจสอบความถูกต้องของซอร์สโค้ดผ่าน `git diff` ทั้งสองไฟล์ สะอาด สมบูรณ์แบบ 100%
 
 ## [2026-09-12]
 
