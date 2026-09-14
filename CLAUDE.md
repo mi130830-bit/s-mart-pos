@@ -9,7 +9,7 @@
 ## 🛑 กฎเหล็กประจำทีมและความปลอดภัยสูงสุด (Core Safety & Operating Rule)
 > [!IMPORTANT]
 > **สร้างจุดเซฟ (Save Point / Backup) ทุกครั้งก่อนเริ่มงานที่มีผลต่อการใช้งานโดยรวม**:
-> 1. ทุกครั้งก่อนแก้ไขโค้ดสำคัญ เช่น ระบบ Backend (`c:\pos_desktop\backend`), โครงสร้างฐานข้อมูล MySQL/SQLite, ระบบ Sync คิว, ระบบตัดเงิน/ตัดหนี้ หรือระบบลงเวลา **ต้องสร้างจุดเซฟ/สำรองไฟล์เดิม (`.bak` หรือ checkpoint)** เสมอ
+> 1. ทุกครั้งก่อนแก้ไขโค้ดสำคัญ เช่น ระบบ Backend (`c:\pos_desktop\backend`), โครงสร้างฐานข้อมูล MySQL/SQLite, ระบบ Sync คิว, ระบบตัดเงิน/ตัดหนี้ หรือระบบลงเวลา **ต้องสร้างจุดเซฟ/สำรองไฟล์เดิม (`.bak` หรือ checkpoint)** เสมอ โดยให้จัดการหมุนเวียนไฟล์สำรองผ่าน `scripts/rotate_backups.ps1` ย้ายไปเก็บในโฟลเดอร์กลาง `c:\pos_desktop\backup_archive\YYYY-MM-DD\` (หมุนเวียนลบอัตโนมัติเมื่อเกิน 14 วัน และคงเหลือ 2 เวอร์ชันล่าสุดไว้เสมอ) ห้ามทิ้งไฟล์ `.bak` ค้างไว้ในโฟลเดอร์โค้ด (`lib/`) และให้ทำ **Git Commit เป็นจุดเซฟถาวร (Permanent Checkpoint)** เมื่อจบงานแต่ละครั้งเสมอ
 > 2. ห้ามแก้ไขไฟล์ Production Server โดยไม่มีไฟล์สำรองเด็ดขาด เพื่อป้องกันไม่ให้เซิร์ฟเวอร์รวนและสามารถ Rollback กลับสู่สถานะใช้งานได้ 100% ทันที
 > 3. **คุยก่อน ทำทีหลัง (Consult & Align First, Act Later)**:
 >    - **ห้ามถามปุ๊บ ทำปั๊บ โดยพลการเด็ดขาด**: เมื่อผู้ใช้ถามคำถาม มีข้อสงสัย เสนอไอเดีย หรือสั่งงานใหม่ **ต้องวิเคราะห์ สรุปแนวทาง/ทางเลือก และพูดคุยปรึกษากับผู้ใช้ให้เห็นภาพชัดเจนและเห็นชอบก่อนเริ่มลงมือแก้ไขโค้ดหรือรันคำสั่งแก้ไขระบบเสมอ**
@@ -21,6 +21,10 @@
 > 5. **บันทึกประวัติการแก้ไขลงใน fix.md เสมอ (Keep Comprehensive Fix Log in fix.md)**:
 >    - ทุกครั้งที่มีการแก้ไขโค้ด อัปเกรดฟีเจอร์ แก้ไขข้อผิดพลาด หรือปรับแต่งการตั้งค่าระบบ **ต้องบันทึกสรุปงานลงใน `c:\pos_desktop\fix.md` เสมอ**
 >    - บันทึกจัดกลุ่มแยกเป็นรายวัน (Date-based: `## [YYYY-MM-DD]`) และแยกตามหัวข้อหมวดหมู่งานที่แก้ไขอย่างละเอียด ชัดเจน เพื่อให้สามารถตรวจสอบย้อนหลังและ Audit การทำงานได้ 100%
+>    - **หากเป็นเรื่องเดียวกันให้บันทึกต่อเนื่องในข้อเดิม (Keep Continuous Context in Same Item)**: หากเป็นการแก้ไข ปรับแต่ง หรือพัฒนาต่อยอดในเรื่องเดิม/ฟีเจอร์เดิม **ไม่ต้องเปิดข้อใหม่ ให้บันทึกอัปเดตต่อเนื่องในข้อเดิมนั้นๆ เสมอ (เช่น เริ่มต้นที่ข้อ 2 เมื่อมีงานต่อยอดในเรื่องเดิม ก็ให้ใส่รายละเอียดเพิ่มในข้อ 2 อย่างต่อเนื่อง)** เพื่อให้ประวัติการแก้ไขรวมเป็นหมวดหมู่อย่างเป็นระเบียบ ไม่แตกกระจายหลายข้อ
+> 6. **ห้ามกระทบฟังก์ชันเดิมที่ไม่เกี่ยวข้องเด็ดขาด (Zero Regression & Backward Compatibility Protection)**:
+>    - ทุกครั้งที่มีการเพิ่มฟังก์ชันใหม่ ปรับปรุงโค้ด หรือรีแฟคเตอร์ ต้องออกแบบให้เป็นอิสระ (Modular & Decoupled)
+>    - ห้ามทำให้ฟังก์ชันเดิมที่ใช้งานอยู่หน้าร้านและบนมือถือพัง หรือทำงานผิดปกติเป็นอันขาด ต้องรักษาความเข้ากันได้ย้อนหลัง (Backward Compatible) 100% เสมอ
 
 ## 🌟 ภาพรวมระบบ (System Architecture Overview)
 ระบบบริหารจัดการร้านค้าวัสดุก่อสร้างแบบครบวงจร (POS, Logistics, Inventory, Member Loyalty, AI Assistant) ทำงานร่วมกับ **S-Link (Mobile App)** และ **Web Storefront (LINE LIFF)** ผ่านโครงสร้างพื้นฐานความปลอดภัยสูง
@@ -73,9 +77,16 @@
     - สเปก 8 Cores / 20GB RAM / 250GB NVMe SSD
     - Ollama LLM Engine (`qwen2.5:14b` - High Intelligence 14B Local Model)
     - รันระบบ Smart Text-to-SQL + Fast Heuristics, ConCal V19 Formulas, Fence Post Knowledge, Automated PO Draft, และ Morning Executive Briefing (05:00 น.)
+  - **⚡ LXC 105 (`192.168.1.205:5678`) — n8n Workflow Automation Hub**:
+    - รันระบบ Webhook Automation กลางของร้าน (`pos_events_hub_01`)
+    - ทำหน้าที่คัดกรองและกระจายข้อความแจ้งเตือน: แยกงานจัดส่ง/กองรถเข้าห้อง `POS-GPS` และงานหน้าร้าน/ยอดขายเข้าห้อง `POS notfy` ตัดการแจ้งเตือนซ้ำซ้อน 100%
 - **💻 เครื่องสำรองฉุกเฉินประจำร้าน (Designated Standby Server: เครื่อง "ms")**:
   - เครื่องพีซีประจำร้านชื่อ `ms` (User: `msiri`) ทำหน้าที่เป็น Standby Server / Cold Backup PC
   - มีสคริปต์ซิงค์จุดเซฟฐานข้อมูลล่าสุด (`c:\pos_desktop\scripts\sync_backup_to_ms.ps1`) มาเก็บไว้ที่ `c:\pos_desktop\backup_standby\` อัตโนมัติ พร้อมสลับเป็นเครื่องแม่เปิดบิลขายของต่อได้ทันที 100%
+- **🤖 Free Claude Code CLI (Bob AI Co-pilot)**:
+  - เรียกใช้งานผ่านไอคอนหน้า Desktop `Free_Claude_Bob.bat` หรือ `c:\pos_desktop\launch_bob.bat`
+  - เชื่อมต่อผ่าน Proxy กลาง `fcc-server.exe` (Port 8082) ส่งคำสั่งต่อไปยัง NVIDIA NIM API
+  - รันคำสั่งผ่านตัวลอนเชอร์มาตรฐาน `fcc-claude %*` รองรับ Gateway Model Discovery อัตโนมัติ ป้องกันปัญหา Model Not Found
 
 ## ⚠️ ข้อควรระวังในการ Deploy และส่งไฟล์ไปยัง Server (LXC 101)
 1. **ตำแหน่งโฟลเดอร์ Backend บน Server (LXC 101)**: โค้ด Backend อยู่ที่พาธ `/opt/pos_backend/`
@@ -108,9 +119,9 @@
 - [x] **Embedded Face Receptionist**: กล้อง Webcam หน้าร้านตรวจจับใบหน้า (`scripts/face_watcher.py`) ผูกวงจรชีวิตกับหน้าต่าง POS Desktop พร้อมเสียงทักทาย Neural TTS
 - [x] **Strict Read-Only Text-to-SQL**: ตอบคำถามยอดขาย สต็อก บิล ลูกหนี้ ค่าใช้จ่าย ผ่าน Guardrail รันเฉพาะคำสั่ง `SELECT` และจำกัด LIMIT 15-20 แถว
 - [x] **ConCal V19 Engineering Formulas**: ฝังสูตรคำนวณวัสดุ 5 หมวด (คอนกรีต, ก่อฉาบ, ฝ้าเพดาน, หลังคา, สี) พร้อมตารางแปลงหน่วยช่าง
-- [x] **Dedicated Telegram Bot Routing**:
-  - 🚚 `PosGPS` (Bot Token: `8410912861:...` / Chat ID: `-5507041706`): แจ้งเตือนสถานะกองรถขนส่ง สตาร์ท/ดับเครื่อง/หลุดเส้นทาง
-  - 🔔 `POS notfy` (Bot Token: `7839145001:...` / Chat ID: `-5576020223`): แจ้งเตือนยอดขายรายชั่วโมง, การลบบิล, ปิดกะ, สต็อกหมด
+- [x] **Dedicated Telegram Bot Routing (แยกช่องทางชัดเจนผ่าน n8n LXC 105)**:
+  - 🚚 `POS-GPS` (Bot Token: `8410912861:...` / Chat ID: `-5507041706`): รวมศูนย์การแจ้งเตือนงานขนส่งทั้งหมด (ปล่อยรถ, รถถึงที่หมาย, ปิดงาน, ทะเบียนรถ, ทีมงาน, ลิงก์แผนที่ Google Maps และ Live Tracking)
+  - 🔔 `POS notfy` (Bot Token: `7839145001:...` / Chat ID: `-5576020223`): แจ้งเตือนเฉพาะงานหน้าร้าน ยอดขายรายชั่วโมง, การลบบิล, ปิดกะ, สต็อกหมด, และจุดเซฟฐานข้อมูล
 - [x] **05:00 AM Executive Briefing**: สรุปสภาพอากาศ เศรษฐกิจ ยอดขาย คิวงาน และสต็อกส่งตรงถึงผู้บริหารอัตโนมัติ
 
 ### 2.3 🎁 Member Loyalty & Web Storefront (`/shop`)
@@ -123,7 +134,7 @@
 
 ### 2.4 🚚 Delivery & Logistics Flow
 - [x] **Firestore Auto-Cleanup & MySQL Archiving**: บันทึกประวัติงานลง `delivery_history` อัตโนมัติและลบตั๋วออกจาก Firestore หลังงานสำเร็จ
-- [x] **Bidirectional Vehicle Normalization**: ระบบจับคู่ชื่อเล่นรถและเลขทะเบียน (5 คันถ้วน: ดั้มใหญ่, รถเครน, ดั้มเล็ก, โฟล์คลิฟท์, รถตัก) ออกรายงาน Excel แยก Sheet ได้อย่างแม่นยำ
+- [x] **Bidirectional Vehicle Normalization**: ระบบจับคู่ชื่อเล่นรถและเลขทะเบียน (5 คันถ้วน: ดั้มใหญ่, รถเครน, ดั้มเล็ก, โฟล์คลิฟท์, รถตัก - ลบรถตู้ออกแล้ว) ออกรายงาน Excel แยก Sheet ได้อย่างแม่นยำ
 - [x] **COD Debt Clearance**: ตัดหนี้ปลายทางเข้าระบบ POS อัตโนมัติเมื่อคนขับปิดงานสำเร็จ
 
 ### 2.5 🛒 Streamlined Online Orders (POS Desktop)
@@ -132,6 +143,21 @@
 ### 2.6 🌐 Smart LAN Connectivity & Self-Healing
 - [x] **DNS Hostname Resolution**: เครื่องลูกค้นหาเครื่องแม่ด้วย Hostname (เช่น `POS-SERVER.local`) กรอง IPv6 ทิ้งเพื่อป้องกัน Timeout
 - [x] **No Confusing Fallback**: ยกเลิกการ Fallback กลับไปหา `127.0.0.1` เมื่อต่อเครื่องแม่ไม่ติด เพื่อความโปร่งใสในการตรวจสอบเครือข่าย
+
+### 2.7 📟 ESP32 CYD Smart POS Terminal (Customer Facing & Signature Pad)
+- [x] **Dedicated 1-to-1 Machine Pairing**: เครื่อง M1 (แคชเชียร์หลัก) และ M2 (เครื่องพี่ติ) จดจำ Station ลง Flash Memory (`Preferences`) ถาวร ไม่มีการแย่งสล็อตกัน
+- [x] **M1 Cashier Landscape Terminal (320x240)**: หน้าจอแนวนอนประจำเคาน์เตอร์แคชเชียร์ (`COM3`, MAC: `a4:f0:0f:5b:c5:a4`) แสดง Static PromptPay QR แบบ Standby พร้อมปุ่มตั้งยอดใส่ Numpad และ Digital Signature Pad กว้าง 320x150 Auto-popup เมื่อเปิดบิลเงินเชื่อ
+- [x] **M2 Portrait Terminal (240x320)**: หน้าจอแนวตั้งประจำเครื่องพี่ติ (`COM7`, MAC: `a4:f0:0f:5a:f7:38`) รองรับแท็บ M1/QR/SIGN/SET สลับเครื่องได้
+- [x] **Idle Dismissal Bypass & Auto-Reset**: ตรวจจับคำสั่งเซ็นชื่อพร้อมปลุกไฟจอสว่างทันที และรีเซ็ตสถานะ `lastSigReqState = false` ทุกกรณีเมื่อเซ็นเสร็จหรือ Timeout 60 วินาที
+
+### 2.8 👥 HR & Social Security Integration (ระบบบุคคลและประกันสังคม)
+- [x] **Monthly Social Security Tracking**: ระบบบันทึกและคำนวณเงินสมทบประกันสังคมรายเดือนตามรอบเงินเดือน (`MonthlySocialSecurityRecord`)
+- [x] **Payroll Summary Service**: บริการรวมยอดเงินได้ สรุปเงินประกันสังคมและภาษี หัก ณ ที่จ่าย เพื่อออกรายงานส่งประกันสังคมและสรรพากรอย่างถูกต้อง
+
+### 2.9 📱 S-Link Mobile App v5.1.1+140 (Logistics & Retail Fleet)
+- [x] **Role-Based Smart Push Notifications**: กรองการแจ้งเตือนงานจัดส่งให้คนขับ (`driver`) เฉพาะงานส่งของจริง ส่วนงานลูกค้ารับเองที่ร้าน (`pickup`) แจ้งเฉพาะ Admin / หน้าร้าน
+- [x] **Smart Scanner AI Hub**: รวมศูนย์ Vision AI สำหรับงานหน้าร้าน (🎨 ผสมสี Paint AI, 📋 สแกนบิล PO AI รับสินค้าเข้าสต็อก, 🔍 สแกนบาร์โค้ดเช็คราคา Live Debounce)
+- [x] **Zero Text Overflow on Screen**: ปรับแต่งการแสดงผลยอดเงินบิลด้วย `FittedBox` และ `NumberFormat('#,##0.00')` รองรับการขยายฟอนต์ใหญ่โดยไม่ตกขอบจอ
 
 ---
 
