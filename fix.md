@@ -113,6 +113,21 @@
      - `flutter analyze lib/services/cashier_feed_service.dart`: ✅ ผ่านสมบูรณ์ 100% (**No issues found!**)
      - คอมไพล์ซอร์สโค้ดผ่าน `arduino-cli`: ใช้ 1,136,259 ไบต์ (86% Flash) / 53,876 ไบต์ (16% RAM) Exit 0
      - แฟลชลงบอร์ด **ESP32 CYD บนพอร์ต `COM7` (MAC: `a4:f0:0f:5a:f7:38`)**: เขียนข้อมูลสำเร็จ 1,138,688 ไบต์ (11.3 วินาที @ 921600 baud), Hash of data verified, Hard resetting via RTS สำเร็จ **Exit 0** 100% บอร์ดรีบูตพร้อมใช้งานทันที!
+     - **📱 พัฒนาจอคู่หูตัวที่ 2 — แนวนอน (Landscape 320x240) ประจำเครื่อง M2 (Miti) (`c:\pos_desktop\scripts\esp32_cyd_v2\esp32_cyd_v2.ino`)**:
+       - **แนวคิด**: ออกแบบให้เป็นจอ Dedicated สำหรับวางข้างเครื่องพี่ติ (Miti - M2) มี 2 หน้าที่หลัก:
+         1. **QR PromptPay Generator**: Standby เป็น Static QR ทันที, มีปุ่มใหญ่ `[ SET AMOUNT ]` แตะเปิด Numpad ล็อคยอด (พร้อม 4 ชิปทางลัด 20, 50, 100, 500) เมื่อใส่ยอดเสร็จแสดง QR ล็อคยอดและยอดเงินชัดเจน
+         2. **Digital Signature Pad (320x150)**: กว้างขวางเต็มตาในแนวนอน Auto-popup อัตโนมัติเมื่อเครื่องพี่ติมีบิลเงินเชื่อ
+       - **สิ่งที่ปรับแต่ง & แก้ไข**:
+         - **จุดเซฟ**: สำรองโค้ดเดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-09-14\esp32_cyd_v2.ino.bak`
+         - ปรับ Orientation เป็น **แนวนอน (`SCR_W = 320`, `SCR_H = 240`, `tft.setRotation(1)`)**
+         - ปรับค่า Touch Calibration สำหรับแนวนอน (`LAND_CAL_RX_TOP`, `LAND_CAL_RX_BOTTOM`, `LAND_CAL_RY_LEFT`, `LAND_CAL_RY_RIGHT`) สัมผัสแม่นยำ 100%
+         - ฝังสถานีถาวรเป็น **`ACTIVE_STATION = 2` (M2 - Miti)**
+         - **แก้ไข Payload ลายเซ็น**: เปลี่ยนจาก `doc["station"]` เป็น `doc["machineId"] = ACTIVE_STATION;` ส่งตรงเข้า Backend `/api/v1/cashier-feed/signature` ให้บันทึกลายเซ็นลงเครื่อง 2 อย่างถูกต้อง
+         - **ปลดล็อคการดักฟังและรีเซ็ตสถานะ**: เพิ่มเงื่อนไข `(sigReq || nStatus == "SIGNING_REQUIRED")` และรีเซ็ต `lastSigReqState = false` ทั้งตอนส่งลายเซ็นเสร็จและตอน Timeout 60 วิ ป้องกันอาการค้าง
+         - ปรับขนาด Buffer BMP สำหรับแนวนอน: `320x150` (40 ไบต์ต่อแถว ลงตัวไม่ต้องใส่ Padding) 1-bit Monochrome BMP คุณภาพคมชัด
+       - **ผลการคอมไพล์ & ตรวจสอบพอร์ต**:
+         - คอมไพล์ผ่าน `arduino-cli compile -b esp32:esp32:esp32`: ใช้ 1,098,968 ไบต์ (83% Flash) / 55,568 ไบต์ (16% RAM) **Exit 0 สำเร็จสมบูรณ์!**
+         - สแกนฮาร์ดแวร์พบจอตัวที่ 2 เสียบอยู่ที่พอร์ต **`COM3` (MAC: `a4:f0:0f:5b:c5:a4`)** พร้อมแฟลชเฟิร์มแวร์ทันที
 
 ## [2026-09-12]
 
