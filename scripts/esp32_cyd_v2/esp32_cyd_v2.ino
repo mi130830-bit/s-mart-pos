@@ -1,6 +1,6 @@
 /* ==============================================================================
    ESP32-2432S028R (CYD 2.8" HW-458) — Compact POS Companion v2
-   Landscape Edition (320x240) — Dedicated Station: M2 (Miti)
+   Landscape Edition (320x240) — Dedicated Station: M1 (Cashier)
    Features:
    1. QR PromptPay Generator:
       - หน้าแรก Standby แสดง Static QR (062-238-8730) สแกนจ่ายใส่ยอดเองได้ทันที
@@ -8,9 +8,9 @@
       - หน้า QR ล็อคยอด แสดง QR พร้อมยอดเงินชัดเจน พร้อมปุ่มเสร็จสิ้น/กลับหน้าหลัก
       - โหมดประหยัดพลังงาน: ดับหน้าจออัตโนมัติเมื่อไม่ได้ใช้งาน 2 นาที (แตะเพื่อปลุกจอ)
    2. Digital Signature Pad (Auto-Popup):
-      - ดักฟังบิลเงินเชื่อจาก POS Machine 2 (Miti) ผ่าน API /cashier-feed/status/2
+      - ดักฟังบิลเงินเชื่อจาก POS Machine 1 (Cashier) ผ่าน API /cashier-feed/status/1
       - หน้าต่างเซ็นชื่อแนวนอนกว้าง 320x150 พิกเซล พร้อมเส้นประไกด์
-      - ส่ง Base64 BMP 1-bit กลับเข้า POS ที่ /cashier-feed/signature (machineId: 2)
+      - ส่ง Base64 BMP 1-bit กลับเข้า POS ที่ /cashier-feed/signature (machineId: 1)
    ============================================================================== */
 
 #include <WiFi.h>
@@ -25,7 +25,7 @@ const char* WIFI_SSID     = "Kankanda_2.4G";
 const char* WIFI_PASSWORD = "0318066064";
 const char* BACKEND_HOST  = "http://192.168.1.202:8080";
 const String STORE_PROMPTPAY = "0622388730";
-const int ACTIVE_STATION  = 2; // Dedicated M2 (Miti)
+const int ACTIVE_STATION  = 1; // Dedicated M1 (Cashier)
 
 // --- Hardware Pins (CYD 2.8" HW-458) ---
 #define XPT2046_MOSI  32
@@ -315,12 +315,12 @@ void renderStandbyScreen() {
   tft.setTextColor(0x07FF);
   tft.drawString("(TAP TO SPECIFY)", 230, 86, 1);
 
-  // ── Right Side: Bottom Status Card (Station M2 info) ──
+  // ── Right Side: Bottom Status Card (Station M1 info) ──
   tft.fillRoundRect(148, 122, 164, 110, 6, 0x18C3);
   tft.drawRoundRect(148, 122, 164, 110, 6, 0x39E7);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_CYAN);
-  tft.drawString("Station: M" + String(ACTIVE_STATION) + " (Miti)", 156, 142, 2);
+  tft.drawString("Station: M" + String(ACTIVE_STATION) + " (Cashier)", 156, 142, 2);
 
   tft.setTextColor(TFT_GREEN);
   tft.drawString("Status: Standby", 156, 166, 2);
@@ -665,7 +665,7 @@ void setup() {
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
   tft.drawString("S.Mart POS Companion", SCR_W / 2, SCR_H / 2 - 25, 4);
   tft.setTextColor(TFT_YELLOW);
-  tft.drawString("Station: M2 (Miti)", SCR_W / 2, SCR_H / 2 + 5, 2);
+  tft.drawString("Station: M1 (Cashier)", SCR_W / 2, SCR_H / 2 + 5, 2);
   tft.setTextColor(TFT_CYAN);
   tft.drawString("Connecting Wi-Fi...", SCR_W / 2, SCR_H / 2 + 30, 2);
 
