@@ -1613,8 +1613,8 @@ void fetchCashierStatus() {
     const char* rawUpdatedAt = doc["updatedAt"]|"";
     String nUpdatedAt = String(rawUpdatedAt);
 
-    // 1. ถ้ามีออเดอร์ใหม่เข้ามาจริง (มียอดเงิน > 0 หรือมี QR Code หรือสถานะ SCANNING/PAYMENT)
-    if (nTotal > 0.001 || nQr.length() > 0 || nStatus == "SCANNING" || nStatus == "PAYMENT_PROMPTPAY") {
+    // 1. ถ้ามีออเดอร์ใหม่เข้ามาจริง (มียอดเงิน > 0 หรือมี QR Code หรือสถานะ SCANNING/PAYMENT หรือคำสั่งขอลายเซ็น)
+    if (nTotal > 0.001 || nQr.length() > 0 || nStatus == "SCANNING" || nStatus == "PAYMENT_PROMPTPAY" || sigReq || nStatus == "SIGNING_REQUIRED") {
       completedDismissed = false;
       isOrderCompleted = false;
     }
@@ -1637,17 +1637,12 @@ void fetchCashierStatus() {
       isOrderCompleted = false;
     }
 
-    // 3. ถ้าบิลนี้ถูก dismissed (หมดเวลาโชว์เงินทอน 6 วิแล้ว) และยังไม่มีบิลใหม่เข้ามา
-    // ห้ามสลับกลับไปหน้าบิลเก่าเด็ดขาด! ให้คงหน้า Idle Dashboard ต่อไป
-    if (completedDismissed && nTotal <= 0.001 && nQr.length() == 0) {
-      http.end();
-      return;
-    }
-
-    // 🚨 ตรวจจับคำสั่งขอลายเซ็น (Edge-Trigger: เด้งเฉพาะเมื่อเปลี่ยนจาก false -> true เท่านั้น)
-    if (sigReq) {
-      if (!lastSigReqState && currentMode != MODE_SIGNATURE) {
-        wakeScreen();
+    // 🚨 3. ตรวจจับคำสั่งขอลายเซ็น (ปลุกจอและเข้าหน้าเซ็นชื่อทันที ป้องกันโดนหน้าจอพักบล็อก)
+    if (sigReq || nStatus == "SIGNING_REQUIRED") {
+      completedDismissed = false;
+      isOrderCompleted = false;
+      wakeScreen();
+      if (!lastSigReqState || currentMode != MODE_SIGNATURE) {
         beepAlert();
         lastSigReqState = true;
         totalAmount = nTotal;
@@ -1665,6 +1660,13 @@ void fetchCashierStatus() {
         clearSignatureBitmap();
         renderMonitorScreen();
       }
+    }
+
+    // 4. ถ้าบิลนี้ถูก dismissed (หมดเวลาโชว์เงินทอน 6 วิแล้ว) และยังไม่มีบิลใหม่เข้ามา
+    // ห้ามสลับกลับไปหน้าบิลเก่าเด็ดขาด! ให้คงหน้า Idle Dashboard ต่อไป (เว้นแต่มีคำสั่งขอลายเซ็น)
+    if (completedDismissed && nTotal <= 0.001 && nQr.length() == 0 && !sigReq && nStatus != "SIGNING_REQUIRED") {
+      http.end();
+      return;
     }
 
     bool changed=(nTotal!=totalAmount||nPay!=paymentType||
@@ -1719,6 +1721,8 @@ void sendSignatureToPOS() {
   http.end();
 
   clearSignatureBitmap();
+  lastSigReqState = false;    // ✅ รีเซ็ตสถานะทันที เพื่อให้พร้อมรับการเซ็นชื่อบิลใหม่ 100%
+  completedDismissed = true; // บิลเซ็นเสร็จสมบูรณ์
 
   currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
   renderMonitorScreen();
@@ -1763,6 +1767,8 @@ void setup() {
   prefs.begin("cyd_pos", false);
   storePromptPay = prefs.getString("promptpay", "0622388730");
   isLandscape    = prefs.getBool("is_landscape", false); // default false = Portrait
+  activeStation  = prefs.getInt("station", 1);           // default 1 = Station M1
+  currentMode    = (activeStation == 2) ? MODE_MONITOR_M2 : MODE_MONITOR_M1;
 
   // 3. TFT Display & Dynamic Dimensions
   tft.init();
@@ -1840,13 +1846,37 @@ void loop() {
     int tab = hitNavbar(tx, ty);
     if (tab >= 0) {
       beepTap();
+      if (currentMode == MODE_SIGNATURE) {
+        lastSigReqState = false;
+        clearSignatureBitmap();
+      }
       switch(tab) {
-        case 0: currentMode = MODE_MONITOR_M1; activeStation = 1; renderMonitorScreen(); break;
-        case 1: currentMode = MODE_MONITOR_M2; activeStation = 2; renderMonitorScreen(); break;
-        case 2: currentMode = MODE_QUICK_QR_INPUT; quickAmountStr = ""; quickAmount = 0;
-                renderQuickQrNumpad(); break;
-        case 3: currentMode = MODE_SIGNATURE; renderSignaturePad(); break;
-        case 4: currentMode = MODE_SETTINGS; renderSettingsScreen(); break;
+        case 0: 
+          currentMode = MODE_MONITOR_M1; 
+          activeStation = 1; 
+          prefs.putInt("station", 1);
+          renderMonitorScreen(); 
+          break;
+        case 1: 
+          currentMode = MODE_MONITOR_M2; 
+          activeStation = 2; 
+          prefs.putInt("station", 2);
+          renderMonitorScreen(); 
+          break;
+        case 2: 
+          currentMode = MODE_QUICK_QR_INPUT; 
+          quickAmountStr = ""; 
+          quickAmount = 0;
+          renderQuickQrNumpad(); 
+          break;
+        case 3: 
+          currentMode = MODE_SIGNATURE; 
+          renderSignaturePad(); 
+          break;
+        case 4: 
+          currentMode = MODE_SETTINGS; 
+          renderSettingsScreen(); 
+          break;
       }
       delay(200);
     }
@@ -2005,6 +2035,8 @@ void loop() {
 
   // Auto-timeout for signature screen (60s)
   if (currentMode == MODE_SIGNATURE && millis() - signStartTime > 60000) {
+    clearSignatureBitmap();
+    lastSigReqState = false; // ✅ รีเซ็ตสถานะเมื่อหมดเวลา
     currentMode = (activeStation == 1) ? MODE_MONITOR_M1 : MODE_MONITOR_M2;
     renderMonitorScreen();
   }
