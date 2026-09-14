@@ -128,7 +128,16 @@
           - ปรับขนาด Buffer BMP สำหรับแนวนอน: `320x150` (40 ไบต์ต่อแถว ลงตัวไม่ต้องใส่ Padding) 1-bit Monochrome BMP คุณภาพคมชัด
         - **ผลการคอมไพล์ & แฟลชเฟิร์มแวร์**:
           - คอมไพล์ผ่าน `arduino-cli compile -b esp32:esp32:esp32`: ใช้ 1,098,984 ไบต์ (83% Flash) / 55,568 ไบต์ (16% RAM) **Exit 0 สำเร็จสมบูรณ์!**
-          - แฟลชลงบอร์ดบนพอร์ต **`COM3` (MAC: `a4:f0:0f:5b:c5:a4`)**: Reflash และ Verify Hash ผ่านฉลุย 100%, Hard reset via RTS pin สำเร็จ Exit 0 บอร์ดรีบูตขึ้นหน้าจอแนวนอนแสดงสถานะ `Station: M1 (Cashier)` พร้อมใช้งานหน้าร้านทันที!
+          - แฟลชลงบอร์ดบนพอร์ต **`COM3` (MAC: `a4:f0:0f:5b:c5:a4`)**: Reflash และ Verify Hash ผ่านฉลุย 100%, Hard reset via RTS pin สำเร็จ Exit 0 บอร์ดรีบูตขึ้นหน้าจอแนวนอนแสดงสถานะ `Station: M1 (Cashier)` พร้อมใช้งานหน้าร้านทันที! 
+7. **🤖 Claude Code CLI (Bob AI Co-pilot) — แก้ไข Error โมเดล claude-opus-5[1m] และปรับปรุง Script ตัวเรียกใช้งาน `fcc-claude` (`launch_bob.bat` & Desktop Shortcut)**:
+   - **สาเหตุของปัญหา**: Claude Code มีการอัปเดตเวอร์ชันใหม่ในเบื้องหลังเป็น v2.1.270 และเปลี่ยนค่าเริ่มต้นโมเดลเป็น `claude-opus-5[1m]` ประกอบกับในสคริปต์เดิมส่งตัวแปร `ANTHROPIC_BASE_URL=http://127.0.0.1:8082/v1` (มีพาธ `/v1` ต่อท้าย) และไม่ได้เปิดใช้งาน `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` ส่งผลให้ Claude Code ตรวจไม่พบรายชื่อ Gateway Models ของ proxy จำลอง (NVIDIA NIM) และแจ้งข้อผิดพลาด: `There's an issue with the selected model (claude-opus-5[1m]). It may not exist or you may not have access to it.`
+   - **สิ่งที่แก้ไข**:
+     - **จุดเซฟ (Save Point)**: สำรองไฟล์เดิมไว้ในระบบ Archive: `c:\pos_desktop\backup_archive\2026-09-14\launch_bob.bat.bak` และ `Free_Claude_Bob.bat.bak`
+     - ปรับปรุงสคริปต์ `c:\pos_desktop\launch_bob.bat` และชอร์ตคัตบนเดสก์ท็อป `C:\Users\msiri\Desktop\Free_Claude_Bob.bat`:
+       - ยกเลิกการตั้งค่า Environment Variables แบบ Hardcode ที่ผิดพลาด
+       - เปลี่ยนมาเรียกใช้ตัว Launcher มาตรฐานของแพ็กเกจ `fcc-claude %*` โดยตรง ซึ่งจะจัดการ URL (`http://127.0.0.1:8082`), Auth Token (`free`), และเปิดใช้ Gateway Model Discovery รวมถึงตั้งค่า Compact Window อย่างถูกต้อง 100%
+       - เพิ่มระบบ Health Check Polling แบบอัตโนมัติ (วนตรวจสอบ `/health` สูงสุด 10 วินาทีจนกว่าจะได้รับสถานะ 200 OK) ก่อนเริ่มรัน `fcc-claude` ป้องกันปัญหาเปิดชนกันขณะ Proxy Server กำลัง Initialize
+   - **ผลการทดสอบ**: ทดสอบส่งข้อความผ่าน Proxy ไปยัง NVIDIA NIM ได้รับสถานะ 200 OK สามารถพิมพ์คุยงานภาษาไทยและสั่งงานผ่าน Claude Code CLI ได้อย่างราบรื่น
 
 ## [2026-09-12]
 
