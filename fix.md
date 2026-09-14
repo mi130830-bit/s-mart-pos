@@ -109,9 +109,10 @@
         - เพิ่ม getter `machineId`: ตรวจจับจาก `SettingsService().getInt('cashier_machine_id')` หรือ Hostname เครื่องอัตโนมัติ (เครื่อง `MITI` / `ms` = เครื่อง 2, แคชเชียร์หลัก = เครื่อง 1)
         - แนบ `'machineId': machineId` ไปในทุก Request ที่ยิงเข้า `/api/v1/cashier-feed/update` เพื่อข้ามระบบ Auto-Slotting ของ Server ไม่มีการแย่งสล็อตกันอีกต่อไป
         - ปรับปรุง `fetchLatestSignature`, `clearSignature` และ `checkPaymentApproved` ให้ผูกกับ Machine ID ประจำเครื่อง ไม่ Hardcode เลข 1
-   - **ผลการทดสอบ & ตรวจสอบ**:
+   - **ผลการทดสอบ & แฟลชเฟิร์มแวร์ (Upload to ESP32)**:
      - `flutter analyze lib/services/cashier_feed_service.dart`: ✅ ผ่านสมบูรณ์ 100% (**No issues found!**)
-     - ตรวจสอบความถูกต้องของซอร์สโค้ดผ่าน `git diff` ทั้งสองไฟล์ สะอาด สมบูรณ์แบบ 100%
+     - คอมไพล์ซอร์สโค้ดผ่าน `arduino-cli`: ใช้ 1,136,259 ไบต์ (86% Flash) / 53,876 ไบต์ (16% RAM) Exit 0
+     - แฟลชลงบอร์ด **ESP32 CYD บนพอร์ต `COM7` (MAC: `a4:f0:0f:5a:f7:38`)**: เขียนข้อมูลสำเร็จ 1,138,688 ไบต์ (11.3 วินาที @ 921600 baud), Hash of data verified, Hard resetting via RTS สำเร็จ **Exit 0** 100% บอร์ดรีบูตพร้อมใช้งานทันที!
 
 ## [2026-09-12]
 
