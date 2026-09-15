@@ -68,5 +68,19 @@ class SetupTests(unittest.TestCase):
         self.data['status']='PO_CREATED'
         self.answer('เดิม | 0001662 | 1')
         self.assertNotIn('product_id',self.data['items'][0])
+    def test_short_two_fields_auto_name_and_price(self):
+        self.answer('ชุด | อุปกรณ์ช่าง')
+        item=self.data['items'][0]
+        self.assertEqual(item['pos_name'],'ทินเนอร์')
+        self.assertTrue(item['new_product']['confirmed'])
+        self.assertGreater(item['retail_price'],0)
+    def test_short_three_fields_with_retail_price(self):
+        self.answer('ชุด | อุปกรณ์ช่าง | 650')
+        item=self.data['items'][0]
+        self.assertEqual(item['retail_price'],650)
+    def test_existing_short_two_fields(self):
+        self.answer('เดิม | 0001662')
+        self.assertEqual(self.data['items'][0]['product_id'],817)
 
 if __name__=='__main__':unittest.main()
+

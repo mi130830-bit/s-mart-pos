@@ -33,15 +33,31 @@ def install(bot, types):
                     groups = ', '.join(r['name'] for r in cur.fetchall())
             finally:
                 conn.close()
-            prompt = bot.send_message(call.message.chat.id,
-                f"รายการ {index+1}: {item.get('name', '')}\n"
-                "ตอบกลับข้อความนี้เพื่อเลือกสินค้า:\n"
-                "สินค้าเดิม: เดิม | บาร์โค้ด | ตัวคูณจำนวน\n"
-                "สินค้าใหม่: ใหม่ | ชื่อสินค้า | หน่วย | หมวด | ราคาขายต่อหน่วย | ตัวคูณจำนวน\n"
-                "ตัวอย่าง: ใหม่ | ลูกบิด Kingdom 587SS-ET | ชุด | อุปกรณ์ช่าง | 120 | 1\n"
-                "ตัวคูณ 12 หมายถึงบิล 1 โหล รับเป็น 12 คู่/ขวด; ถ้าหน่วยเดิมใช้ 1\n"
-                f"หน่วยที่มี: {units}\nหมวดที่มี: {groups}\n"
-                "ขั้นตอนนี้เตรียมรายการก่อน กดอนุมัติใบรับเข้าจึงบันทึกจริง",
+            inv_unit = str(item.get('unit', '')).strip()
+            is_dozen = 'โหล' in inv_unit
+            suggested_factor = 12 if is_dozen else 1
+            raw_qty = float(item.get('qty', 1)) * suggested_factor
+            raw_amount = float(item.get('amount', 0))
+            cost_unit = raw_amount / raw_qty if raw_qty > 0 else 0
+            suggested_retail = round(cost_unit * 1.30)
+            if suggested_retail < 10 and cost_unit > 0:
+                suggested_retail = round(cost_unit * 1.30, 1)
+
+            prompt_msg = (
+                f"📦 รายการ {index+1}: {item.get('name', '')}\n"
+                f"• จำนวนในบิล: {item.get('qty')} {inv_unit or 'หน่วย'}\n"
+                f"• ทุนต่อหน่วย: ฿{cost_unit:.2f}"
+                + (f" (แตก 1 โหล = 12 หน่วย)" if is_dozen else "")
+                + f" ➔ ราคาขายแนะนำ: ฿{suggested_retail:,.2f}\n\n"
+                "👉 วิธีตอบกลับแบบง่าย (สร้างสินค้าใหม่):\n"
+                "พิมพ์: หน่วย | หมวด\n"
+                "เช่น: อัน | อุปกรณ์ช่าง  (หรือ  ลัง | ตะปู สกรู)\n"
+                "*(ระบบจะดึงชื่อสินค้าและคิดราคาขายแนะนำให้อัตโนมัติค่ะ ✨)*\n\n"
+                "💡 หรือระบุราคาขายเอง: หน่วย | หมวด | ราคาขาย\n"
+                "💡 หรือผูกสินค้าเดิม: เดิม | บาร์โค้ด\n\n"
+                f"หน่วยที่มี: {units}\nหมวดที่มี: {groups}"
+            )
+            prompt = bot.send_message(call.message.chat.id, prompt_msg,
                 reply_markup=types.ForceReply(selective=True))
             with pending_lock:
                 pending[(call.message.chat.id, prompt.message_id)] = (call.from_user.id, draft_id, index)
@@ -63,36 +79,99 @@ def install(bot, types):
             bot.send_message(message.chat.id, 'ให้ผู้เปิดรายการเป็นผู้ตอบกลับค่ะ')
             return
         try:
-            fields = [s.strip() for s in message.text.split('|')]
-            if (fields[0] == 'ใหม่' and len(fields) != 6) or (fields[0] == 'เดิม' and len(fields) != 3) or fields[0] not in ('ใหม่', 'เดิม'):
-                raise ValueError('รูปแบบไม่ครบ กรุณาตอบกลับตามตัวอย่าง')
-            factor = number(fields[-1], 'ตัวคูณจำนวน', True)
+            raw_text = message.text.strip()
+            fields = [s.strip() for s in raw_text.split('|')]
+            if not fields or not fields[0]:
+                raise ValueError('กรุณาระบุข้อมูล เช่น: อัน | อุปกรณ์ช่าง')
+
+            with engine.DRAFT_LOCK:
+                draft = engine.get_invoice_drafts().get(draft_id, {})
+                if not own(draft, message.chat.id, user_id):
+                    raise ValueError('บิลนี้ถูกปิดหรืออนุมัติไปแล้ว')
+                item = draft['items'][index]
+
+            is_existing = fields[0] == 'เดิม'
+            if fields[0] == 'ใหม่':
+                fields = fields[1:]
+
             conn = engine.get_db_connection()
             try:
                 with conn.cursor() as cur:
-                    if fields[0] == 'ใหม่':
-                        name, unit, group = fields[1:4]
-                        retail = money(number(fields[4], 'ราคาขาย', True))
-                        if retail <= 0 or len(name) > 191 or not name:
-                            raise ValueError('ชื่อหรือราคาขายไม่ถูกต้อง')
-                        cur.execute('SELECT id FROM product WHERE name=%s LIMIT 1', (name,))
-                        if cur.fetchone():
-                            raise ValueError('มีชื่อสินค้านี้แล้ว กรุณาเลือกสินค้าเดิม')
-                        cur.execute('SELECT id FROM unit WHERE name=%s', (unit,))
-                        unit_row = cur.fetchone()
-                        cur.execute('SELECT id FROM product_type WHERE name=%s', (group,))
-                        group_row = cur.fetchone()
-                        if not unit_row or not group_row:
-                            raise ValueError('หน่วยหรือหมวดไม่ตรงรายการที่มี')
-                        spec = dict(name=name, unit_id=unit_row['id'], product_type=group_row['id'],
-                                    retail_price=float(retail), confirmed=True)
-                    else:
-                        cur.execute('SELECT id,name,retailPrice FROM product WHERE barcode=%s AND isActive=1', (fields[1],))
+                    if is_existing:
+                        # เดิม | บาร์โค้ด  หรือ  เดิม | บาร์โค้ด | ตัวคูณ
+                        if len(fields) < 2 or not fields[1]:
+                            raise ValueError('กรุณาระบุบาร์โค้ด เช่น: เดิม | 0001662')
+                        barcode = fields[1]
+                        factor_val = fields[2] if len(fields) >= 3 else (12 if 'โหล' in str(item.get('unit', '')) else 1)
+                        factor = number(factor_val, 'ตัวคูณจำนวน', True)
+                        cur.execute('SELECT id,name,retailPrice FROM product WHERE barcode=%s AND isActive=1', (barcode,))
                         product = cur.fetchone()
                         if not product:
-                            raise ValueError('ไม่พบสินค้าที่เปิดใช้งานตามบาร์โค้ดนี้')
+                            raise ValueError(f'ไม่พบสินค้าที่เปิดใช้งานตามบาร์โค้ด "{barcode}"')
+                    else:
+                        # สินค้าใหม่:
+                        # 1. เต็มรูป 6 ช่องเดิม (หัก 'ใหม่' เหลือ 5): ชื่อ | หน่วย | หมวด | ราคาขาย | ตัวคูณ
+                        # 2. 4 ช่อง: ชื่อ | หน่วย | หมวด | ราคาขาย
+                        # 3. 3 ช่อง: หน่วย | หมวด | ราคาขาย
+                        # 4. 2 ช่อง (ง่ายสุดๆ): หน่วย | หมวด
+                        inv_unit = str(item.get('unit', '')).strip()
+                        default_factor = 12 if 'โหล' in inv_unit else 1
+
+                        if len(fields) == 5:
+                            name, unit, group = fields[0], fields[1], fields[2]
+                            retail_val = fields[3]
+                            factor_val = fields[4]
+                        elif len(fields) == 4:
+                            name, unit, group = fields[0], fields[1], fields[2]
+                            retail_val = fields[3]
+                            factor_val = default_factor
+                        elif len(fields) == 3:
+                            name = str(item.get('name', '')).strip()
+                            unit, group = fields[0], fields[1]
+                            retail_val = fields[2]
+                            factor_val = default_factor
+                        elif len(fields) == 2:
+                            name = str(item.get('name', '')).strip()
+                            unit, group = fields[0], fields[1]
+                            factor_val = default_factor
+                            factor_num = float(number(factor_val, 'ตัวคูณจำนวน', True))
+                            cost_unit = float(item['amount']) / (float(item['qty']) * factor_num)
+                            calc_retail = round(cost_unit * 1.30)
+                            retail_val = str(calc_retail if calc_retail >= 10 else round(cost_unit * 1.30, 1))
+                        else:
+                            raise ValueError('รูปแบบไม่ถูกต้อง พิมพ์สั้นๆ แค่: หน่วย | หมวด (เช่น อัน | อุปกรณ์ช่าง)')
+
+                        factor = number(factor_val, 'ตัวคูณจำนวน', True)
+                        retail = money(number(retail_val, 'ราคาขาย', True))
+                        if retail <= 0 or len(name) > 191 or not name:
+                            raise ValueError('ชื่อหรือราคาขายไม่ถูกต้อง')
+
+                        cur.execute('SELECT id FROM product WHERE name=%s LIMIT 1', (name,))
+                        if cur.fetchone():
+                            raise ValueError(f'มีชื่อสินค้า "{name}" อยู่แล้ว กรุณาเลือกสินค้าเดิม')
+
+                        cur.execute('SELECT id FROM unit WHERE name=%s LIMIT 1', (unit,))
+                        unit_row = cur.fetchone()
+                        if not unit_row:
+                            cur.execute('SELECT id FROM unit WHERE name LIKE %s LIMIT 1', (f"%{unit}%",))
+                            unit_row = cur.fetchone()
+
+                        cur.execute('SELECT id FROM product_type WHERE name=%s LIMIT 1', (group,))
+                        group_row = cur.fetchone()
+                        if not group_row:
+                            cur.execute('SELECT id FROM product_type WHERE name LIKE %s LIMIT 1', (f"%{group}%",))
+                            group_row = cur.fetchone()
+
+                        if not unit_row:
+                            raise ValueError(f'ไม่พบหน่วย "{unit}" ในระบบ')
+                        if not group_row:
+                            raise ValueError(f'ไม่พบหมวด "{group}" ในระบบ')
+
+                        spec = dict(name=name, unit_id=unit_row['id'], product_type=group_row['id'],
+                                    retail_price=float(retail), confirmed=True)
             finally:
                 conn.close()
+
             with engine.DRAFT_LOCK:
                 draft = engine.get_invoice_drafts().get(draft_id, {})
                 if not own(draft, message.chat.id, user_id):
@@ -105,11 +184,11 @@ def install(bot, types):
                 if qty != qty.quantize(Decimal('0.0001')) or money(qty * cost) != money(amount):
                     raise ValueError('หน่วยแปลงแล้วเก็บยอดบิลไม่ได้ กรุณาตรวจจำนวน')
                 item.update(invoice_qty=original_qty, quantity_factor=float(factor), qty=float(qty), cost_price=float(cost))
-                if fields[0] == 'ใหม่':
-                    item.update(product_id=None, pos_name=name, new_product=spec, retail_price=float(retail))
-                else:
+                if is_existing:
                     item.pop('new_product', None)
                     item.update(product_id=product['id'], pos_name=product['name'], retail_price=float(product['retailPrice']))
+                else:
+                    item.update(product_id=None, pos_name=name, new_product=spec, retail_price=float(retail))
                 engine.save_invoice_draft(draft_id, draft)
             with pending_lock:
                 pending.pop(key, None)
