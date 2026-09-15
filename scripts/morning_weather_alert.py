@@ -239,6 +239,32 @@ def fetch_system_health_and_errors():
     except Exception as e:
         logging.warning(f"Could not query activity_log for POS errors: {e}")
 
+    # 5. Check Disk Space across infrastructure (< 30% free space threshold)
+    try:
+        disk_nodes = [
+            ("Proxmox Host", ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.200", "df -P /"]),
+            ("LXC 100 (MySQL)", ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.201", "df -P /"]),
+            ("LXC 101 (Backend)", ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.202", "df -P /"]),
+            ("LXC 104 (AI)", ["df", "-P", "/"]),
+        ]
+        disk_low = False
+        for dname, dcmd in disk_nodes:
+            dres = subprocess.run(dcmd, capture_output=True, text=True, timeout=5)
+            if dres.returncode == 0:
+                dlines = dres.stdout.strip().splitlines()
+                if len(dlines) >= 2:
+                    dparts = dlines[1].split()
+                    davail_gb = int(dparts[3]) / (1024 * 1024)
+                    duse_pct = int(dparts[4].replace('%', ''))
+                    dfree_pct = 100 - duse_pct
+                    if dfree_pct < 30:
+                        disk_low = True
+                        error_items.append(f"• 💽 พื้นที่ {dname} เหลือ {davail_gb:.1f} GB (ว่าง {dfree_pct}% 🔴 ต่ำกว่าเกณฑ์ 30%)")
+        if not disk_low:
+            health_items.append("พื้นที่ฮาร์ดดิสก์ทุกโหนด: ว่าง > 30% ปกติ 🟢")
+    except Exception as e:
+        logging.warning(f"Could not check disk space: {e}")
+
     return health_items, error_items
 
 def build_morning_message(weather_data, news_summary, health_data=None, error_data=None):

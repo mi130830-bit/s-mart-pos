@@ -21,6 +21,15 @@
      - ตรวจสอบสิทธิ์ผู้ใช้ `admin@%` และ `smartpos_user@%` สามารถเชื่อมต่อได้ตามปกติ 100%
      - ปัจจุบันโปรแกรม POS Desktop บนเครื่อง `Miti` กลับมาเชื่อมต่อสถานะ `ESTABLISHED` ปกติ ข้อมูลสินค้า 6,531 รายการ ปลอดภัยและทำงานได้อย่างราบรื่น
 
+2. **🤖 อัปเกรดระบบตรวจจับ Log และเฝ้าระวังอัจฉริยะให้น้องเจนนี่ (Smart Watchdog & Real-time Alerting Engine - LXC 104)**:
+   - **สิ่งที่พัฒนาและปรับปรุง (`/opt/smartpos_ai/smartpos_notifier_daemon.py` และ `/opt/smartpos_ai/morning_weather_alert.py`)**:
+     - **🚨 Real-time POS System Error Alert:** ดักฟังตาราง `activity_log` ทันทีเมื่อมีข้อผิดพลาดระดับ `APP_ERROR` (เช่น Socket Timeout, MySQL Disconnected, Critical Exception) พร้อมระบบ Throttle ป้องกันสแปมซ้ำซ้อนภายใน 15 นาที และยิงแจ้งเตือนด่วนเข้า Telegram ทันที ไม่ต้องรอสรุปผลตอนตี 5
+     - **💽 Server Disk Space Watchdog (< 30% Threshold):** ตรวจสอบพื้นที่ว่างฮาร์ดดิสก์ทุก 30 นาที ครอบคลุม 4 จุดสำคัญ: Proxmox VE Host (`192.168.1.200`), LXC 100 (MySQL Master), LXC 101 (Backend API), และ LXC 104 (AI น้องเจนนี่) หากพื้นที่ว่างเหลือน้อยกว่า 30% (Use% > 70%) จะส่งแจ้งเตือนเฝ้าระวังทันที และรวมรายงานสรุปใน Morning Briefing ยามเช้า (05:00 น.)
+     - **🔒 Security & Audit Trail:** ตรวจจับการเข้าสู่ระบบสิทธิ์ Admin/User นอกเวลาทำการร้าน (ก่อน 06:00 น. หรือหลัง 20:30 น.) รวมถึงบันทึกกิจกรรมแก้ไขสำคัญ เช่น การปรับราคาขายสินค้า (`UPDATE_PRODUCT_PRICE`), การลบสินค้า (`DELETE_PRODUCT`), และการรีเซ็ตแต้ม
+     - **🚚 Logistics End-of-Day Watchdog:** ตรวจสอบงานส่งของค้างส่งใน `delivery_jobs` ทุกวันเวลา 18:30 น. หากยังมีงานสถานะ `PENDING` หรือ `SHIPPING` ที่ยังไม่ปิดงาน จะแจ้งเตือนให้ทีมงานตรวจสอบคนขับรถและเคลียร์บิลก่อนปิดร้าน
+     - **📣 Multicast Telegram Alerting:** รองรับการส่งข้อความแจ้งเตือนสำคัญระดับ High/Critical ไปยังช่องทางกลาง `POS notfy` ควบคู่กับการส่งตรงถึงผู้บริหาร (`subscribers.json`) ผ่านบอทน้องเจนนี่
+   - **ผลการทดสอบ**: คอมไพล์ Python Syntax ผ่าน 100%, รันเซอร์วิส `smartpos-notifier.service` และ `smartpos-telegram-ai.service` สถานะ Active (running), สามารถตรวจเช็คพื้นที่ฮาร์ดดิสก์ข้ามเครื่องผ่าน SSH Key สำเร็จ 100%
+
 ## [2026-09-14]
 
 ### 🔔 S-Link Mobile & Telegram Hub — แก้ไขการแจ้งเตือนงานลูกค้ารับเอง, ปรับแก้ตัวเลขยอดเงินตกขอบจอ, และรวมศูนย์แจ้งเตือนการจัดส่งเข้าห้อง POS-GPS ช่องทางเดียว
