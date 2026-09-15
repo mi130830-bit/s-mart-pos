@@ -447,7 +447,7 @@ def send_morning_alert(dry_run: bool = False):
         print("=" * 50)
         return
     
-    target_chats = ["-5507041706"]
+    target_chats = []
     
     try:
         with open("/opt/smartpos_ai/subscribers.json", "r") as f:

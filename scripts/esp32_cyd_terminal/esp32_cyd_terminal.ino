@@ -140,6 +140,7 @@ String paymentType   = "NONE";
 String customerName  = "-";
 String serverQrPayload = "";
 unsigned long orderCompletedTime = 0;
+const unsigned long ORDER_COMPLETED_TIMEOUT = 60000; // 1 นาที (60 วินาที) โชว์ยอดบิลที่ชำระสำเร็จก่อนสลับไปหน้าพักจอ
 bool isOrderCompleted = false;
 bool completedDismissed = false;
 String lastCompletedUpdatedAt = "";
@@ -489,9 +490,9 @@ int hitNavbar(int tx, int ty) {
 // ===== 1. Monitor Screen =====
 void renderMonitorScreen() {
   // ตรวจสอบเงื่อนไขตัดเข้าหน้า Idle Dashboard:
-  // 1. ตะกร้าว่าง (total <= 0 และไม่มี QR) และไม่ได้อยู่ในช่วงโชว์เงินทอน 6 วินาที
-  // 2. บิลก่อนหน้าปิดสำเร็จไปแล้วเกิน 6 วินาที (completedDismissed == true)
-  bool orderExpired = (isOrderCompleted && (millis() - orderCompletedTime > 6000));
+  // 1. ตะกร้าว่าง (total <= 0 และไม่มี QR) และไม่ได้อยู่ในช่วงโชว์เงินทอน 1 นาที (60 วินาที)
+  // 2. บิลก่อนหน้าปิดสำเร็จไปแล้วเกิน 1 นาที (60 วินาที) (completedDismissed == true)
+  bool orderExpired = (isOrderCompleted && (millis() - orderCompletedTime > ORDER_COMPLETED_TIMEOUT));
   bool isCartEmpty  = (totalAmount <= 0.001 && serverQrPayload.length() == 0);
 
   if (completedDismissed || (isCartEmpty && !isOrderCompleted) || orderExpired) {
@@ -1701,7 +1702,7 @@ void fetchCashierStatus() {
       }
     }
 
-    // 4. ถ้าบิลนี้ถูก dismissed (หมดเวลาโชว์เงินทอน 6 วิแล้ว) และยังไม่มีบิลใหม่เข้ามา
+    // 4. ถ้าบิลนี้ถูก dismissed (หมดเวลาโชว์เงินทอน 1 นาทีแล้ว) และยังไม่มีบิลใหม่เข้ามา
     // ห้ามสลับกลับไปหน้าบิลเก่าเด็ดขาด! ให้คงหน้า Idle Dashboard ต่อไป (เว้นแต่มีคำสั่งขอลายเซ็น)
     if (completedDismissed && nTotal <= 0.001 && nQr.length() == 0 && !sigReq && nStatus != "SIGNING_REQUIRED") {
       http.end();
@@ -2021,8 +2022,8 @@ void loop() {
     }
   }
 
-  // ตรวจสอบการนับเวลาหมดอายุของบิลที่สำเร็จแล้ว (6 วินาที) เพื่อสลับเข้าสู่ Idle Dashboard
-  if (isOrderCompleted && (millis() - orderCompletedTime > 6000)) {
+  // ตรวจสอบการนับเวลาหมดอายุของบิลที่สำเร็จแล้ว (1 นาที / 60 วินาที) เพื่อสลับเข้าสู่ Idle Dashboard
+  if (isOrderCompleted && (millis() - orderCompletedTime > ORDER_COMPLETED_TIMEOUT)) {
     if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
       totalAmount = 0.0;
       paymentType = "NONE";
