@@ -9,6 +9,7 @@ import re
 import time
 import socket
 import subprocess
+import argparse
 import telebot
 
 # Configure Logging
@@ -132,7 +133,7 @@ def fetch_and_summarize_world_news():
             logging.warning(f"NVIDIA NIM error for morning news, falling back to Ollama: {e}")
 
     payload = {
-        "model": "qwen2.5:7b",
+        "model": ENV_VARS.get("LOCAL_OLLAMA_MODEL", "qwen2.5:14b"),
         "prompt": prompt,
         "stream": False,
         "options": {
@@ -152,6 +153,94 @@ def fetch_and_summarize_world_news():
             return data.get("response", "").strip()
     except Exception as e:
         logging.error(f"Error summarizing news: {e}")
+        return None
+
+def fetch_oil_prices():
+    """
+    ดึงราคาน้ำมันขายปลีก (บางจาก) สดใหม่
+    คัดเลือกเฉพาะชนิดน้ำมันที่สำคัญสำหรับร้านค้าวัสดุก่อสร้างและยานพาหนะร้าน:
+      - ไฮดีเซล S (ดีเซลหลัก สำหรับรถดั้มใหญ่, รถเครน, ดั้มเล็ก, โฟล์คลิฟท์)
+      - ดีเซล B20
+      - แก๊สโซฮอล์ 95 S EVO
+      - แก๊สโซฮอล์ E20 S EVO
+    พร้อมตรวจจับการปรับเปลี่ยนราคา (วันนี้ และ พรุ่งนี้)
+    """
+    url = "https://oil-price.bangchak.co.th/ApiOilPrice2/th"
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            if not data or not isinstance(data, list):
+                return None
+            item = data[0]
+            oil_date_now = item.get('OilDateNow', '')
+            oil_remark = item.get('OilRemark2', '')
+            raw_oil_list = item.get('OilList', '[]')
+            if isinstance(raw_oil_list, str):
+                oil_list = json.loads(raw_oil_list)
+            else:
+                oil_list = raw_oil_list
+
+            target_oils = []
+            alerts = []
+
+            for o in oil_list:
+                name = o.get('OilName', '')
+                try:
+                    p_today = float(o.get('PriceToday', 0.0))
+                    p_tomorrow = float(o.get('PriceTomorrow', 0.0))
+                    diff_yesterday = float(o.get('PriceDifYesterday', 0.0))
+                    diff_tomorrow = float(o.get('PriceDifTomorrow', 0.0))
+                except (ValueError, TypeError):
+                    continue
+
+                icon = "🚚"
+                short_name = name
+                is_target = False
+                if "ไฮดีเซล S" in name or name == "ดีเซล B7" or name == "ไฮดีเซล":
+                    icon = "🚚"
+                    short_name = "ดีเซล (ไฮดีเซล S)"
+                    is_target = True
+                    order = 1
+                elif "95 S EVO" in name or "แก๊สโซฮอล์ 95" in name:
+                    icon = "🚗"
+                    short_name = "แก๊สโซฮอล์ 95"
+                    is_target = True
+                    order = 2
+
+                if is_target:
+                    diff_str = ""
+                    if diff_yesterday > 0:
+                        diff_str = f" (🔺 +{diff_yesterday:.2f})"
+                    elif diff_yesterday < 0:
+                        diff_str = f" (🔻 {diff_yesterday:.2f})"
+
+                    target_oils.append({
+                        'icon': icon,
+                        'name': short_name,
+                        'price': p_today,
+                        'diff_str': diff_str,
+                        'tomorrow_diff': diff_tomorrow,
+                        'tomorrow_price': p_tomorrow,
+                        'order': order
+                    })
+
+                # ตรวจสอบว่ามีประกาศปรับเปลี่ยนราคาในวันพรุ่งนี้หรือไม่
+                if diff_tomorrow != 0 and is_target:
+                    chg_type = "ปรับขึ้น 🔺" if diff_tomorrow > 0 else "ปรับลด 🔻"
+                    sign = "+" if diff_tomorrow > 0 else ""
+                    alerts.append(f"• <b>{short_name}</b> พรุ่งนี้{chg_type} <code>{sign}{diff_tomorrow:.2f}</code> บ. เป็น <code>฿{p_tomorrow:.2f}</code> บ./ลิตร")
+
+            target_oils.sort(key=lambda x: x['order'])
+
+            return {
+                'date_now': oil_date_now,
+                'remark': oil_remark,
+                'oils': target_oils,
+                'alerts': alerts
+            }
+    except Exception as e:
+        logging.warning(f"Failed to fetch oil prices: {e}")
         return None
 
 def fetch_system_health_and_errors():
@@ -267,7 +356,7 @@ def fetch_system_health_and_errors():
 
     return health_items, error_items
 
-def build_morning_message(weather_data, news_summary, health_data=None, error_data=None):
+def build_morning_message(weather_data, news_summary, oil_data=None, health_data=None, error_data=None):
     if not weather_data or 'daily' not in weather_data:
         return None
     
@@ -289,6 +378,19 @@ def build_morning_message(weather_data, news_summary, health_data=None, error_da
     msg += f"🌡️ <b>อุณหภูมิ:</b> {t_min:.1f}°C – {t_max:.1f}°C\n"
     msg += f"🌧️ <b>โอกาสเกิดฝน:</b> <b>{rain_prob}%</b> (น้ำฝน ~{rain_sum:.1f} มม.)\n"
     msg += f"💨 <b>ความเร็วลมสูงสุด:</b> {wind:.1f} กม./ชม.\n\n"
+
+    # Fuel Prices (ราคาน้ำมันขายปลีก)
+    if oil_data and oil_data.get('oils'):
+        msg += "⛽ <b>ราคาน้ำมันขายปลีกวันนี้ (บางจาก):</b>\n"
+        for o in oil_data['oils']:
+            msg += f"  • {o['icon']} <b>{o['name']}:</b> <code>฿{o['price']:.2f}</code> บ./ลิตร{o['diff_str']}\n"
+        
+        if oil_data.get('alerts'):
+            msg += "\n  🔔 <b>แจ้งเตือนปรับราคาวันพรุ่งนี้:</b>\n"
+            for a in oil_data['alerts']:
+                msg += f"    {a}\n"
+            msg += "    💡 <i>แนะนำคนขับรถแวะเติมน้ำมันให้เต็มถังเย็นนี้ก่อนราคาปรับขึ้นนะคะ!</i>\n"
+        msg += "\n"
 
     # Executive Advice
     msg += "👩‍💼 <b>คำแนะนำจากน้องเจนนี่:</b>\n"
@@ -326,14 +428,23 @@ def build_morning_message(weather_data, news_summary, health_data=None, error_da
     msg += "\n<i>ขอให้วันนี้เป็นวันที่ยอดขายปังๆ ขนส่งราบรื่น และเฮงๆ ปลอดภัยทุกคนนะคะ! 😊💖🚛💨</i>"
     return msg
 
-def send_morning_alert():
+def send_morning_alert(dry_run: bool = False):
     weather_data = get_weather_forecast()
     news_summary = fetch_and_summarize_world_news()
+    oil_data = fetch_oil_prices()
     health_data, error_data = fetch_system_health_and_errors()
-    msg = build_morning_message(weather_data, news_summary, health_data, error_data)
+    msg = build_morning_message(weather_data, news_summary, oil_data, health_data, error_data)
     
     if not msg:
         logging.error("Failed to build morning message")
+        return
+
+    if dry_run:
+        print("\n" + "=" * 50)
+        print("--- [MORNING BRIEFING DRY RUN PREVIEW] ---")
+        print("=" * 50)
+        print(msg)
+        print("=" * 50)
         return
     
     target_chats = ["-5507041706"]
@@ -350,10 +461,13 @@ def send_morning_alert():
     for chat_id in target_chats:
         try:
             bot.send_message(chat_id, msg)
-            logging.info(f"Successfully sent morning weather and global news alert to {chat_id}")
+            logging.info(f"Successfully sent morning weather, oil prices, and global news alert to {chat_id}")
         except Exception as e:
             logging.error(f"Failed to send alert to {chat_id}: {e}")
 
 if __name__ == '__main__':
-    logging.info("Executing Morning Briefing Dispatch (Weather + Global Economy News)...")
-    send_morning_alert()
+    parser = argparse.ArgumentParser(description="น้องเจนนี่ Morning Briefing (Weather + Oil + News)")
+    parser.add_argument('--dry-run', action='store_true', help="Print morning briefing message without sending Telegram")
+    args = parser.parse_args()
+    logging.info("Executing Morning Briefing Dispatch (Weather + Oil Prices + Global Economy News)...")
+    send_morning_alert(dry_run=args.dry_run)
