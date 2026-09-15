@@ -100,9 +100,10 @@ SUPPLIER_PROFILES = {
         "aliases": [
             "อดทน", "odthon", "orta69", "orta"
         ],
-        "core_categories": ["อุปกรณ์งานปูน", "เครื่องมือช่าง"],
+        "core_categories": ["อุปกรณ์งานปูน", "เครื่องมือช่าง", "ฮาร์ดแวร์ทั่วไป", "สีและเคมีภัณฑ์", "ตะปู สกรู"],
         "core_keywords": [
-            "เกรียง", "กะบะปูน", "ถังปูน", "ขัดมัน", "ด้ามไม้"
+            "เกรียง", "กะบะปูน", "ถังปูน", "ขัดมัน", "ด้ามไม้",
+            "พลั่ว", "ดินสอ", "หัวแร้ง", "ถ่าน", "ใบกบ", "ใบมีด", "ตะปู", "แลคเกอร์", "lobster"
         ],
         "parser_type": "simple",
         "default_terms": "เครดิต 30 วัน",
@@ -142,6 +143,24 @@ SUPPLIER_PROFILES = {
         "default_terms": "เครดิต 30 วัน",
         "vat_mode": "none",
     },
+    "ATTA": {
+        "id": 35,
+        "key": "ATTA",
+        "name": "บริษัทวงแหวนพิพัฒนา จำกัด (ATTA / AsiaTic)",
+        "short_name": "วงแหวนพิพัฒนา (ATTA)",
+        "tax_id": "",
+        "aliases": [
+            "วงแหวนพิพัฒนา", "วงแหวน", "atta", "asiatic", "asiaticsanitaire", "pnb069", "in260961"
+        ],
+        "core_categories": ["สุขภัณฑ์", "โถสุขภัณฑ์", "อุปกรณ์ห้องน้ำ"],
+        "core_keywords": [
+            "ชักโครก", "โถสุขภัณฑ์", "สุขภัณฑ์", "กดบน", "กดข้าง", "สองชิ้น", "ชิ้นเดียว",
+            "ms1201", "ms2435", "ms2436", "asiatic", "atta"
+        ],
+        "parser_type": "standard",
+        "default_terms": "เครดิต 30 วัน",
+        "vat_mode": "none",
+    },
 }
 
 def detect_supplier_profile(text: str, image_path: str = "") -> dict:
@@ -176,6 +195,8 @@ def detect_supplier_profile(text: str, image_path: str = "") -> dict:
         return SUPPLIER_PROFILES[best_key]
 
     # Fallback to SURASIT if common keywords found, else INCOSOURCE
+    if "วงแหวน" in text or "atta" in text_lower or "asiatic" in text_lower:
+        return SUPPLIER_PROFILES["ATTA"]
     if "กุล" in text or "ส.วัสดุ" in text or "ปูน" in text:
         return SUPPLIER_PROFILES["SURASIT"]
     if "wurth" in text_lower or "เวือร์ท" in text:
