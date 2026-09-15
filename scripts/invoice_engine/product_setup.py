@@ -6,7 +6,11 @@ from .receiving import number, money
 
 def install(bot, types):
     from . import engine
+    import re
+    import time
+
     pending = {}
+    chat_pending = {}
     pending_lock = threading.RLock()
 
     def own(draft, chat_id, user_id):
@@ -50,39 +54,69 @@ def install(bot, types):
                 + (f" (แตก 1 โหล = 12 หน่วย)" if is_dozen else "")
                 + f" ➔ ราคาขายแนะนำ: ฿{suggested_retail:,.2f}\n\n"
                 "👉 วิธีตอบกลับแบบง่าย (สร้างสินค้าใหม่):\n"
-                "พิมพ์: หน่วย | หมวด\n"
-                "เช่น: อัน | อุปกรณ์ช่าง  (หรือ  ลัง | ตะปู สกรู)\n"
+                "พิมพ์: หน่วย/หมวด (หรือ หน่วย | หมวด)\n"
+                "เช่น: อัน/ทั่วไป  หรือ  อัน/อุปกรณ์ช่าง  หรือ  ลัง/ตะปู สกรู\n"
                 "*(ระบบจะดึงชื่อสินค้าและคิดราคาขายแนะนำให้อัตโนมัติค่ะ ✨)*\n\n"
-                "💡 หรือระบุราคาขายเอง: หน่วย | หมวด | ราคาขาย\n"
-                "💡 หรือผูกสินค้าเดิม: เดิม | บาร์โค้ด\n\n"
+                "💡 หรือระบุราคาขายเอง: หน่วย/หมวด/ราคาขาย\n"
+                "💡 หรือผูกสินค้าเดิม: เดิม/บาร์โค้ด\n\n"
                 f"หน่วยที่มี: {units}\nหมวดที่มี: {groups}"
             )
             prompt = bot.send_message(call.message.chat.id, prompt_msg,
                 reply_markup=types.ForceReply(selective=True))
             with pending_lock:
                 pending[(call.message.chat.id, prompt.message_id)] = (call.from_user.id, draft_id, index)
+                chat_pending[call.message.chat.id] = (call.from_user.id, draft_id, index, time.time())
         except (ValueError, IndexError, KeyError) as exc:
             bot.answer_callback_query(call.id, str(exc)[:180], show_alert=True)
         except Exception:
             bot.send_message(call.message.chat.id, 'เปิดการตั้งค่าสินค้าไม่ได้ กรุณาลองใหม่')
 
     def is_reply(message):
+        if not message.text:
+            return False
         reply = message.reply_to_message
         with pending_lock:
-            return bool(reply and (message.chat.id, reply.message_id) in pending)
+            if reply and (message.chat.id, reply.message_id) in pending:
+                return True
+            rec = chat_pending.get(message.chat.id)
+            if rec:
+                user_id, draft_id, index, prompt_time = rec
+                if time.time() - prompt_time < 900:  # 15 นาที
+                    text = message.text.strip()
+                    if any(sep in text for sep in ['/', '|', ',']) or text.startswith(('เดิม', 'ใหม่')):
+                        return True
+                    first_word = text.split()[0] if text.split() else ''
+                    common_units = ['อัน', 'ชิ้น', 'ด้าม', 'ชุด', 'กล่อง', 'ลัง', 'ขวด', 'แกลลอน', 'ถุง', 'กิโลกรัม', 'เมตร', 'ใบ', 'หลอด', 'ม้วน', 'แผ่น']
+                    if first_word in common_units:
+                        return True
+        return False
 
     def answer(message):
-        key = (message.chat.id, message.reply_to_message.message_id)
+        reply_msg_id = getattr(message.reply_to_message, 'message_id', None)
+        key = (message.chat.id, reply_msg_id)
         with pending_lock:
-            user_id, draft_id, index = pending[key]
+            if key in pending:
+                user_id, draft_id, index = pending[key]
+            elif message.chat.id in chat_pending:
+                user_id, draft_id, index, _ = chat_pending[message.chat.id]
+            else:
+                return
         if user_id != message.from_user.id:
             bot.send_message(message.chat.id, 'ให้ผู้เปิดรายการเป็นผู้ตอบกลับค่ะ')
             return
         try:
             raw_text = message.text.strip()
-            fields = [s.strip() for s in raw_text.split('|')]
+            if '|' in raw_text:
+                fields = [s.strip() for s in raw_text.split('|')]
+            elif '/' in raw_text:
+                fields = [s.strip() for s in raw_text.split('/')]
+            elif ',' in raw_text:
+                fields = [s.strip() for s in raw_text.split(',')]
+            else:
+                fields = [s.strip() for s in raw_text.split()]
+
             if not fields or not fields[0]:
-                raise ValueError('กรุณาระบุข้อมูล เช่น: อัน | อุปกรณ์ช่าง')
+                raise ValueError('กรุณาระบุข้อมูล เช่น: อัน/ทั่วไป หรือ อัน/อุปกรณ์ช่าง')
 
             with engine.DRAFT_LOCK:
                 draft = engine.get_invoice_drafts().get(draft_id, {})
@@ -192,12 +226,13 @@ def install(bot, types):
                 engine.save_invoice_draft(draft_id, draft)
             with pending_lock:
                 pending.pop(key, None)
+                chat_pending.pop(message.chat.id, None)
             markup = types.InlineKeyboardMarkup()
             markup.row(types.InlineKeyboardButton('อนุมัติสร้างสินค้าและใบรับเข้ารอตรวจรับ', callback_data=f'approve_inv:{draft_id}'))
             add_buttons(markup, types, draft)
             lines = []
             for n, row in enumerate(draft['items'], 1):
-                state = 'สินค้าใหม่ (บาร์โค้ดว่าง)' if row.get('new_product') else ('สินค้าเดิม' if row.get('product_id') else 'ยังไม่เลือกสินค้า')
+                state = 'สินค้าใหม่ (Auto Barcode สุ่มไม่ซ้ำ)' if row.get('new_product') else ('สินค้าเดิม' if row.get('product_id') else 'ยังไม่เลือกสินค้า')
                 lines.append(f"{n}. {row.get('pos_name') or row.get('name')} — {state}\nจำนวน {row['qty']:g} × ทุน {row['cost_price']:.4f} = {row['amount']:,.2f}")
             # Plain text avoids treating supplier/OCR text as Telegram markup.
             summary = '\n'.join(lines)

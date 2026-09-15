@@ -37,8 +37,9 @@ class Connection:
         unitId INTEGER,supplierId INTEGER,costPrice NUMERIC,averageCostPrice NUMERIC,retailPrice NUMERIC,
         stockQuantity NUMERIC,trackStock INTEGER,isActive INTEGER,notes TEXT);
         INSERT INTO product VALUES(817,'0001662','เหล็กรู',15,7,8,7.5,7.5,10,1,1,1,'');
+        CREATE TABLE product_barcode(id INTEGER PRIMARY KEY, productId INTEGER, barcode TEXT);
         CREATE TABLE purchase_order(id INTEGER PRIMARY KEY,documentNo TEXT,supplierId INTEGER,branchId INTEGER,
-        totalAmount NUMERIC,status TEXT,userId INTEGER,note TEXT,vatType INTEGER,isPaid INTEGER,createdAt TEXT);
+        totalAmount NUMERIC,status TEXT,userId INTEGER,note TEXT,vatType INTEGER,creditDays INTEGER,dueDate TEXT,isPaid INTEGER,createdAt TEXT);
         CREATE TABLE purchase_order_item(id INTEGER PRIMARY KEY,poId INTEGER,productId INTEGER,
         productName TEXT,quantity NUMERIC,costPrice NUMERIC,total NUMERIC,receivedQuantity NUMERIC,retailPrice NUMERIC);
         ''')
@@ -63,14 +64,19 @@ class ReceivingTests(unittest.TestCase):
         self.assertEqual(row['receivedQuantity'], 0)
         self.assertEqual(conn.db.execute('SELECT stockQuantity FROM product').fetchone()[0], 1)
 
-    def test_multiple_new_products_have_null_barcode_zero_stock(self):
+    def test_multiple_new_products_have_unique_auto_barcode_zero_stock(self):
         conn = Connection(); data = draft(); data['grandTotal'] = 170
         data['items'] = [dict(name=name,qty=1,cost_price=85,amount=85,
             new_product=dict(name=name,unit_id=7,product_type=15,retail_price=120,confirmed=True)) for name in ['ลูกบิด ก','ลูกบิด ข']]
         receiving.create_receiving(data, lambda: conn)
+        barcodes = set()
         for row in conn.db.execute('SELECT * FROM product WHERE id<>817'):
-            self.assertIsNone(row['barcode']); self.assertEqual(row['stockQuantity'], 0)
+            self.assertIsNotNone(row['barcode'])
+            self.assertEqual(len(row['barcode']), 8)
+            barcodes.add(row['barcode'])
+            self.assertEqual(row['stockQuantity'], 0)
             self.assertEqual(row['costPrice'], 0); self.assertEqual(row['retailPrice'], 120)
+        self.assertEqual(len(barcodes), 2)  # Two distinct barcodes generated!
 
     def test_failure_rolls_back_new_product_and_po(self):
         conn = Connection(); data = draft(); data['grandTotal'] = 650.5

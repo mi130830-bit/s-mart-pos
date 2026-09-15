@@ -4569,6 +4569,10 @@ RULES:
 5. PRODUCT QUERIES: When user asks about checking products or inventory catalog, ALWAYS query table `product` (`WHERE isActive = 1 AND deletedAt IS NULL`). DO NOT join `orderitem` or `order` unless user specifically asks about sales, order history, or profit.
 6. BRAND SYNONYMS: When user provides alternate spellings (e.g. 'beger berger', 'toa ทีโอเอ', '2in1 2 in 1'), ALWAYS use OR clauses like `(name LIKE '%beger%' OR name LIKE '%เบเยอร์%') AND (name LIKE '%2in1%' OR name LIKE '%2 in 1%')`. NEVER combine synonyms with AND or exact match.
 7. CUSTOMER QUERIES: Table `customer` has NO column named 'name'! ALWAYS search using `(firstName LIKE '%...%' OR lastName LIKE '%...%' OR CONCAT(firstName, ' ', COALESCE(lastName, '')) LIKE '%...%')` or `phone LIKE '%...%'`. NEVER write `WHERE name LIKE ...` or `customer.name` because the column does NOT exist!
+8. SALES & REVENUE ALIASING:
+- Total monetary revenue/sales (ยอดขายเงิน) MUST be queried as `COALESCE(SUM(oi.total), 0) AS total_revenue` or `total_sales_amount`.
+- `COUNT(...)` is the count of items or bills (จำนวนรายการ/จำนวนครั้ง), NOT monetary sales! NEVER alias `COUNT(...)` as `total_sales`! ALWAYS alias it as `sales_count` or `order_count` to avoid confusing financial reports.
+- When asked for "ขายดีสุด" (best sellers), order by `total_revenue DESC` (by money) or `SUM(oi.quantity) DESC` (by pieces).
 
 {live_ctx}
 {schema_context}
@@ -4599,9 +4603,9 @@ def format_data_with_jennie(user_question, sql_data, chat_id=None, forced_mode=N
     data_str = json.dumps(sql_data, ensure_ascii=False, default=str)
     
     if persona_name == "ERIC":
-        prompt = f"{live_ctx}\n{history_ctx}\n{mem_ctx}\nคำถามทางการเงิน/ภาษีจากคุณมิติ: {user_question}\nข้อมูลตัวเลขจริงจากฐานข้อมูลร้าน:\n{data_str}\n\nสรุปรายงานคุณมิติอย่างเป็นทางการ ชัดเจน เน้นตัวเลขกำไร/ต้นทุน/ยอดเงิน มีครับ/ผม คติประจำใจคือตัวเลขไม่เคยโกหก ห้ามเดาตัวเลข:"
+        prompt = f"{live_ctx}\n{history_ctx}\n{mem_ctx}\nคำถามทางการเงิน/ภาษีจากคุณมิติ: {user_question}\nข้อมูลตัวเลขจริงจากฐานข้อมูลร้าน:\n{data_str}\n\nสรุปรายงานคุณมิติอย่างเป็นทางการ ชัดเจน เน้นตัวเลขกำไร/ต้นทุน/ยอดเงิน มีครับ/ผม คติประจำใจคือตัวเลขไม่เคยโกหก ห้ามเดาตัวเลข ห้ามเติมเลขศูนย์เอง (เช่น ตัวเลข 175 ห้ามแปลงเป็น 175,000) และแยกแยะระหว่าง 'จำนวนรายการ/ครั้ง' กับ 'ยอดเงินบาท' ให้ถูกต้อง 100%:"
     else:
-        prompt = f"{live_ctx}\n{history_ctx}\n{mem_ctx}\nคำถามล่าสุดจากพี่ติ: {user_question}\nข้อมูลจริงจากฐานข้อมูลร้าน:\n{data_str}\n\nสรุปตอบพี่ติให้เข้าใจง่าย กระชับ ตรงตามข้อมูลจริง ห้ามแต่งเติม มีค่ะ/นะคะ:"
+        prompt = f"{live_ctx}\n{history_ctx}\n{mem_ctx}\nคำถามล่าสุดจากพี่ติ: {user_question}\nข้อมูลจริงจากฐานข้อมูลร้าน:\n{data_str}\n\nสรุปตอบพี่ติให้เข้าใจง่าย กระชับ ตรงตามข้อมูลจริง ห้ามแต่งเติม ห้ามเติมเลขศูนย์เอง และแยกแยะระหว่าง 'จำนวนรายการ/ครั้ง' กับ 'ยอดเงินบาท' ให้ถูกต้อง 100% มีค่ะ/นะคะ:"
         
     ans = get_hybrid_ai_response(prompt, system_instruction=active_prompt, max_tokens=2048, forced_mode=forced_mode)
     if forced_mode:
@@ -6030,11 +6034,18 @@ def process_invoice_photo(chat_id, photo_path, promo_caption=None):
                 note = f" {it.get('promo_note')}" if it.get('promo_note') else ""
                 items_list_text += f"  {idx}. {pid_str}<b>{item_name}</b>{note}\n     └ จำนวน {qty_str} @ ฿{item_cost:,.2f} = <b>฿{item_amount:,.2f}</b>\n"
 
+        credit_info = ""
+        cdays = res.get('creditDays') or res.get('credit_days')
+        if cdays:
+            due_str = f" (ครบกำหนด {res.get('dueDate')})" if res.get('dueDate') else ""
+            credit_info = f"• ⏳ <b>เครดิต:</b> {cdays} วัน{due_str}\n"
+
         card_text = (
             f"📦 <b>น้องเจนนี่ตรวจพบใบส่งของ {res['supplierName']} ค่ะ!</b> 🧾✨\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"• 📄 <b>เลขที่บิล:</b> <code>{res['invoiceNo']}</code>\n"
             f"• 📅 <b>วันที่:</b> {res['invoiceDate']} (Ref: {res['orderRef']})\n"
+            f"{credit_info}"
             f"• 💰 <b>ยอดรวมสุทธิ:</b> <b>฿{res['grandTotal']:,.2f}</b>\n"
             f"• 📦 <b>จำนวน:</b> <b>{res['totalCount']} รายการ</b> (พบในสต็อก POS ครบ <b>{res['foundCount']}/{res['totalCount']}</b>)\n"
             f"• 💵 <b>ราคาทุน:</b> {cost_status}{price_diff_text}\n"

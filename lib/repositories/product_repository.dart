@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:isar/isar.dart';
 import 'package:string_similarity/string_similarity.dart';

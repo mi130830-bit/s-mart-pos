@@ -1,5 +1,19 @@
-"""Validated, transactional invoice-to-POS receiving preparation."""
+import re
+import random
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+
+def generate_unique_barcode(cur):
+    """Auto-generate unique random 8-digit barcode, checking both product and product_barcode."""
+    while True:
+        code = str(random.randint(10000000, 99999999))
+        cur.execute('''SELECT id FROM product WHERE barcode = %s
+                       UNION ALL
+                       SELECT productId FROM product_barcode WHERE barcode = %s
+                       LIMIT 1''', (code, code))
+        if not cur.fetchone():
+            return code
+
 
 
 def number(value, label, positive=False):
@@ -83,8 +97,8 @@ def create_receiving(draft, connection_fn):
                         cur.execute(f'SELECT id FROM {table} WHERE id=%s', (spec.get(key),))
                         if not cur.fetchone():
                             raise ValueError('ไม่พบหน่วยหรือหมวดสินค้า')
-                    # NULL permits multiple new products; POS assigns the barcode later.
-                    barcode = None
+                    # Auto-generate unique 8-digit barcode for new product
+                    barcode = generate_unique_barcode(cur)
                     cur.execute('''INSERT INTO product
                         (barcode,name,productType,unitId,supplierId,costPrice,averageCostPrice,
                          retailPrice,stockQuantity,trackStock,isActive,notes)
@@ -92,12 +106,12 @@ def create_receiving(draft, connection_fn):
                         (barcode, name, spec['product_type'], spec['unit_id'], draft['supplierId'],
                          money(retail), 'สร้างโดยเจนนี่จากบิล ' + draft['invoiceNo']))
                     pid = cur.lastrowid
-                cur.execute('SELECT id,name,retailPrice FROM product WHERE id=%s AND isActive=1 FOR UPDATE', (pid,))
+                cur.execute('SELECT id,name,barcode,retailPrice FROM product WHERE id=%s AND isActive=1 FOR UPDATE', (pid,))
                 product = cur.fetchone()
                 if not product:
                     raise ValueError('สินค้าที่เลือกถูกลบหรือปิดใช้งาน')
-                rows.append(dict(id=pid, name=product['name'], qty=item['qty'],
-                                 cost=item['cost_price'], total=item['amount'],
+                rows.append(dict(id=pid, name=product['name'], barcode=product.get('barcode') or barcode,
+                                 qty=item['qty'], cost=item['cost_price'], total=item['amount'],
                                  retail=float(product['retailPrice']), new=bool(spec and not item.get('product_id'))))
             item_product_ids = [row['id'] for row in rows]
             grouped = {}
@@ -113,15 +127,31 @@ def create_receiving(draft, connection_fn):
                         raise ValueError('รวมสินค้าเดิมหลายบรรทัดแล้วทุนไม่ตรงยอด กรุณาตรวจบิล')
                     combined.update(qty=float(qty), total=float(total), cost=float(cost))
             rows = list(grouped.values())
+            credit_days = int(draft.get('creditDays') or draft.get('credit_days') or 0)
+            due_date_str = draft.get('dueDate') or draft.get('due_date') or None
+            due_date = None
+            if due_date_str:
+                m = re.search(r'(\d{4})[-/](\d{1,2})[-/](\d{1,2})', str(due_date_str))
+                if m:
+                    due_date = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+                else:
+                    m2 = re.search(r'(\d{1,2})[-/](\d{1,2})[-/](\d{4})', str(due_date_str))
+                    if m2:
+                        y = int(m2.group(3))
+                        if y > 2400: y -= 543
+                        due_date = f"{y:04d}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}"
+
             note = ('สร้างจากรูปถ่ายบิลโดย AI Assistant | รอตรวจรับ | Ref: ' + str(draft.get('orderRef', ''))
                     + ' | วันที่บิล: ' + str(draft.get('invoiceDate', ''))
-                    + ' | ครบกำหนด: ' + str(draft.get('dueDate', ''))
+                    + ' | เครดิต: ' + str(credit_days) + ' วัน'
+                    + ' | ครบกำหนด: ' + str(due_date or '-')
                     + ' | PDF: ' + str(draft.get('pdfUrl', '')))
             cur.execute('''INSERT INTO purchase_order
-                (documentNo,supplierId,branchId,totalAmount,status,userId,note,vatType,isPaid,createdAt)
-                VALUES (%s,%s,1,%s,'ORDERED',1,%s,%s,0,NOW())''',
+                (documentNo,supplierId,branchId,totalAmount,status,userId,note,vatType,creditDays,dueDate,isPaid,createdAt)
+                VALUES (%s,%s,1,%s,'ORDERED',1,%s,%s,%s,%s,0,NOW())''',
                 (draft['invoiceNo'], draft['supplierId'], draft['grandTotal'], note,
-                 1 if number(draft.get('vat', 0), 'VAT') > 0 else 2))
+                 1 if number(draft.get('vat', 0), 'VAT') > 0 else 2,
+                 credit_days, due_date))
             po_id = cur.lastrowid
             for row in rows:
                 cur.execute('''INSERT INTO purchase_order_item

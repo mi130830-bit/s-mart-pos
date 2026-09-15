@@ -8,13 +8,18 @@ extension ProductRepositoryMutations on ProductRepository {
 
     try {
       int savedId = 0;
+      String barcode = (product.barcode ?? '').trim();
+      if (barcode.isEmpty) {
+        barcode = await generateUniqueBarcode();
+        product = product.copyWith(barcode: barcode);
+      }
       final conflict = await findBarcodeConflict(
-        product.barcode ?? '',
+        barcode,
         excludingProductId: product.id > 0 ? product.id : null,
       );
       if (conflict != null) {
         throw StateError(
-          'บาร์โค้ด ${product.barcode} ถูกใช้โดยสินค้า ${conflict['name']}',
+          'บาร์โค้ด $barcode ถูกใช้โดยสินค้า ${conflict['name']}',
         );
       }
       if (product.id <= 0) {

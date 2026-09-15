@@ -88,6 +88,20 @@ extension ProductRepositoryBarcodes on ProductRepository {
     }
   }
 
+  /// Auto-generates a unique 8-digit numeric barcode that does not collide
+  /// with any existing primary product barcode or unit barcode in MySQL.
+  Future<String> generateUniqueBarcode() async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    final random = math.Random();
+    while (true) {
+      final code = (random.nextInt(90000000) + 10000000).toString();
+      final conflict = await findBarcodeConflict(code);
+      if (conflict == null) {
+        return code;
+      }
+    }
+  }
+
   Future<void> updateProductBarcodes(
       int productId, List<ProductBarcode> barcodes) async {
     if (!_dbService.isConnected()) await _dbService.connect();
