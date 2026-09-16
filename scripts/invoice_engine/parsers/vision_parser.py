@@ -1,6 +1,7 @@
 """Read the current image, never substitute a previous invoice or SQL quantity."""
 import hashlib
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from .base_parser import BaseInvoiceParser
@@ -12,8 +13,14 @@ PROMPT = '''อ่านใบส่งของ/ใบกำกับภาษ�
 ภาพแต่ละใบอาจเป็นคนละบิล: ถ้ามีเลขบิล/ผู้ขายต่างกัน ให้ multiple_documents=true ห้ามรวมยอด
 อ่านผู้ขายส่วนหัว แยกจากชื่อลูกค้า/ผู้ซื้อ ส.บริการ (ข้อความหลังคำว่า 'นาม' หรือ 'ลูกค้า' คือ ส.บริการ ซึ่งเป็นผู้ซื้อเสมอ ห้ามใส่ ส.บริการ เป็น supplier_name เด็ดขาด); ชื่อผู้ขายให้ดูจากตราประทับสีน้ำเงิน/แดง (เช่น ร้านชนะยนต์, ร้านฉลวยคอนกรีต), หัวกระดาษ (เช่น สหมิตรหล่มสัก, ไทยเจริญโลหะ, WURTH, คิงบางกอก) หรือลายมือ/ตรา TN ให้อ่านตามภาพ
 หากเป็นแบบฟอร์ม 'ใบตรวจรับ' หรือ 'ใบสั่งซื้อ' หรือบิลเงินสดทั่วไป ให้ดูชื่อผู้ขาย/ผู้รับเงินจริงจากตราประทับ หมายเหตุ หรือข้อความโอนเงิน/สั่งจ่าย เช่น 'ร้านชนะยนต์', 'บจก.สุริยภัณฑ์ สตีลไพพ์', 'บจก.สหอารีย์อินดัสทรี', 'อนุพงศ์ วงศ์ไวโรจน์', 'สหมิตรหล่มสัก'
-บิลเขียนมือ (เช่น ร้านฉลวยคอนกรีต) ให้อ่านลายมือ รายการ จำนวน ราคา และยอดรวมตามข้อความจริงในภาพ
-วันที่ใช้ข้อความวันที่บนบิลเท่านั้น ไม่เปลี่ยนเป็นวันที่ส่งภาพ อ่าน พ.ศ./ค.ศ.ตามที่เห็น
+หากพบลายมือ '(ฝากพี่เล็ก)' หรือ 'ธงชัย' หรือ 'ธงไชย' ในส่วนหัวหรือหมายเหตุ ให้ระบุ supplier_name: 'ร้านธงชัย'
+บิลเขียนมือ (เช่น ร้านฉลวยคอนกรีต, ร้านธงชัย) ให้อ่านลายมือ รายการ จำนวน ราคา และยอดรวมตามข้อความจริงในภาพ
+สำหรับบิลเขียนมืออุปกรณ์ไฟฟ้า (เช่น ร้านธงชัย, ฝากพี่เล็ก):
+- ลายมือ 'วายนัท ส้ม', 'วายนัท แดง', 'วายนัท เหลือง' (หรือ วายนัด) ห้ามอ่านเป็น สายพัน/สายรัด ให้สะกดเป็น 'วายนัท ส้ม', 'วายนัท แดง', 'วายนัท เหลือง' หน่วยคือ 'ถุง' หรือ 'ถุงใหญ่'
+- ลายมือ 'แท่งกราว' หรือ 'แหวกาว' (50 cm / 1 m) ให้อ่านเป็น 'แท่งกราว 50 cm' และ 'แท่งกราว 1 m' (ห้ามอ่านเป็น แป๊บขาว)
+- ลายมือ 'ชุด LED 20 w ยาว อิวาชิ 20*10' ให้อ่านยี่ห้อเป็น 'อิวาชิ' (ไม่ใช่ อิกเกิ้ล)
+วันที่ใช้ข้อความวันที่บนบิลเท่านั้น ไม่เปลี่ยนเป็นวันที่ส่งภาพ อ่าน พ.ศ./ค.ศ.ตามที่เห็น (เช่น 07/09/2569)
+เงื่อนไขการชำระเงินและเครดิต: payment_terms อ่านตามที่พิมพ์ในบิล เช่น 'N/30', 'สด', '30 วัน'; credit_days เป็นจำนวนวันเครดิต (เช่น 'N/30' -> 30, 'สด' -> 0); due_date อ่านวันครบกำหนดชำระตามบิล (เช่น '07/10/2569')
 เลขที่บิลว่างให้ null อย่าใช้เลขโทรศัพท์ เลข PO หรือรหัสลูกค้าแทนเลขบิล
 ถอดทุกรายการรวมของแถม เก็บรหัสสินค้าเต็ม ชื่อ รุ่น ยี่ห้อ ขนาด สี ความหนา และบรรจุภัณฑ์
 เครื่องหมายซ้ำในลายมือหมายถึงชื่อส่วนเดิมบรรทัดบน แต่ขนาด/จำนวนต้องอ่านแต่ละแถว
@@ -25,7 +32,7 @@ VAT ใช้จำนวนเงินภาษีท้ายบิล ไม
 คืน null สำหรับค่าที่ไม่มีหรืออ่านไม่ชัด พร้อมระบุใน issues ห้ามเดาให้ยอดลงตัว
 JSON schema:
 {"supplier_name":string|null,"supplier_tax_id":string|null,"invoice_no":string|null,
-"invoice_date":string|null,"due_date":string|null,"order_ref":string|null,
+"invoice_date":string|null,"payment_terms":string|null,"credit_days":number|null,"due_date":string|null,"order_ref":string|null,
 "subtotal":number|null,"vat":number|null,"grand_total":number|null,
 "multiple_documents":boolean,"issues":[string],
 "items":[{"code":string|null,"name":string|null,"qty":number|null,"unit":string|null,
@@ -86,11 +93,63 @@ def normalize(raw, source_hash):
     if money(subtotal+vat) != money(total): issues.append('ยอดสินค้า + VAT ไม่ตรงยอดสุทธิ')
     if not raw.get('invoice_date'): issues.append('อ่านวันที่บิลไม่ชัด')
     if not raw.get('supplier_name'): issues.append('อ่านชื่อผู้ขายไม่ชัด')
+    def parse_thai_date(d_str):
+        if not d_str: return ''
+        d_clean = str(d_str).strip()
+        m = re.match(r'^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$', d_clean)
+        if m:
+            day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if year > 2400: year -= 543
+            return f"{year:04d}-{month:02d}-{day:02d}"
+        m2 = re.match(r'^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$', d_clean)
+        if m2:
+            year, month, day = int(m2.group(1)), int(m2.group(2)), int(m2.group(3))
+            if year > 2400: year -= 543
+            return f"{year:04d}-{month:02d}-{day:02d}"
+        return d_clean
+
+    inv_date_raw = raw.get('invoice_date') or ''
+    inv_date = parse_thai_date(inv_date_raw)
+    due_date_raw = raw.get('due_date') or ''
+    due_date = parse_thai_date(due_date_raw)
+
+    credit_days = raw.get('credit_days')
+    if credit_days is None:
+        terms = str(raw.get('payment_terms') or '').strip().lower()
+        if 'n/' in terms:
+            m_terms = re.search(r'n/(\d+)', terms)
+            if m_terms: credit_days = int(m_terms.group(1))
+        elif 'สด' in terms or 'cash' in terms:
+            credit_days = 0
+        else:
+            m_days = re.search(r'(\d+)\s*(?:วัน|day)', terms)
+            if m_days: credit_days = int(m_days.group(1))
+
+    if credit_days is None and inv_date and due_date:
+        try:
+            from datetime import datetime
+            d1 = datetime.strptime(inv_date, '%Y-%m-%d')
+            d2 = datetime.strptime(due_date, '%Y-%m-%d')
+            diff = (d2 - d1).days
+            if diff >= 0: credit_days = diff
+        except Exception:
+            pass
+
+    credit_days = int(credit_days or 0)
+    if not due_date and credit_days > 0 and inv_date:
+        try:
+            from datetime import datetime, timedelta
+            d1 = datetime.strptime(inv_date, '%Y-%m-%d')
+            due_date = (d1 + timedelta(days=credit_days)).strftime('%Y-%m-%d')
+        except Exception:
+            pass
+
     return dict(supplier_id=None,supplier_name=raw.get('supplier_name') or 'ยังไม่ระบุผู้ขาย',
         supplier_tax_id=raw.get('supplier_tax_id') or '',
         invoice_no=raw.get('invoice_no') or 'IMG-'+source_hash[:20],
         generated_reference=not bool(raw.get('invoice_no')),
-        invoice_date=raw.get('invoice_date') or '',due_date=raw.get('due_date') or '',
+        invoice_date=inv_date or inv_date_raw,due_date=due_date or due_date_raw,
+        credit_days=credit_days,payment_terms=raw.get('payment_terms') or '',
         order_ref=raw.get('order_ref') or '',items=items,subtotal=float(subtotal),vat=float(vat),
         grand_total=float(total),handwritten_notes=issues,review_issues=issues,source_hash=source_hash,
         extraction=raw)

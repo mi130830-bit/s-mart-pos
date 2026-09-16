@@ -14,7 +14,7 @@ def unit_key(text):
             'dz':'โหล','dozen':'โหล'}.get(value,value)
 
 
-def resolve_supplier(parsed, connection_fn):
+def resolve_supplier(parsed, connection_fn, promo_text=None):
     conn=connection_fn()
     try:
         with conn.cursor() as cur:
@@ -23,11 +23,23 @@ def resolve_supplier(parsed, connection_fn):
     finally: conn.close()
     tax=normalized(parsed.get('supplier_tax_id'))
     matches=[r for r in suppliers if tax and normalized(r.get('taxId'))==tax]
-    text=parsed.get('supplier_name','')
-    key=normalized(text)
+    
+    raw_supplier_name = str(parsed.get('supplier_name') or '')
+    text_hints = [
+        raw_supplier_name,
+        str(parsed.get('order_ref') or ''),
+        ' '.join(parsed.get('handwritten_notes') or []),
+        ' '.join(parsed.get('review_issues') or []),
+        str(promo_text or '')
+    ]
+    item_names = ' '.join(str(it.get('name', '')) for it in parsed.get('items', []))
+    text_hints.append(item_names)
+    combined_text = ' '.join(text_hints)
+    lower_text = combined_text.lower()
+    text = combined_text
+    key = normalized(combined_text)
     # Verified seller aliases, not a remembered invoice or hardcoded supplier ID.
     alias=None
-    lower_text = text.lower()
     if 'ไทยเจริญ' in text: alias = 'ไทยเจริญฯ'
     elif 'เบเยอร์' in text or 'beger' in lower_text: alias = 'เบเยอร์'
     elif 't.n.' in lower_text or re.search(r'(?<![a-z])tn(?![a-z])', lower_text) or 'ที.เอ็น' in text: alias = 'TN'
@@ -40,14 +52,16 @@ def resolve_supplier(parsed, connection_fn):
     elif re.search(r'(?<![a-z])m\.?v\.?(?![a-z])', lower_text) or 'มนพ' in text: alias = 'MV'
     elif 'อรุโณทัย' in text or 'อรุณทัย' in text or 'arunothai' in lower_text: alias = 'อรุโณทัย'
     elif 'บุญปลูก' in text or 'boonplook' in lower_text: alias = 'บุญปลูก'
-    elif 'ชนะยนต์' in text or 'chanayont' in lower_text: alias = 'ชนะยนต์'
+    elif 'ชนะยนต์' in text or 'ชนะยนต์' in lower_text: alias = 'ชนะยนต์'
     elif 'wurth' in lower_text or 'wuerth' in lower_text or 'เวือร์ท' in text: alias = 'Wurth'
     elif 'คิงบางกอก' in text or 'kingbangkok' in lower_text or 'k.b.i' in lower_text or 'kbi' in lower_text or 'eurox' in lower_text: alias = 'คิงบางกอก'
     elif any(k in text for k in ['สุรสิทธิ์', 'สุรสีห์', 'กุลภัทร์', 'ส.วัสดุ']) or 'surasit' in lower_text: alias = 'ส.วัสดุ'
-
+    elif any(k in text for k in ['วงแหวนพิพัฒนา', 'วงแหวน']) or any(k in lower_text for k in ['atta', 'asiatic']): alias = 'ATTA'
+    elif 'ธงชัย' in text or 'ธงไชย' in text or 'thongchai' in lower_text or 'ฝากพี่เล็ก' in text: alias = 'ธงชัย'
+    elif any(k in item_names for k in ['เบรกเกอร์', 'วายนัท', 'ตู้ 4 ช่อง', 'แท่งกราว', 'แหวกาว']) and any(k in lower_text for k in ['ช้าง', 'zb', 'อิวาชิ', 'อิกเกิ้ล']): alias = 'ธงชัย'
 
     if not matches:
-        matches=[r for r in suppliers if normalized(r['name'])==normalized(alias or text)]
+        matches=[r for r in suppliers if normalized(r['name'])==normalized(alias or raw_supplier_name)]
     if not matches:
         matches=[r for r in suppliers if len(normalized(r['name']))>=3 and normalized(r['name']) in key]
     if len(matches)==1:

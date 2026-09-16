@@ -4,6 +4,24 @@ Contains supplier identification rules, core product categories, and parser bind
 """
 
 SUPPLIER_PROFILES = {
+    "THONGCHAI": {
+        "id": 1,
+        "key": "THONGCHAI",
+        "name": "ร้านธงชัย (ธงไชยการไฟฟ้า)",
+        "short_name": "ธงชัย",
+        "tax_id": "",
+        "aliases": [
+            "ธงชัย", "ธงไชย", "thongchai", "ฝากพี่เล็ก"
+        ],
+        "core_categories": ["อุปกรณ์ไฟฟ้า", "หลอดไฟ", "สายไฟ"],
+        "core_keywords": [
+            "เบรกเกอร์", "ช้าง", "วายนัท", "แท่งกราวด์", "แหวกาว", "แท่งกราว", 
+            "อิวาชิ", "iwachi", "ซีเบิร์ก", "zeberg", "zb", "ตู้ไฟ", "คอนซูมเมอร์"
+        ],
+        "parser_type": "handwritten",
+        "default_terms": "เงินสด / เครดิต",
+        "vat_mode": "none",
+    },
     "SURASIT": {
         "id": 19,
         "key": "SURASIT",

@@ -119,7 +119,7 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
     img_list = image_path if isinstance(image_path, list) else [image_path]
     # Image facts first. A seller profile must never supply transaction facts.
     parser = get_parser_for_profile({})
-    parsed_data = resolve_supplier(parser.parse(img_list), get_db_connection)
+    parsed_data = resolve_supplier(parser.parse(img_list), get_db_connection, promo_text=promo_text)
     supplier_profile = {'id': parsed_data['supplier_id']}
 
     # 3. Match items against POS DB
@@ -169,6 +169,8 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
         "documentNo": parsed_data.get("document_no", parsed_data["invoice_no"]),
         "invoiceDate": parsed_data["invoice_date"],
         "dueDate": parsed_data.get("due_date", ""),
+        "creditDays": parsed_data.get("credit_days", 0),
+        "paymentTerms": parsed_data.get("payment_terms", ""),
         "orderRef": parsed_data["order_ref"],
         "subtotal": parsed_data["subtotal"],
         "vat": parsed_data["vat"],
