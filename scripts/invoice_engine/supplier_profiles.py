@@ -22,6 +22,25 @@ SUPPLIER_PROFILES = {
         "default_terms": "เงินสด / เครดิต",
         "vat_mode": "none",
     },
+    "RUANGPORN": {
+        "id": 32,
+        "key": "RUANGPORN",
+        "name": "หจก. เรืองพรวัสดุ (เรืองพร)",
+        "short_name": "เรืองพร",
+        "tax_id": "",
+        "aliases": [
+            "เรืองพร", "เรืองพรวัสดุ", "ruangporn", "ใบฝากสินค้า", 
+            "084-512-0809", "0845120809", "042-814888", "061-564-4566", "332-3-03140-5"
+        ],
+        "core_categories": ["เหล็ก", "เหล็กกล่อง", "กัลวาไนซ์"],
+        "core_keywords": [
+            "กล่องเหลี่ยมgi", "กล่องเหลี่ยม", "เหล็กกล่อง", "กัลวาไนซ์", "ม่วง", "gi"
+        ],
+        "parser_type": "standard",
+        "default_terms": "เงินสด",
+        "vat_mode": "none",
+    },
+
     "SURASIT": {
         "id": 19,
         "key": "SURASIT",

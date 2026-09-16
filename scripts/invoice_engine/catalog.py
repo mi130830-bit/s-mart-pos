@@ -81,6 +81,7 @@ def resolve_supplier(parsed, connection_fn, promo_text=None):
     elif any(k in text for k in ['วงแหวนพิพัฒนา', 'วงแหวน']) or any(k in lower_text for k in ['atta', 'asiatic']): alias = 'ATTA'
     elif 'ธงชัย' in text or 'ธงไชย' in text or 'thongchai' in lower_text or 'ฝากพี่เล็ก' in text: alias = 'ธงชัย'
     elif any(k in item_names for k in ['เบรกเกอร์', 'วายนัท', 'ตู้ 4 ช่อง', 'แท่งกราว', 'แหวกาว']) and any(k in lower_text for k in ['ช้าง', 'zb', 'อิวาชิ', 'อิกเกิ้ล']): alias = 'ธงชัย'
+    elif 'เรืองพร' in text or 'ruangporn' in lower_text or '332-3-03140-5' in text or '084-512-0809' in text or '042-814888' in text or 'กล่องเหลี่ยมgi' in lower_text: alias = 'เรืองพร'
 
     if not matches:
         matches=[r for r in suppliers if normalized(r['name'])==normalized(alias or raw_supplier_name)]
