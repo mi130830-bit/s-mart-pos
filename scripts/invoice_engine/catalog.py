@@ -7,11 +7,33 @@ def normalized(text):
     return re.sub(r'[\s\W_]+','',str(text or '').lower(),flags=re.UNICODE)
 
 
+_CANONICAL_UNITS = {
+    'เส้น': ['เส้น', 'ต้น', 'แท่ง', 'ท่อน', 'เล่ม'],
+    'แกลลอน': ['กล', 'แกลลอน', 'gallon'],
+    'กิโลกรัม': ['กก', 'กิโล', 'กิโลกรัม', 'kg'],
+    'ชิ้น': ['pcs', 'pc', 'ชิ้น', 'piece', 'ea'],
+    'คู่': ['คู่', 'pair'],
+    'โหล': ['dz', 'dozen', 'โหล'],
+    'อัน': ['อัน'],
+    'ขวด': ['ขวด'],
+    'ม้วน': ['ม้วน'],
+    'ตัว': ['ตัว'],
+    'ถุง': ['ถุง'],
+    'กล่อง': ['กล่อง', 'box', 'ลัง'],
+    'ชุด': ['ชุด', 'set'],
+}
+
+_UNIT_MAPPING = {}
+for canonical, variants in _CANONICAL_UNITS.items():
+    _canon_norm = normalized(canonical)
+    for _v in variants:
+        _UNIT_MAPPING[normalized(_v)] = _canon_norm
+
+
 def unit_key(text):
-    value=normalized(text)
-    return {'เส้น':'เส้น','อัน':'อัน','ขวด':'ขวด','ม้วน':'ม้วน','กล':'แกลลอน',
-            'กก':'กิโลกรัม','กิโล':'กิโลกรัม','pcs':'ชิ้น','pc':'ชิ้น','คู่':'คู่',
-            'dz':'โหล','dozen':'โหล'}.get(value,value)
+    val = normalized(text)
+    return _UNIT_MAPPING.get(val, val)
+
 
 
 def resolve_supplier(parsed, connection_fn, promo_text=None):

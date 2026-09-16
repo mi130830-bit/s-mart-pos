@@ -40,11 +40,11 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
     payload={'contents':[{'parts':parts}],'generationConfig':{
         'temperature':0,'maxOutputTokens':16384,'response_mime_type':'application/json'}}
     model_list = models or [
-        "models/gemini-3.8-flash",
-        "models/gemini-3.7-flash",
+        "models/gemini-3.6-flash",
         "models/gemini-3.5-flash",
-        "models/gemini-2.5-flash",
         "models/gemini-flash-latest",
+        "models/gemini-3.7-flash",
+        "models/gemini-3.8-flash",
         "models/gemini-3.1-pro-preview",
         "models/gemini-pro-latest"
     ]
@@ -53,7 +53,7 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
             endpoint='https://generativelanguage.googleapis.com/v1beta/'+model+':generateContent?key='+key
             try:
                 request=urllib.request.Request(endpoint,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
-                with urllib.request.urlopen(request,timeout=60) as response:data=json.load(response)
+                with urllib.request.urlopen(request,timeout=30) as response:data=json.load(response)
                 candidate=data.get('candidates',[{}])[0]
                 if candidate.get('finishReason')!='STOP':continue
                 text=''.join(p.get('text','') for p in candidate.get('content',{}).get('parts',[]) if not p.get('thought'))

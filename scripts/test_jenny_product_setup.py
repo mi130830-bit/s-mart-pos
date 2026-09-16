@@ -81,6 +81,15 @@ class SetupTests(unittest.TestCase):
     def test_existing_short_two_fields(self):
         self.answer('เดิม | 0001662')
         self.assertEqual(self.data['items'][0]['product_id'],817)
+    def test_slash_delimiter_without_reply(self):
+        # ผู้ใช้ไม่ได้ Swipe Reply ส่งมาเป็นข้อความตรงๆ ด้วยสแลช '/'
+        msg = NS(text='ชุด/อุปกรณ์ช่าง', chat=NS(id=1), reply_to_message=None, from_user=NS(id=2))
+        self.assertTrue(self.bot.predicate(msg))
+        self.bot.answer(msg)
+        item = self.data['items'][0]
+        self.assertEqual(item['pos_name'], 'ทินเนอร์')
+        self.assertTrue(item['new_product']['confirmed'])
 
 if __name__=='__main__':unittest.main()
+
 
