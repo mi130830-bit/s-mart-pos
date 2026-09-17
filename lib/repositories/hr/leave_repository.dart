@@ -30,6 +30,14 @@ class LeaveRepository {
   }
 
   Future<int> create(LeaveRequest req) async {
+    double days = req.totalDays;
+    if (req.leaveFormat == 'FULL_DAY') {
+      final s = DateTime(req.startDate.year, req.startDate.month, req.startDate.day);
+      final e = DateTime(req.endDate.year, req.endDate.month, req.endDate.day);
+      final diff = e.difference(s).inDays;
+      days = (diff >= 0 ? diff + 1 : 1).toDouble();
+    }
+
     final result = await _db.execute('''
       INSERT INTO leave_request (
         employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status
@@ -42,7 +50,7 @@ class LeaveRepository {
       'format': req.leaveFormat,
       'start': req.startDate.toIso8601String().replaceAll('T', ' ').substring(0, 19),
       'end': req.endDate.toIso8601String().replaceAll('T', ' ').substring(0, 19),
-      'days': req.totalDays,
+      'days': days,
       'reason': req.reason,
       'status': req.status,
     });
@@ -70,6 +78,53 @@ class LeaveRepository {
       "UPDATE leave_request SET status = 'CANCELLED' WHERE id = :id",
       {'id': id}
     );
+  }
+
+  Future<void> updateLeaveFormat(int id, String leaveFormat, double totalDays, {String? reason}) async {
+    String sql = '''
+      UPDATE leave_request 
+      SET leave_format = :format, total_days = :days
+    ''';
+    final params = <String, dynamic>{
+      'id': id,
+      'format': leaveFormat,
+      'days': totalDays,
+    };
+    if (reason != null && reason.isNotEmpty) {
+      sql += ', reason = CONCAT(IFNULL(reason, ""), :reason_suffix)';
+      params['reason_suffix'] = ' [$reason]';
+    }
+    sql += ' WHERE id = :id';
+    await _db.execute(sql, params);
+  }
+
+  Future<void> updateLeaveDetails(
+    int id, {
+    required String leaveType,
+    required String leaveFormat,
+    required DateTime startDate,
+    required DateTime endDate,
+    required double totalDays,
+    String? reason,
+  }) async {
+    await _db.execute('''
+      UPDATE leave_request 
+      SET leave_type = :type,
+          leave_format = :format,
+          start_date = :start,
+          end_date = :end,
+          total_days = :days,
+          reason = :reason
+      WHERE id = :id
+    ''', {
+      'id': id,
+      'type': leaveType,
+      'format': leaveFormat,
+      'start': startDate.toIso8601String().replaceAll('T', ' ').substring(0, 19),
+      'end': endDate.toIso8601String().replaceAll('T', ' ').substring(0, 19),
+      'days': totalDays,
+      'reason': reason,
+    });
   }
 
   Future<List<LeaveRequest>> getPending() async {

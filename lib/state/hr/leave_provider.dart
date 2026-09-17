@@ -112,4 +112,56 @@ class LeaveNotifier extends AutoDisposeNotifier<LeaveState> {
       rethrow;
     }
   }
+
+  Future<void> cancel(int id) async {
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _repo.cancel(id);
+      await loadPending();
+      await loadAllHistory();
+    } catch (e) {
+      state = state.copyWith(error: e.toString(), isLoading: false);
+      rethrow;
+    }
+  }
+
+  Future<void> updateLeaveFormat(int id, String leaveFormat, double totalDays, {String? reason}) async {
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _repo.updateLeaveFormat(id, leaveFormat, totalDays, reason: reason);
+      await loadPending();
+      await loadAllHistory();
+    } catch (e) {
+      state = state.copyWith(error: e.toString(), isLoading: false);
+      rethrow;
+    }
+  }
+
+  Future<void> updateLeaveDetails(
+    int id, {
+    required String leaveType,
+    required String leaveFormat,
+    required DateTime startDate,
+    required DateTime endDate,
+    required double totalDays,
+    String? reason,
+  }) async {
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      await _repo.updateLeaveDetails(
+        id,
+        leaveType: leaveType,
+        leaveFormat: leaveFormat,
+        startDate: startDate,
+        endDate: endDate,
+        totalDays: totalDays,
+        reason: reason,
+      );
+      await loadPending();
+      await loadAllHistory();
+    } catch (e) {
+      state = state.copyWith(error: e.toString(), isLoading: false);
+      rethrow;
+    }
+  }
 }

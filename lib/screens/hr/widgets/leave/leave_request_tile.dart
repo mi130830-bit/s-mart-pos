@@ -4,6 +4,9 @@ import 'package:intl/intl.dart';
 import '../../../../models/hr/leave_request.dart';
 import '../shared/hr_status_badge.dart';
 import '../shared/hr_approve_reject_buttons.dart';
+import '../shared/hr_confirm_dialog.dart';
+import '../../../../state/hr/leave_provider.dart';
+import '../../../../utils/snackbar_utils.dart';
 import '../../utils/hr_status_utils.dart';
 
 /// List tile widget for a single leave request.
@@ -94,7 +97,136 @@ class LeaveRequestTile extends ConsumerWidget {
               onApprove: () => onApprove(req),
               onReject: () => onReject(req),
             )
-          : null,
+          : req.status == 'APPROVED'
+              ? PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert),
+                  tooltip: 'ปรับเปลี่ยนใบลา / จัดการ',
+                  onSelected: (action) async {
+                    if (action == 'HALF_AFTERNOON') {
+                      final confirm = await HrConfirmDialog.show(
+                        context,
+                        title: 'ปรับเป็นลาครึ่งวันบ่าย',
+                        content: 'ยืนยันปรับใบลาของ "${req.employeeName ?? "พนักงาน"}" เป็น "ครึ่งวันบ่าย (0.5 วัน)" ใช่หรือไม่?\n(สำหรับกรณีพนักงานมาทำงานช่วงเช้า)',
+                        actionLabel: 'ยืนยันปรับ 0.5 วัน',
+                        actionColor: Colors.orange,
+                        actionIcon: Icons.wb_twilight,
+                      );
+                      if (confirm && context.mounted) {
+                        await ref.read(leaveProvider.notifier).updateLeaveFormat(
+                          req.id,
+                          'HALF_AFTERNOON',
+                          0.5,
+                          reason: 'ปรับเป็นครึ่งวันบ่าย (มาทำงานเช้า)',
+                        );
+                        if (context.mounted) {
+                          SnackbarUtils.showLeft(context, 'ปรับเป็นลาครึ่งวันบ่าย (0.5 วัน) เรียบร้อย');
+                        }
+                      }
+                    } else if (action == 'HALF_MORNING') {
+                      final confirm = await HrConfirmDialog.show(
+                        context,
+                        title: 'ปรับเป็นลาครึ่งวันเช้า',
+                        content: 'ยืนยันปรับใบลาของ "${req.employeeName ?? "พนักงาน"}" เป็น "ครึ่งวันเช้า (0.5 วัน)" ใช่หรือไม่?\n(สำหรับกรณีพนักงานมาทำงานช่วงบ่าย)',
+                        actionLabel: 'ยืนยันปรับ 0.5 วัน',
+                        actionColor: Colors.amber.shade800,
+                        actionIcon: Icons.wb_sunny,
+                      );
+                      if (confirm && context.mounted) {
+                        await ref.read(leaveProvider.notifier).updateLeaveFormat(
+                          req.id,
+                          'HALF_MORNING',
+                          0.5,
+                          reason: 'ปรับเป็นครึ่งวันเช้า (มาทำงานบ่าย)',
+                        );
+                        if (context.mounted) {
+                          SnackbarUtils.showLeft(context, 'ปรับเป็นลาครึ่งวันเช้า (0.5 วัน) เรียบร้อย');
+                        }
+                      }
+                    } else if (action == 'FULL_DAY') {
+                      final confirm = await HrConfirmDialog.show(
+                        context,
+                        title: 'ปรับเป็นลาเต็มวัน',
+                        content: 'ยืนยันปรับใบลาของ "${req.employeeName ?? "พนักงาน"}" เป็น "เต็มวัน (1.0 วัน)" ใช่หรือไม่?',
+                        actionLabel: 'ยืนยันปรับ 1.0 วัน',
+                        actionColor: Colors.teal,
+                        actionIcon: Icons.calendar_today,
+                      );
+                      if (confirm && context.mounted) {
+                        await ref.read(leaveProvider.notifier).updateLeaveFormat(
+                          req.id,
+                          'FULL_DAY',
+                          1.0,
+                          reason: 'ปรับเป็นเต็มวัน (1.0 วัน)',
+                        );
+                        if (context.mounted) {
+                          SnackbarUtils.showLeft(context, 'ปรับเป็นลาเต็มวัน (1.0 วัน) เรียบร้อย');
+                        }
+                      }
+                    } else if (action == 'CANCEL') {
+                      final confirm = await HrConfirmDialog.show(
+                        context,
+                        title: 'ยกเลิกใบลา (คืนสิทธิ์วันลา)',
+                        content: 'ยืนยันยกเลิกใบลาของ "${req.employeeName ?? "พนักงาน"}" ใช่หรือไม่?\n(ระบบจะคืนสิทธิ์วันลา และพนักงานจะได้รับค่าแรงตามการมาทำงานจริงเต็มวัน)',
+                        actionLabel: 'ยืนยันยกเลิกใบลา',
+                        actionColor: Colors.red,
+                        actionIcon: Icons.cancel,
+                      );
+                      if (confirm && context.mounted) {
+                        await ref.read(leaveProvider.notifier).cancel(req.id);
+                        if (context.mounted) {
+                          SnackbarUtils.showLeft(context, 'ยกเลิกใบลาเรียบร้อย คืนสิทธิ์วันลาแล้ว');
+                        }
+                      }
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (req.leaveFormat != 'HALF_AFTERNOON')
+                      const PopupMenuItem(
+                        value: 'HALF_AFTERNOON',
+                        child: Row(
+                          children: [
+                            Icon(Icons.wb_twilight, color: Colors.orange, size: 20),
+                            SizedBox(width: 8),
+                            Text('ปรับเป็นลาครึ่งวันบ่าย (มาทำงานเช้า)'),
+                          ],
+                        ),
+                      ),
+                    if (req.leaveFormat != 'HALF_MORNING')
+                      const PopupMenuItem(
+                        value: 'HALF_MORNING',
+                        child: Row(
+                          children: [
+                            Icon(Icons.wb_sunny, color: Colors.amber, size: 20),
+                            SizedBox(width: 8),
+                            Text('ปรับเป็นลาครึ่งวันเช้า (มาทำงานบ่าย)'),
+                          ],
+                        ),
+                      ),
+                    if (req.leaveFormat != 'FULL_DAY')
+                      const PopupMenuItem(
+                        value: 'FULL_DAY',
+                        child: Row(
+                          children: [
+                            Icon(Icons.calendar_today, color: Colors.teal, size: 20),
+                            SizedBox(width: 8),
+                            Text('ปรับเป็นลาเต็มวัน (1.0 วัน)'),
+                          ],
+                        ),
+                      ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'CANCEL',
+                      child: Row(
+                        children: [
+                          Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                          SizedBox(width: 8),
+                          Text('ยกเลิกใบลา (มาทำงานทั้งวัน ไม่ลาแล้ว)', style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : null,
     );
   }
 }

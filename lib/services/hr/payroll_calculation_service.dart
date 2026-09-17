@@ -75,6 +75,12 @@ class PayrollCalculationService {
       leaveDays += l.totalDays;
     }
 
+    // ✅ ป้องกันการนับวันทำงาน + วันลาเกินจำนวนวันจริงในรอบ (Auto-cap protection)
+    final int maxDaysInPeriod = calcEnd.difference(calcStart).inDays + 1;
+    if (workDays + leaveDays > maxDaysInPeriod) {
+      leaveDays = (maxDaysInPeriod - workDays).clamp(0.0, leaveDays);
+    }
+
     // 5. Get Trip Count (If Driver) - ยกเลิกตามที่พี่ติสั่ง ไม่คิดรวมในนี้
     int tripCount = 0;
     double tripTotalFee = 0.0;

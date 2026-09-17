@@ -693,6 +693,64 @@ def get_db_connection():
         logger.error(f"Database connection error: {e}")
         return None
 
+def auto_detect_expense_category(title):
+    """Auto-classifies expense category based on Thai keywords"""
+    t = (title or "").lower()
+    if any(k in t for k in ['น้ำมัน', 'ดีเซล', 'เบนซิน', 'ปตท', 'shell', 'บางจาก', 'caltex', 'esso', 'แก๊ส', 'ngv', 'lpg']):
+        return 'น้ำมัน'
+    elif any(k in t for k in ['เงินเดือน', 'ค่าแรง', 'เบิกล่วงหน้า', 'โอที', 'ot', 'เบิกเงิน']):
+        return 'เงินเดือน'
+    elif any(k in t for k in ['ถุงมือ', 'ใบตัด', 'เทป', 'กระดาษทราย', 'น็อต', 'แปรง', 'หลอดไฟ', 'สายไฟ', 'กาว', 'ลวด', 'ถุงขยะ', 'สิ้นเปลือง']):
+        return 'สินค้าสิ้นเปลือง'
+    elif any(k in t for k in ['ซ่อม', 'เปลี่ยนยาง', 'ถ่ายน้ำมันเครื่อง', 'ปะยาง', 'อะไหล่', 'ล้างแอร์', 'ปั๊มน้ำ', 'เปลี่ยนถ่าย', 'ช่างซ่อม']):
+        return 'ซ่อมบำรุง'
+    else:
+        return 'ทั่วไป'
+
+def record_expense_to_db(title, amount, category=None, note='บันทึกผ่านน้องเจนนี่ (Telegram)', expense_date=None):
+    """Inserts a new expense record into MySQL table `expense` and returns info with today's total."""
+    if not category or category == 'ทั่วไป':
+        category = auto_detect_expense_category(title)
+        
+    now = datetime.now()
+    date_val = expense_date if expense_date else now.strftime('%Y-%m-%d %H:%M:%S')
+    
+    conn = get_db_connection()
+    if not conn:
+        logger.error("Cannot connect to DB to insert expense")
+        return None
+        
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO expense (title, amount, category, expenseDate, note, type, branchId)
+                VALUES (%s, %s, %s, %s, %s, 'EXPENSE', 1)
+            """, (title, amount, category, date_val, note))
+            new_id = cur.lastrowid
+            
+            # Fetch today's total expenses
+            cur.execute("""
+                SELECT COALESCE(SUM(amount), 0) as today_total
+                FROM expense
+                WHERE DATE(expenseDate) = CURDATE()
+            """)
+            row = cur.fetchone()
+            today_total = float(row['today_total'] if row and 'today_total' in row else 0)
+        conn.commit()
+        return {
+            'id': new_id,
+            'title': title,
+            'amount': float(amount),
+            'category': category,
+            'expense_date': date_val,
+            'today_total': today_total
+        }
+    except Exception as e:
+        logger.error(f"Error inserting expense to DB: {e}")
+        return None
+    finally:
+        conn.close()
+
 def clean_sql_string(raw_sql):
     """Thoroughly strips markdown, backticks, and explanations to return pure SQL"""
     if not raw_sql:
@@ -5014,6 +5072,76 @@ def handle_all_messages(message):
         bot.reply_to(message, reply_msg, parse_mode="HTML")
         return
 
+    # 0.09 Quick Expense Recording ("ex 500 ค่าน้ำมัน", "รจ 120 ซื้อหลอดไฟ", "ex", "รจ")
+    if clean_lower in ["ex", "รจ", "/ex", "/expense"]:
+        help_text = (
+            "💸 <b>วิธีลงรายการจ่ายด่วนด้วยรหัส ex หรือ รจ ค่ะพี่ติ:</b> 💖\n\n"
+            "1️⃣ <b>พิมพ์บอกยอดเงินและรายการ (ไม่ต้องถ่ายรูป)</b>:\n"
+            "   • <code>ex 500 ค่าน้ำมันดั้มเล็ก</code>\n"
+            "   • <code>รจ 120 ซื้อหลอดไฟหน้าร้าน</code>\n"
+            "   • <code>ex 1500 ค่าปะยางรถเครน</code>\n"
+            "   • <code>รจ ค่าซ่อมท่อ 350</code>\n\n"
+            "2️⃣ <b>ส่งรูปสลิปโอนเงิน หรือ บิลเงินสด</b>:\n"
+            "   • ส่งรูปภาพพร้อมแคปชั่น <code>ex</code> หรือ <code>รจ</code>\n"
+            "   • น้องเจนนี่จะใช้ AI สแกนอ่านยอดเงิน ร้านค้า และจัดหมวดหมู่อัตโนมัติให้ค่ะ!\n\n"
+            "<i>(🛡️ ข้อมูลจะบันทึกลงตารางรายจ่ายของระบบ POS หน้าร้านทันทีค่ะ)</i>"
+        )
+        bot.reply_to(message, help_text, parse_mode="HTML")
+        return
+
+    is_exp_cmd = False
+    amount_val = 0.0
+    title_val = ""
+
+    exp_match = re.match(r'^(?:ex|รจ|/ex)\s+([0-9,]+(?:\.[0-9]+)?)\s*(.*)$', text, re.IGNORECASE)
+    if exp_match:
+        try:
+            amount_val = float(exp_match.group(1).replace(',', ''))
+            title_val = exp_match.group(2).strip()
+            is_exp_cmd = True
+        except ValueError:
+            is_exp_cmd = False
+    else:
+        # Check reverse format: "ex ค่าน้ำมัน 500" or "รจ ซื้อหลอดไฟ 120"
+        exp_match_rev = re.match(r'^(?:ex|รจ|/ex)\s+(.+?)\s+([0-9,]+(?:\.[0-9]+)?)$', text, re.IGNORECASE)
+        if exp_match_rev:
+            try:
+                amount_val = float(exp_match_rev.group(2).replace(',', ''))
+                title_val = exp_match_rev.group(1).strip()
+                is_exp_cmd = True
+            except ValueError:
+                is_exp_cmd = False
+
+    if is_exp_cmd and amount_val > 0:
+        if not title_val:
+            title_val = "ค่าใช้จ่ายทั่วไป"
+            
+        exp_res = record_expense_to_db(title=title_val, amount=amount_val, note="บันทึกผ่านคำสั่งด่วน (Telegram)")
+        if exp_res:
+            cat_emoji = {
+                "น้ำมัน": "⛽",
+                "สินค้าสิ้นเปลือง": "📦",
+                "ซ่อมบำรุง": "🔧",
+                "เงินเดือน": "👥",
+                "ทั่วไป": "📑"
+            }.get(exp_res['category'], "💸")
+            
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton("🗑️ ขอยกเลิกรายการนี้", callback_data=f"del_exp:{exp_res['id']}"))
+            
+            resp = (
+                f"💸 <b>น้องเจนนี่บันทึกรายการจ่ายเรียบร้อยค่ะ!</b> 📝✨\n\n"
+                f"• 🏷️ <b>รายการ:</b> <b>{exp_res['title']}</b>\n"
+                f"• 💵 <b>จำนวนเงิน:</b> <b>฿{exp_res['amount']:,.2f}</b>\n"
+                f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{exp_res['category']}</b>\n"
+                f"• 📅 <b>วันเวลา:</b> {exp_res['expense_date']}\n\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"📊 <b>ยอดรวมรายจ่ายวันนี้:</b> <b>฿{exp_res['today_total']:,.2f}</b>\n"
+                f"<i>(หากลงข้อมูลผิด พี่ติกดยกเลิกรายการได้จากปุ่มด้านล่างค่ะ)</i>"
+            )
+            bot.reply_to(message, resp, parse_mode="HTML", reply_markup=markup)
+            return
+
     # 0.1 Paint Mixing Recipe Mode Trigger Check ("สี", "สร้างสูตรสี", "สีผสม")
     paint_triggers = ["สี", "สร้างสูตรสี", "สีผสม", "สูตรสี", "ผสมสี", "/paint"]
     if clean_lower in paint_triggers or any(clean_lower == t for t in paint_triggers):
@@ -5573,6 +5701,32 @@ def handle_callback_query(call):
         process_buffered_photos(chat_id)
         return
 
+    if data.startswith("del_exp:"):
+        exp_id = int(data.split(":")[1])
+        conn = get_db_connection()
+        if conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT title, amount FROM expense WHERE id = %s", (exp_id,))
+                    row = cur.fetchone()
+                    if row:
+                        cur.execute("DELETE FROM expense WHERE id = %s", (exp_id,))
+                        conn.commit()
+                        bot.edit_message_text(
+                            f"🗑️ <i>ยกเลิกรายการจ่าย ID {exp_id} ({row['title']} - ฿{float(row['amount']):,.2f}) เรียบร้อยแล้วค่ะ</i>",
+                            chat_id,
+                            call.message.message_id,
+                            parse_mode="HTML"
+                        )
+                    else:
+                        bot.answer_callback_query(call.id, "ไม่พบรายการนี้หรือถูกลบไปแล้วค่ะ")
+            except Exception as e:
+                logger.error(f"Error deleting expense: {e}")
+                bot.answer_callback_query(call.id, f"เกิดข้อผิดพลาด: {e}")
+            finally:
+                conn.close()
+        return
+
     if data.startswith("set_cust:"):
         parts = data.split(":")
         qt_id = parts[1]
@@ -6093,6 +6247,113 @@ def process_invoice_photo(chat_id, photo_path, promo_caption=None):
         logger.error(f"Error processing invoice photo: {e}")
         bot.send_message(chat_id, f"❌ เกิดข้อผิดพลาดในการอ่านใบส่งของ: {e}")
 
+def process_expense_photo(chat_id, photo_path, caption=""):
+    """Extracts expense details from a slip, receipt, or cash bill using Gemini Vision and saves to MySQL"""
+    wait_msg = bot.send_message(chat_id, "🔍 <b>น้องเจนนี่กำลังอ่านสลิป / บิลค่าใช้จ่ายสักครู่นะคะ...</b> ⏳", parse_mode="HTML")
+    try:
+        ocr_prompt = (
+            "You are an expert accountant OCR assistant for a Thai business (ร้าน ส.บริการ ท่าข้าม).\n"
+            "Analyze this payment slip, transfer slip, receipt, or cash bill to extract expense details.\n"
+            "1. 'amount': total paid amount in Thai Baht (THB) as a positive float number (e.g. 500.0, 1700.0). Look for 'จำนวนเงิน', 'ยอดเงิน', 'Total', 'Amount', 'ยอดชำระ'.\n"
+            "2. 'title': brief clear description of the expense or payee name in Thai (e.g. 'ปั๊ม ปตท. น้ำมันดีเซล', 'ร้านอะไหล่ยนต์', 'ค่าอาหารกลางวัน', 'ค่าวัสดุก่อสร้าง').\n"
+            "3. 'category': strictly ONE of ['น้ำมัน', 'สินค้าสิ้นเปลือง', 'ซ่อมบำรุง', 'เงินเดือน', 'ทั่วไป']. Choose the most accurate category.\n"
+            "4. 'date': transaction date in 'YYYY-MM-DD HH:MM:SS' if visible on slip, else null.\n"
+            "5. 'note': reference number, slip ref, or additional notes if visible, else empty string.\n"
+            "Return ONLY valid JSON matching this structure: "
+            "{\"amount\": float, \"title\": string, \"category\": string, \"date\": string_or_null, \"note\": string}"
+        )
+        res_str = call_gemini_vision([photo_path], ocr_prompt, is_json=True)
+        if not res_str:
+            bot.edit_message_text(
+                "❌ <i>น้องเจนนี่อ่านยอดเงินจากรูปไม่ชัดเจน รบกวนพี่ติลองถ่ายใหม่อีกครั้ง หรือพิมพ์ 'ex <ยอดเงิน> <รายการ>' ได้เลยนะคะ</i>",
+                chat_id,
+                wait_msg.message_id,
+                parse_mode="HTML"
+            )
+            return
+            
+        clean_json = res_str.strip()
+        if clean_json.startswith('```'):
+            clean_json = re.sub(r'^```(?:json)?\s*', '', clean_json, flags=re.IGNORECASE)
+            clean_json = re.sub(r'\s*```$', '', clean_json)
+        
+        try:
+            data = json.loads(clean_json)
+        except Exception:
+            bot.edit_message_text(
+                "❌ <i>ขออภัยค่ะ ข้อมูลที่อ่านได้ไม่สมบูรณ์ รบกวนพี่ติส่งใหม่อีกครั้ง หรือพิมพ์ 'ex <ยอดเงิน> <รายการ>' นะคะ</i>",
+                chat_id,
+                wait_msg.message_id,
+                parse_mode="HTML"
+            )
+            return
+
+        amount = float(data.get('amount') or 0.0)
+        if amount <= 0:
+            bot.edit_message_text(
+                "❌ <i>ยอดเงินเป็น 0 หรืออ่านไม่สำเร็จ รบกวนพี่ติถ่ายใหม่อีกครั้งนะคะ</i>",
+                chat_id,
+                wait_msg.message_id,
+                parse_mode="HTML"
+            )
+            return
+            
+        title = (data.get('title') or '').strip()
+        clean_cap = re.sub(r'^(?:ex|รจ|expense|pv|สลิป|บิลจ่าย)\s*', '', caption, flags=re.IGNORECASE).strip()
+        if clean_cap:
+            title = f"{clean_cap} ({title})" if title else clean_cap
+        if not title:
+            title = "ค่าใช้จ่ายตามสลิป"
+            
+        category = data.get('category') or auto_detect_expense_category(title)
+        slip_date = data.get('date')
+        slip_note = f"สลิป/บิล: {data.get('note', '')}".strip()
+        
+        exp_res = record_expense_to_db(
+            title=title,
+            amount=amount,
+            category=category,
+            note=f"{slip_note} (อ่านจากรูปภาพโดยน้องเจนนี่ AI)",
+            expense_date=slip_date
+        )
+        
+        if not exp_res:
+            bot.edit_message_text("❌ <i>ไม่สามารถบันทึกข้อมูลลงฐานข้อมูลได้ กรุณาลองใหม่อีกครั้งค่ะ</i>", chat_id, wait_msg.message_id, parse_mode="HTML")
+            return
+            
+        cat_emoji = {
+            "น้ำมัน": "⛽",
+            "สินค้าสิ้นเปลือง": "📦",
+            "ซ่อมบำรุง": "🔧",
+            "เงินเดือน": "👥",
+            "ทั่วไป": "📑"
+        }.get(exp_res['category'], "💸")
+        
+        markup = types.InlineKeyboardMarkup()
+        markup.add(types.InlineKeyboardButton("🗑️ ขอยกเลิกรายการนี้", callback_data=f"del_exp:{exp_res['id']}"))
+        
+        resp = (
+            f"🧾 <b>น้องเจนนี่อ่านสลิปและบันทึกรายจ่ายเรียบร้อยค่ะ!</b> 💖✨\n\n"
+            f"• 🏷️ <b>รายการ:</b> <b>{exp_res['title']}</b>\n"
+            f"• 💵 <b>จำนวนเงิน:</b> <b>฿{exp_res['amount']:,.2f}</b>\n"
+            f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{exp_res['category']}</b>\n"
+            f"• 📅 <b>วันเวลา:</b> {exp_res['expense_date']}\n"
+            f"• 📝 <b>หมายเหตุ:</b> {data.get('note') or '-'}\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📊 <b>ยอดรวมรายจ่ายวันนี้:</b> <b>฿{exp_res['today_total']:,.2f}</b>\n"
+            f"<i>(หากข้อมูลไม่ถูกต้อง พี่ติกดยกเลิกรายการด้านล่างได้ทันทีค่ะ)</i>"
+        )
+        
+        try:
+            bot.delete_message(chat_id, wait_msg.message_id)
+        except Exception:
+            pass
+        
+        bot.send_message(chat_id, resp, parse_mode="HTML", reply_markup=markup)
+    except Exception as e:
+        logger.error(f"Error processing expense photo: {e}")
+        bot.send_message(chat_id, f"❌ เกิดข้อผิดพลาดในการอ่านบิลรายจ่าย: {e}")
+
 @bot.message_handler(content_types=['photo'])
 def handle_photo_message(message):
     chat_id = message.chat.id
@@ -6140,6 +6401,14 @@ def handle_photo_message(message):
             return
 
         # 3. Check explicit caption keywords
+        is_expense_caption = (
+            caption in ["ex", "รจ", "expense", "รายจ่าย", "pv", "บิลจ่าย", "สลิป", "สลิปจ่าย"] or
+            any(caption.startswith(k) for k in ["ex ", "รจ ", "expense ", "pv ", "สลิป ", "จ่าย "])
+        )
+        if is_expense_caption:
+            process_expense_photo(chat_id, temp_path, caption=caption)
+            return
+
         is_order_caption = (
             caption in ["or", "สข", "order", "สั่งของ", "ออเดอร์", "กระดาษ", "ลายมือ", "จดของ", "ใบสั่งของ"] or
             any(k in caption for k in ["or ", "สข ", "order ", "สั่งของ ", "ออเดอร์ ", "ลูกค้าสั่ง", "เปิดบิล", "ลายมือ", "กระดาษ", "จดรายการ"])
@@ -6182,16 +6451,20 @@ def handle_photo_message(message):
             bot.send_chat_action(chat_id, 'typing')
             classify_prompt = (
                 "Classify this store photo into exactly ONE category:\n"
-                "1. 'ORDER' if it is a handwritten paper note, customer order on paper/notebook, or LINE chat screenshot\n"
-                "2. 'INVOICE' if it is a supplier delivery bill, official tax invoice, or purchase order document\n"
-                "3. 'PAINT' if it is a computer screen of a paint tinting machine showing formulas, base, and ml\n"
-                "4. 'UNKNOWN' otherwise.\n"
-                "Output ONLY ONE WORD: ORDER, INVOICE, PAINT, or UNKNOWN."
+                "1. 'EXPENSE' if it is a payment slip, bank transfer slip, receipt for fuel/food/materials, or cash payment bill\n"
+                "2. 'ORDER' if it is a handwritten paper note, customer order on paper/notebook, or LINE chat screenshot\n"
+                "3. 'INVOICE' if it is a supplier delivery bill, official tax invoice, or purchase order document\n"
+                "4. 'PAINT' if it is a computer screen of a paint tinting machine showing formulas, base, and ml\n"
+                "5. 'UNKNOWN' otherwise.\n"
+                "Output ONLY ONE WORD: EXPENSE, ORDER, INVOICE, PAINT, or UNKNOWN."
             )
             pred = (call_gemini_vision([temp_path], classify_prompt, is_json=False) or "").strip().upper()
             logger.info(f"Auto-classified photo type: {pred}")
             
-            if "ORDER" in pred:
+            if "EXPENSE" in pred:
+                process_expense_photo(chat_id, temp_path, caption=caption)
+                return
+            elif "ORDER" in pred:
                 process_order_photo(chat_id, temp_path, caption=caption)
                 return
             elif "INVOICE" in pred:

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../state/hr/attendance_provider.dart';
+import '../../../../state/hr/leave_provider.dart';
 import '../../../../models/hr/employee_profile.dart';
 import '../../../../models/hr/attendance_log.dart';
 import '../../../../services/alert_service.dart';
@@ -88,6 +89,29 @@ class AttendanceEmployeeRow extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               statusWidget,
+              if (log != null && todayLeave != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 2),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade100,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.amber.shade700, width: 1),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber.shade900),
+                        const SizedBox(width: 4),
+                        Text(
+                          'มีใบลา${todayLeave.leaveFormat == "FULL_DAY" ? "เต็มวัน" : todayLeave.leaveFormat == "HALF_MORNING" ? "ครึ่งวันเช้า" : todayLeave.leaveFormat == "HALF_AFTERNOON" ? "ครึ่งวันบ่าย" : todayLeave.leaveFormat} แต่มารูดเข้างาน',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (todayLeave != null && todayLeave.reason != null && todayLeave.reason!.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
@@ -100,12 +124,76 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                 TempLeaveTimeline(log: log!, isOnTempLeave: true),
             ],
           ),
-          isThreeLine: isOnTempLeave || hasTempHistory,
+          isThreeLine: isOnTempLeave || hasTempHistory || (log != null && todayLeave != null),
           trailing: PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: 'จัดการลงเวลาให้',
             onSelected: (actionType) async {
-              if (actionType == 'DELETE_TODAY') {
+              if (actionType == 'ADJUST_LEAVE_HALF_AFTERNOON') {
+                if (todayLeave != null) {
+                  final confirm = await HrConfirmDialog.show(
+                    context,
+                    title: 'ปรับใบลาเป็นครึ่งวันบ่าย',
+                    content: 'พนักงาน "${emp.displayName}" มารูดเข้างานช่วงเช้า\nยืนยันปรับใบลาเป็น "ครึ่งวันบ่าย (0.5 วัน)" ใช่หรือไม่?',
+                    actionLabel: 'ยืนยันปรับ 0.5 วัน',
+                    actionColor: Colors.orange,
+                    actionIcon: Icons.wb_twilight,
+                  );
+                  if (confirm && context.mounted) {
+                    await ref.read(leaveProvider.notifier).updateLeaveFormat(
+                      todayLeave.id,
+                      'HALF_AFTERNOON',
+                      0.5,
+                      reason: 'ปรับเป็นครึ่งวันบ่าย (มารูดเข้างานเช้า)',
+                    );
+                    await ref.read(attendanceProvider.notifier).loadToday();
+                    if (context.mounted) {
+                      AlertService.show(context: context, message: 'ปรับใบลาของ ${emp.displayName} เป็นครึ่งวันบ่ายเรียบร้อย 🟢', type: 'success');
+                    }
+                  }
+                }
+              } else if (actionType == 'ADJUST_LEAVE_HALF_MORNING') {
+                if (todayLeave != null) {
+                  final confirm = await HrConfirmDialog.show(
+                    context,
+                    title: 'ปรับใบลาเป็นครึ่งวันเช้า',
+                    content: 'พนักงาน "${emp.displayName}" มารูดเข้างานช่วงบ่าย\nยืนยันปรับใบลาเป็น "ครึ่งวันเช้า (0.5 วัน)" ใช่หรือไม่?',
+                    actionLabel: 'ยืนยันปรับ 0.5 วัน',
+                    actionColor: Colors.amber.shade800,
+                    actionIcon: Icons.wb_sunny,
+                  );
+                  if (confirm && context.mounted) {
+                    await ref.read(leaveProvider.notifier).updateLeaveFormat(
+                      todayLeave.id,
+                      'HALF_MORNING',
+                      0.5,
+                      reason: 'ปรับเป็นครึ่งวันเช้า (มารูดเข้างานบ่าย)',
+                    );
+                    await ref.read(attendanceProvider.notifier).loadToday();
+                    if (context.mounted) {
+                      AlertService.show(context: context, message: 'ปรับใบลาของ ${emp.displayName} เป็นครึ่งวันเช้าเรียบร้อย 🟢', type: 'success');
+                    }
+                  }
+                }
+              } else if (actionType == 'CANCEL_TODAY_LEAVE') {
+                if (todayLeave != null) {
+                  final confirm = await HrConfirmDialog.show(
+                    context,
+                    title: 'ยกเลิกใบลาวันนี้ (คืนสิทธิ์วันลา)',
+                    content: 'พนักงาน "${emp.displayName}" มาทำงานเต็มวัน\nยืนยันยกเลิกใบลาวันนี้เพื่อคืนสิทธิ์วันลาใช่หรือไม่?',
+                    actionLabel: 'ยืนยันยกเลิกใบลา',
+                    actionColor: Colors.red,
+                    actionIcon: Icons.cancel,
+                  );
+                  if (confirm && context.mounted) {
+                    await ref.read(leaveProvider.notifier).cancel(todayLeave.id);
+                    await ref.read(attendanceProvider.notifier).loadToday();
+                    if (context.mounted) {
+                      AlertService.show(context: context, message: 'ยกเลิกใบลาของ ${emp.displayName} เรียบร้อย คืนสิทธิ์วันลาแล้ว 🟢', type: 'success');
+                    }
+                  }
+                }
+              } else if (actionType == 'DELETE_TODAY') {
                 final confirm = await HrConfirmDialog.show(
                   context,
                   title: 'ล้างข้อมูลการลงเวลาวันนี้',
@@ -136,6 +224,41 @@ class AttendanceEmployeeRow extends ConsumerWidget {
               }
             },
             itemBuilder: (context) => [
+              if (log != null && todayLeave != null) ...[
+                if (todayLeave.leaveFormat != 'HALF_AFTERNOON')
+                  const PopupMenuItem(
+                    value: 'ADJUST_LEAVE_HALF_AFTERNOON',
+                    child: Row(
+                      children: [
+                        Icon(Icons.wb_twilight, color: Colors.orange, size: 20),
+                        SizedBox(width: 8),
+                        Text('ปรับใบลาเป็นครึ่งวันบ่าย (มาเช้า)'),
+                      ],
+                    ),
+                  ),
+                if (todayLeave.leaveFormat != 'HALF_MORNING')
+                  const PopupMenuItem(
+                    value: 'ADJUST_LEAVE_HALF_MORNING',
+                    child: Row(
+                      children: [
+                        Icon(Icons.wb_sunny, color: Colors.amber, size: 20),
+                        SizedBox(width: 8),
+                        Text('ปรับใบลาเป็นครึ่งวันเช้า (มาบ่าย)'),
+                      ],
+                    ),
+                  ),
+                const PopupMenuItem(
+                  value: 'CANCEL_TODAY_LEAVE',
+                  child: Row(
+                    children: [
+                      Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                      SizedBox(width: 8),
+                      Text('ยกเลิกใบลา (มาทำงานทั้งวัน)', style: TextStyle(color: Colors.red)),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+              ],
               if (log == null)
                 const PopupMenuItem(value: 'IN', child: Text('เข้างาน')),
               if (log != null && log!.clockOut == null && !isOnTempLeave && log!.canStartNewTempLeave)
