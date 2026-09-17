@@ -8,6 +8,7 @@ import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../services/loyalty_award_service.dart';
 import '../services/notification_dispatcher.dart';
+import '../services/linked_stock_service.dart';
 
 /// Server-authoritative checkout for S-Link.  It intentionally accepts only
 /// product IDs and quantities; price, discounts, VAT and loyalty balances are
@@ -551,18 +552,13 @@ class MobileCheckoutController {
         },
       );
       if (line['track'] == true) {
-        await conn.execute(
-          'UPDATE product SET stockQuantity = stockQuantity - :qty WHERE id = :id',
-          {'qty': line['qty'], 'id': line['id']},
-        );
-        await conn.execute(
-          '''INSERT INTO stockledger (productId, transactionType, quantityChange, note, createdAt)
-          VALUES (:id, 'SALE', :change, :note, NOW())''',
-          {
-            'id': line['id'],
-            'change': -(line['qty'] as double),
-            'note': 'S-Link sale #$orderId',
-          },
+        final pid = line['id'] is int ? line['id'] as int : int.parse(line['id'].toString());
+        await LinkedStockService.deductStock(
+          conn,
+          productId: pid,
+          qtyToDeduct: (line['qty'] as num).toDouble(),
+          orderId: orderId,
+          note: 'S-Link sale',
         );
       }
     }

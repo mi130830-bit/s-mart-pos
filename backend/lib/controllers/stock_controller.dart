@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
+import '../services/linked_stock_service.dart';
 
 class StockController {
   Router get router {
@@ -32,52 +33,38 @@ class StockController {
       }
 
       final conn = await DbConfig().connection;
+      await conn.execute('START TRANSACTION');
 
-      // 1. Get Current Stock
-      final res = await conn.execute(
-        'SELECT stockQuantity FROM product WHERE id = :id',
-        {'id': productId},
-      );
-
-      if (res.rows.isEmpty) {
-        return Response.notFound(jsonEncode({'error': 'Product not found'}));
-      }
-
-      final double currentStock =
-          double.tryParse(res.rows.first.assoc()['stockQuantity'].toString()) ??
-          0.0;
-      final double diff = actualQty - currentStock;
-
-      // 2. Insert Ledger (Even if diff is 0, we verify)
-      await conn.execute(
-        '''
-        INSERT INTO stockledger (productId, transactionType, quantityChange, note, createdAt)
-        VALUES (:pid, :type, :change, :note, NOW())
-        ''',
-        {
-          'pid': productId,
-          'type': 'ADJUST_FIX_APP', // Use specific type ending in _APP
-          'change': diff,
-          'note': '$note (by $user)',
-        },
-      );
-
-      // 3. Update Product Stock (If changed)
-      if (diff != 0) {
-        await conn.execute(
-          'UPDATE product SET stockQuantity = :qty WHERE id = :id',
-          {'qty': actualQty, 'id': productId},
+      try {
+        final result = await LinkedStockService.adjustStockToExact(
+          conn,
+          productId: productId,
+          actualQty: actualQty,
+          note: note,
+          user: user,
         );
-      }
 
-      return Response.ok(
-        jsonEncode({
-          'success': true,
-          'message': 'Stock adjusted successfully',
-          'diff': diff,
-        }),
-        headers: {'content-type': 'application/json'},
-      );
+        if (result['success'] != true) {
+          await conn.execute('ROLLBACK');
+          return Response.notFound(
+            jsonEncode({'error': result['error'] ?? 'Product not found'}),
+          );
+        }
+
+        await conn.execute('COMMIT');
+
+        return Response.ok(
+          jsonEncode({
+            'success': true,
+            'message': 'Stock adjusted successfully with two-way linked sync',
+            'diff': result['diff'],
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      } catch (e) {
+        await conn.execute('ROLLBACK');
+        rethrow;
+      }
     } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Stock Adjustment Failed: $e'}),
@@ -104,40 +91,38 @@ class StockController {
       }
 
       final conn = await DbConfig().connection;
+      await conn.execute('START TRANSACTION');
 
-      // 1. ตรวจสอบสินค้าก่อน
-      final res = await conn.execute(
-        'SELECT stockQuantity FROM product WHERE id = :id',
-        {'id': productId},
-      );
+      try {
+        final result = await LinkedStockService.increaseStock(
+          conn,
+          productId: productId,
+          qtyToAdd: qtyToAdd,
+          note: note,
+          user: user,
+        );
 
-      if (res.rows.isEmpty) {
-        return Response.notFound(jsonEncode({'error': 'Product not found'}));
+        if (result['success'] != true) {
+          await conn.execute('ROLLBACK');
+          return Response.notFound(
+            jsonEncode({'error': result['error'] ?? 'Product not found'}),
+          );
+        }
+
+        await conn.execute('COMMIT');
+
+        return Response.ok(
+          jsonEncode({
+            'success': true,
+            'message': 'Stock increased successfully with two-way linked sync',
+            'added': qtyToAdd,
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      } catch (e) {
+        await conn.execute('ROLLBACK');
+        rethrow;
       }
-
-      // 2. INSERT Ledger
-      await conn.execute(
-        '''
-        INSERT INTO stockledger (productId, transactionType, quantityChange, note, createdAt)
-        VALUES (:pid, 'STOCK_IN_APP', :change, :note, NOW())
-        ''',
-        {'pid': productId, 'change': qtyToAdd, 'note': '$note (by $user)'},
-      );
-
-      // 3. UPDATE Stock (Relative)
-      await conn.execute(
-        'UPDATE product SET stockQuantity = stockQuantity + :qty WHERE id = :id',
-        {'qty': qtyToAdd, 'id': productId},
-      );
-
-      return Response.ok(
-        jsonEncode({
-          'success': true,
-          'message': 'Stock increased successfully',
-          'added': qtyToAdd,
-        }),
-        headers: {'content-type': 'application/json'},
-      );
     } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Stock Increase Failed: $e'}),

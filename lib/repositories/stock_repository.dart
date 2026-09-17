@@ -363,7 +363,38 @@ class StockRepository {
 
       double currentStock =
           double.tryParse(res.first['stockQuantity'].toString()) ?? 0.0;
-      double diff = actualQty - currentStock;
+
+      // ✅ ตรวจสอบว่าถ้าสินค้านี้เป็นตัวแม่ (Parent) ให้คำนวณ effectiveStock จากตัวลูก
+      // เพื่อป้องกันกรณีที่สต็อกตัวแม่กับตัวลูกหลุดซิงค์กันมาก่อน
+      final compRes = await _dbService.query(
+        '''
+        SELECT pc.quantity as ratio, p.stockQuantity as child_stock
+        FROM product_components pc
+        JOIN product p ON pc.child_product_id = p.id
+        WHERE pc.parent_product_id = :pid
+        ''',
+        {'pid': productId},
+      );
+
+      double effectiveStock = currentStock;
+      if (compRes.isNotEmpty) {
+        double minPossible = double.infinity;
+        for (final c in compRes) {
+          final ratio = double.tryParse(c['ratio'].toString()) ?? 0.0;
+          final cStock = double.tryParse(c['child_stock'].toString()) ?? 0.0;
+          if (ratio > 0) {
+            final possible = cStock / ratio;
+            if (possible < minPossible) {
+              minPossible = possible;
+            }
+          }
+        }
+        if (minPossible != double.infinity) {
+          effectiveStock = minPossible;
+        }
+      }
+
+      double diff = actualQty - effectiveStock;
 
       if (diff == 0) {
         await _dbService.execute(
