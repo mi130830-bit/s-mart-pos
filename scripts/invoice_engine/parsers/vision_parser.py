@@ -111,8 +111,11 @@ def normalize(raw, source_hash):
             return f"{year:04d}-{month:02d}-{day:02d}"
         return d_clean
 
+    import time
     inv_date_raw = raw.get('invoice_date') or ''
     inv_date = parse_thai_date(inv_date_raw)
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', str(inv_date).strip()):
+        inv_date = time.strftime('%Y-%m-%d')
     due_date_raw = raw.get('due_date') or ''
     due_date = parse_thai_date(due_date_raw)
 

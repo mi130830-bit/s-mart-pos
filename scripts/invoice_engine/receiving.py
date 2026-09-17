@@ -31,8 +31,6 @@ def money(value):
 
 
 def validate_draft(draft):
-    if draft.get('reviewIssues'):
-        raise ValueError('กรุณาตรวจจุดที่อ่านไม่ชัดก่อน: ' + '; '.join(draft['reviewIssues']))
     if draft.get('status') != 'PENDING' or draft.get('poId'):
         raise ValueError('บิลนี้ไม่อยู่ในสถานะรออนุมัติ')
     if not str(draft.get('invoiceNo', '')).strip() or not draft.get('supplierId'):
@@ -141,10 +139,12 @@ def create_receiving(draft, connection_fn):
                         if y > 2400: y -= 543
                         due_date = f"{y:04d}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}"
 
+            review_note = (' | ข้อสังเกต AI: ' + '; '.join(draft['reviewIssues'])) if draft.get('reviewIssues') else ''
             note = ('สร้างจากรูปถ่ายบิลโดย AI Assistant | รอตรวจรับ | Ref: ' + str(draft.get('orderRef', ''))
                     + ' | วันที่บิล: ' + str(draft.get('invoiceDate', ''))
                     + ' | เครดิต: ' + str(credit_days) + ' วัน'
                     + ' | ครบกำหนด: ' + str(due_date or '-')
+                    + review_note
                     + ' | PDF: ' + str(draft.get('pdfUrl', '')))
             cur.execute('''INSERT INTO purchase_order
                 (documentNo,supplierId,branchId,totalAmount,status,userId,note,vatType,creditDays,dueDate,isPaid,createdAt)
