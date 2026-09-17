@@ -23,8 +23,12 @@ class _LeaveFormDialogState extends ConsumerState<LeaveFormDialog> {
   
   static DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
 
-  DateTime _startDate = _dateOnly(DateTime.now());
-  DateTime _endDate = _dateOnly(DateTime.now());
+  DateTime _startDate = DateTime.now().hour >= 15
+      ? _dateOnly(DateTime.now().add(const Duration(days: 1)))
+      : _dateOnly(DateTime.now());
+  DateTime _endDate = DateTime.now().hour >= 15
+      ? _dateOnly(DateTime.now().add(const Duration(days: 1)))
+      : _dateOnly(DateTime.now());
   
   TimeOfDay _startTime = const TimeOfDay(hour: 8, minute: 0);
   TimeOfDay _endTime = const TimeOfDay(hour: 17, minute: 0);
