@@ -501,49 +501,73 @@ class _PurchaseOrderHistoryTabState
                                 textAlign: TextAlign.center)),
                         Expanded(
                           flex: 1,
-                          child: Center(
-                            child: InkWell(
-                              onTap: () =>
-                                  _togglePaymentStatus(context, controller, order),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: (int.tryParse(
-                                                  order['isPaid'].toString()) ??
-                                              0) ==
-                                          1
-                                      ? Colors.green.withValues(alpha: 0.1)
-                                      : Colors.red.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: (int.tryParse(order['isPaid']
-                                                    .toString()) ??
-                                                0) ==
-                                            1
-                                        ? Colors.green
-                                        : Colors.red,
-                                  ),
-                                ),
-                                child: Text(
-                                  (int.tryParse(order['isPaid'].toString()) ??
-                                              0) ==
-                                          1
-                                      ? 'จ่ายแล้ว'
-                                      : 'ค้างจ่าย',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              InkWell(
+                                onTap: () =>
+                                    _togglePaymentStatus(context, controller, order),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
                                     color: (int.tryParse(
                                                     order['isPaid'].toString()) ??
                                                 0) ==
                                             1
-                                        ? Colors.green
-                                        : Colors.red,
+                                        ? Colors.green.withValues(alpha: 0.1)
+                                        : Colors.red.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: (int.tryParse(order['isPaid']
+                                                      .toString()) ??
+                                                  0) ==
+                                              1
+                                          ? Colors.green
+                                          : Colors.red,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (int.tryParse(order['isPaid'].toString()) ??
+                                                0) ==
+                                            1
+                                        ? 'จ่ายแล้ว'
+                                        : 'ค้างจ่าย',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: (int.tryParse(
+                                                      order['isPaid'].toString()) ??
+                                                  0) ==
+                                              1
+                                          ? Colors.green
+                                          : Colors.red,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                              if ((int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 0 &&
+                                  order['dueDate'] != null) ...[
+                                const SizedBox(height: 2),
+                                Builder(builder: (_) {
+                                  final due = DateTime.tryParse(order['dueDate'].toString());
+                                  if (due == null) return const SizedBox.shrink();
+                                  final dueStr = DateFormat('dd/MM/yy').format(due);
+                                  final now = DateTime.now();
+                                  final today = DateTime(now.year, now.month, now.day);
+                                  final isOverdue = today.isAfter(DateTime(due.year, due.month, due.day));
+                                  return Text(
+                                    'ครบ $dueStr',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: isOverdue ? FontWeight.bold : FontWeight.normal,
+                                      color: isOverdue ? Colors.red.shade900 : Colors.orange.shade900,
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
                           ),
                         ),
                         Expanded(

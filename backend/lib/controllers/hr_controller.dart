@@ -64,6 +64,24 @@ class HrController {
       if (employeeId == null) {
         return Response.badRequest(body: 'Unknown employee');
       }
+      final format = data['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+      final startStr = data['start_date']?.toString();
+      final endStr = data['end_date']?.toString();
+      double days = (data['total_days'] as num?)?.toDouble() ?? 1.0;
+
+      if (format == 'HALF_DAY_MORNING' || format == 'HALF_DAY_AFTERNOON' || format == 'HALF_MORNING' || format == 'HALF_AFTERNOON') {
+        days = 0.5;
+      } else if (format == 'FULL_DAY' && startStr != null && endStr != null) {
+        try {
+          final s = DateTime.parse(startStr);
+          final e = DateTime.parse(endStr);
+          final sDate = DateTime(s.year, s.month, s.day);
+          final eDate = DateTime(e.year, e.month, e.day);
+          final diff = eDate.difference(sDate).inDays;
+          days = (diff >= 0 ? diff + 1 : 1).toDouble();
+        } catch (_) {}
+      }
+
       await conn.execute(
         '''
         INSERT INTO leave_request
@@ -73,10 +91,10 @@ class HrController {
         {
           'employeeId': employeeId,
           'type': data['leave_type'] ?? 'PERSONAL',
-          'format': data['leave_format'] ?? 'FULL_DAY',
+          'format': format,
           'start': data['start_date'],
           'end': data['end_date'],
-          'days': data['total_days'],
+          'days': days,
           'reason': data['reason'] ?? '',
         },
       );

@@ -60,20 +60,23 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating config/mobile_app in Firestore to 5.1.0+138 (all roles forced, force_update_all: true)...');
-        final fields138 = {
-          'latest_version': {'stringValue': '5.1.0'},
-          'latest_build_number': {'integerValue': '138'},
-          'min_required_build_number': {'integerValue': '138'},
-          'min_admin_version': {'integerValue': '138'},
-          'min_requester_version': {'integerValue': '138'},
-          'min_driver_version': {'integerValue': '138'},
-          'min_hr_version': {'integerValue': '138'},
-          'min_gas_station_version': {'integerValue': '138'},
+        stdout.writeln('\nUpdating config/mobile_app in Firestore to 5.1.1+140 (all roles forced, force_update_all: true)...');
+        final fields140 = {
+          'latest_version': {'stringValue': '5.1.1'},
+          'latest_build_number': {'integerValue': '140'},
+          'min_required_build_number': {'integerValue': '140'},
+          'min_admin_version': {'integerValue': '140'},
+          'min_admin_build_number': {'integerValue': '140'},
+          'min_requester_version': {'integerValue': '140'},
+          'min_requester_build_number': {'integerValue': '140'},
+          'min_driver_version': {'integerValue': '140'},
+          'min_driver_build_number': {'integerValue': '140'},
+          'min_hr_version': {'integerValue': '140'},
+          'min_gas_station_version': {'integerValue': '140'},
           'force_update_all': {'booleanValue': true},
         };
 
-        final firestoreUrl1 = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/config/mobile_app?updateMask.fieldPaths=latest_version&updateMask.fieldPaths=latest_build_number&updateMask.fieldPaths=min_required_build_number&updateMask.fieldPaths=min_admin_version&updateMask.fieldPaths=min_requester_version&updateMask.fieldPaths=min_driver_version&updateMask.fieldPaths=min_hr_version&updateMask.fieldPaths=min_gas_station_version&updateMask.fieldPaths=force_update_all';
+        final firestoreUrl1 = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/config/mobile_app?updateMask.fieldPaths=latest_version&updateMask.fieldPaths=latest_build_number&updateMask.fieldPaths=min_required_build_number&updateMask.fieldPaths=min_admin_version&updateMask.fieldPaths=min_admin_build_number&updateMask.fieldPaths=min_requester_version&updateMask.fieldPaths=min_requester_build_number&updateMask.fieldPaths=min_driver_version&updateMask.fieldPaths=min_driver_build_number&updateMask.fieldPaths=min_hr_version&updateMask.fieldPaths=min_gas_station_version&updateMask.fieldPaths=force_update_all';
 
         final updateRes1 = await http.patch(
           Uri.parse(firestoreUrl1),
@@ -81,14 +84,14 @@ Future<void> main() async {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $idToken',
           },
-          body: jsonEncode({'fields': fields138}),
+          body: jsonEncode({'fields': fields140}),
         );
 
         stdout.writeln('Firestore config/mobile_app Update Status: ${updateRes1.statusCode}');
         stdout.writeln('Firestore Response: ${updateRes1.body}');
 
-        stdout.writeln('\nUpdating app_settings/version_control in Firestore to 5.1.0+138...');
-        final firestoreUrl2 = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/app_settings/version_control?updateMask.fieldPaths=latest_version&updateMask.fieldPaths=latest_build_number&updateMask.fieldPaths=min_required_build_number&updateMask.fieldPaths=min_admin_version&updateMask.fieldPaths=min_requester_version&updateMask.fieldPaths=min_driver_version&updateMask.fieldPaths=min_hr_version&updateMask.fieldPaths=min_gas_station_version&updateMask.fieldPaths=force_update_all';
+        stdout.writeln('\nUpdating app_settings/version_control in Firestore to 5.1.1+140...');
+        final firestoreUrl2 = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/app_settings/version_control?updateMask.fieldPaths=latest_version&updateMask.fieldPaths=latest_build_number&updateMask.fieldPaths=min_required_build_number&updateMask.fieldPaths=min_admin_version&updateMask.fieldPaths=min_admin_build_number&updateMask.fieldPaths=min_requester_version&updateMask.fieldPaths=min_requester_build_number&updateMask.fieldPaths=min_driver_version&updateMask.fieldPaths=min_driver_build_number&updateMask.fieldPaths=min_hr_version&updateMask.fieldPaths=min_gas_station_version&updateMask.fieldPaths=force_update_all';
 
         final updateRes2 = await http.patch(
           Uri.parse(firestoreUrl2),
@@ -96,7 +99,7 @@ Future<void> main() async {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $idToken',
           },
-          body: jsonEncode({'fields': fields138}),
+          body: jsonEncode({'fields': fields140}),
         );
 
         stdout.writeln('Firestore app_settings/version_control Update Status: ${updateRes2.statusCode}');

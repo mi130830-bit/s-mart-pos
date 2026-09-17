@@ -62,6 +62,9 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   String _poStatus = 'NEW'; // NEW, DRAFT, ORDERED, RECEIVED
   int _vatType = 2; // 0=Included, 1=Excluded, 2=NoVAT
   bool _isPaid = false;
+  int _creditDays = 0;
+  DateTime? _dueDate;
+  final TextEditingController _creditDaysCtrl = TextEditingController(text: '0');
   bool _isLoading = false;
   bool _isFromAi = false; // ✅ Track if PO was drafted by AI (Nong Jennie)
   Timer? _barcodeDebounce;
@@ -151,6 +154,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   void dispose() {
     _barcodeDebounce?.cancel();
     _docNoCtrl.dispose();
+    _creditDaysCtrl.dispose();
     _barcodeCtrl.dispose();
     _barcodeFocusNode.dispose();
     for (var ctrls in _itemControllers.values) {
@@ -193,6 +197,13 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         _poStatus = header['status'] ?? 'NEW';
         _vatType = int.tryParse(header['vatType'].toString()) ?? 0;
         _isPaid = (int.tryParse(header['isPaid'].toString()) ?? 0) == 1;
+        _creditDays = int.tryParse(header['creditDays']?.toString() ?? '') ?? 0;
+        _creditDaysCtrl.text = _creditDays.toString();
+        if (header['dueDate'] != null) {
+          _dueDate = DateTime.tryParse(header['dueDate'].toString());
+        } else {
+          _dueDate = null;
+        }
         final note = header['note']?.toString() ?? '';
         _isFromAi = note.contains('AI Assistant') || note.contains('เจนนี่');
 
@@ -599,6 +610,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           status: targetStatus,
           vatType: _vatType,
           isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
         );
       } else {
         final poId = await _stockRepo.createPurchaseOrder(
@@ -610,6 +623,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           status: targetStatus == 'RECEIVED' ? 'ORDERED' : targetStatus,
           vatType: _vatType,
           isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
         );
         if (targetStatus == 'RECEIVED') {
           _newReceiptOperationKey ??= const Uuid().v4();
@@ -767,6 +782,32 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
             context: context, message: 'เกิดข้อผิดพลาด: $e', type: 'error');
       }
     }
+  }
+
+  void _onCreditDaysChanged(int days) {
+    setState(() {
+      _creditDays = days;
+      if (days > 0) {
+        final now = DateTime.now();
+        _dueDate = DateTime(now.year, now.month, now.day).add(Duration(days: days));
+      } else {
+        _dueDate = null;
+      }
+    });
+  }
+
+  void _onDueDateChanged(DateTime? date) {
+    setState(() {
+      _dueDate = date;
+      if (date != null) {
+        final now = DateTime.now();
+        final startOfToday = DateTime(now.year, now.month, now.day);
+        final startOfDueDate = DateTime(date.year, date.month, date.day);
+        final diff = startOfDueDate.difference(startOfToday).inDays;
+        _creditDays = diff >= 0 ? diff : 0;
+        _creditDaysCtrl.text = _creditDays.toString();
+      }
+    });
   }
 
   double get _totalCost => _totalsNotifier.value.grandTotal;
@@ -945,6 +986,9 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                     vatType: _vatType,
                     docNoCtrl: _docNoCtrl,
                     isPaid: _isPaid,
+                    creditDays: _creditDays,
+                    dueDate: _dueDate,
+                    creditDaysCtrl: _creditDaysCtrl,
                     onSupplierChanged: (s) =>
                         setState(() => _selectedSupplierId = s?.id),
                     onVatChanged: (val) {
@@ -953,7 +997,18 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                         _updateTotals();
                       }
                     },
-                    onPaymentToggle: () => setState(() => _isPaid = !_isPaid),
+                    onPaymentToggle: () {
+                      setState(() {
+                        _isPaid = !_isPaid;
+                        if (_isPaid) {
+                          _creditDays = 0;
+                          _creditDaysCtrl.text = '0';
+                          _dueDate = null;
+                        }
+                      });
+                    },
+                    onCreditDaysChanged: _onCreditDaysChanged,
+                    onDueDateChanged: _onDueDateChanged,
                   ),
                   const SizedBox(height: 10),
 

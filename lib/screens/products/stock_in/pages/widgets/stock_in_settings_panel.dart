@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../../../models/supplier.dart';
 import '../../../widgets/supplier_search_dialog.dart';
 import '../../../../../widgets/common/custom_text_field.dart';
@@ -9,9 +10,14 @@ class StockInSettingsPanel extends StatelessWidget {
   final int vatType;
   final TextEditingController docNoCtrl;
   final bool isPaid;
+  final int creditDays;
+  final DateTime? dueDate;
+  final TextEditingController creditDaysCtrl;
   final ValueChanged<Supplier?> onSupplierChanged;
   final ValueChanged<int?> onVatChanged;
   final VoidCallback onPaymentToggle;
+  final ValueChanged<int> onCreditDaysChanged;
+  final ValueChanged<DateTime?> onDueDateChanged;
 
   const StockInSettingsPanel({
     super.key,
@@ -20,9 +26,14 @@ class StockInSettingsPanel extends StatelessWidget {
     required this.vatType,
     required this.docNoCtrl,
     required this.isPaid,
+    required this.creditDays,
+    required this.dueDate,
+    required this.creditDaysCtrl,
     required this.onSupplierChanged,
     required this.onVatChanged,
     required this.onPaymentToggle,
+    required this.onCreditDaysChanged,
+    required this.onDueDateChanged,
   });
 
   String _getSupplierName() {
@@ -37,115 +48,272 @@ class StockInSettingsPanel extends StatelessWidget {
     return '- เลือกผู้ขาย -';
   }
 
+  Future<void> _pickDueDate(BuildContext context) async {
+    final now = DateTime.now();
+    final initialDate = dueDate ?? now.add(Duration(days: creditDays > 0 ? creditDays : 30));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+      helpText: 'เลือกวันครบกำหนดชำระเงิน',
+      cancelText: 'ยกเลิก',
+      confirmText: 'ตกลง',
+    );
+    if (picked != null) {
+      onDueDateChanged(picked);
+    }
+  }
+
+  Widget _buildCreditChip(BuildContext context, int days, String label) {
+    final bool isSelected = creditDays == days && !isPaid;
+    return InkWell(
+      onTap: () {
+        if (isPaid) onPaymentToggle();
+        creditDaysCtrl.text = days.toString();
+        onCreditDaysChanged(days);
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.indigo : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? Colors.indigo : Colors.grey.shade400,
+            width: isSelected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            color: isSelected ? Colors.white : Colors.grey.shade800,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          flex: 2,
-          child: InkWell(
-            onTap: () async {
-              final Supplier? selected = await showDialog<Supplier>(
-                context: context,
-                builder: (context) => const SupplierSearchDialog(),
-              );
-              if (selected != null) {
-                onSupplierChanged(selected);
-              }
-            },
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'ผู้ขาย',
-                border: OutlineInputBorder(),
-                fillColor: Colors.white,
+        // ─── Row 1: ผู้ขาย, ประเภทภาษี, เลขที่เอกสาร ─────────────
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: InkWell(
+                onTap: () async {
+                  final Supplier? selected = await showDialog<Supplier>(
+                    context: context,
+                    builder: (context) => const SupplierSearchDialog(),
+                  );
+                  if (selected != null) {
+                    onSupplierChanged(selected);
+                  }
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'ผู้ขาย',
+                    border: OutlineInputBorder(),
+                    fillColor: Colors.white,
+                    filled: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    prefixIcon: Icon(Icons.storefront),
+                  ),
+                  child: Text(
+                    _getSupplierName(),
+                    style: TextStyle(
+                      color: selectedSupplierId == null
+                          ? Colors.grey
+                          : Colors.black87,
+                      fontWeight: selectedSupplierId != null
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'ประเภทภาษี',
+                  border: OutlineInputBorder(),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  fillColor: Colors.white,
+                  filled: true,
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: vatType,
+                    isDense: true,
+                    items: const [
+                      DropdownMenuItem(value: 0, child: Text('รวมภาษี (Included)')),
+                      DropdownMenuItem(value: 1, child: Text('แยกภาษี (Excluded)')),
+                      DropdownMenuItem(value: 2, child: Text('ไม่มีภาษี (No VAT)')),
+                    ],
+                    onChanged: onVatChanged,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: CustomTextField(
+                controller: docNoCtrl,
+                label: 'เลขที่เอกสาร',
                 filled: true,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                prefixIcon: Icon(Icons.search),
-              ),
-              child: Text(
-                _getSupplierName(),
-                style: TextStyle(
-                    color: selectedSupplierId == null
-                        ? Colors.grey
-                        : Colors.black),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        // VAT Selection
-        Expanded(
-          flex: 1,
-          child: InputDecorator(
-            decoration: const InputDecoration(
-              labelText: 'ประเภทภาษี',
-              border: OutlineInputBorder(),
-              contentPadding:
-                  EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              fillColor: Colors.white,
-              filled: true,
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: vatType,
-                isDense: true,
-                items: const [
-                  DropdownMenuItem(value: 0, child: Text('รวมภาษี')),
-                  DropdownMenuItem(value: 1, child: Text('แยกภาษี')),
-                  DropdownMenuItem(value: 2, child: Text('ไม่มีภาษี')),
-                ],
-                onChanged: onVatChanged,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          flex: 1,
-          child: CustomTextField(
-            controller: docNoCtrl,
-            label: 'เลขที่เอกสาร',
-            filled: true,
-            fillColor: Colors.white,
-          ),
-        ),
-        const SizedBox(width: 10),
-        // Payment Toggle
-        Expanded(
-          flex: 1,
-          child: InkWell(
-            onTap: onPaymentToggle,
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'สถานะการเงิน',
-                border: OutlineInputBorder(),
                 fillColor: Colors.white,
-                filled: true,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                prefixIcon: Icons.receipt_outlined,
               ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+
+        // ─── Row 2: สถานะการเงิน, เครดิต (วัน), วันครบกำหนดชำระ ────
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: InkWell(
+                onTap: onPaymentToggle,
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'สถานะการเงิน',
+                    border: const OutlineInputBorder(),
+                    fillColor: isPaid ? Colors.green.shade50 : Colors.red.shade50,
+                    filled: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isPaid ? Icons.check_circle : Icons.schedule,
+                        color: isPaid ? Colors.green.shade700 : Colors.red.shade700,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        isPaid ? 'จ่ายเงินแล้ว (สด)' : 'ยังไม่จ่าย (ค้างชำระ)',
+                        style: TextStyle(
+                          color: isPaid ? Colors.green.shade800 : Colors.red.shade800,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+
+            Expanded(
+              flex: 3,
               child: Row(
                 children: [
-                  Icon(
-                    isPaid ? Icons.check_circle : Icons.error_outline,
-                    color: isPaid ? Colors.green : Colors.red,
-                    size: 20,
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: creditDaysCtrl,
+                      keyboardType: TextInputType.number,
+                      enabled: !isPaid,
+                      decoration: InputDecoration(
+                        labelText: 'เครดิต (วัน)',
+                        border: const OutlineInputBorder(),
+                        filled: true,
+                        fillColor: isPaid ? Colors.grey.shade100 : Colors.white,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        suffixText: 'วัน',
+                      ),
+                      onChanged: (val) {
+                        final parsed = int.tryParse(val.trim()) ?? 0;
+                        onCreditDaysChanged(parsed);
+                      },
+                    ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    isPaid ? 'จ่ายเงินแล้ว' : 'ยังไม่จ่าย',
-                    style: TextStyle(
-                      color: isPaid ? Colors.green : Colors.red,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildCreditChip(context, 0, 'สด (0วัน)'),
+                          const SizedBox(width: 4),
+                          _buildCreditChip(context, 15, '15 วัน'),
+                          const SizedBox(width: 4),
+                          _buildCreditChip(context, 30, '30 วัน (N/30)'),
+                          const SizedBox(width: 4),
+                          _buildCreditChip(context, 45, '45 วัน'),
+                          const SizedBox(width: 4),
+                          _buildCreditChip(context, 60, '60 วัน'),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+            const SizedBox(width: 10),
+
+            Expanded(
+              flex: 2,
+              child: InkWell(
+                onTap: isPaid ? null : () => _pickDueDate(context),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'วันครบกำหนดชำระ',
+                    border: const OutlineInputBorder(),
+                    fillColor: isPaid ? Colors.grey.shade100 : Colors.white,
+                    filled: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    prefixIcon: Icon(
+                      Icons.calendar_month,
+                      color: isPaid ? Colors.grey : Colors.indigo,
+                      size: 20,
+                    ),
+                    suffixIcon: isPaid
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.edit_calendar, size: 18),
+                            onPressed: () => _pickDueDate(context),
+                            tooltip: 'เลือกวันครบกำหนด',
+                          ),
+                  ),
+                  child: Text(
+                    isPaid
+                        ? '-'
+                        : (dueDate != null
+                            ? DateFormat('dd/MM/yyyy').format(dueDate!)
+                            : 'ยังไม่ระบุ'),
+                    style: TextStyle(
+                      color: isPaid
+                          ? Colors.grey
+                          : (dueDate != null ? Colors.indigo.shade900 : Colors.grey),
+                      fontWeight:
+                          dueDate != null ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

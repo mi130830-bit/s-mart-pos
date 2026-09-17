@@ -327,12 +327,9 @@ class GenericSearchDialogState<T> extends State<GenericSearchDialog<T>> {
                                 final itemWidget =
                                     widget.itemBuilder(context, _items[i]);
                                 final isSelected = i == _selectedIndex;
-                                return Container(
-                                  decoration: BoxDecoration(
-                                    color: isSelected ? Colors.grey[300] : null,
-                                    borderRadius: BorderRadius.circular(
-                                        8), // Optional rounded corners
-                                  ),
+                                return Material(
+                                  color: isSelected ? Colors.grey[300] : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
                                   child: itemWidget,
                                 );
                               },

@@ -22,6 +22,7 @@ class EmployeeProfile {
   final DateTime? resignDate;
   final String? pinCode; // BCrypt hash
   final bool isActive;
+  final bool isSocialSecurity;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final int sortOrder;
@@ -52,6 +53,7 @@ class EmployeeProfile {
     this.resignDate,
     this.pinCode,
     this.isActive = true,
+    this.isSocialSecurity = true,
     this.createdAt,
     this.updatedAt,
     this.sortOrder = 0,
@@ -82,6 +84,7 @@ class EmployeeProfile {
       resignDate: DateTime.tryParse(json['resign_date']?.toString() ?? ''),
       pinCode: json['pin_code']?.toString(),
       isActive: (json['is_active'].toString() == '1' || json['is_active'] == true || json['is_active'].toString().toLowerCase() == 'true'),
+      isSocialSecurity: json['is_social_security'] == null || (json['is_social_security'].toString() == '1' || json['is_social_security'] == true || json['is_social_security'].toString().toLowerCase() == 'true'),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
       sortOrder: int.tryParse(json['sort_order']?.toString() ?? '0') ?? 0,
@@ -113,6 +116,7 @@ class EmployeeProfile {
       'resign_date': resignDate?.toIso8601String(),
       'pin_code': pinCode,
       'is_active': isActive ? 1 : 0,
+      'is_social_security': isSocialSecurity ? 1 : 0,
       'sort_order': sortOrder,
     };
   }

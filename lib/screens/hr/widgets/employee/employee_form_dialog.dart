@@ -34,6 +34,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
   late TextEditingController _displayNameEnCtrl;
   late TextEditingController _phoneCtrl;
   late TextEditingController _positionCtrl;
+  late TextEditingController _idCardCtrl;
   
   // Settings
   late String _empType;
@@ -47,6 +48,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
   
   // Status
   bool _isActive = true;
+  bool _isSocialSecurity = true;
 
   List<User> _systemUsers = [];
 
@@ -65,6 +67,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
     _displayNameEnCtrl = TextEditingController(text: emp?.displayNameEn ?? '');
     _phoneCtrl = TextEditingController(text: emp?.phone ?? '');
     _positionCtrl = TextEditingController(text: emp?.position ?? '');
+    _idCardCtrl = TextEditingController(text: emp?.idCard ?? '');
     String empType = emp?.roleType ?? 'REQUESTER';
     if (empType == 'OFFICE') empType = 'REQUESTER';
     if (empType == 'MAID') empType = 'REQUESTER';
@@ -81,6 +84,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
     _tripRateCtrl = TextEditingController(text: emp?.tripRate.toString() ?? '0');
     
     _isActive = emp?.isActive ?? true;
+    _isSocialSecurity = emp?.isSocialSecurity ?? true;
     
     _loadUsers();
   }
@@ -107,6 +111,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
     _displayNameEnCtrl.dispose();
     _phoneCtrl.dispose();
     _positionCtrl.dispose();
+    _idCardCtrl.dispose();
     _dailyWageCtrl.dispose();
     _baseSalaryCtrl.dispose();
     _tripRateCtrl.dispose();
@@ -126,6 +131,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
         employeeCode: _codeCtrl.text,
         displayName: _displayNameCtrl.text,
         displayNameEn: _displayNameEnCtrl.text,
+        idCard: _idCardCtrl.text.trim(),
         phone: _phoneCtrl.text,
         position: _positionCtrl.text,
         roleType: _empType,
@@ -135,6 +141,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
         baseSalary: double.tryParse(_baseSalaryCtrl.text) ?? 0,
         tripRate: double.tryParse(_tripRateCtrl.text) ?? 0,
         isActive: _isActive,
+        isSocialSecurity: _isSocialSecurity,
       );
 
       if (widget.employee == null) {
@@ -204,13 +211,37 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
                     )),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextFormField(
+                      controller: _idCardCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'เลขประจำตัวประชาชน (13 หลัก)',
+                        hintText: 'สำหรับยื่นนำส่งประกันสังคม (สปส. 1-10)',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.number,
+                      maxLength: 13,
+                    )),
+                  ],
+                ),
                 _buildWageSection(),
                 const SizedBox(height: 10),
                 CheckboxListTile(
                   title: const Text('ยังปฏิบัติงานอยู่ (Active)'),
                   value: _isActive,
-                  onChanged: (v) => setState(() => _isActive = v!),
-                )
+                  onChanged: (v) => setState(() => _isActive = v ?? true),
+                ),
+                CheckboxListTile(
+                  title: const Text('ส่งเงินสมทบประกันสังคม (ม.33)'),
+                  subtitle: const Text(
+                    'ติ๊กออกหากเป็นพนักงานชั่วคราว/พาร์ทไทม์ที่ไม่ได้ขึ้นทะเบียน สปส.',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  value: _isSocialSecurity,
+                  onChanged: (v) => setState(() => _isSocialSecurity = v ?? true),
+                ),
               ],
             ),
           ),

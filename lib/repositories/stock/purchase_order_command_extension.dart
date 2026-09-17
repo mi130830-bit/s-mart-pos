@@ -10,6 +10,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
     String? note,
     String status = 'DRAFT',
     int vatType = 0,
+    int creditDays = 0,
+    DateTime? dueDate,
     bool isPaid = false,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
@@ -25,6 +27,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
       'note': note ?? '',
       'status': status,
       'vatType': vatType,
+      'creditDays': creditDays,
+      'dueDate': dueDate != null ? dueDate.toIso8601String().split('T').first : '',
       'isPaid': isPaid,
       'items': items
           .map((item) => {
@@ -58,8 +62,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
         try {
           final res = await _dbService.execute(
             '''
-        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, isPaid, idempotencyKey, idempotencyPayloadHash, createdAt)
-        VALUES (:supId, :docNo, :total, :status, :note, :vat, :paid, :idempotencyKey, :payloadHash, NOW())
+        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, idempotencyKey, idempotencyPayloadHash, createdAt)
+        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :idempotencyKey, :payloadHash, NOW())
         ''',
             {
               'supId': supplierId,
@@ -68,6 +72,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
               'status': status,
               'note': note,
               'vat': vatType,
+              'creditDays': creditDays,
+              'dueDate': dueDate?.toIso8601String().split('T').first,
               'paid': isPaid ? 1 : 0,
               'idempotencyKey': idempotencyKey,
               'payloadHash': payloadHash,
@@ -143,6 +149,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
     String? note,
     String status = 'ORDERED',
     int vatType = 0,
+    int creditDays = 0,
+    DateTime? dueDate,
     bool isPaid = false,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
@@ -159,7 +167,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           '''
         UPDATE purchase_order 
         SET totalAmount = :total, documentNo = :docNo, note = :note, status = :status, vatType = :vat,
-            isPaid = :paid, updatedAt = NOW()
+            creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid, updatedAt = NOW()
         WHERE id = :id
         ''',
           {
@@ -168,6 +176,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
             'note': note,
             'status': status,
             'vat': vatType,
+            'creditDays': creditDays,
+            'dueDate': dueDate?.toIso8601String().split('T').first,
             'paid': isPaid ? 1 : 0,
             'id': poId,
           },

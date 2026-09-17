@@ -5,6 +5,7 @@ import 'package:pos_desktop/utils/snackbar_utils.dart';
 import '../../../state/hr/payroll_provider.dart';
 import '../widgets/payroll/payroll_current_view.dart';
 import '../widgets/payroll/payroll_history_view.dart';
+import '../widgets/payroll/monthly_social_security_dialog.dart';
 // (removed tight coupling imports)
 
 
@@ -427,7 +428,41 @@ class _HrPayrollTabState extends ConsumerState<HrPayrollTab> {
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
                     ),
                   ],
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => MonthlySocialSecurityDialog(
+                          initialMonth: _startDate,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.shield, size: 18),
+                    label: const Text('สรุปประกันสังคม (1-31)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.indigo,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
                 ] : [
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => MonthlySocialSecurityDialog(
+                          initialMonth: _historyStart,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.shield, size: 18),
+                    label: const Text('สรุปประกันสังคม (1-31)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.indigo,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: _loadHistory,
                     icon: const Icon(Icons.refresh),

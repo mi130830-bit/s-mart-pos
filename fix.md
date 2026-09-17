@@ -112,6 +112,28 @@
      - จับคู่สินค้า POS: **`ท่อระบายน้ำ60ซม.` (ID 2590)** สำเร็จอัตโนมัติ เหตุผล: `confirmed_supplier_mapping`
      - ความถูกต้อง: **1/1 รายการ (100%)** สถานะพร้อมอนุมัติเปิด PO รับเข้าสต็อกทันที
 
+4. **🎯 ปรับแต่งปุ่มคีย์บอร์ด Telegram ไม่ให้แสดงปุ่มสร้างสินค้าใหม่หากสินค้าเดิมจับคู่เจอแล้ว 100%**:
+   - ปรับแต่ง `scripts/invoice_engine/product_setup.py` (`add_buttons`):
+     - ตรวจสอบ `item.get('product_id')`: หากรายการสินค้าถูกจับคู่เจอในระบบ POS แล้ว จะไม่แสดงปุ่ม "เลือกเดิม / สร้างใหม่" ให้เกะกะสายตาและสร้างความเข้าใจผิด
+     - แสดงปุ่มเฉพาะแถวที่ยังหาในระบบไม่พบ (`not item.get('product_id')`) เท่านั้น
+     - ดีพลอยและรีสตาร์ตเซอร์วิสบน LXC 104 สมบูรณ์
+
+---
+
+### 📦 การอัปเกรดเวอร์ชันและสร้างตัวติดตั้ง POS Desktop (Version 1.9.4 Release)
+
+1. **🚀 อัปเกรดเวอร์ชันโปรแกรม POS Desktop เป็น v1.9.4**:
+   - อัปเดต `pubspec.yaml`: `version: 1.9.4`
+   - อัปเดต `pos_desktop.iss`: `#define MyAppVersion "1.9.4"`
+   - ตรวจสอบความถูกต้องของโค้ด (`dart analyze`): ผ่าน 100% ปราศจาก Error (`No issues found!`)
+
+2. **🔨 คอมไพล์และสร้างไฟล์ติดตั้ง (Windows Release & Inno Setup)**:
+   - บิลด์ไฟล์รันหลัก Release: `flutter build windows --release` สำเร็จ (`build\windows\x64\runner\Release\pos_desktop.exe`)
+   - คอมไพล์ตัวติดตั้งด้วย Inno Setup Compiler 6 (`ISCC.exe`)
+   - ไฟล์ติดตั้งถูกส่งตรงไปที่หน้าจอ Desktop ของเครื่องผู้บริหารเรียบร้อย:
+     - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.4.exe`
+     - 📦 **ขนาดไฟล์**: 28.4 MB (28,433,310 bytes)
+
 ---
 
 ## [2026-09-16]

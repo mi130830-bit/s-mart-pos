@@ -250,6 +250,8 @@ def install(bot, types):
 
 def add_buttons(markup, types, draft):
     for index, item in enumerate(draft.get('items', [])):
-        markup.row(types.InlineKeyboardButton(
-            f"สินค้าแถว {index+1}: เลือกเดิม / สร้างใหม่",
-            callback_data=f"invproduct:{draft['draftId']}:{index}"))
+        if not item.get('product_id'):
+            name = item.get('name', '')[:20]
+            markup.row(types.InlineKeyboardButton(
+                f"⚠️ แถว {index+1}: {name} (ตั้งค่าสินค้าใหม่)",
+                callback_data=f"invproduct:{draft['draftId']}:{index}"))

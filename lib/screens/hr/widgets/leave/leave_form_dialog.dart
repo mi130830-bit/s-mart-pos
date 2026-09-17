@@ -21,8 +21,10 @@ class _LeaveFormDialogState extends ConsumerState<LeaveFormDialog> {
   String _leaveType = 'PERSONAL'; // SICK, PERSONAL, VACATION, MATERNITY, OTHER
   String _leaveFormat = 'FULL_DAY'; // FULL_DAY, HALF_MORNING, HALF_AFTERNOON, HOURLY
   
-  DateTime _startDate = DateTime.now();
-  DateTime _endDate = DateTime.now();
+  static DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
+
+  DateTime _startDate = _dateOnly(DateTime.now());
+  DateTime _endDate = _dateOnly(DateTime.now());
   
   TimeOfDay _startTime = const TimeOfDay(hour: 8, minute: 0);
   TimeOfDay _endTime = const TimeOfDay(hour: 17, minute: 0);
@@ -38,7 +40,9 @@ class _LeaveFormDialogState extends ConsumerState<LeaveFormDialog> {
 
   void _calculateTotalDays() {
     if (_leaveFormat == 'FULL_DAY') {
-      final diff = _endDate.difference(_startDate).inDays;
+      final start = _dateOnly(_startDate);
+      final end = _dateOnly(_endDate);
+      final diff = end.difference(start).inDays;
       _totalDays = (diff >= 0 ? diff + 1 : 1).toDouble();
     } else if (_leaveFormat == 'HALF_MORNING' || _leaveFormat == 'HALF_AFTERNOON') {
       _totalDays = 0.5;
@@ -61,16 +65,17 @@ class _LeaveFormDialogState extends ConsumerState<LeaveFormDialog> {
     );
     
     if (picked != null) {
+      final clean = _dateOnly(picked);
       setState(() {
         if (isStart) {
-          _startDate = picked;
+          _startDate = clean;
           if (_leaveFormat != 'FULL_DAY' || _endDate.isBefore(_startDate)) {
-            _endDate = picked;
+            _endDate = clean;
           }
         } else {
-          _endDate = picked;
+          _endDate = clean;
           if (_endDate.isBefore(_startDate)) {
-            _startDate = picked;
+            _startDate = clean;
           }
         }
       });

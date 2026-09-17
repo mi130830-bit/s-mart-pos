@@ -240,6 +240,25 @@ class ChatController {
           }
 
           if (employeeId != null) {
+            final format = metadata['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+            final startStr = metadata['start_date']?.toString();
+            final endStr = metadata['end_date']?.toString();
+            double days = (metadata['total_days'] as num?)?.toDouble() ?? 1.0;
+
+            if (format == 'HALF_DAY_MORNING' || format == 'HALF_DAY_AFTERNOON' || format == 'HALF_MORNING' || format == 'HALF_AFTERNOON') {
+              days = 0.5;
+            } else if (format == 'FULL_DAY' && startStr != null && endStr != null) {
+              try {
+                final s = DateTime.parse(startStr);
+                final e = DateTime.parse(endStr);
+                final sDate = DateTime(s.year, s.month, s.day);
+                final eDate = DateTime(e.year, e.month, e.day);
+                final diff = eDate.difference(sDate).inDays;
+                days = (diff >= 0 ? diff + 1 : 1).toDouble();
+              } catch (_) {}
+            }
+            metadata['total_days'] = days;
+
             final leaveInsertRes = await conn.execute(
               '''
               INSERT INTO leave_request
@@ -250,10 +269,10 @@ class ChatController {
               {
                 'empId': employeeId,
                 'type': metadata['leave_type'] ?? 'PERSONAL',
-                'format': metadata['leave_format'] ?? 'FULL_DAY',
+                'format': format,
                 'start': metadata['start_date'],
                 'end': metadata['end_date'],
-                'days': metadata['total_days'] ?? 1.0,
+                'days': days,
                 'reason': metadata['reason'] ?? '',
               },
             );

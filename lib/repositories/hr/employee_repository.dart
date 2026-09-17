@@ -53,6 +53,7 @@ class EmployeeRepository {
     await _db.ensureColumn('employee_profile', 'firebase_uid', 'VARCHAR(128) NULL');
     await _db.ensureColumn('employee_profile', 'display_name_en', 'VARCHAR(100) NULL');
     await _db.ensureColumn('employee_profile', 'sort_order', 'INT DEFAULT 0');
+    await _db.ensureColumn('employee_profile', 'is_social_security', 'BOOLEAN DEFAULT 1');
 
     try {
       await _db.execute('UPDATE employee_profile SET pin_code = "000000" WHERE pin_code IS NULL;');
@@ -147,12 +148,12 @@ class EmployeeRepository {
         user_id, firebase_uid, employee_code, display_name, display_name_en, id_card, phone, position,
         role_type, wage_type, daily_wage, base_salary, pay_cycle,
         pay_day_of_week, trip_rate, annual_sick_leave, annual_personal_leave,
-        annual_vacation_leave, hire_date, pin_code, is_active
+        annual_vacation_leave, hire_date, pin_code, is_active, is_social_security
       ) VALUES (
         :user_id, :firebase_uid, :code, :display_name, :display_name_en, :id_card, :phone, :pos,
         :role_type, :wage_type, :daily, :base, :pay_cycle,
         :pay_day, :trip, :sick, :personal,
-        :vacation, :hire, :pin, :active
+        :vacation, :hire, :pin, :active, :is_ss
       )
     ''', {
       'user_id': emp.userId,
@@ -176,6 +177,7 @@ class EmployeeRepository {
       'hire': emp.hireDate?.toIso8601String().split('T')[0],
       'pin': emp.pinCode,
       'active': emp.isActive ? 1 : 0,
+      'is_ss': emp.isSocialSecurity ? 1 : 0,
       'sort_order': emp.sortOrder,
     });
     return result.lastInsertID.toInt();
@@ -202,7 +204,8 @@ class EmployeeRepository {
         annual_sick_leave = :sick,
         annual_personal_leave = :personal,
         annual_vacation_leave = :vacation,
-        pin_code = :pin
+        pin_code = :pin,
+        is_social_security = :is_ss
       WHERE id = :id
     ''', {
       'id': emp.id,
@@ -225,6 +228,7 @@ class EmployeeRepository {
       'personal': emp.annualPersonalLeave,
       'vacation': emp.annualVacationLeave,
       'pin': emp.pinCode, // Service should only pass new hash if it changed
+      'is_ss': emp.isSocialSecurity ? 1 : 0,
     });
   }
 
