@@ -49,6 +49,20 @@
 
 ---
 
+### 🌐 ระบบเครือข่าย Tailscale VPN (Remote Access Desktop Shortcuts)
+
+1. **🖥️ สร้างทางลัดโปรแกรมและสคริปต์สลับโหมดการทำงานบนหน้าจอ Desktop (`Tailscale.lnk` และ `จัดการ_Tailscale.bat`)**:
+   - **`Tailscale.lnk`**: ชี้ไปยัง `C:\Program Files\Tailscale\tailscale-ipn.exe` สำหรับเปิดหน้าต่าง Tailscale GUI ในคลิกเดียว
+   - **`จัดการ_Tailscale.bat`**: เครื่องมืออำนวยความสะดวกแบบเมนูคลิกเดียวสำหรับสลับโหมดการทำงาน:
+     - `[1] โหมดทำงานนอกร้าน`: สั่ง `tailscale up` และ `tailscale set --accept-routes=true` เชื่อมต่อวงแลนร้าน (`192.168.1.0/24`) สำหรับพกโน้ตบุ๊กไปนอกร้าน/บ้าน ให้เปิด POS Desktop เข้าถึง MySQL Master (`192.168.1.201`) และเซิร์ฟเวอร์ร้านได้ทันที
+     - `[2] โหมดทำงานในร้าน`: สั่ง `tailscale set --accept-routes=false` ปิดรับ Route เสมือน เพื่อให้อินเทอร์เน็ตและฐานข้อมูลหน้าร้านวิ่งผ่านสายแลน/Wi-Fi ร้านตรงๆ เต็มสปีด ป้องกันปัญหาเน็ตวิ่งอ้อม
+     - `[3] ปิดการเชื่อมต่อ Tailscale (Disconnect)`: สั่ง `tailscale down`
+     - `[4] ตรวจสอบสถานะการเชื่อมต่อ`: แสดง `tailscale status` ดูความพร้อมของเครื่องแม่ Proxmox (`pve`)
+     - `[5] ทางลัดเปิดเว็บจัดการเครื่องแม่ Proxmox`: เปิด `https://192.168.1.200:8006`
+     - `[6] เปิดหน้าต่าง Tailscale App`
+
+---
+
 ### 🤖 AI Secretary "น้องเจนนี่" (LXC 104) — สอนน้องเจนนี่ลงรายการจ่ายด้วยรหัสตัวย่อ `ex` และ `รจ` (Expense Recording Engine)
 
 1. **💸 คำสั่งข้อความด่วน (Quick Text Commands: `ex` / `รจ`) & ระบบกดยืนยันก่อนบันทึก (Draft & Confirm)**:
