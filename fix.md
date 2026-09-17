@@ -73,6 +73,47 @@
 
 ---
 
+### 🚚 ระบบประวัติงานจัดส่ง (Delivery History & GPS Tracking) — กู้คืนลิงก์ GPS ย้อนหลัง 23 รายการ, อุดรูรั่วไม่ให้ค่าว่างทับลิงก์เดิม, และเพิ่ม Fallback พิกัดตรงบน POS Desktop
+
+1. **🔄 กู้คืนลิงก์แผนที่ Google Maps ใน MySQL Master (`sorborikan.delivery_history`)**:
+   - ตรวจพบว่างานส่งของเดือนกันยายนทั้ง 30 งาน มีพิกัดละติจูด/ลองจิจูด (`destinationLat`, `destinationLng`) บันทึกอยู่อย่างถูกต้องถึง 28 งาน (93.3%)
+   - แต่คอลัมน์ `locationUrl` ถูกเขียนทับด้วยสตริงว่าง `""` จากกระบวนการ Cleanup ทำความสะอาดงาน
+   - ทำการกู้คืนลิงก์แผนที่ย้อนหลังสำเร็จ **23 รายการ** ส่งผลให้งานจัดส่งที่มีพิกัดทั้งหมด 28 งาน มีลิงก์ `https://maps.google.com/?q=lat,lng` กลับมาสมบูรณ์ 100%
+
+2. **🛡️ อุดรูรั่วระบบ Service ป้องกันค่าว่างทับลิงก์เดิม (Permanent Service Fix)**:
+   - **`DeliveryHistoryRepository` (`lib/repositories/delivery_history_repository.dart`)**:
+     - ปรับคำสั่ง SQL `UPDATE delivery_history` จากเดิมที่ใช้ `COALESCE(:locUrl, locationUrl)` เป็น `CASE WHEN :locUrl IS NOT NULL AND :locUrl != '' THEN :locUrl ELSE locationUrl END` ป้องกันไม่ให้สตริงว่าง `""` ไปลบล้าง URL แผนที่เดิม
+     - หากช่อง `locationUrl` ว่างแต่มีค่า `destinationLat` และ `destinationLng` อยู่ ระบบจะ Auto-generate ลิงก์ Google Maps ให้ทันทีทั้งใน `UPDATE` และ `INSERT`
+   - **`DeliveryCleanupService` (`lib/services/integration/delivery_cleanup_service.dart`)**:
+     - เพิ่มตัวสร้างลิงก์สำรองจากพิกัดปลายทาง `destinationLat/destinationLng` หากพบว่า `locationUrl` จาก Firestore มีค่าว่าง
+
+3. **🖥️ ปรับหน้าตารางรายงานประวัติการส่ง (POS Desktop UI Fallback)**:
+   - **`DeliveryReportDataTable` (`lib/screens/reports/widgets/delivery_report/delivery_report_data_table.dart`)**:
+     - ปรับปรุงการเรนเดอร์ในเซลล์ "พิกัด GPS": หาก `locationUrl` ว่าง ระบบจะดึง `destinationLat` และ `destinationLng` ในแถวนั้นมาสร้างเป็นลิงก์ Google Maps และแสดงไอคอนแผนที่ `[🗺️]` พร้อมปุ่มคัดลอกพิกัดให้ผู้ใช้กดได้เสมอ ไม่มีปัญหาแสดงเป็นขีด `-` อีกต่อไป
+
+---
+
+### 🧾 ระบบอ่านบิลรับเข้าและคลังความรู้ AI น้องเจนนี่ (Invoice Learning - LXC 104) — สอนน้องเจนนี่จับคู่บิลร้านฉลวยคอนกรีต (ดงขุย ชนแดน) ท่อ 60 ซม. เข้าสินค้าท่อระบายน้ำ60ซม. (ID 2590) สำเร็จ 100%
+
+1. **🏢 จดจำซัพพลายเออร์ "ร้านฉลวยคอนกรีต" (Supplier ID: 55)**:
+   - อัปเดต `supplier_profiles.py` และ `catalog.py` เพิ่มคำพ้อง (Aliases): `"กล้วย"`, `"กล้วยคอนกรีต"`, `"ร้านกล้วยคอนกรีต"`, `"096-769287"`
+   - เพิ่มหมวดหมู่หลักและคำค้น: `"ท่อ"`, `"ท่อระบายน้ำ"`, `"ท่อ 60"`, `"ท่อ60"` เข้าโปรไฟล์ซัพพลายเออร์ `CHALUAY`
+
+2. **🧠 ฝังคลังความรู้การจับคู่สินค้า (Learned Synonyms Mapping)**:
+   - ผูกโยงสินค้าในบิล `"ท่อ 60 ซม."` / `"ท่อ 60 cm."` / `"ท่อ 60"` / `"ท่อระบายน้ำ 60"` ทุกรูปแบบหน่วย (ท่อน, ลูก) เข้ากับสินค้าแคตตาล็อกร้าน: **`ท่อระบายน้ำ60ซม.` (Product ID: 2590, บาร์โค้ด: 10078)**
+   - ผูก `supplierId = 55` ให้กับสินค้า ID 2590 ในฐานข้อมูล MySQL Master
+   - บันทึกการเรียนรู้ลงใน `/opt/smartpos_ai/supplier_synonyms.json` ถาวร
+
+3. **🧪 ผลการทดสอบ Vision & Parsing จริงบน LXC 104**:
+   - ทดสอบอ่านภาพบิลจริง (`media_1789618303309.jpg`)
+   - น้องเจนนี่ตรวจจับ:
+     - ผู้ขาย: **ร้านฉลวยคอนกรีต (ID 55)**
+     - รายการ: **ท่อ 60 ซม.** จำนวน 20 ท่อน @ 650 บาท = 13,000 บาท
+     - จับคู่สินค้า POS: **`ท่อระบายน้ำ60ซม.` (ID 2590)** สำเร็จอัตโนมัติ เหตุผล: `confirmed_supplier_mapping`
+     - ความถูกต้อง: **1/1 รายการ (100%)** สถานะพร้อมอนุมัติเปิด PO รับเข้าสต็อกทันที
+
+---
+
 ## [2026-09-16]
 
 ### 🌐 ระบบเครือข่ายวงแลน & การเชื่อมต่อฐานข้อมูลหน้าร้าน (Miti PC) — ปิดการรับ Subnet Route ใน Tailscale แก้ไขปัญหาแย่งชิงเส้นทางวงแลน (Route Hijack Fix) ป้องกันปัญหาค้นหาสินค้าหมุนค้างและ Semaphore Timeout ถาวร 100%

@@ -213,46 +213,55 @@ class DeliveryReportDataTable extends StatelessWidget {
                 }),
               ),
               DataCell(
-                r['locationUrl'] != null &&
-                        r['locationUrl'].toString().isNotEmpty
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.map, color: Colors.blue),
-                            tooltip: 'เปิด Google Maps',
-                            onPressed: () async {
-                              final url =
-                                  Uri.parse(r['locationUrl'].toString());
-                              if (await canLaunchUrl(url)) {
-                                await launchUrl(url,
-                                    mode: LaunchMode.externalApplication);
-                              } else {
-                                if (context.mounted) {
-                                  AlertService.show(
-                                      context: context,
-                                      message: 'ไม่สามารถเปิดลิงก์ได้',
-                                      type: 'error');
-                                }
-                              }
-                            },
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.copy,
-                                size: 18, color: Colors.grey),
-                            tooltip: 'คัดลอกลิงก์',
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(
-                                  text: r['locationUrl'].toString()));
+                () {
+                  final rawUrl = r['locationUrl']?.toString().trim() ?? '';
+                  final dLat = double.tryParse(r['destinationLat']?.toString() ?? '') ?? 0.0;
+                  final dLng = double.tryParse(r['destinationLng']?.toString() ?? '') ?? 0.0;
+                  final effectiveUrl = rawUrl.isNotEmpty
+                      ? rawUrl
+                      : (dLat != 0.0 && dLng != 0.0 ? 'https://maps.google.com/?q=$dLat,$dLng' : '');
+
+                  if (effectiveUrl.isEmpty) {
+                    return const Text('-');
+                  }
+
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.map, color: Colors.blue),
+                        tooltip: 'เปิด Google Maps',
+                        onPressed: () async {
+                          final url = Uri.parse(effectiveUrl);
+                          if (await canLaunchUrl(url)) {
+                            await launchUrl(url,
+                                mode: LaunchMode.externalApplication);
+                          } else {
+                            if (context.mounted) {
                               AlertService.show(
                                   context: context,
-                                  message: 'คัดลอกพิกัดลง Clipboard แล้ว',
-                                  type: 'success');
-                            },
-                          ),
-                        ],
-                      )
-                    : const Text('-'),
+                                  message: 'ไม่สามารถเปิดลิงก์ได้',
+                                  type: 'error');
+                            }
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy,
+                            size: 18, color: Colors.grey),
+                        tooltip: 'คัดลอกลิงก์',
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(
+                              text: effectiveUrl));
+                          AlertService.show(
+                              context: context,
+                              message: 'คัดลอกพิกัดลง Clipboard แล้ว',
+                              type: 'success');
+                        },
+                      ),
+                    ],
+                  );
+                }(),
               ),
             ]);
           }).toList(),

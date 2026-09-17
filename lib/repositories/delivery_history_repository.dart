@@ -92,29 +92,35 @@ class DeliveryHistoryRepository {
     DateTime? completedAt,
   }) async {
     try {
+      // Ensure effective location URL (fallback to lat,lng if locUrl is empty)
+      String effectiveLocationUrl = (locationUrl ?? '').trim();
+      if (effectiveLocationUrl.isEmpty && destinationLat != null && destinationLng != null && destinationLat != 0.0 && destinationLng != 0.0) {
+        effectiveLocationUrl = 'https://maps.google.com/?q=$destinationLat,$destinationLng';
+      }
+
       // ✅ Update if already archived (Fixes missing distance/drivers from S-Link API inserts)
       if (firebaseJobId != null && firebaseJobId.isNotEmpty) {
         if (await existsByFirebaseId(firebaseJobId)) {
           debugPrint('🔄 [DeliveryHistoryRepository] Updating existing job: $firebaseJobId');
           final sqlUpdate = '''
             UPDATE delivery_history SET 
-              driverName = COALESCE(:driver, driverName),
-              vehiclePlate = COALESCE(:vehicle, vehiclePlate),
-              locationUrl = COALESCE(:locUrl, locationUrl),
-              billImageUrl = COALESCE(:billUrl, billImageUrl),
-              destinationLat = COALESCE(:destLat, destinationLat),
-              destinationLng = COALESCE(:destLng, destinationLng),
+              driverName = CASE WHEN :driver IS NOT NULL AND :driver != '' THEN :driver ELSE driverName END,
+              vehiclePlate = CASE WHEN :vehicle IS NOT NULL AND :vehicle != '' THEN :vehicle ELSE vehiclePlate END,
+              locationUrl = CASE WHEN :locUrl IS NOT NULL AND :locUrl != '' THEN :locUrl ELSE locationUrl END,
+              billImageUrl = CASE WHEN :billUrl IS NOT NULL AND :billUrl != '' THEN :billUrl ELSE billImageUrl END,
+              destinationLat = CASE WHEN :destLat IS NOT NULL AND :destLat != 0 THEN :destLat ELSE destinationLat END,
+              destinationLng = CASE WHEN :destLng IS NOT NULL AND :destLng != 0 THEN :destLng ELSE destinationLng END,
               distanceKm = CASE WHEN :dist > 0 THEN :dist ELSE distanceKm END,
               fuelCostEstimate = CASE WHEN :fuel > 0 THEN :fuel ELSE fuelCostEstimate END
             WHERE firebaseJobId = :fid
           ''';
           await _db.execute(sqlUpdate, {
-            'driver': driverName,
-            'vehicle': vehiclePlate,
-            'locUrl': locationUrl,
-            'billUrl': billImageUrl,
-            'destLat': destinationLat,
-            'destLng': destinationLng,
+            'driver': driverName != null && driverName.isNotEmpty ? driverName : null,
+            'vehicle': vehiclePlate != null && vehiclePlate.isNotEmpty ? vehiclePlate : null,
+            'locUrl': effectiveLocationUrl.isNotEmpty ? effectiveLocationUrl : null,
+            'billUrl': billImageUrl != null && billImageUrl.isNotEmpty ? billImageUrl : null,
+            'destLat': destinationLat != null && destinationLat != 0.0 ? destinationLat : null,
+            'destLng': destinationLng != null && destinationLng != 0.0 ? destinationLng : null,
             'dist': distanceKm,
             'fuel': fuelCostEstimate,
             'fid': firebaseJobId,
@@ -149,7 +155,7 @@ class DeliveryHistoryRepository {
         'status': status,
         'jtype': jobType,
         'note': note,
-        'locUrl': locationUrl,
+        'locUrl': effectiveLocationUrl.isNotEmpty ? effectiveLocationUrl : null,
         'billUrl': billImageUrl,
         'destLat': destinationLat,
         'destLng': destinationLng,

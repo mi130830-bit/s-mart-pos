@@ -261,6 +261,10 @@ class DeliveryCleanupService {
             }
           }
 
+          if (locationUrl.isEmpty && destinationLat != null && destinationLng != null && destinationLat != 0.0 && destinationLng != 0.0) {
+            locationUrl = 'https://maps.google.com/?q=$destinationLat,$destinationLng';
+          }
+
           // ✅ Bill image URL from S-Link (proof photo taken after delivery)
           String? billImageUrl = job['proof_image']
               ?? job['proof_image_url']
