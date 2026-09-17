@@ -887,6 +887,7 @@ def create_auto_po_draft(supplier_id=None, item_limit=6, note="สร้าง�
 # In-memory stores for pending quotes, paint drafts, and photo debounce buffers
 PENDING_QUOTATIONS = {}
 PENDING_PAINTS = {}
+PENDING_EXPENSE_DRAFTS = {}
 PHOTO_BATCH_BUFFERS = {}
 USER_INVOICE_STATES = {}
 USER_PAINT_STATES = {}
@@ -5116,31 +5117,47 @@ def handle_all_messages(message):
         if not title_val:
             title_val = "ค่าใช้จ่ายทั่วไป"
             
-        exp_res = record_expense_to_db(title=title_val, amount=amount_val, note="บันทึกผ่านคำสั่งด่วน (Telegram)")
-        if exp_res:
-            cat_emoji = {
-                "น้ำมัน": "⛽",
-                "สินค้าสิ้นเปลือง": "📦",
-                "ซ่อมบำรุง": "🔧",
-                "เงินเดือน": "👥",
-                "ทั่วไป": "📑"
-            }.get(exp_res['category'], "💸")
-            
-            markup = types.InlineKeyboardMarkup()
-            markup.add(types.InlineKeyboardButton("🗑️ ขอยกเลิกรายการนี้", callback_data=f"del_exp:{exp_res['id']}"))
-            
-            resp = (
-                f"💸 <b>น้องเจนนี่บันทึกรายการจ่ายเรียบร้อยค่ะ!</b> 📝✨\n\n"
-                f"• 🏷️ <b>รายการ:</b> <b>{exp_res['title']}</b>\n"
-                f"• 💵 <b>จำนวนเงิน:</b> <b>฿{exp_res['amount']:,.2f}</b>\n"
-                f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{exp_res['category']}</b>\n"
-                f"• 📅 <b>วันเวลา:</b> {exp_res['expense_date']}\n\n"
-                f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📊 <b>ยอดรวมรายจ่ายวันนี้:</b> <b>฿{exp_res['today_total']:,.2f}</b>\n"
-                f"<i>(หากลงข้อมูลผิด พี่ติกดยกเลิกรายการได้จากปุ่มด้านล่างค่ะ)</i>"
-            )
-            bot.reply_to(message, resp, parse_mode="HTML", reply_markup=markup)
-            return
+        category_val = auto_detect_expense_category(title_val)
+        cat_emoji = {
+            "น้ำมัน": "⛽",
+            "สินค้าสิ้นเปลือง": "📦",
+            "ซ่อมบำรุง": "🔧",
+            "เงินเดือน": "👥",
+            "ทั่วไป": "📑"
+        }.get(category_val, "💸")
+
+        draft_id = f"exp_{int(time.time())}_{random.randint(100, 999)}"
+        now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        note_val = "บันทึกผ่านคำสั่งด่วน (Telegram)"
+
+        PENDING_EXPENSE_DRAFTS[draft_id] = {
+            'title': title_val,
+            'amount': amount_val,
+            'category': category_val,
+            'note': note_val,
+            'expense_date': now_str,
+            'chat_id': chat_id,
+            'source': 'text'
+        }
+
+        markup = types.InlineKeyboardMarkup(row_width=2)
+        markup.add(
+            types.InlineKeyboardButton("✅ ยืนยันลงรายการนี้", callback_data=f"conf_exp:{draft_id}"),
+            types.InlineKeyboardButton("❌ ยกเลิก", callback_data=f"cancel_exp:{draft_id}")
+        )
+
+        resp = (
+            f"📋 <b>ตรวจเช็ครายการรายจ่าย (รอยืนยัน)</b> 📝✨\n\n"
+            f"• 🏷️ <b>รายการ:</b> <b>{title_val}</b>\n"
+            f"• 💵 <b>จำนวนเงิน:</b> <b>฿{amount_val:,.2f}</b>\n"
+            f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{category_val}</b>\n"
+            f"• 📅 <b>วันเวลา:</b> {now_str}\n"
+            f"• 📝 <b>หมายเหตุ:</b> {note_val}\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"<i>กรุณากดปุ่มเพื่อยืนยันการบันทึกลงระบบค่ะ 👇</i>"
+        )
+        bot.reply_to(message, resp, parse_mode="HTML", reply_markup=markup)
+        return
 
     # 0.1 Paint Mixing Recipe Mode Trigger Check ("สี", "สร้างสูตรสี", "สีผสม")
     paint_triggers = ["สี", "สร้างสูตรสี", "สีผสม", "สูตรสี", "ผสมสี", "/paint"]
@@ -5699,6 +5716,75 @@ def handle_callback_query(call):
             PHOTO_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
         PHOTO_BATCH_BUFFERS[chat_id]['photos'].append(p_path)
         process_buffered_photos(chat_id)
+        return
+
+    if data.startswith("conf_exp:"):
+        draft_id = data.split(":", 1)[1]
+        draft = PENDING_EXPENSE_DRAFTS.pop(draft_id, None)
+        if not draft:
+            bot.answer_callback_query(call.id, "⚠️ รายการนี้หมดอายุ ถูกบันทึก หรือถูกยกเลิกไปแล้วค่ะ", show_alert=True)
+            return
+
+        exp_res = record_expense_to_db(
+            title=draft['title'],
+            amount=draft['amount'],
+            category=draft['category'],
+            note=draft['note'],
+            expense_date=draft.get('expense_date')
+        )
+        if not exp_res:
+            bot.answer_callback_query(call.id, "❌ ไม่สามารถบันทึกลงฐานข้อมูลได้ กรุณาลองใหม่อีกครั้งค่ะ", show_alert=True)
+            return
+
+        bot.answer_callback_query(call.id, "✅ บันทึกรายการจ่ายลงระบบเรียบร้อยแล้วค่ะ!")
+
+        cat_emoji = {
+            "น้ำมัน": "⛽",
+            "สินค้าสิ้นเปลือง": "📦",
+            "ซ่อมบำรุง": "🔧",
+            "เงินเดือน": "👥",
+            "ทั่วไป": "📑"
+        }.get(exp_res['category'], "💸")
+
+        post_markup = types.InlineKeyboardMarkup()
+        post_markup.add(types.InlineKeyboardButton("🗑️ ขอยกเลิกรายการนี้", callback_data=f"del_exp:{exp_res['id']}"))
+
+        resp = (
+            f"💸 <b>น้องเจนนี่บันทึกรายการจ่ายเรียบร้อยแล้วค่ะ!</b> ✅✨\n\n"
+            f"• 🏷️ <b>รายการ:</b> <b>{exp_res['title']}</b>\n"
+            f"• 💵 <b>จำนวนเงิน:</b> <b>฿{exp_res['amount']:,.2f}</b>\n"
+            f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{exp_res['category']}</b>\n"
+            f"• 📅 <b>วันเวลา:</b> {exp_res['expense_date']}\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📊 <b>ยอดรวมรายจ่ายวันนี้:</b> <b>฿{exp_res['today_total']:,.2f}</b>\n"
+            f"<i>(บันทึกเข้าระบบ POS ทันที หากต้องการลบสามารถกดยกเลิกได้ค่ะ)</i>"
+        )
+        try:
+            bot.edit_message_text(
+                resp,
+                chat_id,
+                call.message.message_id,
+                parse_mode="HTML",
+                reply_markup=post_markup
+            )
+        except Exception as e:
+            logger.error(f"Error editing message on conf_exp: {e}")
+        return
+
+    if data.startswith("cancel_exp:"):
+        draft_id = data.split(":", 1)[1]
+        draft = PENDING_EXPENSE_DRAFTS.pop(draft_id, None)
+        title_str = f" ({draft['title']})" if draft and draft.get('title') else ""
+        bot.answer_callback_query(call.id, "❌ ยกเลิกรายการนี้แล้วค่ะ")
+        try:
+            bot.edit_message_text(
+                f"❌ <b>ยกเลิกรายการจ่าย{title_str}แล้ว</b>\n<i>(ไม่มีการบันทึกข้อมูลใดๆ ลงระบบค่ะ)</i>",
+                chat_id,
+                call.message.message_id,
+                parse_mode="HTML"
+            )
+        except Exception as e:
+            logger.error(f"Error editing message on cancel_exp: {e}")
         return
 
     if data.startswith("del_exp:"):
@@ -6306,49 +6392,52 @@ def process_expense_photo(chat_id, photo_path, caption=""):
             title = "ค่าใช้จ่ายตามสลิป"
             
         category = data.get('category') or auto_detect_expense_category(title)
-        slip_date = data.get('date')
+        now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        slip_date = data.get('date') or now_str
         slip_note = f"สลิป/บิล: {data.get('note', '')}".strip()
+        final_note = f"{slip_note} (อ่านจากรูปภาพโดยน้องเจนนี่ AI)".strip()
         
-        exp_res = record_expense_to_db(
-            title=title,
-            amount=amount,
-            category=category,
-            note=f"{slip_note} (อ่านจากรูปภาพโดยน้องเจนนี่ AI)",
-            expense_date=slip_date
-        )
-        
-        if not exp_res:
-            bot.edit_message_text("❌ <i>ไม่สามารถบันทึกข้อมูลลงฐานข้อมูลได้ กรุณาลองใหม่อีกครั้งค่ะ</i>", chat_id, wait_msg.message_id, parse_mode="HTML")
-            return
-            
+        draft_id = f"exp_{int(time.time())}_{random.randint(100, 999)}"
+        PENDING_EXPENSE_DRAFTS[draft_id] = {
+            'title': title,
+            'amount': amount,
+            'category': category,
+            'note': final_note,
+            'expense_date': slip_date,
+            'chat_id': chat_id,
+            'source': 'photo'
+        }
+
         cat_emoji = {
             "น้ำมัน": "⛽",
             "สินค้าสิ้นเปลือง": "📦",
             "ซ่อมบำรุง": "🔧",
             "เงินเดือน": "👥",
             "ทั่วไป": "📑"
-        }.get(exp_res['category'], "💸")
-        
-        markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton("🗑️ ขอยกเลิกรายการนี้", callback_data=f"del_exp:{exp_res['id']}"))
-        
+        }.get(category, "💸")
+
+        markup = types.InlineKeyboardMarkup(row_width=2)
+        markup.add(
+            types.InlineKeyboardButton("✅ ยืนยันลงรายการนี้", callback_data=f"conf_exp:{draft_id}"),
+            types.InlineKeyboardButton("❌ ยกเลิก", callback_data=f"cancel_exp:{draft_id}")
+        )
+
         resp = (
-            f"🧾 <b>น้องเจนนี่อ่านสลิปและบันทึกรายจ่ายเรียบร้อยค่ะ!</b> 💖✨\n\n"
-            f"• 🏷️ <b>รายการ:</b> <b>{exp_res['title']}</b>\n"
-            f"• 💵 <b>จำนวนเงิน:</b> <b>฿{exp_res['amount']:,.2f}</b>\n"
-            f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{exp_res['category']}</b>\n"
-            f"• 📅 <b>วันเวลา:</b> {exp_res['expense_date']}\n"
+            f"🧾 <b>ตรวจเช็คข้อมูลจากสลิป/บิล (รอยืนยัน)</b> 💖✨\n\n"
+            f"• 🏷️ <b>รายการ:</b> <b>{title}</b>\n"
+            f"• 💵 <b>จำนวนเงิน:</b> <b>฿{amount:,.2f}</b>\n"
+            f"• {cat_emoji} <b>หมวดหมู่:</b> <b>{category}</b>\n"
+            f"• 📅 <b>วันเวลา:</b> {slip_date}\n"
             f"• 📝 <b>หมายเหตุ:</b> {data.get('note') or '-'}\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"📊 <b>ยอดรวมรายจ่ายวันนี้:</b> <b>฿{exp_res['today_total']:,.2f}</b>\n"
-            f"<i>(หากข้อมูลไม่ถูกต้อง พี่ติกดยกเลิกรายการด้านล่างได้ทันทีค่ะ)</i>"
+            f"<i>กรุณาตรวจสอบความถูกต้องก่อนกดบันทึกนะคะ 👇</i>"
         )
-        
+
         try:
             bot.delete_message(chat_id, wait_msg.message_id)
         except Exception:
             pass
-        
+
         bot.send_message(chat_id, resp, parse_mode="HTML", reply_markup=markup)
     except Exception as e:
         logger.error(f"Error processing expense photo: {e}")
