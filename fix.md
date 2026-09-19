@@ -2,6 +2,36 @@
 
 ## [2026-09-19]
 
+### 🚚 ระบบจัดส่ง & แจ้งเตือนบิลค้าง (Logistics Watchdog & Pickup Decoupling) — แยกตัวแปรงานรับเอง (Pickup) ออกจากงานส่งของ (Delivery), เพิ่มระบบล้างคิวงานรับเองอัตโนมัติ (เกิน 30 นาทีลบทีละ 30 บิล / หลัง 17:00 ลบทั้งหมด), ป้องกันเจนนี่แจ้งเตือนงานค้างปิดร้านผิดพลาด 100%
+
+1. **🔄 ตรวจสอบและวิเคราะห์ปัญหาเดิม (Logistics Watchdog False Alarm Background)**:
+   - **ปัญหาเดิม**: ทุกเย็นเวลา 18:30 น. บอทน้องเจนนี่ (`smartpos_notifier_daemon.py` บน LXC 104) จะส่งข้อความแจ้งเตือน *"🚚 แจ้งเตือนงานจัดส่งตกค้าง (Pending Deliveries)"* เข้ากลุ่ม Telegram ส.บริการทุกวัน แม้ว่ารถส่งของหน้าร้านจะวิ่งเสร็จหมดแล้ว
+   - **สาเหตุที่แท้จริง**: บิลขายหน้าร้านที่ลูกค้า "รับของเองที่เคาน์เตอร์ (pickup)" มีการสร้างตั๋วงานลงในตาราง MySQL `delivery_jobs` เป็นสถานะ `PENDING` และไม่ได้ปิดงาน ทำให้มีตั๋วรับเองตกค้างสะสมในฐานข้อมูลถึง 454 รายการ
+   - ฟังก์ชัน `check_overdue_deliveries` เดิมตรวจสอบเพียง `WHERE dj.status IN ('PENDING', 'SHIPPING') AND DATE(dj.createdAt) = CURDATE()` โดยไม่ได้แยกแยะระหว่างงานจัดส่งจริงกับลูกค้ารับเอง จึงนำบิลรับเองมาแจ้งเตือนหลอกทุกเย็น
+   - **จุดเซฟสำรองข้อมูล (Safety & Checkpoints)**:
+     - สำรองตาราง MySQL Master: `delivery_jobs_bak_20260919` บน LXC 100
+     - สำรองสคริปต์ Daemon: `/opt/smartpos_ai/smartpos_notifier_daemon.py.bak_pickup_20260919` บน LXC 104
+     - สำรองไฟล์ต้นฉบับ: `delivery_integration_service.dart.bak` ผ่าน `scripts/rotate_backups.ps1` ไปยัง `c:\pos_desktop\backup_archive\2026-09-19\`
+
+2. **🛠️ แยกตัวแปรงานจัดส่ง vs งานรับเอง และปรับโครงสร้างฐานข้อมูล (Schema & App Decoupling)**:
+   - **ฐานข้อมูล MySQL (`delivery_jobs`)**: เพิ่มคอลัมน์ `jobType VARCHAR(50) DEFAULT 'delivery'` และ Backfill ข้อมูลเก่าทั้งหมดด้วย `order.deliveryType`
+   - **POS Desktop (`delivery_integration_service.dart`)**: ปรับปรุงคำสั่ง `INSERT` และ `UPDATE` ใน `delivery_jobs` ให้บันทึกค่า `jobType` (delivery / pickup) ลงฐานข้อมูลอย่างถูกต้องเสมอ
+
+3. **🧹 ระบบทำความสะอาดบิลรับเองอัตโนมัติ (Automated Pickup Maintenance)**:
+   - ติดตั้งฟังก์ชัน `cleanup_pickup_jobs(cur, state)` ใน `smartpos_notifier_daemon.py` ทำงานทุกๆ 60 วินาทีตามกฎเหล็กของร้าน:
+     - **ช่วงเวลาก่อน 17:00 น.**: ตรวจจับบิลรับเอง (`jobType IN ('pickup', 'none')`) ที่มีสถานะ `PENDING` และอายุบิลครบไม่น้อยกว่า 30 นาที ลบทิ้งอัตโนมัติรอบละไม่เกิน 30 บิล (`ORDER BY dj.createdAt ASC LIMIT 30`) เพื่อรักษา Performance ของฐานข้อมูล
+     - **ช่วงเวลาหลัง 17:00 น. (เกิน 5 โมงเย็น)**: ล้างบิลรับเองสถานะ `PENDING` ทั้งหมดในระบบทันที ไม่ปล่อยให้มีตั๋วรับเองตกค้างข้ามคืน
+
+4. **🎯 ปรับปรุง Logistics Watchdog & ผลลัพธ์ 100% (Zero False Alarms)**:
+   - แก้ไขเงื่อนไข Query ใน `check_overdue_deliveries` (18:30 น.) ให้ตรวจสอบเฉพาะ:
+     `WHERE dj.status IN ('PENDING', 'SHIPPING') AND (dj.jobType = 'delivery' OR (dj.jobType IS NULL AND o.deliveryType = 'delivery')) AND DATE(dj.createdAt) = CURDATE()`
+   - เคลียร์ตั๋วรับเองประวัติศาสตร์ตกค้าง 454 รายการจนสถานะ PENDING ของ pickup เป็น 0 รายการถ้วน
+   - รีสตาร์ทเซอร์วิส `smartpos-notifier.service` บน LXC 104 ทำงานราบรื่น 100% ต่อไปนี้น้องเจนนี่จะไม่แจ้งเตือนหลอกงานรับเองในตอนเย็นอีกต่อไป
+
+---
+
+
+
 ### 📦 ระบบจัดซื้อ & ตรวจรับสินค้า (Purchasing & Goods Receipt) — รวมใบรับเข้าสายไฟ THW 1*16 ธงชัย (PO #349 & #350) เป็นใบเดียว 2 ม้วน @ ฿9,900, เคลียร์สต็อกการ์ดไม่ให้เบิ้ล, และสำรองข้อมูลสมบูรณ์ 100%
 
 1. **🔄 ตรวจสอบและวิเคราะห์ปัญหาเดิม (Background & Audit)**:

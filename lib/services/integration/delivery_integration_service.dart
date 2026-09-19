@@ -171,13 +171,13 @@ class DeliveryIntegrationService {
             {'oid': orderId});
         if (existsRes.isEmpty) {
           await _dbService.execute(
-            'INSERT INTO delivery_jobs (orderId, firebaseJobId, status) VALUES (:oid, :fid, :status)',
-            {'oid': orderId, 'fid': jobId, 'status': localStatus},
+            'INSERT INTO delivery_jobs (orderId, firebaseJobId, status, jobType) VALUES (:oid, :fid, :status, :type)',
+            {'oid': orderId, 'fid': jobId, 'status': localStatus, 'type': jobType},
           );
         } else {
           await _dbService.execute(
-            'UPDATE delivery_jobs SET firebaseJobId = :fid, status = :status WHERE orderId = :oid',
-            {'oid': orderId, 'fid': jobId, 'status': localStatus},
+            'UPDATE delivery_jobs SET firebaseJobId = :fid, status = :status, jobType = :type WHERE orderId = :oid',
+            {'oid': orderId, 'fid': jobId, 'status': localStatus, 'type': jobType},
           );
         }
 
