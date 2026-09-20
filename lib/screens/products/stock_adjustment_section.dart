@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../widgets/common/custom_buttons.dart';
+import '../../state/navigation_provider.dart';
 import 'controllers/stock_adjustment_controller.dart';
 import 'dialogs/add_adjustment_item_dialog.dart';
 import 'stock_ledger_views.dart';
@@ -85,6 +86,17 @@ class _CheckStockPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(stockAdjustmentProvider);
     final controller = ref.read(stockAdjustmentProvider.notifier);
+
+    // ✅ ฟัง Flag และเปิด CloudStockImportDialog อัตโนมัติเมื่อกดมาจาก Floating Banner
+    final shouldTrigger = ref.watch(triggerCloudStockImportProvider);
+    if (shouldTrigger) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(triggerCloudStockImportProvider.notifier).state = false;
+        if (context.mounted) {
+          controller.openCloudImportDialog(context);
+        }
+      });
+    }
 
     return Column(
       children: [

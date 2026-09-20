@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../state/navigation_provider.dart';
 import '../../../state/pending_work_log_provider.dart';
-import '../../products/cloud_stock_import_dialog.dart';
 
 class PendingWorkLogFloatingBanner extends ConsumerStatefulWidget {
   const PendingWorkLogFloatingBanner({super.key});
@@ -37,14 +37,13 @@ class _PendingWorkLogFloatingBannerState
     super.dispose();
   }
 
-  Future<void> _openImportDialog() async {
-    await showDialog(
-      context: context,
-      builder: (context) => const CloudStockImportDialog(),
-    );
-    if (mounted) {
-      ref.read(pendingWorkLogProvider.notifier).refresh();
-    }
+  void _navigateToStockAdjustment() {
+    // 1. สลับเมนูหลักของ POS ไปที่ "สินค้า/คลัง" (index 1)
+    ref.read(mainNavigationProvider.notifier).state = 1;
+    // 2. สลับหน้าย่อยของสินค้า/คลัง ไปที่ "เช็ค/ปรับปรุงสต็อก (ADJUST)"
+    ref.read(productManagementViewProvider.notifier).state = 'ADJUST';
+    // 3. สั่งเปิด CloudStockImportDialog อัตโนมัติในหน้าปรับปรุงสต็อก
+    ref.read(triggerCloudStockImportProvider.notifier).state = true;
   }
 
   @override
@@ -140,9 +139,9 @@ class _PendingWorkLogFloatingBannerState
             ),
             const SizedBox(width: 12),
 
-            // Action Button: Open Cloud Import
+            // Action Button: Navigate to Stock Adjustment & Open Cloud Import
             ElevatedButton.icon(
-              onPressed: _openImportDialog,
+              onPressed: _navigateToStockAdjustment,
               icon: const Icon(Icons.check_circle_outline, size: 16),
               label: const Text('ตรวจรับเลย'),
               style: ElevatedButton.styleFrom(

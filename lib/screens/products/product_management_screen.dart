@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/auth_provider.dart';
+import '../../state/navigation_provider.dart';
 import 'product_list_view.dart';
 import 'stock_ops_view.dart';
 import 'product_import_screen.dart';
@@ -18,11 +19,12 @@ class ProductManagementScreen extends ConsumerStatefulWidget {
 }
 
 class _ProductManagementScreenState extends ConsumerState<ProductManagementScreen> {
-  String _currentView = 'MENU';
+  String get _currentView => ref.watch(productManagementViewProvider);
 
   // ชื่อ Title Bar เปลี่ยนตามหน้า
   String get _appBarTitle {
-    switch (_currentView) {
+    final currentView = _currentView;
+    switch (currentView) {
       case 'LIST':
         return 'จัดการสินค้า (Products)';
       case 'ADJUST':
@@ -46,14 +48,17 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
     }
   }
 
-  void _navigateTo(String view) => setState(() => _currentView = view);
+  void _navigateTo(String view) {
+    ref.read(productManagementViewProvider.notifier).state = view;
+  }
 
   // กด Back จะกลับมาหน้า Menu ก่อน
   void _goBack() {
-    if (_currentView == 'MENU') {
+    final currentView = ref.read(productManagementViewProvider);
+    if (currentView == 'MENU') {
       Navigator.pop(context);
     } else {
-      setState(() => _currentView = 'MENU');
+      ref.read(productManagementViewProvider.notifier).state = 'MENU';
     }
   }
 
