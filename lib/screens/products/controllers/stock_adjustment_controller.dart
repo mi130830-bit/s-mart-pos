@@ -12,6 +12,7 @@ import '../../../services/logger_service.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/telegram_service.dart';
 import '../../../state/auth_provider.dart';
+import '../../../state/pending_work_log_provider.dart';
 import '../../../widgets/dialogs/admin_pin_dialog.dart';
 import '../cloud_stock_import_dialog.dart';
 
@@ -370,6 +371,8 @@ class StockAdjustmentController
             .where((item) => !successfulItems.contains(item))
             .toList(),
       );
+      // 🔄 อัปเดตสถานะงานค้างหลังบ้านทันที เพื่อเคลียร์แบนเนอร์แจ้งเตือน
+      ref.read(pendingWorkLogProvider.notifier).refresh();
     }
   }
 }

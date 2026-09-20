@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../state/auth_provider.dart';
 import '../../../state/navigation_provider.dart';
 import '../../../state/pending_work_log_provider.dart';
 
@@ -38,6 +39,10 @@ class _PendingWorkLogFloatingBannerState
   }
 
   void _navigateToStockAdjustment() {
+    // 0. ซ่อนแบนเนอร์ทันทีเมื่อกดตรวจรับ ไม่ให้เด้งค้างคาจอ
+    setState(() {
+      _dismissedCount = ref.read(pendingWorkLogProvider).pendingCount;
+    });
     // 1. สลับเมนูหลักของ POS ไปที่ "สินค้า/คลัง" (index 1)
     ref.read(mainNavigationProvider.notifier).state = 1;
     // 2. สลับหน้าย่อยของสินค้า/คลัง ไปที่ "เช็ค/ปรับปรุงสต็อก (ADJUST)"
@@ -48,6 +53,21 @@ class _PendingWorkLogFloatingBannerState
 
   @override
   Widget build(BuildContext context) {
+    // 🔒 1. เช็คสิทธิ์ผู้ใช้: แสดงเฉพาะ Admin หรือผู้ใช้ที่มีสิทธิ์ adjust_stock เท่านั้น
+    final authState = ref.watch(authProvider);
+    final canAdjustStock =
+        authState.isAdmin || authState.hasPermission('adjust_stock');
+    if (!canAdjustStock) {
+      return const SizedBox.shrink();
+    }
+
+    // 🖥️ 2. เช็คหน้าจอปัจจุบัน: หากผู้ใช้อยู่ในหน้า "สินค้า/คลัง -> เช็ค/ปรับปรุงสต็อก" อยู่แล้ว ให้ซ่อนแบนเนอร์อัตโนมัติ
+    final currentNav = ref.watch(mainNavigationProvider);
+    final currentSubView = ref.watch(productManagementViewProvider);
+    if (currentNav == 1 && currentSubView == 'ADJUST') {
+      return const SizedBox.shrink();
+    }
+
     final workLogState = ref.watch(pendingWorkLogProvider);
     final pendingCount = workLogState.pendingCount;
 

@@ -43,6 +43,30 @@
    - อัปเกรดเวอร์ชันโปรแกรมและตัวติดตั้ง Setup Installer เป็น **1.9.5** (`S_MartPOS_Setup_v1.9.5.exe`) ตามคำสั่งของพี่ติ
    - ตรวจสอบโค้ดด้วย `dart analyze`: ผ่านฉลุย **No issues found!**
 
+5. **🛡️ ปรับปรุงความปลอดภัยและการแสดงผล POS Desktop Floating Banner**:
+   - **จำกัดสิทธิ์การมองเห็น (Admin/Stock Adjuster Guard)**: ตรวจสอบ `AuthState.isAdmin || AuthState.hasPermission('adjust_stock')` ก่อนแสดงแบนเนอร์ เพื่อป้องกันไม่ให้เครื่องแคชเชียร์ทั่วไปเห็นป๊อปอัปแจ้งเตือนที่ไม่มีสิทธิ์เข้าไปจัดการ
+   - **ซ่อนแบนเนอร์อัตโนมัติ (Context-Aware Auto Hide)**: ตรวจจับหน้าจอ หากผู้ใช้อยู่ในหน้า "เช็ค/ปรับปรุงสต็อก (ADJUST)" อยู่แล้ว แบนเนอร์จะซ่อนตัวอัตโนมัติเพื่อไม่ให้บดบังการทำงาน
+   - **ซ่อนทันทีเมื่อกดเปิดหรือปิด (Instant Dismissal)**: เมื่อกดปุ่ม "ตรวจรับเลย" หรือปุ่ม [X] แบนเนอร์จะหายไปทันทีโดยไม่ต้องรอ Timer
+   - **อัปเดตยอดคงค้างอัตโนมัติ (Auto-refresh on Save)**: เชื่อมโยง `StockAdjustmentController.saveAllAdjustments()` ให้เรียก `pendingWorkLogProvider.notifier.refresh()` เมื่อบันทึกสต็อกเสร็จ ยอดค้างจะอัปเดตตรงตามจริงทันที
+
+6. **🏷️ ระบบจัดการราคา สต็อกสินค้าด่วน และดูประวัติการขายผ่าน S-Link (Mobile Price/Stock Edit & Sales History)**:
+   - **ความต้องการทางธุรกิจ**: พี่ติเดินทางไปทำงานข้างนอกบ่อย ต้องการเครื่องมือบน S-Link เพื่อ:
+     1. แก้ไขราคาสินค้าปลีก/ส่งหน้างานได้ทันทีเมื่อจำเป็น พร้อมบันทึกเหตุผล
+     2. ปรับยอดสต็อกสินค้าด่วนได้ทันที (รองรับทั้งโหมดกรอกยอดนับจริง และโหมด +/-)
+     3. ดูประวัติการขายของสินค้ารายการนั้นๆ (ยอดขายรวม, จำนวนชิ้นที่เคยขาย, วันที่ขายล่าสุด และ Timeline บิลย้อนหลัง)
+   - **Backend API (LXC 101 Dart Shelf)**:
+     - เพิ่ม `PUT /api/v1/products/<id>/price`: ปรับปรุงราคาปลีก/ส่ง อัปเดตฐานข้อมูล `product` และบันทึกประวัติการเปลี่ยนราคาลง `activity_log` (`PRODUCT_PRICE_UPDATE`)
+     - เพิ่ม `GET /api/v1/products/<id>/sales-history`: ดึงสถิติยอดขายรวม (`totalOrders`, `totalQuantitySold`, `totalSalesAmount`, `lastSaleDate`) และรายการบิลขายย้อนหลัง (`orderitem` JOIN `order`, `customer`, `user`) พร้อมระบบ Pagination (`limit`, `offset`)
+     - คอมไพล์ Native Dart AOT Binary (`bin/server_bin`) และรีสตาร์ท `smartpos-backend` เรียบร้อย (ทดสอบ curl/python ผ่านฉลุย 200 OK)
+   - **S-Link Mobile App**:
+     - เพิ่ม API Extension `PosApiProductExtension`: เมธอด `updateProductPrice` และ `getProductSalesHistory`
+     - เพิ่ม `EditPriceDialog`: ไดอะล็อกปรับราคาปลีก/ส่ง พร้อมช่องระบุเหตุผล ตรวจสอบความถูกต้องของตัวเลข
+     - เพิ่ม `QuickStockAdjustDialog`: ไดอะล็อกปรับสต็อกด่วน สลับได้ระหว่างโหมดระบุยอดนับจริง (Exact Count) และโหมดบวก/ลบ (+/- Delta) พร้อมคำนวณผลต่างและซิงค์ `stockledger` ผ่าน `LinkedStockService`
+     - เพิ่ม `ProductSalesHistoryScreen`: หน้าจอประวัติการขายสินค้า การ์ดหัวข้อ Gradient แสดงตัวเลขสถิติรวม พร้อม Timeline รายการบิลขาย (เลขที่บิล, ชื่อลูกค้า, วันที่/เวลา, พนักงานขาย, ช่องทางชำระเงิน, จำนวน และราคา)
+     - ฝัง Admin Tools Card ในหน้าเช็คราคาสินค้า (`PriceCheckScreen`) และหน้าคลังสินค้า (`WarehousePriceScreen`) โดยจะปรากฏเฉพาะผู้ใช้ที่มี Role เป็น `admin` เท่านั้น
+   - **การทดสอบความถูกต้อง**:
+     - ตรวจสอบโค้ดด้วย `flutter analyze` ทั้งสองโปรเจกต์ (`pos_desktop` และ `s_link`): ผ่าน 100% **No issues found!**
+
 ---
 
 ## [2026-09-19]
