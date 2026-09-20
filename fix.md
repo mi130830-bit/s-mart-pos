@@ -39,7 +39,9 @@
    - สร้าง `PendingWorkLogProvider`: คอยตรวจนับใบตรวจนับสินค้าหลังบ้าน (`shop_work_logs` ที่ยังไม่ได้ตรวจเทียบสต็อก `stock_checked_at IS NULL`)
    - เล่นเสียงแจ้งเตือนผ่านลำโพงของเครื่องแคชเชียร์อัตโนมัติเมื่อมียอดงานส่งเข้ามาใหม่
    - สร้าง `PendingWorkLogFloatingBanner` และติดตั้งใน `MainScreen`: แบนเนอร์สีส้มทองกะพริบนุ่มนวล แสดงจำนวนงานที่รอเทียบสต็อก พร้อมปุ่ม "เทียบสต็อก" กดคลิกเดียวเปิด `CloudStockImportDialog` เข้ามาตัดสต็อกได้ทันที ไม่รบกวนการขายหน้าร้าน และ **ไม่ส่งเข้า Telegram** 100% ตามคำสั่ง
+   - อัปเกรดเวอร์ชันโปรแกรม POS Desktop เป็น **1.9.5** ใน `pubspec.yaml` และ `pos_desktop.iss`
    - ตรวจสอบโค้ดด้วย `dart analyze`: ผ่านฉลุย **No issues found!**
+   - บิลด์ตัวติดตั้ง Setup Installer สำเร็จ: `S_MartPOS_Setup_v1.9.5.exe` พร้อมใช้งานบน Desktop
 
 ---
 
