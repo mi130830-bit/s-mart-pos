@@ -1,5 +1,48 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-20]
+
+### 💬 ระบบแชททีมงาน & แจ้งเตือนงานหลังบ้าน (Team Chat Sound Separation, Task Popups & POS Notification) — แยกเสียงแจ้งเตือนแชทอิสระ, ระบบ Pop-up เตือนงานตามสิทธิ์ (วันเสาร์บ่าย 3 & 4 โมงเย็นหน้าร้าน), แก้ไข Cron Server ส่งเข้าห้องตรงหมวดหมู่ 100%, ระบบกระดิ่งแจ้งเตือนเคาน์เตอร์ POS Desktop เมื่องานนับของส่งเข้ามา (ไม่เข้า Telegram)
+
+1. **🔄 ตรวจสอบและวิเคราะห์ปัญหาเดิม (Root Cause Analysis & Background)**:
+   - **ปัญหาเสียงห้องแชท & เสียงเตือนแอป**: เดิม S-Link ใช้เสียงเตือนตัวเดียวกัน (`notification_sound`) ทำให้พนักงานแยกไม่ออกว่าเป็นงานจัดส่ง/ออเดอร์ใหม่ หรือเป็นข้อความพูดคุยในทีม และขณะเปิดดูห้องแชทจะไม่มีเสียงเตือนใดๆ เลย
+   - **ปัญหา Cron แจ้งเตือนวันเสาร์ไม่ทำงาน**: ในเซิร์ฟเวอร์ Backend (LXC 101) สคริปต์แจ้งเตือนวันเสาร์ `/opt/pos_backend/scripts/notify_saturday_stock.sh` ยิง curl เข้า `/api/v1/chat/messages` ตรงๆ โดยไม่มี `Authorization: Bearer <token>` ทำให้ติดสิทธิ์ `401 Unauthorized` ข้อความจึงไม่เคยถูกส่งเข้าห้องแชทเลย
+   - **ความต้องการเพิ่มเติมจากพี่ติ**:
+     - แยกเสียงแจ้งเตือนห้องแชทกับเสียงเตือนงานออกจากกัน และให้สามารถเลือกเสียงแชทได้ในหน้าตั้งค่า
+     - วันเสาร์ 15:00 น. แจ้งเตือนเข้า "แชทหลังบ้าน (`logistics`)" พร้อมเด้ง **Pop-up Dialog** กลางจอสำหรับคนขับ (`driver`) และผู้บริหาร (`admin`)
+     - จันทร์-เสาร์ 16:00 น. แจ้งเตือนเข้า "แชทหน้าบ้าน (`storefront`)" เตือนทำความสะอาดหน้าร้าน พร้อมเด้ง **Pop-up Dialog** กลางจอสำหรับพนักงานหน้าร้าน (`requester`) และผู้บริหาร (`admin`)
+     - ตรวจสอบ n8n & Cron ไม่ให้ส่งข้อความซ้ำซ้อน ไม่ข้ามห้อง และ **ห้ามส่งเข้า Telegram** เด็ดขาดสำหรับเรื่องเช็คสต็อกหลังบ้าน
+     - บนเครื่องแคชเชียร์ POS Desktop: เมื่อพนักงานส่งงานนับสต็อกหลังบ้านเข้ามา ให้มีเสียงแจ้งเตือน (Chime) ผ่านลำโพง และแสดง Banner โดดเด่นพร้อมปุ่มกดเปิดหน้าต่างเทียบสต็อก (`CloudStockImportDialog`) ได้ทันทีในคลิกเดียว
+
+2. **🛠️ ปรับปรุงระบบเซิร์ฟเวอร์ & Cron แจ้งเตือน (LXC 101 Backend)**:
+   - ปรับปรุง `/opt/pos_backend/scripts/notify_saturday_stock.sh`: ทำการ Login เข้า Localhost (`POST /api/v1/auth/login`) เพื่อดึง JWT Token แบบไดนามิก ก่อนยิงเข้า `/api/v1/chat/messages` ในห้อง `logistics` พร้อม metadata `{"alert_type": "saturday_stock_reminder"}`
+   - สร้าง `/opt/pos_backend/scripts/notify_storefront_cleaning.sh`: Login ดึง Token และยิงแจ้งเตือนเข้าห้อง `storefront` ทุก 16:00 น. จันทร์-เสาร์ พร้อม metadata `{"alert_type": "storefront_cleaning_reminder"}`
+   - ตั้งเวลา Cron ใน `/etc/cron.d/smartpos_stock_alert` (`0 15 * * 6`) และ `/etc/cron.d/smartpos_storefront_alert` (`0 16 * * 1-6`) บน LXC 101
+   - ทดสอบยิงสคริปต์ผ่าน curl และยืนยันในฐานข้อมูล `sorborikan.chat_messages` เข้าห้องถูกต้อง แยกห้องชัดเจน ไม่ซ้ำซ้อน 100%
+
+3. **📱 ปรับปรุงแอปมือถือ S-Link (Mobile S-Link App)**:
+   - **การแยกเสียง (Sound Separation)**:
+     - เพิ่มคีย์ `chat_notification_sound` (ค่าเริ่มต้น: `soundb`) ใน `AppConstants` และ `SoundService`
+     - เพิ่ม `SoundService.playChatNotificationSound()` และ `SoundService.playChatInScreenSound()` (เสียงกริ๊กเบาๆ ขณะเปิดห้องแชทอยู่)
+     - เพิ่ม `NotificationService.showChatNotification()` ผูกกับแชนแนล `slink_chat_channel_v1`
+     - เพิ่มตัวเลือก `_ChatSoundTile` ในหน้าการตั้งค่าทั่วไป (`connection_settings_section.dart`) ให้ผู้ใช้ฟังและเลือกเสียงแชทได้อิสระ แยกชัดเจนจาก "เสียงแจ้งเตือนงาน/ออเดอร์ (Job Alert)"
+   - **ระบบเด้ง Pop-up ภารกิจตามสิทธิ์ (Role-based Task Reminder Dialogs)**:
+     - สร้าง `TaskReminderDialog`:
+       - `showSaturdayStockReminder`: แจ้งเตือนวันเสาร์นับสต็อกหลังบ้าน พร้อมปุ่ม "เริ่มเช็คสต็อก" วิ่งตรงไปหน้า `StockCheckScreen` ทันที (สำหรับ driver และ admin)
+       - `showStorefrontCleaningReminder`: แจ้งเตือน 16:00 น. ทำความสะอาดหน้าร้าน พร้อมปุ่ม "เปิดห้องแชทหน้าบ้าน" สลับไปห้อง `storefront` ทันที (สำหรับ requester และ admin)
+     - เชื่อมโยงเข้ากับ `ChatProvider._handleSseEvent`: เมื่อได้รับ SSE ข้อความที่มี `metadata.alert_type` จะเด้ง Pop-up ขึ้นมาทันทีแบบ Real-time
+     - เชื่อมโยงเข้ากับ `HomeScreen.initState`: เช็คเวลาและสิทธิ์เมื่อเปิดแอปเข้ามาในวัน/เวลาดังกล่าว (บันทึก flag ป้องกันการเด้งซ้ำซ้อนในวันเดียวกัน)
+   - อัปเกรดเวอร์ชัน S-Link เป็น **5.1.3+142** ใน `pubspec.yaml`
+   - ตรวจสอบโค้ดด้วย `dart analyze`: ผ่านฉลุย **No issues found!**
+
+4. **💻 ปรับปรุงระบบ POS Desktop (Cashier Backhouse Work Log Notification)**:
+   - สร้าง `PendingWorkLogProvider`: คอยตรวจนับใบตรวจนับสินค้าหลังบ้าน (`shop_work_logs` ที่ยังไม่ได้ตรวจเทียบสต็อก `stock_checked_at IS NULL`)
+   - เล่นเสียงแจ้งเตือนผ่านลำโพงของเครื่องแคชเชียร์อัตโนมัติเมื่อมียอดงานส่งเข้ามาใหม่
+   - สร้าง `PendingWorkLogFloatingBanner` และติดตั้งใน `MainScreen`: แบนเนอร์สีส้มทองกะพริบนุ่มนวล แสดงจำนวนงานที่รอเทียบสต็อก พร้อมปุ่ม "เทียบสต็อก" กดคลิกเดียวเปิด `CloudStockImportDialog` เข้ามาตัดสต็อกได้ทันที ไม่รบกวนการขายหน้าร้าน และ **ไม่ส่งเข้า Telegram** 100% ตามคำสั่ง
+   - ตรวจสอบโค้ดด้วย `dart analyze`: ผ่านฉลุย **No issues found!**
+
+---
+
 ## [2026-09-19]
 
 ### 🚚 ระบบจัดส่ง & แจ้งเตือนบิลค้าง (Logistics Watchdog & Pickup Decoupling) — แยกตัวแปรงานรับเอง (Pickup) ออกจากงานส่งของ (Delivery), เพิ่มระบบล้างคิวงานรับเองอัตโนมัติ (เกิน 30 นาทีลบทีละ 30 บิล / หลัง 17:00 ลบทั้งหมด), ป้องกันเจนนี่แจ้งเตือนงานค้างปิดร้านผิดพลาด 100%

@@ -15,6 +15,7 @@ import '../reports/logistics_menu_screen.dart';
 import '../settings/settings_screen.dart';
 import '../hr/hr_screen.dart'; // ✅ HR Module
 import '../online_orders/online_order_floating_banner.dart';
+import 'widgets/pending_work_log_floating_banner.dart';
 
 import 'package:window_manager/window_manager.dart'; // ✅ For WindowListener
 import '../../services/customer_display_service.dart';
@@ -473,6 +474,12 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
                   right: 24,
                   bottom: 24,
                   child: OnlineOrderFloatingBanner(),
+                ),
+                // 📦 Global Floating Backhouse Work Log Notification Banner (Bottom-Right, above online orders)
+                const Positioned(
+                  right: 24,
+                  bottom: 96,
+                  child: PendingWorkLogFloatingBanner(),
                 ),
               ],
             ),
