@@ -101,6 +101,21 @@
      - รวมฟังก์ชันใหม่: แยกเสียงแชทกับเสียงเตือนงาน, ระบบแจ้งเตือน Pop-up เสาร์ 15:00 น. / จันทร์-เสาร์ 16:00 น., เมนูแก้ไขราคาสินค้าปลีก-ส่ง, เมนูปรับสต็อกด่วน (+/- & Exact Count), เมนูดูประวัติการขายสินค้า, และหน้าประวัติบิลขายย้อนหลังพร้อมดูรายการสินค้าในบิล (เข้าใช้งานผ่านหน้าร้านจุดเดียว)
      - **หมายเหตุ**: ไม่บิลด์ APK ตามคำสั่งเฉพาะของพี่ติ (บิลด์เฉพาะ `.aab` สำหรับขึ้นสโตร์/ทดสอบ)
 
+9. **⚙️ กำหนดค่านโยบายบังคับอัปเดตแอปตามบทบาท (Role-Aware Force Update Configuration)**:
+   - **ความต้องการ**: บังคับอัปเดตเวอร์ชัน **143 (v5.1.4)** เฉพาะผู้ใช้บทบาท **Admin** เท่านั้น ส่วนผู้ใช้ทั่วไปและบทบาทอื่นๆ (Driver, Requester, HR, Gas Station) ให้บังคับอัปเดตขั้นต่ำที่เวอร์ชัน **142 (v5.1.3)**
+   - **การดำเนินการ**:
+     - อัปเดตสคริปต์ `scripts/update_firestore_version.dart` และรันซิงค์ขึ้นสู่ Firestore ทั้ง 2 จุด (`config/mobile_app` และ `app_settings/version_control`):
+       - `latest_version`: `5.1.4`
+       - `latest_build_number`: `143`
+       - `min_admin_version` & `min_admin_build_number`: `143` (แอดมินที่มี build < 143 จะถูกบังคับให้อัปเดตทันที)
+       - `min_required_build_number`: `142` (เกณฑ์ขั้นต่ำพื้นฐานทั่วไป)
+       - `min_driver_version` & `min_driver_build_number`: `142` (คนขับที่มี build >= 142 ใช้งานได้ตามปกติ)
+       - `min_requester_version` & `min_requester_build_number`: `142` (พนักงานหน้าร้านที่มี build >= 142 ใช้งานได้ตามปกติ)
+       - `min_hr_version` & `min_gas_station_version`: `142`
+       - `force_update_all`: `false` (ปิดบังคับอัปเดตเหมารวม เพื่อให้เงื่อนไขแยกตาม Role ทำงานอย่างแม่นยำ)
+       - `play_store_url`: `https://play.google.com/store/apps/details?id=com.sorbolikan.slink`
+     - **ผลการทดสอบ**: ส่งข้อมูลขึ้น Firestore สำเร็จ สถานะ HTTP 200 OK ทั้ง 2 เอกสาร
+
 ---
 
 ## [2026-09-19]
