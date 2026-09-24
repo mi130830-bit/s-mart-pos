@@ -47,11 +47,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _allProducts = products;
       _isLoading = false;
     });
-
-    // ถ้ามีสินค้าเริ่มต้นและยังไม่ได้เลือก ให้เลือกตัวแรกไว้เป็นตัวอย่าง
-    if (_allProducts.isNotEmpty && _selectedProduct == null) {
-      _selectProduct(_allProducts.first);
-    }
   }
 
   Future<void> _selectProduct(Product product) async {
@@ -248,12 +243,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const SizedBox(height: 28),
 
-              // การ์ดคำแนะนำ (แสดงเด่นชัดเมื่อเลือกสินค้า)
+              // การ์ดคำแนะนำ (แสดงเฉพาะตอนกดค้นหา/เลือกสินค้า)
               if (_selectedProduct != null && _recommendation != null) ...[
                 _buildRecommendationCard(),
-              ] else ...[
-                // หน้าว่างๆ คลีนๆ เมื่อยังไม่ได้เลือกสินค้า
-                _buildEmptyState(),
+                const SizedBox(height: 80),
               ],
             ],
           ),
@@ -436,34 +429,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Container(
-      margin: const EdgeInsets.only(top: 40),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.04)),
-      ),
-      child: Column(
-        children: [
-          Icon(Icons.search_rounded, size: 64, color: AppTheme.primaryColor.withValues(alpha: 0.4)),
-          const SizedBox(height: 16),
-          const Text(
-            'แตะช่องค้นหาด้านบน',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'เลือกสินค้าจากรายการ หรือกดปุ่ม "+ จดราคา" มุมล่างขวา เพื่อเพิ่มสินค้าและราคาใหม่',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.black54),
-          ),
-        ],
-      ),
     );
   }
 }

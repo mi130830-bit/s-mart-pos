@@ -45,8 +45,16 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createDB,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // ล้างข้อมูลตัวอย่างเดิมออกให้หมด ให้เริ่มต้นแบบหน้าว่างๆ ตามคำขอพี่ติ
+          await db.delete('products');
+          await db.delete('price_records');
+          await db.delete('cart_items');
+        }
+      },
     );
   }
 
@@ -132,61 +140,6 @@ class DatabaseHelper {
     for (var store in presetStores) {
       await db.insert('stores', store);
     }
-
-    // ตัวอย่างสินค้าตั้งต้นให้เห็นภาพการเปรียบเทียบทันทีที่เปิดแอป
-    final p1Id = _uuid.v4();
-    await db.insert('products', {
-      'id': p1Id,
-      'name': 'น้ำยาซักผ้า บรีส เอกเซล 1400 มล.',
-      'barcode': '8851932356789',
-      'category': 'ซักล้างและทำความสะอาด',
-      'default_unit': 'ถุง',
-      'unit_size': 1400.0,
-      'unit_type': 'ml',
-      'created_at': now,
-    });
-
-    final stores = await db.query('stores');
-    final lotuss = stores.firstWhere((s) => s['name'] == "Lotus's", orElse: () => stores.first);
-    final bigC = stores.firstWhere((s) => s['name'] == 'Big C', orElse: () => stores.first);
-
-    // ห้าง A (Lotus) มีโปร 1 แถม 1 ราคา 150 บาท (ได้ 2 ชิ้น ตกชิ้นละ 75 บาท)
-    await db.insert('price_records', {
-      'id': _uuid.v4(),
-      'product_id': p1Id,
-      'product_name': 'น้ำยาซักผ้า บรีส เอกเซล 1400 มล.',
-      'store_id': lotuss['id'] as String,
-      'store_name': lotuss['name'] as String,
-      'price': 150.0,
-      'promo_type': 'bogo',
-      'promo_detail': '1 แถม 1',
-      'effective_quantity': 2.0,
-      'effective_price_per_unit': 75.0,
-      'unit_size': 1400.0,
-      'unit_type': 'ml',
-      'normalized_price': (75.0 / 1400.0) * 100, // บาทต่อ 100 ml
-      'recorded_at': DateTime.now().subtract(const Duration(days: 2)).toIso8601String(),
-      'note': 'โปรโมชั่นสุดคุ้มประจำสัปดาห์',
-    });
-
-    // ห้าง B (Big C) ขายปกติ 140 บาท
-    await db.insert('price_records', {
-      'id': _uuid.v4(),
-      'product_id': p1Id,
-      'product_name': 'น้ำยาซักผ้า บรีส เอกเซล 1400 มล.',
-      'store_id': bigC['id'] as String,
-      'store_name': bigC['name'] as String,
-      'price': 140.0,
-      'promo_type': 'normal',
-      'promo_detail': null,
-      'effective_quantity': 1.0,
-      'effective_price_per_unit': 140.0,
-      'unit_size': 1400.0,
-      'unit_type': 'ml',
-      'normalized_price': (140.0 / 1400.0) * 100,
-      'recorded_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
-      'note': 'ราคาป้ายปกติ',
-    });
   }
 
   // ==================== PRODUCT METHODS ====================
