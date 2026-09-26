@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../state/auth_provider.dart';
 import '../../../state/navigation_provider.dart';
 import '../../../state/pending_work_log_provider.dart';
@@ -16,12 +17,14 @@ class _PendingWorkLogFloatingBannerState
     extends ConsumerState<PendingWorkLogFloatingBanner>
     with SingleTickerProviderStateMixin {
   int _dismissedCount = 0;
+  String _dismissedSyncId = '';
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
 
   @override
   void initState() {
     super.initState();
+    _loadDismissedState();
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -32,6 +35,30 @@ class _PendingWorkLogFloatingBannerState
     );
   }
 
+  Future<void> _loadDismissedState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted) {
+        setState(() {
+          _dismissedCount = prefs.getInt('dismissed_work_log_count') ?? 0;
+          _dismissedSyncId = prefs.getString('dismissed_work_log_sync_id') ?? '';
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _dismissCurrent(int count, String syncId) async {
+    setState(() {
+      _dismissedCount = count;
+      _dismissedSyncId = syncId;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('dismissed_work_log_count', count);
+      await prefs.setString('dismissed_work_log_sync_id', syncId);
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _pulseController.dispose();
@@ -39,10 +66,10 @@ class _PendingWorkLogFloatingBannerState
   }
 
   void _navigateToStockAdjustment() {
-    // 0. ซ่อนแบนเนอร์ทันทีเมื่อกดตรวจรับ ไม่ให้เด้งค้างคาจอ
-    setState(() {
-      _dismissedCount = ref.read(pendingWorkLogProvider).pendingCount;
-    });
+    // 0. ซ่อนแบนเนอร์ทันทีเมื่อกดตรวจรับ และจำค่าถาวร
+    final workLogState = ref.read(pendingWorkLogProvider);
+    _dismissCurrent(workLogState.pendingCount, workLogState.latestSyncId);
+
     // 1. สลับเมนูหลักของ POS ไปที่ "สินค้า/คลัง" (index 1)
     ref.read(mainNavigationProvider.notifier).state = 1;
     // 2. สลับหน้าย่อยของสินค้า/คลัง ไปที่ "เช็ค/ปรับปรุงสต็อก (ADJUST)"
@@ -72,11 +99,14 @@ class _PendingWorkLogFloatingBannerState
     final pendingCount = workLogState.pendingCount;
 
     if (pendingCount <= 0) {
-      _dismissedCount = 0;
       return const SizedBox.shrink();
     }
 
-    if (pendingCount <= _dismissedCount) {
+    final isSameJobDismissed = workLogState.latestSyncId.isNotEmpty &&
+        workLogState.latestSyncId == _dismissedSyncId;
+    final isCountDismissed = pendingCount <= _dismissedCount;
+
+    if (isSameJobDismissed || isCountDismissed) {
       return const SizedBox.shrink();
     }
 
@@ -185,11 +215,9 @@ class _PendingWorkLogFloatingBannerState
               icon: const Icon(Icons.close, size: 18, color: Colors.grey),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
-              tooltip: 'ซ่อนชั่วคราว',
+              tooltip: 'ปิดการแจ้งเตือนนี้',
               onPressed: () {
-                setState(() {
-                  _dismissedCount = pendingCount;
-                });
+                _dismissCurrent(pendingCount, workLogState.latestSyncId);
               },
             ),
           ],

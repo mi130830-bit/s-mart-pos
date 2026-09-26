@@ -6,22 +6,26 @@ import '../services/mysql_service.dart';
 class PendingWorkLogState {
   final int pendingCount;
   final String latestDeliverer;
+  final String latestSyncId;
   final bool isLoading;
 
   const PendingWorkLogState({
     this.pendingCount = 0,
     this.latestDeliverer = '',
+    this.latestSyncId = '',
     this.isLoading = false,
   });
 
   PendingWorkLogState copyWith({
     int? pendingCount,
     String? latestDeliverer,
+    String? latestSyncId,
     bool? isLoading,
   }) {
     return PendingWorkLogState(
       pendingCount: pendingCount ?? this.pendingCount,
       latestDeliverer: latestDeliverer ?? this.latestDeliverer,
+      latestSyncId: latestSyncId ?? this.latestSyncId,
       isLoading: isLoading ?? this.isLoading,
     );
   }
@@ -53,6 +57,7 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
 
       final rows = await _db.query('''
         SELECT COUNT(DISTINCT l.sync_id) as total,
+               MAX(l.sync_id) as latest_sync_id,
                COALESCE(
                  MAX(CONVERT(e.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci),
                  MAX(CONVERT(u.displayName USING utf8mb4) COLLATE utf8mb4_unicode_ci),
@@ -75,13 +80,16 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
           )
         LEFT JOIN user u ON u.id = e.user_id
         WHERE l.stock_checked_at IS NULL
+          AND l.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
       ''');
 
       int count = 0;
       String deliverer = 'พนักงาน';
+      String latestSyncId = '';
       if (rows.isNotEmpty) {
         count = int.tryParse(rows.first['total']?.toString() ?? '0') ?? 0;
         deliverer = rows.first['deliverer_name']?.toString() ?? 'พนักงาน';
+        latestSyncId = rows.first['latest_sync_id']?.toString() ?? '';
       }
 
       if (count > _lastKnownCount) {
@@ -93,6 +101,7 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
       state = state.copyWith(
         pendingCount: count,
         latestDeliverer: deliverer,
+        latestSyncId: latestSyncId,
         isLoading: false,
       );
     } catch (_) {}

@@ -139,226 +139,6 @@ def escape_html(text):
         return ""
     return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-def check_new_orders(cur, settings, state):
-    last_id = state.get('last_order_id', 0)
-    cur.execute("""
-        SELECT o.id, o.orderNumber, o.customerId, o.grandTotal, o.received, o.changeAmount, o.change,
-               o.paymentMethod, o.status, o.deliveryType, o.createdAt,
-               c.firstName, c.lastName
-        FROM `order` o
-        LEFT JOIN customer c ON o.customerId = c.id
-        WHERE o.id > %s
-        ORDER BY o.id ASC
-        LIMIT 20
-    """, (last_id,))
-    orders = cur.fetchall()
-
-    for order in orders:
-        oid = order['id']
-        state['last_order_id'] = max(state['last_order_id'], oid)
-        
-        status = order.get('status', '').upper()
-        if status != 'COMPLETED':
-            continue
-
-        grand_total = float(order.get('grandTotal') or 0.0)
-        received = float(order.get('received') or 0.0)
-        change = float(order.get('changeAmount') or order.get('change') or 0.0)
-        pay_method = order.get('paymentMethod') or 'เงินสด'
-        cust_name = f"{order.get('firstName', '')} {order.get('lastName', '')}".strip()
-        if not cust_name:
-            cust_name = "ทั่วไป"
-
-        # Fetch Items
-        cur.execute("SELECT productName, quantity, price, total FROM orderitem WHERE orderId = %s", (oid,))
-        items = cur.fetchall()
-        
-        items_summary = ""
-        for it in items[:10]:
-            qty_int = int(it['quantity']) if it['quantity'] == int(it['quantity']) else float(it['quantity'])
-            items_summary += f"  • {escape_html(it['productName'])} x {qty_int}\n"
-        if len(items) > 10:
-            items_summary += f"  <i>...และอีก {len(items)-10} รายการ</i>\n"
-
-        debt_amount = max(0.0, grand_total - received)
-        is_debt = debt_amount > 0.01 and order.get('customerId') is not None
-
-        if is_debt:
-            if not settings.get('notify_debt'):
-                continue
-            cur.execute("""
-                SELECT COALESCE(SUM(amount), 0) as total_debt 
-                FROM debtor_transaction 
-                WHERE customerId = %s AND (isDeleted = 0 OR isDeleted IS NULL)
-            """, (order['customerId'],))
-            total_debt_row = cur.fetchone()
-            total_debt = float(total_debt_row['total_debt']) if total_debt_row else debt_amount
-
-            msg = (
-                f"📝 <b>ขายเงินเชื่อ/ลงบัญชี (Credit Sale)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"🧾 <b>เลขที่บิล:</b> #{oid}\n"
-                f"👤 <b>ลูกค้า:</b> <b>{escape_html(cust_name)}</b>\n"
-                f"📦 <b>รายการสินค้า ({len(items)} รายการ):</b>\n{items_summary}"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"💵 <b>ยอดบิลนี้:</b> ฿{grand_total:,.2f}\n"
-                f"📥 <b>ชำระแล้ว:</b> ฿{received:,.2f}\n"
-                f"⚠️ <b>ยอดค้างบิลนี้:</b> <b>฿{debt_amount:,.2f}</b>\n"
-                f"📊 <b>หนี้ค้างรวมทั้งหมด:</b> <b>฿{total_debt:,.2f}</b>\n"
-                f"━━━━━━━━━━━━━━━━━━"
-            )
-        else:
-            if not settings.get('notify_payment'):
-                continue
-            msg = (
-                f"💰 <b>แจ้งเตือนการขาย (New Sale)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"🧾 <b>เลขที่บิล:</b> #{oid}\n"
-                f"👤 <b>ลูกค้า:</b> {escape_html(cust_name)}\n"
-                f"📦 <b>รายการสินค้า ({len(items)} รายการ):</b>\n{items_summary}"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"💵 <b>ยอดสุทธิ:</b> <b>฿{grand_total:,.2f}</b>\n"
-                f"📥 <b>รับเงิน:</b> ฿{received:,.2f}\n"
-                f"💸 <b>เงินทอน:</b> ฿{change:,.2f}\n"
-                f"🏷️ <b>วิธีชำระ:</b> {pay_method}\n"
-                f"━━━━━━━━━━━━━━━━━━"
-            )
-
-        send_telegram(settings['token'], settings['chat_id'], msg)
-        time.sleep(0.3)
-
-    save_state(state)
-
-def check_void_orders(cur, settings, state):
-    if not settings.get('notify_delete_bill'):
-        return
-
-    last_void = state.get('last_void_time', '')
-    cur.execute("""
-        SELECT o.id, o.grandTotal, o.voidReason, o.updatedAt, o.createdAt,
-               c.firstName, c.lastName
-        FROM `order` o
-        LEFT JOIN customer c ON o.customerId = c.id
-        WHERE o.status = 'VOID' AND o.updatedAt > %s
-        ORDER BY o.updatedAt ASC
-        LIMIT 10
-    """, (last_void,))
-    voids = cur.fetchall()
-
-    for v in voids:
-        oid = v['id']
-        void_reason = v.get('voidReason') or 'ไม่ระบุเหตุผล'
-        total = float(v.get('grandTotal') or 0.0)
-        cust_name = f"{v.get('firstName', '')} {v.get('lastName', '')}".strip() or "ทั่วไป"
-        
-        cur.execute("SELECT productName, quantity FROM orderitem WHERE orderId = %s", (oid,))
-        items = cur.fetchall()
-        items_summary = ""
-        for it in items[:6]:
-            qty_int = int(it['quantity']) if it['quantity'] == int(it['quantity']) else float(it['quantity'])
-            items_summary += f"  • {escape_html(it['productName'])} x {qty_int}\n"
-
-        msg = (
-            f"🗑️ <b>แจ้งเตือนยกเลิกบิล / ลบบิล (Void Bill)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"🧾 <b>เลขที่บิล:</b> #{oid}\n"
-            f"👤 <b>ลูกค้า:</b> {escape_html(cust_name)}\n"
-            f"💵 <b>ยอดเงินที่ยกเลิก:</b> <b>฿{total:,.2f}</b>\n"
-            f"⚠️ <b>เหตุผลที่ยกเลิก:</b> <code>{escape_html(void_reason)}</code>\n"
-            f"📦 <b>สินค้าที่คืนเข้าสต็อก:</b>\n{items_summary}"
-            f"━━━━━━━━━━━━━━━━━━"
-        )
-        send_telegram(settings['token'], settings['chat_id'], msg)
-        if v.get('updatedAt'):
-            state['last_void_time'] = v['updatedAt'].strftime('%Y-%m-%d %H:%M:%S')
-
-    save_state(state)
-
-def check_stock_adjustments(cur, settings, state):
-    if not settings.get('notify_stock_adjust'):
-        return
-
-    last_lid = state.get('last_ledger_id', 0)
-    cur.execute("""
-        SELECT s.id, s.productId, s.transactionType, s.quantityChange, s.note, s.createdAt,
-               p.name as productName
-        FROM stockledger s
-        LEFT JOIN product p ON s.productId = p.id
-        WHERE s.id > %s AND s.transactionType LIKE '%%ADJUST%%'
-        ORDER BY s.id ASC
-        LIMIT 10
-    """, (last_lid,))
-    adjusts = cur.fetchall()
-
-    for adj in adjusts:
-        lid = adj['id']
-        state['last_ledger_id'] = max(state['last_ledger_id'], lid)
-        pname = adj.get('productName') or f"Product ID #{adj['productId']}"
-        qty = float(adj.get('quantityChange') or 0.0)
-        sign = f"+{qty:.0f}" if qty > 0 else f"{qty:.0f}"
-        note = adj.get('note') or 'ปรับสต็อกหน้าร้าน'
-
-        msg = (
-            f"📦 <b>แจ้งเตือนการปรับสต็อก (Stock Adjustment)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"🏷️ <b>สินค้า:</b> <b>{escape_html(pname)}</b>\n"
-            f"📊 <b>จำนวนที่ปรับ:</b> <b>{sign} หน่วย</b>\n"
-            f"📝 <b>หมายเหตุ/เหตุผล:</b> {escape_html(note)}\n"
-            f"━━━━━━━━━━━━━━━━━━"
-        )
-        send_telegram(settings['token'], settings['chat_id'], msg)
-        time.sleep(0.3)
-
-    save_state(state)
-
-def check_hourly_sales(cur, settings, state):
-    if not settings.get('notify_hourly_sales'):
-        return
-
-    now = datetime.datetime.now()
-    current_hour_str = now.strftime('%Y-%m-%d %H:00')
-    if state.get('last_hourly_report') == current_hour_str:
-        return
-
-    prev_hour_start = (now - datetime.timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
-    prev_hour_end = now.replace(minute=0, second=0, microsecond=0)
-    
-    cur.execute("""
-        SELECT COUNT(*) as count, COALESCE(SUM(grandTotal), 0) as total
-        FROM `order`
-        WHERE status = 'COMPLETED' AND createdAt >= %s AND createdAt < %s
-    """, (prev_hour_start, prev_hour_end))
-    hr_row = cur.fetchone()
-    hr_count = hr_row['count']
-    hr_total = float(hr_row['total'])
-
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    cur.execute("""
-        SELECT COUNT(*) as count, COALESCE(SUM(grandTotal), 0) as total
-        FROM `order`
-        WHERE status = 'COMPLETED' AND createdAt >= %s AND createdAt < %s
-    """, (today_start, prev_hour_end))
-    day_row = cur.fetchone()
-    day_count = day_row['count']
-    day_total = float(day_row['total'])
-
-    if 6 <= now.hour <= 20:
-        hr_label = f"{prev_hour_start.strftime('%H:00')} - {prev_hour_end.strftime('%H:00')}"
-        msg = (
-            f"⏰ <b>รายงานยอดขายรายชั่วโมง (Hourly Sales)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"📅 <b>ช่วงเวลา:</b> {hr_label}\n"
-            f"💰 <b>ยอดชั่วโมงนี้:</b> <b>฿{hr_total:,.2f}</b> ({hr_count} บิล)\n\n"
-            f"📈 <b>ยอดสะสมวันนี้ (ถึง {prev_hour_end.strftime('%H:00')} น.)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"💰 <b>ยอดรวมทั้งวัน:</b> <b>฿{day_total:,.2f}</b>\n"
-            f"📄 <b>บิลรวมทั้งสิ้น:</b> <b>{day_count} ใบ</b>\n"
-            f"━━━━━━━━━━━━━━━━━━"
-        )
-        send_telegram(settings['token'], settings['chat_id'], msg)
-
-    state['last_hourly_report'] = current_hour_str
-    save_state(state)
 
 # -----------------------------------------------------------------------------
 # 🚀 1. Real-time POS System Error Alert (ดักจับ Error ทันที ไม่ต้องรอตี 5)
@@ -546,7 +326,9 @@ def check_overdue_deliveries(cur, settings, state):
             FROM delivery_jobs dj
             LEFT JOIN `order` o ON o.id = dj.orderId
             LEFT JOIN customer c ON c.id = o.customerId
-            WHERE dj.status IN ('PENDING', 'SHIPPING') AND DATE(dj.createdAt) = CURDATE()
+            WHERE dj.status IN ('PENDING', 'SHIPPING')
+              AND (dj.jobType = 'delivery' OR (dj.jobType IS NULL AND o.deliveryType = 'delivery'))
+              AND DATE(dj.createdAt) = CURDATE()
             ORDER BY dj.createdAt ASC
             LIMIT 10
         """)
@@ -573,6 +355,61 @@ def check_overdue_deliveries(cur, settings, state):
         state['last_overdue_delivery_report'] = today_str
         save_state(state)
 
+
+# -----------------------------------------------------------------------------
+# 🛍️ 4.1 Pickup Jobs Auto-Cleanup (ทำความสะอาดบิลรับเอง PENDING อัตโนมัติ)
+# กฎ:
+# 1. อายุครบไม่น้อยกว่า 30 นาที -> ลบทีละรอบ รอบละไม่เกิน 30 บิล
+# 2. เกิน 17:00 น. (5 โมงเย็น) -> ลบบิลรับเอง PENDING ทั้งหมดทันที
+# -----------------------------------------------------------------------------
+def cleanup_pickup_jobs(cur, state):
+    now = datetime.datetime.now()
+    last_run = state.get('last_pickup_cleanup_ts', 0)
+    # รันตรวจสอบทุก 60 วินาที
+    if time.time() - last_run < 60:
+        return
+
+    state['last_pickup_cleanup_ts'] = time.time()
+
+    try:
+        if now.hour >= 17:
+            # หลัง 17:00 น.: ลบบิลรับของเอง PENDING ทั้งหมด
+            cur.execute("""
+                SELECT dj.orderId
+                FROM delivery_jobs dj
+                LEFT JOIN `order` o ON o.id = dj.orderId
+                WHERE dj.status = 'PENDING'
+                  AND (dj.jobType IN ('pickup', 'none') OR (dj.jobType IS NULL AND o.deliveryType IN ('pickup', 'none')))
+            """)
+            rows = cur.fetchall()
+            if rows:
+                order_ids = [r['orderId'] for r in rows]
+                for i in range(0, len(order_ids), 100):
+                    batch = order_ids[i:i+100]
+                    format_strings = ','.join(['%s'] * len(batch))
+                    cur.execute(f"DELETE FROM delivery_jobs WHERE orderId IN ({format_strings})", tuple(batch))
+                print(f"🧹 [Auto-Cleanup] Post-17:00: Cleaned {len(order_ids)} pending pickup jobs.")
+        else:
+            # ก่อน 17:00 น.: ลบบิลรับเอง PENDING ที่อายุ >= 30 นาที ครั้งละไม่เกิน 30 บิล
+            cur.execute("""
+                SELECT dj.orderId
+                FROM delivery_jobs dj
+                LEFT JOIN `order` o ON o.id = dj.orderId
+                WHERE dj.status = 'PENDING'
+                  AND (dj.jobType IN ('pickup', 'none') OR (dj.jobType IS NULL AND o.deliveryType IN ('pickup', 'none')))
+                  AND dj.createdAt <= NOW() - INTERVAL 30 MINUTE
+                ORDER BY dj.createdAt ASC
+                LIMIT 30
+            """)
+            rows = cur.fetchall()
+            if rows:
+                order_ids = [r['orderId'] for r in rows]
+                format_strings = ','.join(['%s'] * len(order_ids))
+                cur.execute(f"DELETE FROM delivery_jobs WHERE orderId IN ({format_strings})", tuple(order_ids))
+                print(f"🧹 [Auto-Cleanup] Aged >=30m: Cleaned {len(order_ids)} pending pickup jobs (Batch <= 30).")
+    except Exception as e:
+        print(f"⚠️ [cleanup_pickup_jobs] Error: {e}")
+
 def main():
     print("🚀 SmartPOS Independent Telegram Notifier Daemon starting...")
     conn = get_db()
@@ -586,16 +423,11 @@ def main():
             conn = get_db()
             with conn.cursor() as cur:
                 settings = get_settings(cur)
-                if settings['enabled']:
-                    check_new_orders(cur, settings, state)
-                    check_void_orders(cur, settings, state)
-                    check_stock_adjustments(cur, settings, state)
-                    check_hourly_sales(cur, settings, state)
-                    
-                    # 🚀 Watchdog Enhancements
-                    check_system_errors(cur, settings, state)
-                    check_security_audit(cur, settings, state)
-                    check_overdue_deliveries(cur, settings, state)
+                # 🚀 Watchdog Enhancements
+                check_system_errors(cur, settings, state)
+                check_security_audit(cur, settings, state)
+                check_overdue_deliveries(cur, settings, state)
+                cleanup_pickup_jobs(cur, state)
             conn.close()
 
             # Disk Space Check (runs every 30 mins)
