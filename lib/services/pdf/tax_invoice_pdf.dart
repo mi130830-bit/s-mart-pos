@@ -26,6 +26,7 @@ class TaxInvoicePdf {
     String? remark,
     Uint8List? shopLogoBytes,
     bool isCopy = false,
+    String? invoiceNumberOverride,
   }) async {
     final font = await PdfHelper.getFontRegular();
     final fontBold = await PdfHelper.getFontBold();
@@ -65,7 +66,7 @@ class TaxInvoicePdf {
     final now = DateTime.now();
     final dateStr = DateFormat('dd/MM/yyyy').format(now);
     final timeStr = DateFormat('HH:mm').format(now);
-    final invoiceNumber = 'INV-${orderId.toString().padLeft(6, '0')}';
+    final invoiceNumber = invoiceNumberOverride ?? 'INV-${orderId.toString().padLeft(6, '0')}';
 
     for (int i = 0; i < totalPages; i++) {
       final int start = i * itemsPerPage;

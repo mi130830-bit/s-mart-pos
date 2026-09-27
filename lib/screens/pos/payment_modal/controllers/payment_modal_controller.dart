@@ -30,6 +30,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'slip_verification_controller.dart';
 import '../widgets/reprint_dialog.dart';
+import '../../../../services/tax_invoice_service.dart';
+import '../dialogs/customer_tax_info_dialog.dart';
+import 'package:pdf/pdf.dart';
 
 mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     on ConsumerState<T>, SlipVerificationControllerMixin<T> {
@@ -334,11 +337,41 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     }
   }
 
-  Future<void> processFinish(PosStateNotifier posState) async {
+  Future<void> processFinish(
+    PosStateNotifier posState, {
+    bool isTaxInvoiceRequested = false,
+    String taxInvoicePaperFormat = 'a4',
+    bool canIssueTaxInvoiceDirectly = false,
+  }) async {
     final session = ref.read(paymentSessionProvider);
     final sessionNotifier = ref.read(paymentSessionProvider.notifier);
 
     if (session.isLoading) return;
+
+    Customer? effCustomer = posState.currentCustomer;
+    if (isTaxInvoiceRequested) {
+      final String taxId = (effCustomer?.taxId ?? effCustomer?.nationalId ?? '').replaceAll(RegExp(r'\D'), '');
+      final String address = effCustomer?.address?.trim() ?? '';
+      final String custName = effCustomer?.name.isNotEmpty == true 
+          ? effCustomer!.name 
+          : (effCustomer?.firstName ?? '');
+
+      if (effCustomer == null || 
+          effCustomer.id == 0 || 
+          custName.isEmpty || 
+          custName == 'ลูกค้าทั่วไป (สด)' || 
+          taxId.length != 13 || 
+          address.isEmpty) {
+        if (!mounted) return;
+        final updated = await CustomerTaxInfoDialog.show(context, customer: effCustomer);
+        if (!mounted) return;
+        if (updated == null) {
+          return;
+        }
+        posState.selectCustomer(updated);
+        effCustomer = updated;
+      }
+    }
 
     final double grandTotalDouble = posState.grandTotal;
     final double paymentDueDouble = posState.paymentDue;
@@ -494,21 +527,141 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         );
       }
 
-      bool hasLineId = snapshotCustomer?.lineUserId != null &&
-          snapshotCustomer!.lineUserId!.isNotEmpty;
-      Customer? effCustomer = snapshotCustomer;
+      // 🧾 จัดการระบบออกใบกำกับภาษีเต็มรูป (Full Tax Invoice)
+      if (isTaxInvoiceRequested) {
+        final Customer effectiveTaxCustomer = effCustomer ??
+            snapshotCustomer ??
+            Customer(
+              id: 0,
+              memberCode: '-',
+              firstName: 'ลูกค้าทั่วไป (สด)',
+              currentPoints: 0,
+            );
 
-      if (!hasLineId && snapshotCustomer != null && snapshotCustomer.id != 0) {
+        final double vatRate = 7.0;
+        final double finalGrand = grandTotalDouble > 0
+            ? grandTotalDouble
+            : (snapshotTotal - snapshotDiscount);
+        final double netBeforeVat =
+            ((finalGrand * 100 / (100 + vatRate)) * 100).round() / 100;
+        final double vatAmount =
+            ((finalGrand - netBeforeVat) * 100).round() / 100;
+        final String cashierNameStr =
+            posState.currentUser?.displayName ?? 'Staff';
+        final String custName = effectiveTaxCustomer.name.isNotEmpty
+            ? effectiveTaxCustomer.name
+            : (effectiveTaxCustomer.firstName.isNotEmpty
+                ? effectiveTaxCustomer.firstName
+                : 'ลูกค้าทั่วไป');
+
+        if (canIssueTaxInvoiceDirectly) {
+          try {
+            final nextSeqData =
+                await TaxInvoiceService().getNextInvoiceNumberAndIncrement();
+            final String officialInvoiceNum =
+                nextSeqData['invoiceNumber'] as String;
+            final int bookNum = nextSeqData['bookNumber'] as int;
+            final int seqNum = nextSeqData['seqNumber'] as int;
+
+            await TaxInvoiceService().recordTaxInvoice(
+              invoiceNumber: officialInvoiceNum,
+              bookNumber: bookNum,
+              seqNumber: seqNum,
+              orderId: orderId,
+              customerId: effectiveTaxCustomer.id > 0
+                  ? effectiveTaxCustomer.id
+                  : null,
+              customerName: custName,
+              customerTaxId: effectiveTaxCustomer.taxId ??
+                  effectiveTaxCustomer.nationalId,
+              customerBranch:
+                  effectiveTaxCustomer.branch ?? 'สำนักงานใหญ่',
+              customerAddress: effectiveTaxCustomer.address,
+              customerPhone: effectiveTaxCustomer.phone,
+              totalBeforeVat: netBeforeVat,
+              vatAmount: vatAmount,
+              grandTotal: finalGrand,
+              vatRate: vatRate,
+              paperFormat: taxInvoicePaperFormat,
+              cashierName: cashierNameStr,
+              remark: noteCtrl.text.trim(),
+              status: 'COMPLETED',
+            );
+
+            // พิมพ์ใบกำกับภาษีเต็มรูปอัตโนมัติ
+            await receiptService.printTaxInvoice(
+              orderId: orderId,
+              items: snapshotItems,
+              total: snapshotTotal,
+              discount: snapshotDiscount,
+              grandTotal: finalGrand,
+              vatRate: vatRate,
+              customer: effectiveTaxCustomer,
+              pageFormatOverride: taxInvoicePaperFormat == 'a5'
+                  ? PdfPageFormat.a5
+                  : PdfPageFormat.a4,
+              cashierName: cashierNameStr,
+              remark: noteCtrl.text.trim(),
+              isCopy: false,
+              invoiceNumberOverride: officialInvoiceNum,
+            );
+          } catch (e, st) {
+            LoggerService.error(
+                'PaymentModal', '❌ ออกใบกำกับภาษีเต็มรูปผิดพลาด: $e', e, st);
+            showError('บันทึกบิลสำเร็จ แต่ออกใบกำกับภาษีไม่สำเร็จ: $e');
+          }
+        } else {
+          // พนักงานไม่มีสิทธิ์ออกเอง -> บันทึกคำขอเป็น PENDING รอเจ้าของร้านอนุมัติและสั่งพิมพ์
+          try {
+            await TaxInvoiceService().recordPendingTaxInvoice(
+              orderId: orderId,
+              customerId: effectiveTaxCustomer.id > 0
+                  ? effectiveTaxCustomer.id
+                  : null,
+              customerName: custName,
+              customerTaxId: effectiveTaxCustomer.taxId ??
+                  effectiveTaxCustomer.nationalId,
+              customerBranch:
+                  effectiveTaxCustomer.branch ?? 'สำนักงานใหญ่',
+              customerAddress: effectiveTaxCustomer.address,
+              customerPhone: effectiveTaxCustomer.phone,
+              totalBeforeVat: netBeforeVat,
+              vatAmount: vatAmount,
+              grandTotal: finalGrand,
+              vatRate: vatRate,
+              paperFormat: taxInvoicePaperFormat,
+              cashierName: cashierNameStr,
+              remark: noteCtrl.text.trim(),
+            );
+            final rootCtx = AlertService.navigatorKey.currentContext;
+            if (rootCtx != null && rootCtx.mounted) {
+              SnackbarUtils.showLeft(
+                rootCtx,
+                '📋 บันทึกคำขอออกใบกำกับภาษีแล้ว (รอผู้มีสิทธิ์อนุมัติ & สั่งพิมพ์)',
+              );
+            }
+          } catch (e, st) {
+            LoggerService.error(
+                'PaymentModal', '❌ บันทึกคำขอใบกำกับภาษีผิดพลาด: $e', e, st);
+          }
+        }
+      }
+
+      Customer? lineCustomer = effCustomer ?? snapshotCustomer;
+      bool hasLineId = lineCustomer?.lineUserId != null &&
+          lineCustomer!.lineUserId!.isNotEmpty;
+
+      if (!hasLineId && lineCustomer != null && lineCustomer.id != 0) {
         try {
           final db = MySQLService();
           if (!db.isConnected()) await db.connect();
           final res = await db.query(
               'SELECT line_user_id FROM customer WHERE id = :cid',
-              {'cid': snapshotCustomer.id});
+              {'cid': lineCustomer.id});
           if (res.isNotEmpty &&
               res.first['line_user_id'] != null &&
               res.first['line_user_id'].toString().isNotEmpty) {
-            effCustomer = snapshotCustomer.copyWith(
+            lineCustomer = lineCustomer.copyWith(
                 lineUserId: res.first['line_user_id'].toString());
             hasLineId = true;
           }
@@ -518,11 +671,11 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         }
       }
 
-      if (hasLineId && effCustomer != null) {
+      if (hasLineId && lineCustomer != null) {
         final String cashierName = posState.currentUser?.displayName ?? 'Staff';
         sendLineNotifications(
           orderId: orderId,
-          customer: effCustomer,
+          customer: lineCustomer,
           items: snapshotItems,
           total: snapshotTotal,
           grandTotal: grandTotalDouble,

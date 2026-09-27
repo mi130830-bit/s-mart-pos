@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../state/auth_provider.dart';
 import '../../../widgets/common/thai_aware_search_field.dart';
 import '../../../widgets/dialogs/close_shift_dialog.dart';
+import '../../../services/tax_invoice_service.dart';
+import '../../pos/dialogs/pending_tax_invoices_dialog.dart';
 import '../controllers/dashboard_controller.dart';
 import '../widgets/dashboard_orders_table.dart';
 
@@ -110,11 +112,46 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
               tooltip: 'โหลดข้อมูลใหม่',
             ),
             const SizedBox(width: 8),
+            FutureBuilder<List<TaxInvoiceRecord>>(
+              future: TaxInvoiceService().getPendingTaxInvoices(),
+              builder: (ctx, snapshot) {
+                final count = snapshot.data?.length ?? 0;
+                final auth = ref.watch(authProvider);
+                if (count == 0 && !auth.hasPermission('issue_tax_invoice')) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: count > 0
+                          ? Colors.amber.shade700
+                          : Colors.indigo.shade600,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                    ),
+                    onPressed: () => PendingTaxInvoicesDialog.show(context),
+                    icon: count > 0
+                        ? Badge(
+                            label: Text('$count'),
+                            backgroundColor: Colors.amber.shade900,
+                            child: const Icon(Icons.receipt_long, size: 18),
+                          )
+                        : const Icon(Icons.receipt_long, size: 18),
+                    label: Text(count > 0
+                        ? 'ใบกำกับรออนุมัติ ($count)'
+                        : 'ใบกำกับรออนุมัติ'),
+                  ),
+                );
+              },
+            ),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.teal,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               onPressed: () => notifier.exportDeliveryHistory(context),
               icon: const Icon(Icons.local_shipping),

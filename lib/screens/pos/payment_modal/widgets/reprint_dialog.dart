@@ -7,6 +7,8 @@ import '../../../../models/payment_record.dart';
 import '../../../../services/printing/receipt_service.dart';
 import '../../../../widgets/common/barcode_listener_wrapper.dart';
 
+import '../../../../services/tax_invoice_service.dart';
+
 /// Post-checkout dialog that lets the cashier reprint the receipt
 /// (80mm thermal or A5 cash bill) or dismiss.
 ///
@@ -95,7 +97,7 @@ class ReprintDialog extends StatelessWidget {
     Navigator.pop(ctx);
   }
 
-  void _printTaxInvoiceA4(BuildContext ctx) {
+  Future<void> _printTaxInvoiceA4(BuildContext ctx) async {
     final effectiveCustomer = customer ??
         Customer(
           id: 0,
@@ -103,6 +105,10 @@ class ReprintDialog extends StatelessWidget {
           firstName: 'ลูกค้าทั่วไป (สด)',
           currentPoints: 0,
         );
+
+    final taxInv = await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
+    final String? invoiceNum = taxInv?.invoiceNumber;
+    final bool isCopy = taxInv != null;
 
     receiptService.printTaxInvoice(
       orderId: orderId,
@@ -115,12 +121,13 @@ class ReprintDialog extends StatelessWidget {
       pageFormatOverride: PdfPageFormat.a4,
       cashierName: cashierName,
       remark: remark,
-      isCopy: false,
+      isCopy: isCopy,
+      invoiceNumberOverride: invoiceNum,
     );
-    Navigator.pop(ctx);
+    if (ctx.mounted) Navigator.pop(ctx);
   }
 
-  void _printTaxInvoiceA5(BuildContext ctx) {
+  Future<void> _printTaxInvoiceA5(BuildContext ctx) async {
     final effectiveCustomer = customer ??
         Customer(
           id: 0,
@@ -128,6 +135,10 @@ class ReprintDialog extends StatelessWidget {
           firstName: 'ลูกค้าทั่วไป (สด)',
           currentPoints: 0,
         );
+
+    final taxInv = await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
+    final String? invoiceNum = taxInv?.invoiceNumber;
+    final bool isCopy = taxInv != null;
 
     receiptService.printTaxInvoice(
       orderId: orderId,
@@ -144,9 +155,10 @@ class ReprintDialog extends StatelessWidget {
       ),
       cashierName: cashierName,
       remark: remark,
-      isCopy: false,
+      isCopy: isCopy,
+      invoiceNumberOverride: invoiceNum,
     );
-    Navigator.pop(ctx);
+    if (ctx.mounted) Navigator.pop(ctx);
   }
 
   @override

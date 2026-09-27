@@ -99,6 +99,11 @@
 - [x] **Customer Display Multi-Window**: หน้าจอที่สองสำหรับแสดงรายการสินค้าและ Dynamic QR PromptPay แบบ Real-time ผ่าน `desktop_multi_window`
 - [x] **Cash Drawer Integration**: รองรับการเตะลิ้นชักทั้งผ่าน Windows Printer Driver, Serial Port, และ Native ESC/POS Command
 - [x] **Print Bridge Concurrency Lock**: ใส่ Flag `_isProcessing` ป้องกัน Timer ซ้อนทับขณะสั่งพิมพ์บิล
+- [x] **Full Tax Invoice System (ออกใบกำกับภาษีเต็มรูป)**:
+  - รองรับการรันเลขที่เล่ม/ลำดับ (ฟอร์แมต `05-004`) เริ่มต้นที่เล่ม 5 ลำดับที่ 4 ต่อเนื่องจากเล่มมือ (001-003) พร้อมจำกัด 100 แผ่น/เล่ม
+  - ระบบตรวจสอบข้อมูลภาษีลูกค้า 13 หลัก, สาขา, ที่อยู่ อัตโนมัติ ป้องกัน Human Error
+  - ระบบจำกัดสิทธิ์ผู้ใช้ (`issue_tax_invoice`): พนักงานบันทึกคำขอรอดำเนินการ (`PENDING`) และแอดมิน/เจ้าของร้านอนุมัติรันเลขและสั่งพิมพ์ A4/A5 ได้ภายหลัง
+  - ระบบพิมพ์ซ้ำ (Reprint) อัจฉริยะ ล็อคเลขที่เดิม พร้อมประทับหัวเอกสาร "(สำเนา)" ป้องกันการออกเลขซ้ำ
 
 ### 2.2 🤖 AI Co-Pilots: "น้องเจนนี่" & "คุณแอริค" (LXC 104 Multi-Persona & Mem0)
 - [x] **Dual Executive Persona (7B Primary)**: 

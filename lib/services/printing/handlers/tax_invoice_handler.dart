@@ -27,6 +27,7 @@ class TaxInvoiceHandler {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    String? invoiceNumberOverride,
   }) async {
     final format = pageFormat ?? PdfPageFormat.a4;
     final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
@@ -49,6 +50,7 @@ class TaxInvoiceHandler {
       cashierName: cashierName,
       remark: cleanRemark,
       isCopy: isCopy,
+      invoiceNumberOverride: invoiceNumberOverride,
     );
   }
 
@@ -67,6 +69,7 @@ class TaxInvoiceHandler {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    String? invoiceNumberOverride,
   }) async {
     try {
       final format = pageFormat ?? PdfPageFormat.a4;
@@ -82,6 +85,7 @@ class TaxInvoiceHandler {
         cashierName: cashierName,
         remark: remark,
         isCopy: isCopy,
+        invoiceNumberOverride: invoiceNumberOverride,
       );
 
       final printer = printerOverride ??

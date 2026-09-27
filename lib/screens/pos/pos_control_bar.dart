@@ -4,7 +4,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/custom_buttons.dart';
 import '../../state/online_orders_provider.dart';
+import '../../state/auth_provider.dart';
+import '../../services/tax_invoice_service.dart';
 import '../online_orders/online_orders_screen.dart';
+import 'dialogs/pending_tax_invoices_dialog.dart';
 
 class PosControlBar extends ConsumerWidget {
   final TextEditingController barcodeCtrl;
@@ -140,8 +143,59 @@ class PosControlBar extends ConsumerWidget {
               onPressed: () => _showShopQr(context),
             ),
           ),
+          const SizedBox(width: 6),
+
+          // 6. ปุ่มคำขอใบกำกับภาษีรออนุมัติ
+          _buildPendingTaxInvoiceButton(context, ref),
         ],
       ),
+    );
+  }
+
+  Widget _buildPendingTaxInvoiceButton(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<List<TaxInvoiceRecord>>(
+      future: TaxInvoiceService().getPendingTaxInvoices(),
+      builder: (context, snapshot) {
+        final count = snapshot.data?.length ?? 0;
+        final auth = ref.watch(authProvider);
+        if (count == 0 && !auth.hasPermission('issue_tax_invoice')) {
+          return const SizedBox.shrink();
+        }
+        return SizedBox(
+          height: 47,
+          child: ElevatedButton.icon(
+            onPressed: () => PendingTaxInvoicesDialog.show(context),
+            icon: count > 0
+                ? Badge(
+                    label: Text('$count'),
+                    backgroundColor: Colors.amber.shade900,
+                    child: const Icon(Icons.receipt_long, size: 18),
+                  )
+                : const Icon(Icons.receipt_long_outlined, size: 18),
+            label: Text(
+              count > 0 ? 'ใบกำกับรออนุมัติ ($count)' : 'ใบกำกับรออนุมัติ',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: count > 0 ? Colors.white : Colors.indigo.shade700,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor:
+                  count > 0 ? Colors.amber.shade700 : Colors.indigo.shade50,
+              foregroundColor:
+                  count > 0 ? Colors.white : Colors.indigo.shade700,
+              side: BorderSide(
+                color: count > 0
+                    ? Colors.amber.shade800
+                    : Colors.indigo.shade200,
+              ),
+              elevation: count > 0 ? 3 : 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+        );
+      },
     );
   }
 

@@ -83,6 +83,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
             'print_barcode': true,
             'view_cost': false,
             'view_profit': false,
+            'issue_tax_invoice': false,
           };
         });
       }
@@ -324,6 +325,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                     _buildPermToggle('manage_customer', 'รายชื่อลูกค้า'),
                     _buildPermToggle('customer_debt', 'ลูกหนี้/เครดิต'),
                     _buildPermToggle('billing_note', 'ใบวางบิล'),
+                    _buildPermToggle('issue_tax_invoice', 'ออกใบกำกับภาษีเต็มรูป'),
                     _buildPermToggle('import_customer', 'นำเข้าลูกค้า'),
                     _buildPermToggle('audit_log', 'ดู Log ประวัติ'),
                     // --- Dashboard Tabs ---

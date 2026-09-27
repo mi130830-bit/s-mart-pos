@@ -28,6 +28,8 @@ class Customer {
   final String? lineUserId;
   final String? lineDisplayName;
   final String? linePictureUrl;
+  // Tax Invoice
+  final String? branch;
 
   Customer({
     required this.id,
@@ -56,6 +58,7 @@ class Customer {
     this.lineUserId,
     this.lineDisplayName,
     this.linePictureUrl,
+    this.branch = 'สำนักงานใหญ่',
   });
 
   String get name => '$firstName ${lastName ?? ''}'.trim();
@@ -117,6 +120,7 @@ class Customer {
       lineUserId: parseString(json['line_user_id']),
       lineDisplayName: parseString(json['line_display_name']),
       linePictureUrl: parseString(json['line_picture_url']),
+      branch: parseString(json['branch']) ?? 'สำนักงานใหญ่',
     );
   }
 
@@ -148,6 +152,7 @@ class Customer {
     String? lineUserId,
     String? lineDisplayName,
     String? linePictureUrl,
+    String? branch,
   }) {
     return Customer(
       id: id ?? this.id,
@@ -176,6 +181,7 @@ class Customer {
       lineUserId: lineUserId ?? this.lineUserId,
       lineDisplayName: lineDisplayName ?? this.lineDisplayName,
       linePictureUrl: linePictureUrl ?? this.linePictureUrl,
+      branch: branch ?? this.branch,
     );
   }
 }

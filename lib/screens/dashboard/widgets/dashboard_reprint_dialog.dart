@@ -7,6 +7,7 @@ import '../../../models/order_item.dart';
 import '../../../repositories/customer_repository.dart';
 import '../../../repositories/sales_repository.dart';
 import '../../../services/printing/receipt_service.dart';
+import '../../../services/tax_invoice_service.dart';
 
 /// Dialog เลือกประเภทเอกสารแล้วพิมพ์ซ้ำบิลขาย
 Future<void> showReprintOrderDialog({
@@ -123,52 +124,106 @@ Future<void> showReprintOrderDialog({
       pageFormatOverride: choice == 'DELIVERY_A4' ? PdfPageFormat.a4 : null,
       remark: orderNote,
     );
-  } else if (choice == 'TAX_INVOICE_A4') {
-    await ReceiptService().printTaxInvoice(
-      orderId: orderId,
-      items: items,
-      total: double.tryParse(order['total'].toString()) ?? 0,
-      discount: double.tryParse(order['discount'].toString()) ?? 0,
-      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
-      vatRate: 7.0,
-      customer: customer,
-      pageFormatOverride: PdfPageFormat.a4,
-      isPreview: false,
-      remark: orderNote,
-      isCopy: true,
-    );
-  } else if (choice == 'TAX_INVOICE_A5') {
-    await ReceiptService().printTaxInvoice(
-      orderId: orderId,
-      items: items,
-      total: double.tryParse(order['total'].toString()) ?? 0,
-      discount: double.tryParse(order['discount'].toString()) ?? 0,
-      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
-      vatRate: 7.0,
-      customer: customer,
-      pageFormatOverride: const PdfPageFormat(
-        148 * PdfPageFormat.mm,
-        210 * PdfPageFormat.mm,
-        marginAll: 0,
-      ),
-      isPreview: false,
-      remark: orderNote,
-      isCopy: true,
-    );
-  } else if (choice == 'PREVIEW_TAX_INVOICE') {
-    await ReceiptService().printTaxInvoice(
-      orderId: orderId,
-      items: items,
-      total: double.tryParse(order['total'].toString()) ?? 0,
-      discount: double.tryParse(order['discount'].toString()) ?? 0,
-      grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
-      vatRate: 7.0,
-      customer: customer,
-      pageFormatOverride: PdfPageFormat.a4,
-      isPreview: true,
-      remark: orderNote,
-      isCopy: true,
-    );
+  } else if (choice == 'TAX_INVOICE_A4' ||
+      choice == 'TAX_INVOICE_A5' ||
+      choice == 'PREVIEW_TAX_INVOICE') {
+    TaxInvoiceRecord? taxInv =
+        await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
+
+    if (taxInv != null && taxInv.status == 'PENDING') {
+      if (!context.mounted) return;
+      final bool? doApprove = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.approval, color: Colors.indigo),
+              SizedBox(width: 8),
+              Text('อนุมัติออกใบกำกับภาษี'),
+            ],
+          ),
+          content: Text(
+            'บิลนี้มีคำขอใบกำกับภาษีรออนุมัติอยู่\n'
+            'ลูกค้า: ${taxInv?.customerName}\n'
+            'ต้องการอนุมัติและรันเลขที่ใบกำกับภาษีจริงและสั่งพิมพ์เลยหรือไม่?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ยกเลิก'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
+              child: const Text('อนุมัติ & สั่งพิมพ์',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+
+      if (doApprove == true) {
+        taxInv = await TaxInvoiceService().approvePendingTaxInvoice(taxInv.id!);
+      } else {
+        return;
+      }
+    }
+
+    final String? invoiceNum = taxInv?.invoiceNumber;
+    final bool isCopy = taxInv != null && taxInv.status == 'COMPLETED';
+
+    if (choice == 'TAX_INVOICE_A4') {
+      await ReceiptService().printTaxInvoice(
+        orderId: orderId,
+        items: items,
+        total: double.tryParse(order['total'].toString()) ?? 0,
+        discount: double.tryParse(order['discount'].toString()) ?? 0,
+        grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+        vatRate: 7.0,
+        customer: customer,
+        pageFormatOverride: PdfPageFormat.a4,
+        isPreview: false,
+        remark: orderNote,
+        isCopy: isCopy,
+        invoiceNumberOverride: invoiceNum,
+      );
+    } else if (choice == 'TAX_INVOICE_A5') {
+      await ReceiptService().printTaxInvoice(
+        orderId: orderId,
+        items: items,
+        total: double.tryParse(order['total'].toString()) ?? 0,
+        discount: double.tryParse(order['discount'].toString()) ?? 0,
+        grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+        vatRate: 7.0,
+        customer: customer,
+        pageFormatOverride: const PdfPageFormat(
+          148 * PdfPageFormat.mm,
+          210 * PdfPageFormat.mm,
+          marginAll: 0,
+        ),
+        isPreview: false,
+        remark: orderNote,
+        isCopy: isCopy,
+        invoiceNumberOverride: invoiceNum,
+      );
+    } else if (choice == 'PREVIEW_TAX_INVOICE') {
+      await ReceiptService().printTaxInvoice(
+        orderId: orderId,
+        items: items,
+        total: double.tryParse(order['total'].toString()) ?? 0,
+        discount: double.tryParse(order['discount'].toString()) ?? 0,
+        grandTotal: double.tryParse(order['grandTotal'].toString()) ?? 0,
+        vatRate: 7.0,
+        customer: customer,
+        pageFormatOverride: PdfPageFormat.a4,
+        isPreview: true,
+        remark: orderNote,
+        isCopy: isCopy,
+        invoiceNumberOverride: invoiceNum,
+      );
+    }
   } else if (choice == 'SAVE_RECEIPT_PDF') {
     await ReceiptService().printReceipt(
       orderId: orderId,

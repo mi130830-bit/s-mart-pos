@@ -157,6 +157,7 @@ class ReceiptService {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    String? invoiceNumberOverride,
   }) async {
     return TaxInvoiceHandler.generateTaxInvoiceBytes(
       orderId: orderId,
@@ -170,6 +171,7 @@ class ReceiptService {
       cashierName: cashierName,
       remark: remark,
       isCopy: isCopy,
+      invoiceNumberOverride: invoiceNumberOverride,
     );
   }
 
@@ -187,6 +189,7 @@ class ReceiptService {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    String? invoiceNumberOverride,
   }) async {
     return TaxInvoiceHandler.printTaxInvoice(
       orderId: orderId,
@@ -202,6 +205,7 @@ class ReceiptService {
       cashierName: cashierName,
       remark: remark,
       isCopy: isCopy,
+      invoiceNumberOverride: invoiceNumberOverride,
     );
   }
 

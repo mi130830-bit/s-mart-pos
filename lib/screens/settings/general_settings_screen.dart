@@ -46,6 +46,11 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
   final TextEditingController _pointRedemptionRateCtrl =
       TextEditingController(text: '10');
 
+  // ── Tax Invoice Numbering State ───────────────────────────────────────────
+  final TextEditingController _taxBookCtrl = TextEditingController(text: '5');
+  final TextEditingController _taxSeqCtrl = TextEditingController(text: '3');
+  final TextEditingController _taxMaxCtrl = TextEditingController(text: '100');
+
   bool _isLoading = true;
 
   @override
@@ -58,6 +63,9 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
   void dispose() {
     _pointPriceRateCtrl.dispose();
     _pointRedemptionRateCtrl.dispose();
+    _taxBookCtrl.dispose();
+    _taxSeqCtrl.dispose();
+    _taxMaxCtrl.dispose();
     super.dispose();
   }
 
@@ -82,6 +90,10 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
       _pointPriceRateCtrl.text = settings.pointPriceRate.toStringAsFixed(0);
       _pointAfterDiscount = settings.pointAfterDiscount;
       _pointRedemptionRateCtrl.text = settings.pointRedemptionRate.toStringAsFixed(0);
+      // Tax Invoice Numbering
+      _taxBookCtrl.text = settings.getInt('tax_invoice_book_number', defaultValue: 5).toString();
+      _taxSeqCtrl.text = settings.getInt('tax_invoice_seq_number', defaultValue: 3).toString();
+      _taxMaxCtrl.text = settings.getInt('tax_invoice_max_per_book', defaultValue: 100).toString();
       _isLoading = false;
     });
   }
@@ -106,6 +118,10 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
     await settings.set('point_price_rate', double.tryParse(_pointPriceRateCtrl.text) ?? 100);
     await settings.set('point_after_discount', _pointAfterDiscount);
     await settings.set('point_redemption_rate', double.tryParse(_pointRedemptionRateCtrl.text) ?? 10);
+    // Tax Invoice Numbering
+    await settings.set('tax_invoice_book_number', int.tryParse(_taxBookCtrl.text) ?? 5);
+    await settings.set('tax_invoice_seq_number', int.tryParse(_taxSeqCtrl.text) ?? 3);
+    await settings.set('tax_invoice_max_per_book', int.tryParse(_taxMaxCtrl.text) ?? 100);
 
     if (mounted) {
       try {
@@ -134,6 +150,15 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                 _buildPolicyCard(),
                 const SizedBox(height: 10),
                 _buildRoundingCard(),
+
+                // ── Tax Invoice Numbering ─────────────────────────────────
+                const SizedBox(height: 20),
+                const SettingsSectionHeader(
+                  title: 'การรันเลขที่ใบกำกับภาษีเต็มรูป (Full Tax Invoice)',
+                  icon: Icons.receipt_long,
+                  color: Colors.indigo,
+                ),
+                _buildTaxInvoiceCard(),
 
                 // ── Point System ──────────────────────────────────────────
                 const SizedBox(height: 20),
@@ -167,6 +192,98 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                 const SizedBox(height: 30),
               ],
             ),
+    );
+  }
+
+  Widget _buildTaxInvoiceCard() {
+    final int book = int.tryParse(_taxBookCtrl.text) ?? 5;
+    final int seq = int.tryParse(_taxSeqCtrl.text) ?? 3;
+    final int max = int.tryParse(_taxMaxCtrl.text) ?? 100;
+    int nextBook = book;
+    int nextSeq = seq + 1;
+    if (nextSeq > max) {
+      nextBook = book + 1;
+      nextSeq = 1;
+    }
+    final nextNumberStr = '${nextBook.toString().padLeft(2, '0')}-${nextSeq.toString().padLeft(3, '0')}';
+
+    return Card(
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'กำหนดลำดับเลขที่เอกสาร',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.indigo.shade50,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.indigo.shade200),
+                  ),
+                  child: Text(
+                    'ใบถัดไปที่จะออก: $nextNumberStr (เล่มที่ ${nextBook.toString().padLeft(2, '0')} เลขที่ ${nextSeq.toString().padLeft(3, '0')})',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo.shade900,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: CustomTextField(
+                    controller: _taxBookCtrl,
+                    label: 'เล่มที่ (Book Number)',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: CustomTextField(
+                    controller: _taxSeqCtrl,
+                    label: 'ลำดับล่าสุดที่ใช้แล้ว (Last Sequence Used)',
+                    hint: 'เช่น ใส่ 3 เพื่อให้ออกใบถัดไปเป็น 004',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: CustomTextField(
+                    controller: _taxMaxCtrl,
+                    label: 'จำนวนแผ่นสูงสุดต่อเล่ม (Max/Book)',
+                    hint: 'ค่ามาตรฐาน: 100 แผ่น/เล่ม',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: CustomButton(
+                label: 'บันทึกเลขที่ใบกำกับภาษี',
+                icon: Icons.save,
+                onPressed: _saveSettings,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

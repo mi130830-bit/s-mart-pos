@@ -18,6 +18,8 @@ class PaymentsListFooter extends StatelessWidget {
   final ValueChanged<bool?> onShouldPrintChanged;
   final VoidCallback onProcessFinish;
   final VoidCallback onAddPayment;
+  final bool isTaxInvoiceRequested;
+  final bool canIssueTaxInvoiceDirectly;
 
   const PaymentsListFooter({
     super.key,
@@ -33,6 +35,8 @@ class PaymentsListFooter extends StatelessWidget {
     required this.onShouldPrintChanged,
     required this.onProcessFinish,
     required this.onAddPayment,
+    this.isTaxInvoiceRequested = false,
+    this.canIssueTaxInvoiceDirectly = false,
   });
 
   String _getLabelForMethod(String method) {
@@ -45,6 +49,23 @@ class PaymentsListFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String finishBtnLabel = 'เสร็จสิ้น';
+    Color finishBtnColor = Colors.green;
+
+    if (selectedPaymentType == PaymentType.credit) {
+      finishBtnLabel = 'บันทึกหนี้';
+      finishBtnColor = Colors.orange;
+    } else if (isTaxInvoiceRequested) {
+      if (canIssueTaxInvoiceDirectly) {
+        finishBtnLabel = 'เสร็จสิ้น & พิมพ์ใบกำกับ';
+        finishBtnColor = Colors.blue.shade700;
+      } else {
+        finishBtnLabel = 'เสร็จสิ้น & บันทึกคำขอ';
+        finishBtnColor = Colors.amber.shade800;
+      }
+    }
+
+    final double btnWidth = isTaxInvoiceRequested ? 200.0 : 160.0;
     return Column(
       children: [
         if (payments.isNotEmpty)
@@ -117,20 +138,16 @@ class PaymentsListFooter extends StatelessWidget {
             const SizedBox(width: 10),
             SizedBox(
               height: 56,
-              width: 160,
+              width: btnWidth,
               child: CustomButton(
                 onPressed: (isFullyPaid ||
                             selectedPaymentType == PaymentType.credit) &&
                         !isLoading
                     ? onProcessFinish
                     : null,
-                backgroundColor: selectedPaymentType == PaymentType.credit
-                    ? Colors.orange
-                    : Colors.green,
+                backgroundColor: finishBtnColor,
                 icon: isLoading ? null : Icons.check_circle,
-                label: selectedPaymentType == PaymentType.credit
-                    ? 'บันทึกหนี้'
-                    : 'เสร็จสิ้น',
+                label: finishBtnLabel,
                 isLoading: isLoading,
               ),
             ),

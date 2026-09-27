@@ -11,6 +11,7 @@ import 'payment_modal/widgets/payment_coupon_section.dart';
 import 'payment_modal/widgets/payment_point_section.dart';
 import 'payment_modal/widgets/payment_method_input_section.dart';
 import 'payment_modal/widgets/payments_list_footer.dart';
+import 'payment_modal/widgets/payment_tax_invoice_section.dart';
 
 import 'payment_modal/controllers/coupon_controller.dart';
 import 'payment_modal/controllers/slip_verification_controller.dart';
@@ -20,6 +21,7 @@ import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
 import '../../services/system/hardware_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
+import '../../state/auth_provider.dart';
 import '../../utils/snackbar_utils.dart';
 
 class PaymentModal extends ConsumerStatefulWidget {
@@ -36,8 +38,12 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
         CouponControllerMixin,
         SlipVerificationControllerMixin,
         PaymentModalControllerMixin {
+  bool _isTaxInvoiceRequested = false;
+  String _taxInvoicePaperFormat = 'a4';
+
   @override
   void initState() {
+
     super.initState();
     initializeCouponFromPosState(ref.read(posProvider.notifier));
     amountFocusNode.onKeyEvent = (node, event) {
@@ -126,6 +132,10 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
     // Tolerance check for "Fully Paid"
     final bool isFullyPaid = remaining <= Decimal.parse('0.01');
 
+    final auth = ref.watch(authProvider);
+    final bool canIssueTaxInvoiceDirectly =
+        auth.hasPermission('issue_tax_invoice');
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: CallbackShortcuts(
@@ -136,7 +146,12 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
           const SingleActivator(LogicalKeyboardKey.f12): () {
             if (!session.isLoading) {
               sessionNotifier.setShouldPrint(false);
-              processFinish(posState);
+              processFinish(
+                posState,
+                isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                taxInvoicePaperFormat: _taxInvoicePaperFormat,
+                canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly,
+              );
             }
           },
         },
@@ -210,6 +225,31 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                           }),
                           onChanged: (v) => setState(() => couponResult = null),
                         ),
+                        const SizedBox(height: 8),
+
+                        // 🧾 ส่วนเลือกออกใบกำกับภาษีเต็มรูป (Full Tax Invoice)
+                        PaymentTaxInvoiceSection(
+                          customer: posState.currentCustomer,
+                          isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                          paperFormat: _taxInvoicePaperFormat,
+                          canIssueDirectly: canIssueTaxInvoiceDirectly,
+                          onToggleRequested: (val) {
+                            setState(() {
+                              _isTaxInvoiceRequested = val;
+                            });
+                          },
+                          onPaperFormatChanged: (fmt) {
+                            setState(() {
+                              _taxInvoicePaperFormat = fmt;
+                            });
+                          },
+                          onCustomerUpdated: (updatedCust) {
+                            posState.selectCustomer(updatedCust);
+                            setState(() {});
+                          },
+                        ),
+                        const SizedBox(height: 12),
+
                         PaymentMethodInputSection(
                           amountCtrl: amountCtrl,
                           amountFocusNode: amountFocusNode,
@@ -227,14 +267,23 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                             }
                             updateDisplayToCustomer(posState);
                           },
-                          onAmountSubmitted: (_) => processFinish(posState),
+                          onAmountSubmitted: (_) => processFinish(
+                            posState,
+                            isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                            taxInvoicePaperFormat: _taxInvoicePaperFormat,
+                            canIssueTaxInvoiceDirectly:
+                                canIssueTaxInvoiceDirectly,
+                          ),
                           onPaymentTypeChanged: (type) {
                             if (type == PaymentType.credit) {
                               final cust = posState.currentCustomer;
-                              if (cust == null || cust.id == 0 || cust.name.trim().isEmpty) {
+                              if (cust == null ||
+                                  cust.id == 0 ||
+                                  cust.name.trim().isEmpty) {
                                 AlertService.show(
                                   context: context,
-                                  message: '⚠️ กรุณาเลือกลูกค้าก่อนทำรายการเงินเชื่อ / ลงบัญชี',
+                                  message:
+                                      '⚠️ กรุณาเลือกลูกค้าก่อนทำรายการเงินเชื่อ / ลงบัญชี',
                                   type: 'warning',
                                 );
                                 return;
@@ -273,6 +322,8 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                   isFullyPaid: isFullyPaid,
                   selectedPaymentType: session.selectedPaymentType,
                   receivedAmount: session.receivedAmount,
+                  isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                  canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly,
                   onRemovePayment: (i) {
                     sessionNotifier.removePayment(i);
                     final gt = Decimal.parse(posState.paymentDue.toString());
@@ -283,7 +334,12 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                       sessionNotifier.setDeliveryType(val),
                   onShouldPrintChanged: (val) =>
                       sessionNotifier.setShouldPrint(val ?? true),
-                  onProcessFinish: () => processFinish(posState),
+                  onProcessFinish: () => processFinish(
+                    posState,
+                    isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                    taxInvoicePaperFormat: _taxInvoicePaperFormat,
+                    canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly,
+                  ),
                   onAddPayment: () {
                     sessionNotifier.addPayment();
                     final gt = Decimal.parse(posState.paymentDue.toString());
