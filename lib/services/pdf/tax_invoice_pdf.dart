@@ -123,17 +123,31 @@ class TaxInvoicePdf {
 
                 pw.SizedBox(height: isA4 ? 8 : 4),
 
-                // 3. ตารางรายการสินค้า
+                // 3. ตารางรายการสินค้า — ใช้ LayoutBuilder วัดความสูงจริงที่เหลือ
+                // แล้วหารด้วย itemsPerPage เพื่อให้แถวพอดีหน้ากระดาษ A4/A5 ทุกกรณี
                 pw.Expanded(
-                  child: _buildTable(
-                    items: chunkItems,
-                    startIndex: start + 1,
-                    itemsPerPage: itemsPerPage,
-                    moneyFmt: moneyFmt,
-                    font: font,
-                    fontBold: fontBold,
-                    fontSize: globalFontSize,
-                    paddingVertical: cellPaddingVertical,
+                  child: pw.LayoutBuilder(
+                    builder: (pw.Context ctx, pw.BoxConstraints? cst) {
+                      // ความสูงของ Header row ≈ fontSize * 1.5 + (paddingVertical+1)*2
+                      final double headerRowH =
+                          globalFontSize * 1.5 + (cellPaddingVertical + 1) * 2;
+                      // ความสูงที่เหลือให้แถวข้อมูล (ต้องมีขั้นต่ำ fontSize + 4 pt)
+                      final double available = cst?.maxHeight ?? 400;
+                      final double dataRowH =
+                          ((available - headerRowH) / itemsPerPage)
+                              .clamp(globalFontSize + 4.0, 48.0);
+                      return _buildTable(
+                        items: chunkItems,
+                        startIndex: start + 1,
+                        itemsPerPage: itemsPerPage,
+                        moneyFmt: moneyFmt,
+                        font: font,
+                        fontBold: fontBold,
+                        fontSize: globalFontSize,
+                        paddingVertical: cellPaddingVertical,
+                        fixedRowHeight: dataRowH,
+                      );
+                    },
                   ),
                 ),
 
@@ -274,9 +288,6 @@ class TaxInvoicePdf {
                   style: pw.TextStyle(font: fontBold, fontSize: headerFontSize)),
               pw.Text('วันที่ (Date): $dateStr $timeStr',
                   style: pw.TextStyle(font: font, fontSize: headerFontSize)),
-              if (cashierName != null && cashierName.isNotEmpty)
-                pw.Text('ผู้ทำรายการ: $cashierName',
-                    style: pw.TextStyle(font: font, fontSize: headerFontSize - 1)),
               pw.Text('หน้า (Page): $pageNumber / $totalPages',
                   style: pw.TextStyle(font: font, fontSize: headerFontSize - 1)),
             ],
@@ -393,18 +404,19 @@ class TaxInvoicePdf {
     required pw.Font fontBold,
     required double fontSize,
     required double paddingVertical,
+    required double fixedRowHeight, // ความสูงต่อแถวที่คำนวณจาก LayoutBuilder
   }) {
     return pw.Table(
       border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey500),
       columnWidths: {
         0: pw.FixedColumnWidth(fontSize * 3.8), // ลำดับ
-        1: const pw.FlexColumnWidth(5.0), // รายการ
+        1: const pw.FlexColumnWidth(5.0),       // รายการ
         2: pw.FixedColumnWidth(fontSize * 4.0), // จำนวน
         3: pw.FixedColumnWidth(fontSize * 6.5), // ราคา/หน่วย
         4: pw.FixedColumnWidth(fontSize * 7.0), // จำนวนเงิน
       },
       children: [
-        // Table Header
+        // Header row — ความสูงตามธรรมชาติ (ไม่บังคับ fixedRowHeight)
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
@@ -421,7 +433,7 @@ class TaxInvoicePdf {
           ],
         ),
 
-        // Table Rows (Items)
+        // แถวข้อมูลสินค้า — บังคับความสูงด้วย fixedRowHeight
         ...items.asMap().entries.map((entry) {
           final item = entry.value;
           final double priceVal = item.price.toDouble();
@@ -429,36 +441,63 @@ class TaxInvoicePdf {
 
           return pw.TableRow(
             children: [
-              _cell('${startIndex + entry.key}', font, fontSize,
-                  align: pw.TextAlign.center, paddingVertical: paddingVertical),
-              _cell(item.productName, font, fontSize,
-                  align: pw.TextAlign.left, paddingVertical: paddingVertical),
-              _cell('${item.quantity}', font, fontSize,
-                  align: pw.TextAlign.center, paddingVertical: paddingVertical),
-              _cell(moneyFmt.format(priceVal), font, fontSize,
-                  align: pw.TextAlign.right, paddingVertical: paddingVertical),
-              _cell(moneyFmt.format(rowTotalVal), font, fontSize,
-                  align: pw.TextAlign.right, paddingVertical: paddingVertical),
+              _cellFixed('${startIndex + entry.key}', font, fontSize, fixedRowHeight,
+                  align: pw.TextAlign.center),
+              _cellFixed(item.productName, font, fontSize, fixedRowHeight,
+                  align: pw.TextAlign.left),
+              _cellFixed('${item.quantity}', font, fontSize, fixedRowHeight,
+                  align: pw.TextAlign.center),
+              _cellFixed(moneyFmt.format(priceVal), font, fontSize, fixedRowHeight,
+                  align: pw.TextAlign.right),
+              _cellFixed(moneyFmt.format(rowTotalVal), font, fontSize, fixedRowHeight,
+                  align: pw.TextAlign.right),
             ],
           );
         }),
 
-        // Empty dummy rows to maintain table height if few items
+        // แถวว่าง — ความสูงเท่ากับ fixedRowHeight เพื่อให้ตารางชิดเต็มหน้ากระดาษ
         ...List.generate(
           (itemsPerPage - items.length).clamp(0, itemsPerPage),
           (_) => pw.TableRow(
-            children: [
-              _cell('', font, fontSize, paddingVertical: paddingVertical),
-              _cell('', font, fontSize, paddingVertical: paddingVertical),
-              _cell('', font, fontSize, paddingVertical: paddingVertical),
-              _cell('', font, fontSize, paddingVertical: paddingVertical),
-              _cell('', font, fontSize, paddingVertical: paddingVertical),
-            ],
+            children: List.generate(5, (_) => pw.SizedBox(height: fixedRowHeight)),
           ),
         ),
       ],
     );
   }
+
+  /// Cell สำหรับแถวข้อมูล: บังคับ height ด้วย Container เพื่อให้แถวพอดีหน้ากระดาษ
+  static pw.Widget _cellFixed(
+    String text,
+    pw.Font font,
+    double fontSize,
+    double rowHeight, {
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    pw.Alignment alignment;
+    switch (align) {
+      case pw.TextAlign.center:
+        alignment = pw.Alignment.center;
+        break;
+      case pw.TextAlign.right:
+        alignment = pw.Alignment.centerRight;
+        break;
+      default:
+        alignment = pw.Alignment.centerLeft;
+    }
+    return pw.Container(
+      height: rowHeight,
+      alignment: alignment,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4.0),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(font: font, fontSize: fontSize),
+        maxLines: 2,
+      ),
+    );
+  }
+
 
   // ── Footer ──────────────────────────────────────────────────────────────────
   static pw.Widget _buildFooter({
