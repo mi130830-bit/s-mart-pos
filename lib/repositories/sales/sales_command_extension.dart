@@ -396,16 +396,12 @@ extension SalesCommandExtension on SalesRepository {
           details:
               'ยกเลิกบิล #$orderId ยอด ${grandTotal.toStringAsFixed(2)} บาท สาเหตุ: $reason');
 
-      // แจ้งเตือน Telegram
-      if (await TelegramService()
-          .shouldNotify(TelegramService.keyNotifyDeleteBill)) {
-        TelegramService().sendMessage('🚫 *แจ้งเตือนการยกเลิกบิล* (Void Bill)\n'
-            '━━━━━━━━━━━━━━━━━━\n'
-            '🧾 *เลขที่บิล:* #$orderId\n'
-            '💰 *ยอดเงิน:* ${grandTotal.toStringAsFixed(2)} บาท\n'
-            '📝 *สาเหตุ:* $reason\n'
-            '⚠️ *สถานะ:* ยกเลิกรายการ');
-      }
+      // แจ้งเตือนผ่าน n8n Hub (LXC 105)
+      TelegramService().sendEvent('delete_bill', data: {
+        'orderId': orderId,
+        'grandTotal': grandTotal,
+        'reason': reason,
+      });
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
       LoggerService.error('SalesRepository', 'Error voiding order', e);
@@ -597,15 +593,12 @@ extension SalesCommandExtension on SalesRepository {
 
       await _dbService.execute('COMMIT;');
 
-      // 5. แจ้งเตือน Telegram (ใช้คีย์ลบบิล/ยกเลิกบิลแทน)
-      if (await TelegramService()
-          .shouldNotify(TelegramService.keyNotifyDeleteBill)) {
-        TelegramService().sendMessage('🔄 *แจ้งเตือนแก้ไขบิล*\n'
-            '━━━━━━━━━━━━━━━━━━\n'
-            '🧾 *เลขที่บิล:* #$orderId\n'
-            '💰 *ยอดเงิน:* ${grandTotal.toStringAsFixed(2)} บาท\n'
-            '⚠️ *สถานะ:* ถูกเปลี่ยนเป็น "ยังไม่ได้จ่าย"');
-      }
+      // 5. แจ้งเตือนผ่าน n8n Hub (LXC 105)
+      TelegramService().sendEvent('edit_bill', data: {
+        'orderId': orderId,
+        'newAmount': grandTotal,
+        'reason': 'ถูกเปลี่ยนสถานะเป็นยังไม่ได้จ่าย',
+      });
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
       LoggerService.error(

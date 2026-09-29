@@ -182,15 +182,10 @@ void main(List<String> args) {
           DeliveryReminderScheduler.navigatorKey = _navigatorKey;
           DeliveryReminderScheduler().start();
 
-          // ✅ Notify App Start
-          if (await TelegramService()
-              .shouldNotify(TelegramService.keyNotifyAppOpen)) {
-            TelegramService().sendMessage('📱 *เปิดแอปพลิเคชัน* (App Open)\n'
-                '━━━━━━━━━━━━━━━━━━\n'
-                '📅 เวลา: ${DateTime.now().toString().substring(0, 19)}\n'
-                '💻 เครื่อง: ${Platform.localHostname}\n'
-                '━━━━━━━━━━━━━━━━━━');
-          }
+          // ✅ Notify App Start via n8n Hub (LXC 105)
+          TelegramService().sendEvent('app_open', data: {
+            'machine': Platform.localHostname,
+          });
 
           NetworkDiscoveryService().start();
 

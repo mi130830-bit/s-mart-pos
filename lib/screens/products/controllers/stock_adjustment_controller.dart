@@ -330,33 +330,23 @@ class StockAdjustmentController
     );
 
     try {
-      if (successCount > 0 &&
-          await TelegramService()
-              .shouldNotify(TelegramService.keyNotifyStockAdjust)) {
-        String msg = '🔧 *ปรับปรุงสต็อก (Check Stock)*\n'
-            '━━━━━━━━━━━━━━━━━━\n'
-            '📅 รายการที่ตรวจนับ: $successCount รายการ\n';
-
-        for (var i = 0;
-            i < (itemsToAdjust.length > 5 ? 5 : itemsToAdjust.length);
-            i++) {
-          final item = itemsToAdjust[i];
-          final diff = item.diff;
-          final isPos = diff > 0;
-          final isZero = diff == 0;
-
-          final String changeText = isZero
-              ? "✅ Verified"
-              : "${isPos ? "+" : ""}${diff.toStringAsFixed(0)}";
-
-          msg +=
-              '📦 ${item.product.name}: $changeText (Sys:${item.systemQty.toStringAsFixed(0)}->Cnt:${item.countedQty.toStringAsFixed(0)})\n';
-        }
-        if (itemsToAdjust.length > 5) {
-          msg += '... และรายการอื่นอีก ${itemsToAdjust.length - 5} รายการ\n';
-        }
-        msg += '━━━━━━━━━━━━━━━━━━';
-        TelegramService().sendMessage(msg);
+      if (successCount > 0) {
+        TelegramService().sendEvent(
+          'stock_adjust',
+          data: {
+            'count': successCount,
+            'reason': 'ตรวจนับสต็อก ($successCount รายการ)',
+            'items': itemsToAdjust
+                .take(5)
+                .map((item) => {
+                      'productName': item.product.name,
+                      'systemQty': item.systemQty,
+                      'countedQty': item.countedQty,
+                      'diff': item.diff,
+                    })
+                .toList(),
+          },
+        );
       }
     } catch (e, stackTrace) {
       LoggerService.error(

@@ -1,5 +1,39 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-09-30]
+
+### 🔔 สถาปัตยกรรมระบบแจ้งเตือนอัจฉริยะแบบแยกส่วน (Decoupled Notification Architecture) — ย้ายระบบแจ้งเตือน Telegram ทั้งหมดไปทำงานบน n8n (LXC 105) 100%, ปลดภาระโปรแกรม POS Desktop, และควบคุม On/Off ผ่าน MySQL system_settings
+
+1. **⚙️ ศูนย์กลางควบคุมสวิตช์แจ้งเตือน 11 หัวข้อใน MySQL (Single Source of Notification Settings)**:
+   - รักษาหน้าจอตั้งค่า `TelegramSettingsCard` ใน POS Desktop ไว้อย่างสมบูรณ์แบบ 100% ให้ผู้บริหารและแคชเชียร์สามารถเปิด/ปิดการแจ้งเตือนทั้ง 11 หัวข้อได้อย่างสะดวก
+   - บันทึกสถานะลงตาราง `system_settings` ใน MySQL Master (LXC 100) กลางทันที:
+     1. `telegram_notify_hourly_sales` (ยอดขายรายชั่วโมง)
+     2. `telegram_notify_low_stock` (สินค้าขายดีสต็อกต่ำ)
+     3. `telegram_notify_delete_bill` (ลบบิล/แก้ไขบิล)
+     4. `telegram_notify_debt` (ลูกหนี้/ลงบัญชี/ชำระหนี้)
+     5. `telegram_notify_shift_close` (ปิดกะลิ้นชัก)
+     6. `telegram_notify_stock_adjust` (ปรับปรุงสต็อก)
+     7. `telegram_notify_delivery` (งานจัดส่งสินค้า)
+     8. `telegram_notify_backup` (สำรองฐานข้อมูล)
+     9. `telegram_notify_payment` (คิดเงินทุกบิล)
+     10. `telegram_notify_delete_product` (ลบรายการสินค้า)
+     11. `telegram_notify_app_open` (เปิดแอปพลิเคชัน)
+
+2. **🤖 อัปเกรด n8n Automation Engine บน LXC 105 เป็น Notification Center กลาง**:
+   - **`pos_hourly_sales_01` (ยอดขายรายชั่วโมง)**: เพิ่มการคิวรี `system_settings` หากสวิตช์ `telegram_notify_hourly_sales` เป็น `false` ระบบจะหยุดทำงานเงียบ ไม่ส่งข้อความรบกวน
+   - **`pos_low_stock_01` (สต็อกต่ำ)**: เพิ่มเกตเวย์ตรวจเช็ค `telegram_notify_low_stock` ก่อนคิวรีสต็อก ช่วยลดภาระฐานข้อมูล
+   - **`pos_events_hub_01` (ศูนย์กลางรับเหตุการณ์)**:
+     - ดึง `system_settings` จาก MySQL ตรวจเช็คสถานะสวิตช์แบบ Real-time ก่อนส่งทุก Event
+     - รองรับการแปลง Event สู่ข้อความ HTML สวยงามครบวงจร (ลบบิล, แก้ไขบิล, ชำระหนี้, ขายเชื่อ, ปิดกะลิ้นชัก, ปรับสต็อก, ลบสินค้า, สำรองข้อมูล, งานขนส่ง, เปิดแอป)
+     - สำรองข้อมูล Workflow เดิมไว้ที่ `/root/n8n_workflows_backup_20260930/`
+
+3. **🧹 ปลดภาระโค้ดฝั่ง POS Desktop (Code Decoupling & Cleanup)**:
+   - ปรับปรุง `TelegramService` ให้ส่งข้อมูลแบบ Lightweight Event JSON (`sendEvent`) ผ่าน Asynchronous Microtask ไปยัง Webhook ของ n8n โดยตรง ไม่บล็อก UI และ Transaction
+   - ลบโค้ดการจัดข้อความ Markdown และการดักเช็คสวิตช์ยาวๆ ออกจาก `sales_command_extension.dart`, `sales_repository.dart`, `debtor_repository.dart`, `stock_adjustment_controller.dart`, `product_repository_trash.dart`, `notification_service.dart`, และ `main.dart`
+   - ตรวจสอบความถูกต้องผ่าน `dart analyze` ผลลัพธ์: **No issues found!**
+
+---
+
 ## [2026-09-29]
 
 ### 🤖 ระบบประมวลผลใบส่งของอัจฉริยะ (AI Invoice Processing) — สอน AI น้องเจนนี่อ่านบิลเงินสดเขียนมือ "ร้านชนะยนต์" (ดงขุย), ถอดรหัสลายมือเหล็กรูปพรรณ (กล่อง/ฉาก/เพลา/แบน), และจับคู่สินค้า POS ครบ 6/6 รายการ (100%)

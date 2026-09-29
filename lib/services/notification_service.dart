@@ -347,37 +347,13 @@ class NotificationService {
 
   Future<void> sendCloseShiftNotification(ShiftSummary shift) async {
     _runSafely(() async {
-      if (!await _telegramService
-          .shouldNotify(TelegramService.keyNotifyShiftClose)) {
-        return;
-      }
-
-      final diffPrefix = shift.difference > 0
-          ? '+${shift.difference.toStringAsFixed(2)} บาท (เงินเกิน)'
-          : shift.difference < 0
-              ? '${shift.difference.toStringAsFixed(2)} บาท (เงินขาด)'
-              : '0.00 บาท (ตรงเป๊ะ)';
-
-      final msg = '🚪 *สรุปปิดกะลิ้นชัก* (Close Shift)\n'
-          '━━━━━━━━━━━━━━━━━━\n'
-          '👤 *ผู้ปิดกะ:* ${shift.closedBy ?? "Admin"}\n'
-          '⏰ *ช่วงเวลากะ:* ${shift.openedAt.toString().substring(11, 16)} - ${shift.closedAt.toString().substring(11, 16)} น.\n'
-          '📅 *วันที่:* ${shift.closedAt.toString().substring(0, 10)}\n'
-          '━━━━━━━━━━━━━━━━━━\n'
-          '💰 *ยอดขายรวม:* ${shift.totalSales.toStringAsFixed(2)} บาท\n'
-          '  💵 เงินสด: ${shift.totalCash.toStringAsFixed(2)} บาท\n'
-          '  📱 โอนเงิน: ${shift.totalTransfer.toStringAsFixed(2)} บาท\n'
-          '  📝 บิลเชื่อ: ${shift.totalCredit.toStringAsFixed(2)} บาท\n'
-          '💸 *รายจ่ายระหว่างกะ:* ${shift.expenseAmount.toStringAsFixed(2)} บาท\n'
-          '━━━━━━━━━━━━━━━━━━\n'
-          '📥 *เงินสดเริ่มต้น:* ${shift.openingCash.toStringAsFixed(2)} บาท\n'
-          '📊 *เงินสดที่ควรมี:* ${shift.expectedCash.toStringAsFixed(2)} บาท\n'
-          '💵 *เงินสดนับได้จริง:* ${shift.actualCash.toStringAsFixed(2)} บาท\n'
-          '⚖️ *ผลต่าง:* $diffPrefix\n'
-          '${shift.note.isNotEmpty ? "📝 *หมายเหตุ:* ${shift.note}\n" : ""}'
-          '━━━━━━━━━━━━━━━━━━';
-
-      await _telegramService.sendMessage(msg);
+      _telegramService.sendEvent('shift_close', data: {
+        'shiftId': shift.id ?? '-',
+        'cashier': shift.closedBy ?? 'Admin',
+        'totalSales': shift.totalSales,
+        'expectedCash': shift.expectedCash,
+        'actualCash': shift.actualCash,
+      });
     });
   }
 

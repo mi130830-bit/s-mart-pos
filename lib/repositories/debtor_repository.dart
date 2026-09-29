@@ -84,20 +84,16 @@ class DebtorRepository {
     int? orderId,
   }) async {
     try {
-      if (await TelegramService().shouldNotify(TelegramService.keyNotifyDebt)) {
-        final isDebtIncrease = amount > 0;
-        final title = isDebtIncrease
-            ? '📝 สร้างหนี้ใหม่ (Add Debt)'
-            : '💰 ชำระหนี้ (Debt Payment)';
-
-        final msg = '$title\n'
-            '━━━━━━━━━━━━━━━━━━\n'
-            '${orderId != null ? "🧾 บิล: #$orderId\n" : ""}'
-            '💵 ยอดเงิน: ${amount.abs().toStringAsFixed(2)} บาท\n'
-            '📝 รายละเอียด: $note\n'
-            '━━━━━━━━━━━━━━━━━━';
-        TelegramService().sendMessage(msg);
-      }
+      final isDebtIncrease = amount > 0;
+      TelegramService().sendEvent(
+        isDebtIncrease ? 'credit_sale' : 'debt_payment',
+        data: {
+          'orderId': orderId,
+          'amount': amount.abs(),
+          'note': note,
+          'type': type,
+        },
+      );
     } catch (e) {
       debugPrint('⚠️ Telegram Notify Error: $e');
     }
