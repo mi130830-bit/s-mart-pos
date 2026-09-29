@@ -65,6 +65,10 @@
      - ปรับคำสั่ง `SELECT` ของ `member_tier_service` ให้อ่าน `c.gpsLocation` ตรงจากฐานข้อมูล `customer` ทำให้หน้าร้าน POS, หน้าเว็บ LIFF Storefront, และคนขับ S-Link ใช้พิกัดเดียวกัน 100%
    - **ทดสอบและคอมไพล์ระบบ**: ผ่าน Unit Test ทั้ง 54 ข้อ (100%), ผ่าน `dart analyze` และ `flutter analyze` (0 issues), คอมไพล์ Dart AOT Binary ใหม่และรีสตาร์ทเซอร์วิสบนเซิร์ฟเวอร์ LXC 101 สำเร็จ เรียบร้อย
 
+5. **📦 บิลด์ไฟล์ติดตั้งตัวเต็ม (Full Setup Installer v1.9.7)**:
+   - อัปเกรดเวอร์ชันระบบจาก `1.9.6` เป็น **`1.9.7`** ใน `pubspec.yaml` และ `pos_desktop.iss`
+   - คอมไพล์โปรแกรม Flutter Windows Release และสร้างตัวติดตั้งผ่าน Inno Setup ได้ไฟล์ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.7.exe` (ขนาด 28.46 MB) และซิงค์ไปยังโฟลเดอร์ OneDrive Desktop ครบถ้วนตามกฎความปลอดภัยสูงสุดของทีม
+
 ---
 
 ## [2026-09-28]
