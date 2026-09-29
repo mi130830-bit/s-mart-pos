@@ -41,6 +41,11 @@
      - เปิดสวิตช์ใน `system_settings` เป็น `true` ครบทุกตัว และรันสคริปต์ `test_all_11_notifications.dart`
      - ตรวจสอบประวัติการรันในฐานข้อมูล n8n (`execution_entity`): ทุกรายการสถานะ **`success` 100%** (Executions #719 - #733) ข้อความเด้งเข้าห้องเป้าหมายถูกต้องตรงเป๊ะทุกประการ
 
+5. **📦 บิลด์ตัวติดตั้งโปรแกรม POS Desktop Windows Release (v1.9.7 เลขเดิม)**:
+   - ผ่านการตรวจสอบโค้ด `dart analyze lib`: **No issues found!**
+   - คอมไพล์โปรแกรม Flutter Windows Release และแพ็กเกจด้วย Inno Setup 6 สำเร็จสมบูรณ์ 100%
+   - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.7.exe` (ขนาด 28.46 MB) และซิงค์ไปยัง OneDrive Desktop เรียบร้อยตามกฎความปลอดภัย
+
 ---
 
 ## [2026-09-29]
