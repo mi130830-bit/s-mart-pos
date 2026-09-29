@@ -174,6 +174,10 @@ function saveCustomerInfoToStorage() {
 }
 
 function loadSavedCustomerInfo() {
+    if (typeof currentUser !== "undefined" && currentUser && currentUser.isLoggedIn && typeof prefillCustomerForm === "function") {
+        prefillCustomerForm(currentUser);
+        return;
+    }
     try {
         const saved = localStorage.getItem(SAVED_CUSTOMER_KEY);
         if (saved) {

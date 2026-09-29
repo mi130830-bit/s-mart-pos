@@ -40,6 +40,20 @@
    - อัปเกรด Query Version ของไฟล์สคริปต์ใน `index.html` เป็น `?v=20260929-v2` เพื่อให้เบราว์เซอร์ของลูกค้าและ LINE Webview โหลดโค้ดเวอร์ชันล่าสุดทันที
    - อัปโหลดไฟล์และคอมไพล์ Dart AOT Binary ใหม่บนเซิร์ฟเวอร์ LXC 101 พร้อมรีสตาร์ทเซอร์วิส `smartpos-backend` สำเร็จเรียบร้อย
 
+4. **🗄️ บูรณาการฐานข้อมูลลูกค้าครบวงจร (Customer Single Source of Truth - MySQL Central Hub)**:
+   - **ดึงข้อมูลจากตาราง `customer` ครบถ้วน (`member_tier_service.dart`)**:
+     - เพิ่ม `c.distanceKm` ในคำสั่ง `SELECT` ของระบบสมาชิก
+     - เพิ่มระบบ Fallback ค้นหาพิกัด GPS (`gpsLocation`) และที่อยู่จัดส่งล่าสุดจากตาราง `online_orders` อัตโนมัติ หากใน `customer.shippingAddress` ยังไม่มีพิกัด
+     - ส่งออก JSON ครบทุกมิติ: `firstName`, `lastName`, `name`, `phone`, `address` (ตามบัตร), `shippingAddress` (หน้างาน), `gpsLocation` (พิกัด), `distanceKm` (ระยะทางขนส่งจากร้าน)
+   - **เพิ่ม API บันทึกข้อมูลจัดส่ง (`shop_controller.dart`)**:
+     - เพิ่ม Route `PUT / POST /api/v1/shop-member/address` ให้ลูกค้าที่ยืนยันตัวตน LINE สามารถอัปเดตเบอร์โทร ที่อยู่จัดส่งหน้างาน และพิกัดแผนที่ แล้วบันทึกกลับลงตาราง `customer` บน MySQL ทันที
+     - ซิงค์ที่อยู่และระยะทางกลับ MySQL เมื่อสั่งซื้อ (`online_order_service.dart`): เมื่อลูกค้าสั่งของแบบจัดส่ง ระบบจะซิงค์ `shippingAddress` และ `distanceKm` ล่าสุดลงตาราง `customer` อัตโนมัติ ทำให้แคชเชียร์ POS และการสั่งซื้อครั้งถัดไปมีข้อมูลอัปเดตตลอดเวลา
+   - **ปรับปรุงการแสดงผลและพรีฟิลในหน้าเว็บ (`shop-member.js` & `cart.js`)**:
+     - ขยาย `currentUser` และ `saveMemberSession` ให้เก็บฟิลด์ครบถ้วน ไม่ตกหล่นเมื่อรีเฟรช
+     - ปรับ `prefillCustomerForm`: ลำดับความสำคัญที่อยู่จัดส่งในตะกร้า (`#custAddressInput`) ให้ดึง `shippingAddress` หน้างานก่อน หากไม่มีค่อยดึง `address` ตามบัตร และกรอกพิกัด GPS (`#custGpsInput`) พร้อมเปิดปุ่ม `🗺️ ดูแผนที่` ทันที
+     - ปรับหน้าศูนย์สมาชิก (Profile Hub): แสดงการ์ดที่อยู่จัดส่งประจำแยกจุดส่งหน้างาน, ที่อยู่ตามบัตร, ระยะทางจากร้าน และปุ่มเปิดดู Google Maps ครบถ้วน
+   - **ทดสอบและคอมไพล์ระบบ**: ผ่าน Unit Test ทั้ง 54 ข้อ (100%), ผ่าน `dart analyze` (0 issues), คอมไพล์ Dart AOT Binary ใหม่และรีสตาร์ทเซอร์วิสบนเซิร์ฟเวอร์ LXC 101 สำเร็จ
+
 ---
 
 ## [2026-09-28]

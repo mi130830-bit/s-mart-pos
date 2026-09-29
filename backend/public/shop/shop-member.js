@@ -87,8 +87,13 @@ function clearMemberSession() {
             lineDisplayName: "",
             linePictureUrl: "",
             name: "",
+            firstName: "",
+            lastName: "",
             phone: "",
             address: "",
+            shippingAddress: "",
+            gpsLocation: "",
+            distanceKm: 0,
             memberTier: "ลูกค้าทั่วไป",
             points: 0,
             isLoggedIn: false
@@ -110,8 +115,13 @@ async function fetchCustomerProfile() {
             currentMember = cust;
             currentUser.isLoggedIn = true;
             currentUser.name = cust.name || currentUser.name || currentUser.lineDisplayName;
+            currentUser.firstName = cust.firstName || "";
+            currentUser.lastName = cust.lastName || "";
             currentUser.phone = cust.phone || "";
             currentUser.address = cust.address || "";
+            currentUser.shippingAddress = cust.shippingAddress || "";
+            currentUser.gpsLocation = cust.gpsLocation || "";
+            currentUser.distanceKm = Number(cust.distanceKm || 0);
             currentUser.memberTier = cust.memberTier || "ลูกค้าทั่วไป";
             currentUser.points = cust.points || 0;
 
@@ -146,23 +156,32 @@ async function fetchCustomerProfile() {
 }
 
 function prefillCustomerForm(user) {
+    if (!user) return;
     const nameInp = document.getElementById("custNameInput");
     const phoneInp = document.getElementById("custPhoneInput");
     const addrInp = document.getElementById("custAddressInput");
-    
+    const gpsInput = document.getElementById("custGpsInput");
+    const gpsLink = document.getElementById("gpsMapLink");
+
     if (nameInp && user.name) nameInp.value = user.name;
     if (phoneInp && user.phone) phoneInp.value = user.phone;
-    if (addrInp && user.address) addrInp.value = user.address;
 
-    if (user.gpsLocation || (currentMember && currentMember.shippingAddress)) {
-        const gps = user.gpsLocation || (currentMember.shippingAddress.includes(",") ? currentMember.shippingAddress : "");
-        if (gps) {
-            const gpsInput = document.getElementById("custGpsInput");
-            const gpsLink = document.getElementById("gpsMapLink");
-            if (gpsInput) gpsInput.value = gps;
-            if (gpsLink) {
-                const safeMap = safeHttpUrl(gps.startsWith("http") ? gps : `https://www.google.com/maps?q=${encodeURIComponent(gps)}`);
-                if (safeMap) { gpsLink.href = safeMap; gpsLink.classList.remove("hidden"); }
+    // ที่อยู่จัดส่ง: เลือก shippingAddress หน้างานเป็นหลัก หากไม่มีค่อยใช้ address ตามบัตร
+    const effectiveAddress = user.shippingAddress || (currentMember && currentMember.shippingAddress) || user.address || "";
+    if (addrInp && effectiveAddress) {
+        addrInp.value = effectiveAddress;
+    }
+
+    // พิกัดแผนที่: ดึงจาก user.gpsLocation หรือ currentMember
+    const gps = user.gpsLocation || (currentMember && currentMember.gpsLocation) || 
+                (user.shippingAddress && (user.shippingAddress.includes(",") || user.shippingAddress.startsWith("http")) ? user.shippingAddress : "");
+    if (gps) {
+        if (gpsInput) gpsInput.value = gps;
+        if (gpsLink) {
+            const safeMap = safeHttpUrl(gps.startsWith("http") ? gps : `https://www.google.com/maps?q=${encodeURIComponent(gps)}`);
+            if (safeMap) {
+                gpsLink.href = safeMap;
+                gpsLink.classList.remove("hidden");
             }
         }
     }
@@ -547,8 +566,13 @@ async function performNewMemberRegister(name, phone, pin) {
             currentUser = {
                 ...currentUser,
                 name: cust.name,
+                firstName: cust.firstName || "",
+                lastName: cust.lastName || "",
                 phone: cust.phone,
-                address: cust.address,
+                address: cust.address || "",
+                shippingAddress: cust.shippingAddress || "",
+                gpsLocation: cust.gpsLocation || "",
+                distanceKm: Number(cust.distanceKm || 0),
                 memberTier: cust.memberTier || "ลูกค้าทั่วไป",
                 points: cust.points || 0,
                 isLoggedIn: true
@@ -1249,19 +1273,21 @@ function renderMemberProfileView() {
         <!-- Saved Delivery Address Card -->
         <div class="member-card-panel" style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:16px;margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                <h4 style="margin:0;font-size:15px;font-weight:800;color:#0f172a;">📍 ข้อมูลจัดส่งประจำ</h4>
+                <h4 style="margin:0;font-size:15px;font-weight:800;color:#0f172a;">📍 ข้อมูลจัดส่งประจำ (หน้างาน)</h4>
                 <button type="button" onclick="promptEditDeliveryAddress()" style="background:none;border:1px solid #059669;color:#059669;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">
                     ✏️ แก้ไข
                 </button>
             </div>
-            <p style="font-size:13px;color:#334155;margin:0 0 6px;line-height:1.5;">
-                <strong>เบอร์โทร:</strong> ${escapeHtml(currentUser.phone || 'ยังไม่ได้ระบุ')}<br>
-                <strong>ที่อยู่:</strong> ${escapeHtml(currentUser.address || 'ยังไม่ได้ระบุที่อยู่จัดส่ง')}
+            <p style="font-size:13px;color:#334155;margin:0 0 6px;line-height:1.6;">
+                <strong>เบอร์โทรติดต่อ:</strong> ${escapeHtml(currentUser.phone || 'ยังไม่ได้ระบุ')}<br>
+                <strong>จุดจัดส่งหน้างาน:</strong> <span style="color:#059669;font-weight:700;">${escapeHtml(currentUser.shippingAddress || currentUser.address || 'ยังไม่ได้ระบุที่อยู่จัดส่ง')}</span><br>
+                ${currentUser.address && currentUser.address !== currentUser.shippingAddress ? `<strong>ที่อยู่ตามบัตร:</strong> ${escapeHtml(currentUser.address)}<br>` : ''}
+                <strong>ระยะทางจากร้าน:</strong> ${currentUser.distanceKm > 0 ? `<strong style="color:#d97706;">${currentUser.distanceKm.toFixed(1)} กม.</strong>` : '<span style="color:#64748b;">คำนวณตามหมุด GPS</span>'}
             </p>
             ${currentUser.gpsLocation ? `
                 <div style="margin-top:8px;">
-                    <a href="https://www.google.com/maps?q=${encodeURIComponent(currentUser.gpsLocation)}" target="_blank" style="display:inline-flex;align-items:center;gap:4px;color:#059669;font-size:12px;font-weight:700;text-decoration:none;">
-                        📍 ดูพิกัดแผนที่บน Google Maps ↗
+                    <a href="${safeHttpUrl(currentUser.gpsLocation.startsWith('http') ? currentUser.gpsLocation : 'https://www.google.com/maps?q=' + encodeURIComponent(currentUser.gpsLocation))}" target="_blank" style="display:inline-flex;align-items:center;gap:4px;color:#059669;font-size:12px;font-weight:700;text-decoration:none;background:#f0fdf4;border:1px solid #a7f3d0;padding:6px 12px;border-radius:8px;">
+                        🗺️ เปิดดูพิกัดแผนที่บน Google Maps ↗
                     </a>
                 </div>
             ` : ''}
@@ -1367,43 +1393,74 @@ function promptChangePin() {
 }
 
 function promptEditDeliveryAddress() {
+    const defaultAddr = currentUser.shippingAddress || currentUser.address || "";
+    const defaultGps = currentUser.gpsLocation || "";
     Swal.fire({
         title: "✏️ ปรับปรุงที่อยู่จัดส่ง",
         html: `
             <div style="text-align:left;font-size:13px;">
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">เบอร์โทรศัพท์ติดต่อ</label>
-                <input id="swalPhone" class="swal2-input" style="margin:0 0 12px;width:100%;" value="${escapeHtml(currentUser.phone || '')}" placeholder="เช่น 0812345678">
+                <input id="swalPhone" class="swal2-input" style="margin:0 0 12px;width:100%;font-size:14px;" value="${escapeHtml(currentUser.phone || '')}" placeholder="เช่น 0812345678">
                 
-                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">ที่อยู่จัดส่ง (บ้านเลขที่ / ซอย / หน้างาน)</label>
-                <textarea id="swalAddress" class="swal2-textarea" style="margin:0 0 12px;width:100%;height:80px;" placeholder="ระบุที่อยู่จัดส่ง">${escapeHtml(currentUser.address || '')}</textarea>
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">ที่อยู่จัดส่ง / จุดสังเกตหน้างาน</label>
+                <textarea id="swalShippingAddress" class="swal2-textarea" style="margin:0 0 12px;width:100%;height:75px;font-size:14px;" placeholder="ระบุบ้านเลขที่, ซอย, ถนน, ตำบล หรือจุดสังเกตหน้างาน">${escapeHtml(defaultAddr)}</textarea>
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">พิกัด GPS / ลิงก์แผนที่ Google Maps (ถ้ามี)</label>
+                <input id="swalGps" class="swal2-input" style="margin:0 0 12px;width:100%;font-size:14px;" value="${escapeHtml(defaultGps)}" placeholder="เช่น 16.1601, 100.8023 หรือ ลิงก์ Google Maps">
             </div>
         `,
         showCancelButton: true,
-        confirmButtonText: "💾 บันทึกข้อมูล",
+        confirmButtonText: "💾 บันทึกลงระบบ",
         cancelButtonText: "ยกเลิก",
         confirmButtonColor: "#059669",
         preConfirm: () => {
             const phone = document.getElementById("swalPhone")?.value.trim();
-            const address = document.getElementById("swalAddress")?.value.trim();
+            const shippingAddress = document.getElementById("swalShippingAddress")?.value.trim();
+            const gpsLocation = document.getElementById("swalGps")?.value.trim();
             if (!phone) {
                 Swal.showValidationMessage("กรุณาระบุเบอร์โทรศัพท์");
                 return false;
             }
-            return { phone, address };
+            return { phone, shippingAddress, gpsLocation };
         }
-    }).then((result) => {
+    }).then(async (result) => {
         if (result.isConfirmed && result.value) {
+            Swal.fire({ title: "กำลังบันทึกข้อมูล...", allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            try {
+                const res = await fetch(`/api/v1/shop-member/address`, {
+                    method: "POST",
+                    headers: liffBearerHeaders(true),
+                    body: JSON.stringify({
+                        phone: result.value.phone,
+                        shippingAddress: result.value.shippingAddress,
+                        gpsLocation: result.value.gpsLocation
+                    })
+                });
+                const json = await res.json();
+                if (json.status === "success" && json.customer) {
+                    const cust = json.customer;
+                    currentMember = cust;
+                    currentUser.phone = cust.phone;
+                    currentUser.shippingAddress = cust.shippingAddress;
+                    currentUser.gpsLocation = cust.gpsLocation;
+                    currentUser.distanceKm = Number(cust.distanceKm || 0);
+                    saveMemberSession(currentUser);
+                    prefillCustomerForm(currentUser);
+                    renderMemberProfileView();
+                    Swal.fire("บันทึกสำเร็จ", "ข้อมูลจัดส่งถูกอัปเดตลงระบบเรียบร้อยแล้วครับ", "success");
+                    return;
+                }
+            } catch (err) {
+                console.warn("Save address API error, keeping local update:", err);
+            }
+
             currentUser.phone = result.value.phone;
-            currentUser.address = result.value.address;
+            currentUser.shippingAddress = result.value.shippingAddress;
+            currentUser.gpsLocation = result.value.gpsLocation;
             saveMemberSession(currentUser);
             prefillCustomerForm(currentUser);
             renderMemberProfileView();
-            Swal.fire({
-                title: "บันทึกเรียบร้อย",
-                icon: "success",
-                timer: 1500,
-                showConfirmButton: false
-            });
+            Swal.fire("บันทึกเรียบร้อย", "บันทึกข้อมูลจัดส่งเรียบร้อยแล้ว", "success");
         }
     });
 }

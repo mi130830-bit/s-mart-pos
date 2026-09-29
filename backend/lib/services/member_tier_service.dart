@@ -334,6 +334,7 @@ class MemberTierService {
       '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
                 c.address, c.shippingAddress, c.line_display_name,
                 c.line_picture_url, c.tierId, c.pin_code, c.createdAt,
+                COALESCE(c.distanceKm, 0.0) AS distanceKm,
                 COALESCE(c.price_access_override, 0) AS price_access_override,
                 COALESCE(t.name, 'ทั่วไป') AS member_tier,
                 COALESCE(t.pointsMultiplier, 1.0) AS permanent_multiplier,
@@ -457,6 +458,40 @@ class MemberTierService {
       displayName = row['line_display_name'] ?? 'ลูกค้าสมาชิก';
     }
 
+    String shippingAddress = (row['shippingAddress'] ?? '').toString().trim();
+    double distanceKm = double.tryParse(row['distanceKm']?.toString() ?? '0') ?? 0.0;
+    String gpsLocation = '';
+    if (shippingAddress.contains(',') || shippingAddress.startsWith('http')) {
+      gpsLocation = shippingAddress;
+    }
+
+    // Fallback: ดึงพิกัด GPS และที่อยู่จัดส่งล่าสุดจาก online_orders หากใน customer ยังไม่มี
+    if (gpsLocation.isEmpty || shippingAddress.isEmpty || distanceKm <= 0) {
+      try {
+        final recentOrderRes = await conn.execute(
+          '''SELECT deliveryAddress, gpsLocation, distanceKm
+             FROM online_orders
+             WHERE customerId = :customerId
+               AND ((gpsLocation IS NOT NULL AND gpsLocation != '')
+                 OR (deliveryAddress IS NOT NULL AND deliveryAddress != ''))
+             ORDER BY id DESC LIMIT 1''',
+          {'customerId': customerId},
+        );
+        if (recentOrderRes.rows.isNotEmpty) {
+          final orderRow = recentOrderRes.rows.first.assoc();
+          if (shippingAddress.isEmpty) {
+            shippingAddress = (orderRow['deliveryAddress'] ?? '').toString().trim();
+          }
+          if (gpsLocation.isEmpty) {
+            gpsLocation = (orderRow['gpsLocation'] ?? '').toString().trim();
+          }
+          if (distanceKm <= 0) {
+            distanceKm = double.tryParse(orderRow['distanceKm']?.toString() ?? '0') ?? 0.0;
+          }
+        }
+      } catch (_) {}
+    }
+
     return {
       'id': row['id'],
       'memberCode': row['memberCode'] ?? '',
@@ -465,8 +500,9 @@ class MemberTierService {
       'lastName': lastName,
       'phone': row['phone'] ?? '',
       'address': row['address'] ?? '',
-      'shippingAddress': row['shippingAddress'] ?? '',
-      'gpsLocation': row['shippingAddress'] ?? '',
+      'shippingAddress': shippingAddress,
+      'gpsLocation': gpsLocation,
+      'distanceKm': distanceKm,
       'lineDisplayName': row['line_display_name'] ?? '',
       'linePictureUrl': row['line_picture_url'] ?? '',
       'points':

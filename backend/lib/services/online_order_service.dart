@@ -529,6 +529,31 @@ class OnlineOrderService {
         },
       );
       final orderId = inserted.lastInsertID.toInt();
+
+      // ── ซิงค์ที่อยู่จัดส่งและระยะทางกลับไปยังตาราง customer ใน MySQL อัตโนมัติ ──
+      if (customerId != null && customerId > 0 && input.deliveryType == 'delivery') {
+        try {
+          final effectiveAddr = input.deliveryAddress.trim();
+          final effectiveGps = input.gpsLocation.trim();
+          final targetAddress = effectiveAddr.isNotEmpty ? effectiveAddr : effectiveGps;
+          if (targetAddress.isNotEmpty) {
+            await conn.execute(
+              '''UPDATE customer
+                 SET shippingAddress = :shipAddr,
+                     distanceKm = CASE WHEN :distanceKm > 0 THEN :distanceKm ELSE distanceKm END
+                 WHERE id = :customerId
+                   AND (shippingAddress IS NULL OR shippingAddress = '' OR :overrideShip = 1)''',
+              {
+                'shipAddr': targetAddress,
+                'distanceKm': delivery.distanceKm,
+                'customerId': customerId,
+                'overrideShip': effectiveAddr.isNotEmpty ? 1 : 0,
+              },
+            );
+          }
+        } catch (_) {}
+      }
+
       if (coupon != null) {
         final reserved = await conn.execute(
           '''UPDATE reward_coupon

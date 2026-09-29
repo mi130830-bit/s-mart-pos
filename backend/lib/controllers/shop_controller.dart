@@ -50,6 +50,8 @@ class ShopController {
     final router = Router();
     router.get('/me', _getCustomerProfile);
     router.get('/orders', _getMemberOrders);
+    router.put('/address', _updateMemberAddress);
+    router.post('/address', _updateMemberAddress);
     return router;
   }
 
@@ -345,6 +347,75 @@ class ShopController {
         body: jsonEncode({
           'status': 'error',
           'message': 'Unable to load member orders',
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    }
+  }
+
+  // PUT / POST /api/v1/shop-member/address (verified LIFF identity only)
+  Future<Response> _updateMemberAddress(Request request) async {
+    try {
+      final identity = request.context[lineIdentityContextKey];
+      if (identity is! LineIdentity) {
+        return Response.unauthorized(
+          jsonEncode({'status': 'error', 'message': 'Authentication required'}),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+      final conn = await DbConfig().connection;
+      final customerId = await _memberTierService.resolveCustomerId(conn, identity.subject);
+      if (customerId == null) {
+        return Response.ok(
+          jsonEncode({'status': 'error', 'message': 'ไม่พบข้อมูลลูกค้าในระบบ'}),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+
+      final body = await request.readAsString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final phone = (data['phone'] ?? '').toString().trim();
+      final address = (data['address'] ?? '').toString().trim();
+      final shippingAddress = (data['shippingAddress'] ?? '').toString().trim();
+      final gpsLocation = (data['gpsLocation'] ?? '').toString().trim();
+      final distanceKm = double.tryParse(data['distanceKm']?.toString() ?? '0') ?? 0.0;
+
+      final effectiveShip = shippingAddress.isNotEmpty ? shippingAddress : gpsLocation;
+      await conn.execute(
+        '''UPDATE customer
+           SET phone = COALESCE(NULLIF(:phone, ''), phone),
+               address = COALESCE(NULLIF(:address, ''), address),
+               shippingAddress = COALESCE(NULLIF(:shippingAddress, ''), shippingAddress),
+               distanceKm = CASE WHEN :distanceKm > 0 THEN :distanceKm ELSE distanceKm END
+           WHERE id = :customerId''',
+        {
+          'phone': phone,
+          'address': address,
+          'shippingAddress': effectiveShip,
+          'distanceKm': distanceKm,
+          'customerId': customerId,
+        },
+      );
+
+      final customer = await _memberTierService.memberProfileByCustomerId(
+        customerId,
+        connection: conn,
+      );
+
+      return Response.ok(
+        jsonEncode({
+          'status': 'success',
+          'message': 'บันทึกข้อมูลจัดส่งเรียบร้อยแล้ว',
+          'customer': customer,
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    } catch (e) {
+      stderr.writeln('❌ Error updating customer address: $e');
+      return Response.internalServerError(
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Unable to update customer address',
         }),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
@@ -883,6 +954,7 @@ class ShopController {
         '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
                   c.address, c.shippingAddress, c.line_display_name,
                   c.line_picture_url, c.tierId, c.pin_code,
+                  COALESCE(c.distanceKm, 0.0) AS distanceKm,
                   COALESCE(t.name, 'ลูกค้าทั่วไป') AS member_tier,
                   COALESCE(t.loyaltySegment, 'CUSTOMER') AS loyalty_segment
            FROM customer c
