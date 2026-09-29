@@ -145,6 +145,13 @@ class CustomerRepository {
             "ALTER TABLE customer ADD COLUMN distanceKm DECIMAL(8,2) DEFAULT 0.0");
       }
 
+      final hasGps = await _dbService
+          .query("SHOW COLUMNS FROM customer LIKE 'gpsLocation'");
+      if (hasGps.isEmpty) {
+        await _dbService.execute(
+            "ALTER TABLE customer ADD COLUMN gpsLocation VARCHAR(255) DEFAULT NULL AFTER distanceKm");
+      }
+
       // Check Line OA columns
       final hasLineId = await _dbService
           .query("SHOW COLUMNS FROM customer LIKE 'line_user_id'");

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../models/customer.dart';
 import '../../repositories/customer_repository.dart';
 import '../../widgets/common/custom_text_field.dart';
@@ -45,6 +46,18 @@ class _CustomerFormDialogContentState extends ConsumerState<_CustomerFormDialogC
       } else {
         controller.setExpiryDate(picked);
       }
+    }
+  }
+
+  Future<void> _openMap(String location) async {
+    final clean = location.trim();
+    if (clean.isEmpty) return;
+    final mapUrl = clean.startsWith('http')
+        ? clean
+        : 'https://www.google.com/maps?q=${Uri.encodeComponent(clean)}';
+    final uri = Uri.parse(mapUrl);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
@@ -245,11 +258,36 @@ class _CustomerFormDialogContentState extends ConsumerState<_CustomerFormDialogC
                   prefixIcon: Icons.route,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   suffixIcon: Tooltip(
-                    message: 'ดึงข้อมูลระยะทางจากรายงานขนส่ง',
+                    message: 'ดึงข้อมูลระยะทางและพิกัดจากรายงานขนส่ง',
                     child: IconButton(
                       icon: const Icon(Icons.cloud_download, color: Colors.blue),
-                      onPressed: () => controller.fetchDistanceFromHistory(context),
+                      onPressed: () => controller.fetchLogisticsFromHistory(context),
                     ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                CustomTextField(
+                  controller: controller.gpsLocationCtrl,
+                  label: 'พิกัดแผนที่ (GPS Location เช่น 16.1601, 100.8023 หรือ ลิงก์ Google Maps)',
+                  prefixIcon: Icons.location_on_outlined,
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message: 'เปิดดูตำแหน่งบนแผนที่ Google Maps',
+                        child: IconButton(
+                          icon: const Icon(Icons.map_outlined, color: Colors.green),
+                          onPressed: () => _openMap(controller.gpsLocationCtrl.text),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'ดึงข้อมูลพิกัดและระยะทางจากรายงานขนส่ง',
+                        child: IconButton(
+                          icon: const Icon(Icons.cloud_download, color: Colors.blue),
+                          onPressed: () => controller.fetchLogisticsFromHistory(context),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (customer != null) ...[

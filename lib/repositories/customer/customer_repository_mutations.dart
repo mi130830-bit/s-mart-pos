@@ -20,12 +20,12 @@ extension CustomerRepositoryMutations on CustomerRepository {
             memberCode, firstName, lastName, phone, currentPoints, 
             address, shippingAddress, dateOfBirth, membershipExpiryDate,
             nationalId, email, taxId, creditLimit, currentDebt, remarks, totalSpending, tierId,
-            line_user_id, line_display_name, line_picture_url, distanceKm
+            line_user_id, line_display_name, line_picture_url, distanceKm, gpsLocation
           ) VALUES (
             :code, :fname, :lname, :phone, :points,
             :addr, :shipAddr, :dob, :exp,
             :nid, :email, :tax, :limit, :debt, :remarks, :spending, :tierId,
-            :lineId, :lineName, :linePic, :distanceKm
+            :lineId, :lineName, :linePic, :distanceKm, :gpsLocation
           )
         ''';
         final params = {
@@ -47,6 +47,7 @@ extension CustomerRepositoryMutations on CustomerRepository {
           'spending': customer.totalSpending,
           'tierId': customer.tierId,
           'distanceKm': customer.distanceKm,
+          'gpsLocation': emptyToNull(customer.gpsLocation),
           'lineId': emptyToNull(customer.lineUserId),
           'lineName': emptyToNull(customer.lineDisplayName),
           'linePic': emptyToNull(customer.linePictureUrl),
@@ -69,7 +70,7 @@ extension CustomerRepositoryMutations on CustomerRepository {
         // Update
         final beforeRows = await _dbService.query(
           '''SELECT memberCode, firstName, lastName, phone, address,
-                    shippingAddress, taxId, creditLimit, remarks, distanceKm, tierId
+                    shippingAddress, taxId, creditLimit, remarks, distanceKm, gpsLocation, tierId
              FROM customer WHERE id = :id''',
           {'id': customer.id},
         );
@@ -80,7 +81,7 @@ extension CustomerRepositoryMutations on CustomerRepository {
             dateOfBirth = :dob, membershipExpiryDate = :exp,
             nationalId = :nid, email = :email, taxId = :tax, creditLimit = :limit,
             remarks = :remarks, totalSpending = :spending,
-            tierId = :tierId, distanceKm = :distanceKm,
+            tierId = :tierId, distanceKm = :distanceKm, gpsLocation = :gpsLocation,
             line_user_id = :lineId, line_display_name = :lineName, line_picture_url = :linePic
           WHERE id = :id
         ''';
@@ -104,6 +105,7 @@ extension CustomerRepositoryMutations on CustomerRepository {
           'spending': customer.totalSpending,
           'tierId': customer.tierId,
           'distanceKm': customer.distanceKm,
+          'gpsLocation': emptyToNull(customer.gpsLocation),
           'lineId': emptyToNull(customer.lineUserId),
           'lineName': emptyToNull(customer.lineDisplayName),
           'linePic': emptyToNull(customer.linePictureUrl),
@@ -131,6 +133,7 @@ extension CustomerRepositoryMutations on CustomerRepository {
         addChange('วงเงินเครดิต', before['creditLimit'], customer.creditLimit);
         addChange('หมายเหตุ', before['remarks'], customer.remarks);
         addChange('ระยะทาง', before['distanceKm'], customer.distanceKm);
+        addChange('พิกัดแผนที่', before['gpsLocation'], customer.gpsLocation);
         addChange('ระดับสมาชิก', before['tierId'], customer.tierId);
         await _activityRepo.log(
           userId: userId,

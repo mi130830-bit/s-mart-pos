@@ -52,7 +52,18 @@
      - ขยาย `currentUser` และ `saveMemberSession` ให้เก็บฟิลด์ครบถ้วน ไม่ตกหล่นเมื่อรีเฟรช
      - ปรับ `prefillCustomerForm`: ลำดับความสำคัญที่อยู่จัดส่งในตะกร้า (`#custAddressInput`) ให้ดึง `shippingAddress` หน้างานก่อน หากไม่มีค่อยดึง `address` ตามบัตร และกรอกพิกัด GPS (`#custGpsInput`) พร้อมเปิดปุ่ม `🗺️ ดูแผนที่` ทันที
      - ปรับหน้าศูนย์สมาชิก (Profile Hub): แสดงการ์ดที่อยู่จัดส่งประจำแยกจุดส่งหน้างาน, ที่อยู่ตามบัตร, ระยะทางจากร้าน และปุ่มเปิดดู Google Maps ครบถ้วน
-   - **ทดสอบและคอมไพล์ระบบ**: ผ่าน Unit Test ทั้ง 54 ข้อ (100%), ผ่าน `dart analyze` (0 issues), คอมไพล์ Dart AOT Binary ใหม่และรีสตาร์ทเซอร์วิสบนเซิร์ฟเวอร์ LXC 101 สำเร็จ
+   - **กู้คืนและเพิ่มฟิลด์พิกัดแผนที่ (GPS Location) ในหน้าต่างแก้ไขข้อมูลลูกค้า POS Desktop (`customer_form_dialog.dart` & `customer_form_controller.dart`)**:
+     - เพิ่มช่องกรอก `พิกัดแผนที่ (GPS Location)` ใต้ช่องระยะทางจัดส่ง พร้อมปุ่มเปิดดูตำแหน่งบน Google Maps ทันที
+     - เพิ่มปุ่มไอคอนก้อนเมฆ (Cloud Download) ดึงพิกัด GPS (`destinationLat, destinationLng` หรือ `locationUrl`) และระยะทาง (`distanceKm`) จากประวัติจัดส่งจริงใน `delivery_history` อัตโนมัติ โดยค้นหาจับคู่ได้ทั้งจากเบอร์โทรศัพท์และชื่อลูกค้า
+     - อัปเดต `Customer` model, `customer_repository.dart` (`ensureColumnsExist`), และ `customer_repository_mutations.dart` (INSERT/UPDATE/Audit Log) บันทึกและซิงค์ `gpsLocation` ลงตาราง MySQL ครบ 100%
+   - **ดึงพิกัดจริงจากรายงานขนส่งย้อนหลัง (Batch Sync from `delivery_history` to `customer.gpsLocation`)**:
+     - สำรองตาราง `customer_backup_20260929` บน MySQL Master (LXC 100) ปลอดภัย 100% (1,260 แถว)
+     - เพิ่มคอลัมน์ `gpsLocation VARCHAR(255) NULL AFTER distanceKm` ในตาราง `customer`
+     - ทำการแมปและดึงพิกัดจริงจากประวัติขนส่ง 276 เที่ยววิ่งของกองรถ โดยกรองเบอร์จริง (ตัดเบอร์ 0000000000 หรือเบอร์จำลองออก) และชื่อจริง อัปเดตพิกัดให้ลูกค้าเดิมที่มีประวัติขนส่งสำเร็จแล้วจำนวน **192 ราย**
+     - **คงสถานะว่าง (NULL) สำหรับลูกค้าที่ไม่มีประวัติส่งของ**: ปฏิบัติตามคำสั่งของพี่ติอย่างเคร่งครัด ไม่มีการจำลองหรือสร้างพิกัดปลอมให้ลูกค้าที่ไม่มีประวัติขนส่งจริง
+   - **เชื่อมโยง Backend API ให้ใช้ `c.gpsLocation` จาก MySQL ทันที (`member_tier_service.dart`)**:
+     - ปรับคำสั่ง `SELECT` ของ `member_tier_service` ให้อ่าน `c.gpsLocation` ตรงจากฐานข้อมูล `customer` ทำให้หน้าร้าน POS, หน้าเว็บ LIFF Storefront, และคนขับ S-Link ใช้พิกัดเดียวกัน 100%
+   - **ทดสอบและคอมไพล์ระบบ**: ผ่าน Unit Test ทั้ง 54 ข้อ (100%), ผ่าน `dart analyze` และ `flutter analyze` (0 issues), คอมไพล์ Dart AOT Binary ใหม่และรีสตาร์ทเซอร์วิสบนเซิร์ฟเวอร์ LXC 101 สำเร็จ เรียบร้อย
 
 ---
 

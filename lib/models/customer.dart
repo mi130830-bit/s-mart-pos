@@ -24,6 +24,7 @@ class Customer {
   final DateTime? lastActivity;
   // Logistics
   final double distanceKm;
+  final String? gpsLocation;
   // Line CRM
   final String? lineUserId;
   final String? lineDisplayName;
@@ -55,6 +56,7 @@ class Customer {
     this.tierName,
     this.lastActivity,
     this.distanceKm = 0.0,
+    this.gpsLocation,
     this.lineUserId,
     this.lineDisplayName,
     this.linePictureUrl,
@@ -117,6 +119,7 @@ class Customer {
       tierName: parseString(json['tierName']),
       lastActivity: parseDate(json['lastActivity']),
       distanceKm: double.tryParse(json['distanceKm'].toString()) ?? 0.0,
+      gpsLocation: parseString(json['gpsLocation']),
       lineUserId: parseString(json['line_user_id']),
       lineDisplayName: parseString(json['line_display_name']),
       linePictureUrl: parseString(json['line_picture_url']),
@@ -149,6 +152,7 @@ class Customer {
     String? tierName,
     DateTime? lastActivity,
     double? distanceKm,
+    String? gpsLocation,
     String? lineUserId,
     String? lineDisplayName,
     String? linePictureUrl,
@@ -178,6 +182,7 @@ class Customer {
       tierName: tierName ?? this.tierName,
       lastActivity: lastActivity ?? this.lastActivity,
       distanceKm: distanceKm ?? this.distanceKm,
+      gpsLocation: gpsLocation ?? this.gpsLocation,
       lineUserId: lineUserId ?? this.lineUserId,
       lineDisplayName: lineDisplayName ?? this.lineDisplayName,
       linePictureUrl: linePictureUrl ?? this.linePictureUrl,

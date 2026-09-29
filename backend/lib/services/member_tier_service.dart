@@ -335,6 +335,7 @@ class MemberTierService {
                 c.address, c.shippingAddress, c.line_display_name,
                 c.line_picture_url, c.tierId, c.pin_code, c.createdAt,
                 COALESCE(c.distanceKm, 0.0) AS distanceKm,
+                c.gpsLocation,
                 COALESCE(c.price_access_override, 0) AS price_access_override,
                 COALESCE(t.name, 'ทั่วไป') AS member_tier,
                 COALESCE(t.pointsMultiplier, 1.0) AS permanent_multiplier,
@@ -460,8 +461,8 @@ class MemberTierService {
 
     String shippingAddress = (row['shippingAddress'] ?? '').toString().trim();
     double distanceKm = double.tryParse(row['distanceKm']?.toString() ?? '0') ?? 0.0;
-    String gpsLocation = '';
-    if (shippingAddress.contains(',') || shippingAddress.startsWith('http')) {
+    String gpsLocation = (row['gpsLocation'] ?? '').toString().trim();
+    if (gpsLocation.isEmpty && (shippingAddress.contains(',') || shippingAddress.startsWith('http'))) {
       gpsLocation = shippingAddress;
     }
 

@@ -72,6 +72,7 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
   late TextEditingController taxIdCtrl;
   late TextEditingController remarksCtrl;
   late TextEditingController distanceKmCtrl;
+  late TextEditingController gpsLocationCtrl;
 
   bool _mounted = true;
 
@@ -91,6 +92,7 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
     taxIdCtrl = TextEditingController(text: c?.taxId ?? '');
     remarksCtrl = TextEditingController(text: c?.remarks ?? '');
     distanceKmCtrl = TextEditingController(text: c?.distanceKm.toString() ?? '0.0');
+    gpsLocationCtrl = TextEditingController(text: c?.gpsLocation ?? '');
 
     ref.onDispose(() {
       _mounted = false;
@@ -104,6 +106,7 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
       taxIdCtrl.dispose();
       remarksCtrl.dispose();
       distanceKmCtrl.dispose();
+      gpsLocationCtrl.dispose();
     });
 
     Future.microtask(() {
@@ -155,12 +158,15 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
     }
   }
 
-  Future<void> fetchDistanceFromHistory(BuildContext context) async {
+  Future<void> fetchDistanceFromHistory(BuildContext context) => fetchLogisticsFromHistory(context);
+
+  Future<void> fetchLogisticsFromHistory(BuildContext context) async {
     final name = firstNameCtrl.text.trim();
-    if (name.isEmpty) {
+    final phone = phoneCtrl.text.trim();
+    if (name.isEmpty && phone.isEmpty) {
       AlertService.show(
         context: context,
-        message: 'กรุณากรอกชื่อลูกค้าก่อนดึงข้อมูลระยะทาง',
+        message: 'กรุณากรอกชื่อหรือเบอร์โทรลูกค้าก่อนดึงข้อมูลการขนส่ง',
         type: 'warning',
       );
       return;
@@ -168,34 +174,66 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
 
     try {
       final db = MySQLService();
-      // ค้นหาประวัติจัดส่งที่เสร็จสิ้นล่าสุดของลูกค้ารายนี้ ที่มีระยะทาง > 0
+      // ค้นหาประวัติจัดส่งที่เสร็จสิ้นล่าสุดของลูกค้ารายนี้ จากเบอร์โทร หรือชื่อ
       final res = await db.query(
         '''
-        SELECT distanceKm 
+        SELECT distanceKm, destinationLat, destinationLng, locationUrl 
         FROM delivery_history 
-        WHERE customerName LIKE :cname 
-          AND distanceKm > 0 
-        ORDER BY completedAt DESC 
+        WHERE (
+          (:phone != '' AND customerPhone = :phone)
+          OR (:name != '' AND customerName LIKE :cname)
+        )
+        AND (
+          distanceKm > 0 
+          OR (destinationLat IS NOT NULL AND destinationLat != 0)
+          OR (locationUrl IS NOT NULL AND locationUrl != '')
+        )
+        ORDER BY completedAt DESC, id DESC 
         LIMIT 1
         ''',
-        {'cname': '%$name%'},
+        {
+          'phone': phone,
+          'name': name,
+          'cname': '%$name%',
+        },
       );
 
       if (res.isNotEmpty) {
-        final dist = double.tryParse(res.first['distanceKm']?.toString() ?? '0') ?? 0.0;
+        final row = res.first;
+        final dist = double.tryParse(row['distanceKm']?.toString() ?? '0') ?? 0.0;
+        final lat = double.tryParse(row['destinationLat']?.toString() ?? '0') ?? 0.0;
+        final lng = double.tryParse(row['destinationLng']?.toString() ?? '0') ?? 0.0;
+        final locUrl = (row['locationUrl'] ?? '').toString().trim();
+
+        bool updated = false;
         if (dist > 0) {
           distanceKmCtrl.text = dist.toStringAsFixed(1);
-          if (!context.mounted) return;
+          updated = true;
+        }
+
+        String gps = '';
+        if (lat != 0.0 && lng != 0.0) {
+          gps = '$lat, $lng';
+        } else if (locUrl.isNotEmpty) {
+          gps = locUrl;
+        }
+
+        if (gps.isNotEmpty) {
+          gpsLocationCtrl.text = gps;
+          updated = true;
+        }
+
+        if (!context.mounted) return;
+        if (updated) {
           AlertService.show(
             context: context,
-            message: 'ดึงระยะทางสำเร็จ: $dist กม.',
+            message: 'ดึงข้อมูลสำเร็จ: ${dist > 0 ? '$dist กม. ' : ''}${gps.isNotEmpty ? 'พบพิกัด GPS' : ''}',
             type: 'success',
           );
         } else {
-          if (!context.mounted) return;
           AlertService.show(
             context: context,
-            message: 'ไม่พบประวัติระยะทางของลูกค้าคนนี้ในรายงานขนส่ง',
+            message: 'ไม่พบประวัติระยะทางหรือพิกัด GPS ในรายงานขนส่ง',
             type: 'warning',
           );
         }
@@ -203,16 +241,16 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
         if (!context.mounted) return;
         AlertService.show(
           context: context,
-          message: 'ไม่พบประวัติระยะทางของลูกค้าคนนี้ในรายงานขนส่ง',
+          message: 'ไม่พบประวัติการจัดส่งของลูกค้ารายนี้ในระบบ',
           type: 'warning',
         );
       }
     } catch (e) {
-      debugPrint('Error fetching distance from history: $e');
+      debugPrint('Error fetching logistics from history: $e');
       if (!context.mounted) return;
       AlertService.show(
         context: context,
-        message: 'เกิดข้อผิดพลาดในการดึงข้อมูลระยะทาง',
+        message: 'เกิดข้อผิดพลาดในการดึงข้อมูลการขนส่ง',
         type: 'error',
       );
     }
@@ -246,6 +284,7 @@ class CustomerFormController extends AutoDisposeFamilyNotifier<CustomerFormState
         currentDebt: initialCustomer?.currentDebt ?? 0.0,
         remarks: remarksCtrl.text,
         distanceKm: double.tryParse(distanceKmCtrl.text) ?? 0.0,
+        gpsLocation: gpsLocationCtrl.text.trim().isEmpty ? null : gpsLocationCtrl.text.trim(),
         totalSpending: initialCustomer?.totalSpending ?? 0.0,
         tierId: state.selectedTierId,
         lineUserId: state.lineUserId,
