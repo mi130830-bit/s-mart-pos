@@ -32,6 +32,15 @@
    - ลบโค้ดการจัดข้อความ Markdown และการดักเช็คสวิตช์ยาวๆ ออกจาก `sales_command_extension.dart`, `sales_repository.dart`, `debtor_repository.dart`, `stock_adjustment_controller.dart`, `product_repository_trash.dart`, `notification_service.dart`, และ `main.dart`
    - ตรวจสอบความถูกต้องผ่าน `dart analyze` ผลลัพธ์: **No issues found!**
 
+4. **🎯 จัดระเบียบเส้นทางแจ้งเตือน 1 เหตุการณ์ = 1 ห้องเป้าหมาย (Single-Room Routing Policy) & ทดสอบครบ 100%**:
+   - **แก้ไขปัญหาข้อความส่งซ้ำหลายห้อง (Cross-posting)**:
+     - ปรับ `pos_events_hub_01`: งานส่งของ (`delivery_departure`, `delivery_completed`) ให้ยิงเข้าห้อง **`PosGPS`** (`-5507041706`, Bot: `8410912861:...`) เพียงห้องเดียว ตัดการ multicast ซ้ำซ้อนเข้าห้อง `POS notfy` ออกโดยเด็ดขาด
+     - ปรับ `pos_oil_price_alert_01`: เปลี่ยนเป้าหมายจากแชทส่วนตัว ให้ยิงเข้าห้อง **`PosGPS`** เพื่อให้คนขับรถทุกคันได้รับข้อมูลราคาน้ำมันล่วงหน้าและคำแนะนำการเติมน้ำมัน
+     - ห้อง **`POS notfy`** (`-5576020223`, Bot: `7839145001:...`): สงวนไว้เฉพาะข้อมูลหน้าร้าน การเงิน บิล สต็อก ปิดกะลิ้นชัก และระบบ ทั้ง 10 หัวข้อ
+   - **ทดสอบยิงจริงครบทั้ง 11+2 รายการ (Live End-to-End Verification)**:
+     - เปิดสวิตช์ใน `system_settings` เป็น `true` ครบทุกตัว และรันสคริปต์ `test_all_11_notifications.dart`
+     - ตรวจสอบประวัติการรันในฐานข้อมูล n8n (`execution_entity`): ทุกรายการสถานะ **`success` 100%** (Executions #719 - #733) ข้อความเด้งเข้าห้องเป้าหมายถูกต้องตรงเป๊ะทุกประการ
+
 ---
 
 ## [2026-09-29]

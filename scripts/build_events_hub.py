@@ -172,7 +172,7 @@ if (event === 'sale' || event === 'payment') {
   return [{ json: { channel: 'telegram', text, botToken: NOTIFY_BOT_TOKEN, targetChatId: NOTIFY_CHAT_ID } }];
 }
 
-// 3.11 งานจัดส่งสินค้า: ปล่อยรถ (telegram_notify_delivery)
+// 3.11 งานจัดส่งสินค้า: ปล่อยรถ (telegram_notify_delivery) -> PosGPS เท่านั้น
 if (event === 'delivery_departure') {
   if (!settings['telegram_notify_delivery']) return [];
   const oid = body.orderId || data.orderId || '-';
@@ -197,15 +197,14 @@ if (event === 'delivery_departure') {
   const destStr = body.destinationUrl ? `\\n📍 <b>พิกัดปลายทาง:</b> ${body.destinationUrl}` : '';
   const track = body.trackingUrl ? `\\n🗺️ <b>ลิงก์ติดตามรถสด:</b> ${body.trackingUrl}` : '';
 
-  const text = `🚚 <b>ปล่อยรถจัดส่งสินค้า</b> (Out for Delivery)\\n━━━━━━━━━━━━━━━━━━\\n🚛 <b>รถ:</b> ${escapeHtml(vehicle)}\\n🔖 <b>บิล:</b> #${oid}\\n👤 <b>ลูกค้า:</b> ${escapeHtml(cname)}${phoneStr}${addrStr}\\n👷 <b>พนักงานส่ง:</b> ${escapeHtml(driver)}${paymentText}${destStr}${track}\\n━━━━━━━━━━━━━━━━━━\\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
+  const text = `🚚 <b>ปล่อยรถจัดส่งสินค้า</b> (Out for Delivery)\\n━━━━━━━━━━━━━━━━━━\\n🚛 <b>รถ:</b> ${escapeHtml(vehicle)}\\n🔖 <b>บิล:</b> #${oid}\\n👤 <b>ลูกค้า:</b> ${escapeHtml(cname)}${phoneStr}${addrStr}\\n👷 <b>พนักงานส่ง:</b> ${escapeHtml(driver)}${paymentText}${destStr}${track}\\n━━━━━━━━━━━━━━━━━━\\n🤖 <i>แจ้งเตือนกองรถผ่าน n8n Hub (LXC 105)</i>`;
 
   return [
-    { json: { channel: 'telegram', text, botToken: GPS_BOT_TOKEN, targetChatId: GPS_CHAT_ID } },
-    { json: { channel: 'telegram', text, botToken: NOTIFY_BOT_TOKEN, targetChatId: NOTIFY_CHAT_ID } }
+    { json: { channel: 'telegram', text, botToken: GPS_BOT_TOKEN, targetChatId: GPS_CHAT_ID } }
   ];
 }
 
-// 3.12 งานจัดส่งสินค้า: ส่งสำเร็จ (telegram_notify_delivery)
+// 3.12 งานจัดส่งสินค้า: ส่งสำเร็จ (telegram_notify_delivery) -> PosGPS เท่านั้น
 if (event === 'delivery_completed') {
   if (!settings['telegram_notify_delivery']) return [];
   const oid = body.orderId || data.orderId || '-';
@@ -226,12 +225,10 @@ if (event === 'delivery_completed') {
   }
 
   const loc = body.locationUrl ? `\\n📍 <b>พิกัดส่งของ:</b> ${body.locationUrl}` : '';
-  const notifyText = `✅ <b>ส่งสินค้าเรียบร้อย</b> (Delivered)\\n━━━━━━━━━━━━━━━━━━\\n🔖 <b>บิล:</b> #${oid}\\n👤 <b>ลูกค้า:</b> ${escapeHtml(cname)}\\n👨‍✈️ <b>คนขับ:</b> ${escapeHtml(driver)}\\n🚛 <b>รถ:</b> ${escapeHtml(vehicle)}${paymentText}${loc}\\n━━━━━━━━━━━━━━━━━━\\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
-  const gpsText = `🏁 <b>รถส่งสินค้าเสร็จสิ้น</b>\\n━━━━━━━━━━━━━━━━━━\\n🔖 <b>บิล:</b> #${oid}\\n🚛 <b>รถ:</b> ${escapeHtml(vehicle)} (กำลังเดินทางกลับร้าน)\\n👨‍✈️ <b>คนขับ:</b> ${escapeHtml(driver)}\\n━━━━━━━━━━━━━━━━━━\\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
+  const text = `🏁 <b>รถส่งสินค้าเสร็จสิ้น</b> (Delivered)\\n━━━━━━━━━━━━━━━━━━\\n🔖 <b>บิล:</b> #${oid}\\n🚛 <b>รถ:</b> ${escapeHtml(vehicle)} (กำลังเดินทางกลับร้าน)\\n👤 <b>ลูกค้า:</b> ${escapeHtml(cname)}\\n👨‍✈️ <b>คนขับ:</b> ${escapeHtml(driver)}${paymentText}${loc}\\n━━━━━━━━━━━━━━━━━━\\n🤖 <i>แจ้งเตือนกองรถผ่าน n8n Hub (LXC 105)</i>`;
   
   return [
-    { json: { channel: 'telegram', text: notifyText, botToken: NOTIFY_BOT_TOKEN, targetChatId: NOTIFY_CHAT_ID } },
-    { json: { channel: 'telegram', text: gpsText, botToken: GPS_BOT_TOKEN, targetChatId: GPS_CHAT_ID } }
+    { json: { channel: 'telegram', text, botToken: GPS_BOT_TOKEN, targetChatId: GPS_CHAT_ID } }
   ];
 }
 
