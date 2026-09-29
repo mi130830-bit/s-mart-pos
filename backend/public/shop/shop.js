@@ -55,11 +55,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     await handlePairingFromUrl();
 
     // 🚀 Smart Startup Routing:
-    // ถ้ายังไม่ได้เป็นสมาชิกในฐานข้อมูล ให้ไปหน้าสมาชิกเพื่อเชื่อมโยงเบอร์/ลงทะเบียน
-    // แต่ถ้าเป็นสมาชิกแล้ว ให้เปิดหน้าแค็ตตาล็อกสินค้าได้เลย
-    if (!currentUser.isLoggedIn || !currentMember) {
+    // 1. ตรวจสอบ query string `?tab=` ใน URL ก่อน (เช่น มาจากปุ่มบัตรสมาชิก, ดูคูปอง, หรือหน้าร้าน)
+    const urlParams = new URLSearchParams(window.location.search);
+    const requestedTab = urlParams.get("tab");
+    const validTabs = ["shop", "rewards", "coupons", "history", "member"];
+
+    if (requestedTab && validTabs.includes(requestedTab)) {
+        switchTab(requestedTab);
+    } else if (!currentUser.isLoggedIn || !currentMember) {
+        // หากยังไม่ได้เป็นสมาชิกในฐานข้อมูล ให้ไปหน้าสมาชิกเพื่อเชื่อมโยงเบอร์/ลงทะเบียน
         switchTab("member");
     } else {
+        // ถ้าเป็นสมาชิกแล้ว ให้เปิดหน้าแค็ตตาล็อกสินค้าได้เลย
         switchTab("shop");
     }
 });

@@ -10,10 +10,16 @@ import '../services/member_tier_service.dart';
 import '../services/online_order_service.dart';
 import '../services/shop_catalog_service.dart';
 
+class _LoginAttemptTracker {
+  int failedAttempts = 0;
+  DateTime lockedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+}
+
 class ShopController {
   final MemberTierService _memberTierService = MemberTierService();
   final OnlineOrderService _onlineOrderService = OnlineOrderService();
   final ShopCatalogService _catalogService = ShopCatalogService();
+  static final Map<String, _LoginAttemptTracker> _failedLogins = {};
 
   Router get adminRouter {
     final router = Router();
@@ -835,6 +841,22 @@ class ShopController {
       final inputPin = (data['pin'] ?? '').toString().trim();
       final cleanPhone = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
 
+      final now = DateTime.now();
+      final tracker = _failedLogins[cleanPhone];
+      if (tracker != null && tracker.lockedUntil.isAfter(now)) {
+        final remainingMinutes =
+            tracker.lockedUntil.difference(now).inMinutes + 1;
+        return Response.ok(
+          jsonEncode({
+            'status': 'error',
+            'code': 'ACCOUNT_LOCKED',
+            'message':
+                'ใส่รหัส PIN ผิดเกิน 5 ครั้ง บัญชีถูกล็อคชั่วคราว กรุณารอ $remainingMinutes นาทีก่อนลองใหม่อีกครั้งครับ',
+          }),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+
       if (cleanPhone.length < 8) {
         return Response.badRequest(
           body: jsonEncode({
@@ -893,25 +915,47 @@ class ShopController {
       final expectedPin = savedPin.isNotEmpty ? savedPin : defaultPin;
 
       if (inputPin != expectedPin) {
+        final tr = _failedLogins.putIfAbsent(
+            cleanPhone, () => _LoginAttemptTracker());
+        tr.failedAttempts++;
+        if (tr.failedAttempts >= 5) {
+          tr.lockedUntil = now.add(const Duration(minutes: 10));
+          return Response.ok(
+            jsonEncode({
+              'status': 'error',
+              'code': 'ACCOUNT_LOCKED',
+              'message':
+                  'ใส่รหัส PIN ผิดเกิน 5 ครั้ง บัญชีถูกล็อคชั่วคราว 10 นาทีเพื่อความปลอดภัยครับ',
+            }),
+            headers: {'Content-Type': 'application/json; charset=utf-8'},
+          );
+        }
+        final attemptsLeft = 5 - tr.failedAttempts;
         return Response.ok(
           jsonEncode({
             'status': 'error',
             'code': 'INVALID_PIN',
-            'message': 'รหัส PIN ไม่ถูกต้อง (รหัสเริ่มต้นคือเลขท้าย 4 ตัวของเบอร์โทรศัพท์ครับ)',
+            'message':
+                'รหัส PIN ไม่ถูกต้อง (เหลือโอกาสลองอีก $attemptsLeft ครั้งครับ)',
           }),
           headers: {'Content-Type': 'application/json; charset=utf-8'},
         );
       }
 
+      // PIN ถูกต้อง ล้างประวัติการใส่ผิด
+      _failedLogins.remove(cleanPhone);
+
       final customerId = int.parse(row['id']!);
 
-      // 🔗 Auto-Link LINE Account with this Customer Record if present
+      // 🔗 Auto-Link LINE Account with this Customer Record ONLY if cryptographically verified
       final identity = request.context[lineIdentityContextKey];
-      final lineSubject = (identity is LineIdentity)
-          ? identity.subject
-          : ((data['lineUserId'] ?? '').toString().trim());
-      final lineDisplayName = (data['lineDisplayName'] ?? '').toString().trim();
-      final linePictureUrl = (data['linePictureUrl'] ?? '').toString().trim();
+      final lineSubject = (identity is LineIdentity) ? identity.subject : '';
+      final lineDisplayName = (identity is LineIdentity)
+          ? (identity.displayName ?? (data['lineDisplayName'] ?? '').toString().trim())
+          : '';
+      final linePictureUrl = (identity is LineIdentity)
+          ? (identity.pictureUrl ?? (data['linePictureUrl'] ?? '').toString().trim())
+          : '';
 
       if (lineSubject.isNotEmpty) {
         try {
@@ -1056,13 +1100,15 @@ class ShopController {
       final memberCode = 'MB${nextId.toString().padLeft(5, '0')}';
       final pinToSave = rawPin;
 
-      // 3. Extract LINE info if present
+      // 3. Extract LINE info ONLY if cryptographically verified
       final identity = request.context[lineIdentityContextKey];
-      final lineSubject = (identity is LineIdentity)
-          ? identity.subject
-          : ((data['lineUserId'] ?? '').toString().trim());
-      final lineDisplayName = (data['lineDisplayName'] ?? '').toString().trim();
-      final linePictureUrl = (data['linePictureUrl'] ?? '').toString().trim();
+      final lineSubject = (identity is LineIdentity) ? identity.subject : '';
+      final lineDisplayName = (identity is LineIdentity)
+          ? (identity.displayName ?? (data['lineDisplayName'] ?? '').toString().trim())
+          : '';
+      final linePictureUrl = (identity is LineIdentity)
+          ? (identity.pictureUrl ?? (data['linePictureUrl'] ?? '').toString().trim())
+          : '';
 
       // 4. Insert Customer Record
       final insertRes = await conn.execute(

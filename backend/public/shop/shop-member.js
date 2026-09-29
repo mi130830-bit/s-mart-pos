@@ -124,22 +124,18 @@ async function fetchCustomerProfile() {
                     promptFirstTimePinSetup(cust.phone);
                 }, 600);
             }
-        } else {
+        } else if (res.ok && json.status === "success" && json.exists === false) {
+            // บัญชียืนยัน LINE แล้ว แต่ยังไม่ได้ผูกกับเบอร์สมาชิกใดๆ ในร้าน
             currentMember = null;
             currentUser.isLoggedIn = false;
             currentUser.phone = "";
             currentUser.points = 0;
             const nameInp = document.getElementById("custNameInput");
             if (nameInp && !nameInp.value) nameInp.value = currentUser.lineDisplayName || "";
-
-            // ✅ Auto-Prompt Registration on first entry if not a member yet!
-            if (window.location.search.includes('tab=member') || (typeof currentTab !== 'undefined' && currentTab === 'member')) {
-                setTimeout(() => {
-                    if (!currentUser.phone && typeof promptNewMemberRegister === 'function') {
-                        promptNewMemberRegister();
-                    }
-                }, 500);
-            }
+            // ไม่เด้ง Auto-Prompt Popup ให้กวนใจผู้ใช้ แสดงหน้าศูนย์สมาชิกที่มีปุ่มให้เลือกตามสะดวก
+        } else {
+            // กรณีเครือข่ายขัดข้อง หรือ Token มีปัญหาชั่วคราว ให้คง Session ในเครื่องไว้
+            console.warn("Could not verify LINE session from server, keeping local session if present:", json);
         }
     } catch (err) {
         console.error("Error fetching customer profile:", err);
@@ -236,6 +232,10 @@ function openProfileInfo() {
 }
 
 function showLoginOptionsModal() {
+    if (currentUser.isLoggedIn && currentMember) {
+        console.log("User is already logged in, ignoring login options modal.");
+        return;
+    }
     Swal.fire({
         title: "🔑 เข้าสู่ระบบสมาชิก",
         html: `
@@ -327,6 +327,10 @@ async function loginWithLine() {
 }
 
 function promptPhoneLogin(initialPhone = "") {
+    if (currentUser.isLoggedIn && currentMember) {
+        console.log("User is already logged in, ignoring login prompt.");
+        return;
+    }
     Swal.fire({
         title: "📱 เชื่อมโยงเบอร์โทรศัพท์ / เข้าสู่ระบบ",
         html: `
@@ -460,6 +464,11 @@ async function performPhoneLogin(phoneNumber, pin) {
 }
 
 function promptNewMemberRegister(initialPhone = "") {
+    // 🛡️ ป้องกันกรณีที่ล็อกอินอยู่แล้ว ไม่ให้เด้งหน้าต่างสมัครใหม่อีกเด็ดขาด
+    if (currentUser.isLoggedIn && currentMember) {
+        console.log("User is already logged in, ignoring registration prompt.");
+        return;
+    }
     const prefillName = currentUser.lineDisplayName || "";
     Swal.fire({
         title: "📝 สมัครสมาชิกใหม่",
