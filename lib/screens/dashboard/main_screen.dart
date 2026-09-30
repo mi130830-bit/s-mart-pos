@@ -419,11 +419,11 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
                       selectedIndex:
                           selectedIndex < screens.length ? selectedIndex : 0,
                       onDestinationSelected: (index) {
-                        // 📦 ถ้าคลิกที่เมนู "สินค้า/คลัง" ให้เด้งมาที่หน้ารายการสินค้า (LIST) เสมอ
+                        // 📦 ถ้าคลิกที่เมนู "สินค้า/คลัง" ให้เด้งมาที่หน้ารวมการ์ดย่อย (MENU) เสมอ
                         if (index < screens.length &&
                             screens[index] is ProductManagementScreen) {
                           ref.read(productManagementViewProvider.notifier).state =
-                              'LIST';
+                              'MENU';
                         }
 
                         if (selectedIndex == index) {

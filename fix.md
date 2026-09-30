@@ -46,6 +46,16 @@
    - คอมไพล์โปรแกรม Flutter Windows Release และแพ็กเกจด้วย Inno Setup 6 สำเร็จสมบูรณ์ 100%
    - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.7.exe` (ขนาด 28.46 MB) และซิงค์ไปยัง OneDrive Desktop เรียบร้อยตามกฎความปลอดภัย
 
+6. **🔄 ปรับปรุง Navigation เมนู "สินค้า/คลัง" ให้เปิดเข้าหน้ารวมการ์ดย่อย (Hub Menu) เสมอ & อัปเกรดตัวติดตั้ง v1.9.8**:
+   - **ปรับพฤติกรรมการนำทาง (`navigation_provider.dart` & `main_screen.dart`)**:
+     - ปรับค่าเริ่มต้นของ `productManagementViewProvider` จาก `'LIST'` กลับเป็น **`'MENU'`** (หน้ารวมการ์ดย่อย 10 หมวด)
+     - ปรับจังหวะคลิกเมนูซ้าย NavigationRail "สินค้า/คลัง" ให้สั่งเปิด Sub-view เป็น `'MENU'` เสมอ
+     - รองรับ Flow การทำงานที่สะดวกและคล่องตัว: คลิก "สินค้า/คลัง" จากหน้าใดๆ ➔ เด้งเข้าหน้ารวมการ์ดย่อยทันที และหากเปิดค้างอยู่ในหน้าย่อยใดๆ (รายการสินค้า, รับเข้า, ปรับสต็อก, Stock Card ฯลฯ) เมื่อคลิกเมนู "สินค้า/คลัง" ซ้ำ ➔ จะรีเซ็ตกลับมาที่หน้ารวมการ์ดย่อย 10 หมวดทันที 100%
+   - **อัปเกรดเวอร์ชันและบิลด์ตัวติดตั้ง Setup Installer ใหม่ (v1.9.8)**:
+     - อัปเกรดเลขเวอร์ชันเป็น **`1.9.8`** ใน `pubspec.yaml` และ `pos_desktop.iss`
+     - ผ่านการตรวจสอบโค้ด `dart analyze lib`: **No issues found!**
+     - คอมไพล์ Flutter Windows Release และแพ็กเกจ Inno Setup ได้ไฟล์ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.8.exe` (ขนาด 28.46 MB) และซิงค์ไปยัง OneDrive Desktop สมบูรณ์ 100%
+
 ---
 
 ## [2026-09-29]
