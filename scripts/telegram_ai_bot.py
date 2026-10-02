@@ -5336,6 +5336,56 @@ def handle_all_messages(message):
         bot.reply_to(message, date_ans)
         return
 
+    # 0.18 Smart Bill Payment Command Listener ("บิลเดือนที่แล้วของเบเยอร์จ่ายแล้วนะ", "จ่ายบิล ... แล้ว")
+    from invoice_engine import bill_manager
+    if bill_manager.is_payment_command(text):
+        try:
+            bot.send_chat_action(chat_id, 'typing')
+        except Exception:
+            pass
+        pay_res = bill_manager.handle_natural_payment_command(text)
+        p_type = pay_res.get("type")
+        if p_type == "MARKED_PAID_SINGLE":
+            markup = bill_manager.make_single_payment_keyboard(types, pay_res["result"]["po_id"])
+            record_chat_turn(chat_id, text, pay_res["message"], "SUPPLIER")
+            bot.reply_to(message, pay_res["message"], parse_mode="HTML", reply_markup=markup)
+            return
+        elif p_type == "MULTIPLE_CHOICES":
+            markup = bill_manager.make_multiple_payments_keyboard(types, pay_res["bills"])
+            record_chat_turn(chat_id, text, pay_res["message"], "SUPPLIER")
+            bot.reply_to(message, pay_res["message"], parse_mode="HTML", reply_markup=markup)
+            return
+        else:
+            record_chat_turn(chat_id, text, pay_res["message"], "SUPPLIER")
+            bot.reply_to(message, pay_res["message"], parse_mode="HTML")
+            return
+
+    # 0.19 Smart Bill Search & Inspection ("เช็คบิลเวือร์ท...", "ขอดูบิล...", "บิลเดือนที่แล้วของ...")
+    if bill_manager.is_bill_query(text):
+        doc_no = bill_manager.extract_doc_no_from_text(text)
+        if doc_no and any(k in clean_lower for k in ["ขอดู", "ดูบิล", "รายละเอียดบิล", "รูปบิล", "ดูรูป"]):
+            if any(k in clean_lower for k in ["รูป", "ภาพ"]):
+                bill_manager.send_bill_photo(bot, chat_id, doc_no)
+                return
+            det = bill_manager.get_bill_detail(doc_no)
+            if det.get("success"):
+                card = bill_manager.format_bill_detail_card(det)
+                markup = bill_manager.make_bill_detail_keyboard(types, det)
+                record_chat_turn(chat_id, text, card, "SUPPLIER")
+                bot.reply_to(message, card, parse_mode="HTML", reply_markup=markup)
+                return
+
+        try:
+            bot.send_chat_action(chat_id, 'typing')
+        except Exception:
+            pass
+        s_res = bill_manager.search_bills(text=text)
+        card = bill_manager.format_bills_summary_card(s_res)
+        markup = bill_manager.make_bills_inline_keyboard(types, s_res) if s_res.get("count", 0) > 0 else None
+        record_chat_turn(chat_id, text, card, "SUPPLIER")
+        bot.reply_to(message, card, parse_mode="HTML", reply_markup=markup)
+        return
+
     # =========================================================================
     # 🌟 DUAL-BRAIN AGENTIC INTENT ROUTER (Air-Gapped Privacy Architecture)
     # Gemini 3.8 Flash = Cloud Semantic Reader (reads Thai intent, ZERO store data leaks)
@@ -5689,6 +5739,12 @@ def handle_callback_query(call):
     chat_id = call.message.chat.id
     data = call.data
     
+    # Bill Manager Action Callbacks
+    if data.startswith(("view_bill:", "view_photo:", "pay_bill:", "unpay_bill:", "pay_all:")):
+        from invoice_engine import bill_manager
+        bill_manager.handle_bill_callback(bot, types, call)
+        return
+
     # Direct photo action selectors
     if data.startswith("proc_ord:"):
         p_path = data.split(":", 1)[1]
