@@ -1095,7 +1095,7 @@ function renderMemberProfileView() {
                 ` : `
                     <span style="font-size:44px;display:block;margin-bottom:8px;">👤</span>
                 `}
-                <h2 style="font-size:22px;color:#065f46;margin-bottom:6px;">ศูนย์สมาชิก S-Mart Member</h2>
+                <h2 style="font-size:22px;color:#065f46;margin-bottom:6px;">${escapeHtml(shopName)}</h2>
                 <p style="font-size:13px;color:#64748b;margin-bottom:18px;line-height:1.5;">
                     เข้าสู่ระบบเพื่อสะสมแต้มทุกยอดซื้อ เช็คระดับช่างรับเหมา และรับสิทธิพิเศษราคาส่ง
                 </p>
@@ -1154,7 +1154,7 @@ function renderMemberProfileView() {
                 </p>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
                     ${phoneButtonsHtml}
-                    <a href="https://line.me/R/ti/p/@smartpos" target="_blank" style="flex:1;min-width:130px;text-decoration:none;background:#06c755;color:#fff;padding:10px;border-radius:10px;text-align:center;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
+                    <a href="${escapeHtml(window.currentShopInfo?.lineOaUrl || 'https://lin.ee/URH4MOt')}" target="_blank" style="flex:1;min-width:130px;text-decoration:none;background:#06c755;color:#fff;padding:10px;border-radius:10px;text-align:center;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                         💬 แชท LINE OA
                     </a>
                 </div>
