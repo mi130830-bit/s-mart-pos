@@ -1146,6 +1146,54 @@ def handle_callback_query(call):
         bill_manager.handle_bill_callback(bot, types, call)
         return
 
+    # Fuel Price Action Callbacks
+    if data.startswith("fuel_price:"):
+        parts = data.split(":")
+        action = parts[1]
+        if action == "update":
+            price_val = float(parts[2])
+            date_val = parts[3] if len(parts) > 3 else datetime.now().strftime("%Y-%m-%d")
+            conn = get_db_connection()
+            if conn:
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("""
+                            INSERT INTO fuel_prices (effective_date, price_per_liter, note)
+                            VALUES (%s, %s, 'ปรับราคาผ่าน Telegram โดยพี่ติ')
+                            ON DUPLICATE KEY UPDATE price_per_liter = VALUES(price_per_liter), note = VALUES(note)
+                        """, (date_val, price_val))
+                    conn.commit()
+                    bot.answer_callback_query(call.id, f"✅ บันทึกราคา ฿{price_val:.2f} เรียบร้อยแล้วค่ะ!")
+                    try:
+                        bot.edit_message_reply_markup(chat_id, call.message.message_id, reply_markup=None)
+                    except Exception:
+                        pass
+                    bot.send_message(
+                        chat_id,
+                        f"✅ <b>อัปเดตราคาต้นทุนน้ำมันดีเซลในระบบเรียบร้อยแล้วค่ะพี่ติ!</b> ⛽💨\n\n"
+                        f"• <b>ราคาน้ำมันดีเซล (ไฮดีเซล S):</b> <code>฿{price_val:.2f}</code> บ./ลิตร\n"
+                        f"• <b>วันที่มีผล:</b> {date_val}\n"
+                        f"• <b>สถานะ:</b> ระบบจัดส่งและคำนวณค่าน้ำมัน POS Desktop จะใช้ราคานี้ทันทีค่ะ 🚚✨",
+                        parse_mode="HTML"
+                    )
+                except Exception as e:
+                    logger.error(f"Error updating fuel price via callback: {e}")
+                    bot.answer_callback_query(call.id, f"❌ เกิดข้อผิดพลาด: {e}", show_alert=True)
+                finally:
+                    conn.close()
+            else:
+                bot.answer_callback_query(call.id, "❌ ไม่สามารถเชื่อมต่อฐานข้อมูลได้ค่ะ", show_alert=True)
+            return
+
+        elif action == "ignore":
+            bot.answer_callback_query(call.id, "👌 รับทราบค่ะพี่ติ ใช้ราคาเดิมในระบบ")
+            try:
+                bot.edit_message_reply_markup(chat_id, call.message.message_id, reply_markup=None)
+            except Exception:
+                pass
+            return
+
+
     # Direct photo action selectors
     if data.startswith("proc_ord:"):
         p_path = data.split(":", 1)[1]

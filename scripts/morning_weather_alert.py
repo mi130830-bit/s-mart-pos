@@ -155,6 +155,28 @@ def fetch_and_summarize_world_news():
         logging.error(f"Error summarizing news: {e}")
         return None
 
+def get_current_system_fuel_price():
+    """ดึงราคาต้นทุนน้ำมันดีเซลล่าสุดที่บันทึกไว้ในตาราง fuel_prices ของร้าน"""
+    try:
+        import pymysql
+        conn = pymysql.connect(
+            host='192.168.1.201',
+            user='admin',
+            password='1234',
+            database='sorborikan',
+            charset='utf8mb4',
+            cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=3
+        )
+        with conn.cursor() as cur:
+            cur.execute("SELECT price_per_liter, effective_date FROM fuel_prices WHERE effective_date <= CURDATE() ORDER BY effective_date DESC LIMIT 1")
+            row = cur.fetchone()
+            if row:
+                return float(row['price_per_liter']), str(row['effective_date'])
+    except Exception as e:
+        logging.warning(f"Error fetching system fuel price: {e}")
+    return 32.60, "2026-07-20"
+
 def fetch_oil_prices():
     """
     ดึงราคาน้ำมันขายปลีก (บางจาก) สดใหม่
@@ -163,7 +185,7 @@ def fetch_oil_prices():
       - ดีเซล B20
       - แก๊สโซฮอล์ 95 S EVO
       - แก๊สโซฮอล์ E20 S EVO
-    พร้อมตรวจจับการปรับเปลี่ยนราคา (วันนี้ และ พรุ่งนี้)
+    พร้อมตรวจจับการปรับเปลี่ยนราคา (วันนี้ และ พรุ่งนี้) และเปรียบเทียบกับราคาในระบบร้าน
     """
     url = "https://oil-price.bangchak.co.th/ApiOilPrice2/th"
     try:
@@ -233,11 +255,31 @@ def fetch_oil_prices():
 
             target_oils.sort(key=lambda x: x['order'])
 
+            # เปรียบเทียบราคาน้ำมันดีเซลกับต้นทุนปัจจุบันในตาราง fuel_prices
+            sys_price, sys_date = get_current_system_fuel_price()
+            diesel_today = None
+            for to in target_oils:
+                if "ดีเซล" in to['name']:
+                    diesel_today = to['price']
+                    break
+
+            needs_update = False
+            diff_from_sys = 0.0
+            if diesel_today is not None:
+                diff_from_sys = round(diesel_today - sys_price, 2)
+                if abs(diff_from_sys) >= 0.01:
+                    needs_update = True
+
             return {
                 'date_now': oil_date_now,
                 'remark': oil_remark,
                 'oils': target_oils,
-                'alerts': alerts
+                'alerts': alerts,
+                'sys_price': sys_price,
+                'sys_date': sys_date,
+                'diesel_today': diesel_today,
+                'diff_from_sys': diff_from_sys,
+                'needs_update': needs_update
             }
     except Exception as e:
         logging.warning(f"Failed to fetch oil prices: {e}")
@@ -379,12 +421,25 @@ def build_morning_message(weather_data, news_summary, oil_data=None, health_data
     msg += f"🌧️ <b>โอกาสเกิดฝน:</b> <b>{rain_prob}%</b> (น้ำฝน ~{rain_sum:.1f} มม.)\n"
     msg += f"💨 <b>ความเร็วลมสูงสุด:</b> {wind:.1f} กม./ชม.\n\n"
 
-    # Fuel Prices (ราคาน้ำมันขายปลีก)
+    # Fuel Prices (ราคาน้ำมันขายปลีก & ต้นทุนร้าน)
     if oil_data and oil_data.get('oils'):
         msg += "⛽ <b>ราคาน้ำมันขายปลีกวันนี้ (บางจาก):</b>\n"
         for o in oil_data['oils']:
             msg += f"  • {o['icon']} <b>{o['name']}:</b> <code>฿{o['price']:.2f}</code> บ./ลิตร{o['diff_str']}\n"
         
+        if oil_data.get('needs_update'):
+            diff_val = oil_data.get('diff_from_sys', 0.0)
+            diff_sign = f"+{diff_val:.2f}" if diff_val > 0 else f"{diff_val:.2f}"
+            icon_diff = "🔺" if diff_val > 0 else "🔻"
+            msg += (
+                f"\n  ⚠️ <b>[แจ้งเตือนต้นทุนน้ำมันดีเซลของร้าน]:</b>\n"
+                f"  • ราคาในระบบร้านปัจจุบัน: <code>฿{oil_data.get('sys_price', 0.0):.2f}</code> บ./ลิตร\n"
+                f"  • ราคาจริงวันนี้ (ไฮดีเซล S): <b>฿{oil_data.get('diesel_today', 0.0):.2f}</b> บ./ลิตร ({icon_diff} {diff_sign} บ.)\n"
+                f"  💡 <i>พี่ติต้องการให้อัปเดตราคาต้นทุนในระบบเพื่อใช้คำนวณงานจัดส่ง POS เลยไหมคะ? (กดปุ่มด้านล่างได้เลยค่ะ)</i>\n"
+            )
+        elif oil_data.get('diesel_today'):
+            msg += f"  • ℹ️ ต้นทุนน้ำมันในระบบร้าน: <code>฿{oil_data.get('sys_price', 0.0):.2f}</code> บ./ลิตร (ตรงกับราคาจริง ✅)\n"
+
         if oil_data.get('alerts'):
             msg += "\n  🔔 <b>แจ้งเตือนปรับราคาวันพรุ่งนี้:</b>\n"
             for a in oil_data['alerts']:
@@ -439,11 +494,27 @@ def send_morning_alert(dry_run: bool = False):
         logging.error("Failed to build morning message")
         return
 
+    markup = None
+    if oil_data and oil_data.get('needs_update') and oil_data.get('diesel_today'):
+        from telebot import types
+        today_ymd = datetime.now().strftime("%Y-%m-%d")
+        new_p = oil_data['diesel_today']
+        markup = types.InlineKeyboardMarkup()
+        markup.row(
+            types.InlineKeyboardButton(f"✅ ปรับเป็น ฿{new_p:.2f}/ลิตร", callback_data=f"fuel_price:update:{new_p:.2f}:{today_ymd}"),
+            types.InlineKeyboardButton("❌ ใช้ราคาเดิม", callback_data="fuel_price:ignore")
+        )
+
     if dry_run:
         print("\n" + "=" * 50)
         print("--- [MORNING BRIEFING DRY RUN PREVIEW] ---")
         print("=" * 50)
         print(msg)
+        if markup:
+            print("\n[Inline Keyboard Buttons Attached]:")
+            for row in markup.keyboard:
+                for b in row:
+                    print(f"  [{b.text}] -> callback_data: {b.callback_data}")
         print("=" * 50)
         return
     
@@ -460,10 +531,11 @@ def send_morning_alert(dry_run: bool = False):
 
     for chat_id in target_chats:
         try:
-            bot.send_message(chat_id, msg)
+            bot.send_message(chat_id, msg, reply_markup=markup, parse_mode="HTML")
             logging.info(f"Successfully sent morning weather, oil prices, and global news alert to {chat_id}")
         except Exception as e:
             logging.error(f"Failed to send alert to {chat_id}: {e}")
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="น้องเจนนี่ Morning Briefing (Weather + Oil + News)")

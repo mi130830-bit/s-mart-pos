@@ -138,9 +138,50 @@ def parse_smart_product_query(text):
 
 def try_fast_heuristic_sql(text, chat_id=None):
     clean = text.lower()
-    last_topic = get_last_active_topic(chat_id) if chat_id else None
+    # 0.00001 Fuel Price Management & Inquiry
+    # Update fuel price: "ปรับราคาน้ำมันเป็น 42.19", "อัปเดตค่าน้ำมัน 42.19", "เปลี่ยนราคาน้ำมันดีเซล 42.19"
+    m_fuel_set = re.search(r'(?:ปรับ|แก้|เปลี่ยน|อัปเดต|บันทึก)ราคาน้ำมัน(?:ดีเซล)?\s*(?:เป็น|=)?\s*([0-9]+(?:\.[0-9]+)?)', clean)
+    if m_fuel_set:
+        new_fuel_p = float(m_fuel_set.group(1))
+        today_date = datetime.now().strftime('%Y-%m-%d')
+        conn = get_db_connection()
+        if conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO fuel_prices (effective_date, price_per_liter, note)
+                        VALUES (%s, %s, 'ปรับราคาผ่านข้อความ Telegram โดยพี่ติ')
+                        ON DUPLICATE KEY UPDATE price_per_liter = VALUES(price_per_liter), note = VALUES(note)
+                    """, (today_date, new_fuel_p))
+                conn.commit()
+            except Exception as e:
+                logger.error(f"Error updating fuel price via heuristic: {e}")
+            finally:
+                conn.close()
+        return f"""
+        SELECT 
+            price_per_liter, effective_date, note,
+            'FUEL_PRICE_UPDATED' as query_type
+        FROM fuel_prices 
+        WHERE effective_date = '{today_date}' 
+        LIMIT 1;
+        """
+
+    # Check fuel price: "ราคาน้ำมันในระบบ", "ต้นทุนน้ำมันเท่าไหร่", "เช็คราคาน้ำมัน", "ราคาน้ำมันดีเซล"
+    if any(k in clean for k in ["ราคาน้ำมัน", "ต้นทุนน้ำมัน", "ค่าน้ำมันต่อลิตร"]) and not any(k in clean for k in ["ยอดขาย", "กำไร", "บิล", "วิ่งรถ", "ค่าส่ง", "รายจ่าย"]):
+        return """
+        SELECT 
+            price_per_liter, effective_date, note,
+            'FUEL_PRICE_INQUIRY' as query_type
+        FROM fuel_prices 
+        WHERE effective_date <= CURDATE() 
+        ORDER BY effective_date DESC 
+        LIMIT 1;
+        """
+
     # 0.0008 Single Customer Profile / Search Intent (ขอรายละเอียดลูกค้าชื่อ..., ข้อมูลลูกค้า..., ลูกค้าชื่อ..., เช็คข้อมูลลูกค้า...)
     clean_cust = re.sub(r'(?:ครับ|ค่ะ|คะ|จ้า|นะ|น้า|หน่อย|ที|ให้หน่อย|ดูหน่อย)$', '', text).strip()
+
     cust_m = re.search(r'(?:ขอ)?(?:เช็ค)?(?:ดู)?(?:รายละเอียด|ข้อมูล|ประวัติ|เบอร์)?(?:ของ)?ลูกค้า(?:ชื่อ|เบอร์|รหัส)?\s*[:\s]?\s*(.+)', clean_cust, re.IGNORECASE)
     if not cust_m and any(k in clean_cust.lower() for k in ["ลูกค้าชื่อ", "ข้อมูลลูกค้า", "รายละเอียดลูกค้า"]):
         cust_m = re.search(r'(?:ลูกค้าชื่อ|ข้อมูลลูกค้า|รายละเอียดลูกค้า)\s*[:\s]?\s*(.+)', clean_cust, re.IGNORECASE)

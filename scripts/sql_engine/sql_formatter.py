@@ -211,6 +211,27 @@ def try_fast_format_answer(user_question, sql_data, persona=None):
     persona_name, _ = choose_persona(user_question)
     is_eric = (persona == "ERIC") or (persona_name == "ERIC")
 
+    # 0.00001 Fuel Price Management & Inquiry
+    if first.get('query_type') == 'FUEL_PRICE_UPDATED':
+        p = float(first.get('price_per_liter') or 0.0)
+        d = first.get('effective_date')
+        return (
+            f"✅ <b>อัปเดตราคาต้นทุนน้ำมันดีเซลในระบบเรียบร้อยแล้วค่ะพี่ติ!</b> ⛽💨\n\n"
+            f"• <b>ราคาใหม่:</b> <code>฿{p:.2f}</code> บ./ลิตร\n"
+            f"• <b>วันที่มีผล:</b> {d}\n"
+            f"• <b>สถานะ:</b> ระบบคำนวณค่าน้ำมันของกองรถจัดส่ง POS Desktop จะใช้ราคานี้ทันทีค่ะ 🚚✨"
+        )
+
+    if first.get('query_type') == 'FUEL_PRICE_INQUIRY':
+        p = float(first.get('price_per_liter') or 0.0)
+        d = first.get('effective_date')
+        return (
+            f"⛽ <b>ราคาต้นทุนน้ำมันดีเซล (ไฮดีเซล S) ในระบบร้านปัจจุบันค่ะพี่ติ:</b> 🚚💨\n\n"
+            f"• <b>ราคาคำนวณงานจัดส่ง:</b> <code>฿{p:.2f}</code> บ./ลิตร\n"
+            f"• <b>เริ่มใช้ตั้งแต่วันที่:</b> {d}\n\n"
+            f"<i>หากต้องการปรับราคาใหม่ สามารถพิมพ์บอกเจนนี่ได้เลยนะคะ เช่น 'ปรับราคาน้ำมันเป็น 42.19' ค่ะ 😊</i>"
+        )
+
     # 0.00005 Customer Profile Formatter (สรุปข้อมูลลูกค้า/สมาชิก รายบุคคล)
     if first.get('query_type') == 'CUSTOMER_PROFILE':
         cards = []
