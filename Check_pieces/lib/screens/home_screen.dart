@@ -7,6 +7,8 @@ import '../theme/app_theme.dart';
 import 'add_price_screen.dart';
 import 'price_history_screen.dart';
 import 'cart_screen.dart';
+import 'scanner_screen.dart';
+import '../services/product_lookup_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -82,6 +84,90 @@ class _HomeScreenState extends State<HomeScreen> {
       await _loadInitialData();
       if (_selectedProduct != null) {
         _selectProduct(_selectedProduct!);
+      }
+    }
+  }
+
+  Future<void> _scanBarcodeAndAutoSearch() async {
+    final scannedCode = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScannerScreen()),
+    );
+
+    if (scannedCode != null && scannedCode.isNotEmpty) {
+      await _handleBarcodeAutoSearch(scannedCode);
+    }
+  }
+
+  Future<void> _handleBarcodeAutoSearch(String query) async {
+    final cleanQuery = query.trim();
+    if (cleanQuery.isEmpty) return;
+
+    // 1. ตรวจสอบใน SQLite เครื่องเราก่อน ว่ามีบาร์โค้ดนี้หรือยัง
+    final localProduct = await DatabaseHelper.instance.getProductByBarcode(cleanQuery);
+    if (localProduct != null) {
+      await _selectProduct(localProduct);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('พบข้อมูล: ${localProduct.name}'),
+            backgroundColor: AppTheme.primaryColor,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
+    // ตรวจสอบว่าตรงกับชื่อสินค้าที่มีในเครื่องหรือไม่
+    final nameMatches = await DatabaseHelper.instance.searchProducts(cleanQuery);
+    if (nameMatches.isNotEmpty) {
+      await _selectProduct(nameMatches.first);
+      return;
+    }
+
+    // 2. ถ้าไม่พบในเครื่อง -> ค้นหาชื่อสินค้าออนไลน์อัตโนมัติ
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text('กำลังค้นหาชื่อสินค้าจากบาร์โค้ดออนไลน์...'),
+          ],
+        ),
+        duration: Duration(seconds: 3),
+      ),
+    );
+
+    final onlineResult = await ProductLookupService.lookup(cleanQuery);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    // 3. เปิดหน้าจดราคาใหม่ พร้อมกรอกชื่อสินค้าและขนาดให้อัตโนมัติ!
+    final addResult = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddPriceScreen(
+          initialBarcode: cleanQuery,
+          initialProductName: onlineResult?.productName,
+          initialUnitSize: onlineResult?.unitSize,
+          initialUnitType: onlineResult?.unitType,
+        ),
+      ),
+    );
+
+    if (addResult == true && mounted) {
+      await _loadInitialData();
+      final newlyAdded = await DatabaseHelper.instance.getProductByBarcode(cleanQuery);
+      if (newlyAdded != null) {
+        await _selectProduct(newlyAdded);
       }
     }
   }
@@ -189,18 +275,32 @@ class _HomeScreenState extends State<HomeScreen> {
                   return TextField(
                     controller: controller,
                     focusNode: focusNode,
+                    onSubmitted: (val) {
+                      if (val.trim().isNotEmpty) {
+                        _handleBarcodeAutoSearch(val.trim());
+                      }
+                    },
                     decoration: InputDecoration(
-                      hintText: 'แตะเพื่อเลือกสินค้า หรือพิมพ์ค้นหา...',
+                      hintText: 'พิมพ์ค้นหา หรือยิงบาร์โค้ด...',
                       prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.primaryColor, size: 24),
-                      suffixIcon: controller.text.isNotEmpty
-                          ? IconButton(
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (controller.text.isNotEmpty)
+                            IconButton(
                               icon: const Icon(Icons.cancel, color: Colors.black38, size: 20),
                               onPressed: () {
                                 controller.clear();
                                 _clearSelection();
                               },
-                            )
-                          : const Icon(Icons.arrow_drop_down, color: Colors.black38),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.qr_code_scanner_rounded, color: AppTheme.primaryColor),
+                            tooltip: 'ยิงบาร์โค้ดสินค้า',
+                            onPressed: _scanBarcodeAndAutoSearch,
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },

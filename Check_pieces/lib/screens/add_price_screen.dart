@@ -8,10 +8,24 @@ import '../services/database_helper.dart';
 import '../services/price_calculator.dart';
 import '../theme/app_theme.dart';
 
+import '../services/product_lookup_service.dart';
+import 'scanner_screen.dart';
+
 class AddPriceScreen extends StatefulWidget {
   final Product? initialProduct;
+  final String? initialBarcode;
+  final String? initialProductName;
+  final double? initialUnitSize;
+  final String? initialUnitType;
 
-  const AddPriceScreen({super.key, this.initialProduct});
+  const AddPriceScreen({
+    super.key,
+    this.initialProduct,
+    this.initialBarcode,
+    this.initialProductName,
+    this.initialUnitSize,
+    this.initialUnitType,
+  });
 
   @override
   State<AddPriceScreen> createState() => _AddPriceScreenState();
@@ -61,8 +75,75 @@ class _AddPriceScreenState extends State<AddPriceScreen> {
       if (widget.initialProduct!.unitType != null) {
         _unitType = widget.initialProduct!.unitType!;
       }
+    } else {
+      if (widget.initialBarcode != null) {
+        _barcodeController.text = widget.initialBarcode!;
+      }
+      if (widget.initialProductName != null) {
+        _productNameController.text = widget.initialProductName!;
+      }
+      if (widget.initialUnitSize != null) {
+        _unitSizeController.text = widget.initialUnitSize!.toStringAsFixed(0);
+      }
+      if (widget.initialUnitType != null) {
+        _unitType = widget.initialUnitType!;
+      }
     }
     _loadStores();
+  }
+
+  Future<void> _scanBarcode() async {
+    final scannedCode = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScannerScreen()),
+    );
+
+    if (scannedCode != null && scannedCode.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _barcodeController.text = scannedCode;
+      });
+
+      // ถ้ายังไม่ได้กรอกชื่อสินค้า ให้ดึงชื่อสินค้าออนไลน์อัตโนมัติ
+      if (_productNameController.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                ),
+                SizedBox(width: 12),
+                Text('กำลังค้นหาชื่อสินค้าจากบาร์โค้ด...'),
+              ],
+            ),
+            duration: Duration(seconds: 2),
+          ),
+        );
+
+        final result = await ProductLookupService.lookup(scannedCode);
+        if (result != null && mounted) {
+          setState(() {
+            _productNameController.text = result.productName;
+            if (result.unitSize != null) {
+              _unitSizeController.text = result.unitSize!.toStringAsFixed(0);
+            }
+            if (result.unitType != null) {
+              _unitType = result.unitType!;
+            }
+          });
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('พบสินค้า: ${result.productName} (${result.source})'),
+              backgroundColor: AppTheme.primaryColor,
+            ),
+          );
+        }
+      }
+    }
   }
 
   @override
@@ -293,6 +374,20 @@ class _AddPriceScreenState extends State<AddPriceScreen> {
               // 1. ชื่อสินค้า
               const Text('📦 ข้อมูลสินค้า', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
+              TextFormField(
+                controller: _barcodeController,
+                decoration: InputDecoration(
+                  labelText: 'บาร์โค้ด (ยิงเพื่อดึงชื่ออัตโนมัติ)',
+                  hintText: 'เช่น 8851932356789',
+                  prefixIcon: const Icon(Icons.qr_code_2_rounded),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.qr_code_scanner_rounded, color: AppTheme.primaryColor),
+                    tooltip: 'ยิงบาร์โค้ด',
+                    onPressed: _scanBarcode,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _productNameController,
                 decoration: const InputDecoration(

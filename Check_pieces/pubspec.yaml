@@ -40,6 +40,8 @@ dependencies:
   intl: ^0.20.3
   uuid: ^4.6.0
   sqflite_common_ffi: ^2.4.3
+  mobile_scanner: ^7.4.2
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
