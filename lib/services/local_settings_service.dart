@@ -41,6 +41,10 @@ class LocalSettingsService {
   static const String _keyLocalAutoOpenDisplay =
       'local_auto_open_customer_display';
 
+  // Keys for Audio / Voice - LOCAL ONLY
+  static const String _keyLocalPaymentVoiceAlertEnabled =
+      'local_payment_voice_alert_enabled';
+
   // Keys for Path / Network - LOCAL ONLY (แตกต่างตามเครื่อง)
   static const String _keyLocalBillsBasePath = 'local_bills_base_path';
   static const String _keyLocalApiUrl = 'local_api_url';
@@ -306,5 +310,16 @@ class LocalSettingsService {
   Future<void> setAutoOpenDisplay(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyLocalAutoOpenDisplay, value);
+  }
+
+  // Audio / Voice - LOCAL ONLY (Default: false)
+  Future<bool> getPaymentVoiceAlertEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyLocalPaymentVoiceAlertEnabled) ?? false;
+  }
+
+  Future<void> setPaymentVoiceAlertEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyLocalPaymentVoiceAlertEnabled, value);
   }
 }

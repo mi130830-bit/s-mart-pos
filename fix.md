@@ -31,13 +31,23 @@
    - บันทึกประวัติการรับเงินลงในตาราง `cashier_payment_confirm_logs` (MySQL) เพื่อเก็บเป็น Audit Log สำหรับตรวจสอบย้อนหลัง
    - ส่งข้อความแจ้งเตือนอัตโนมัติเข้า Telegram กลุ่ม **`POS notfy`** ระบุยอดเงิน, ธนาคาร, เวลา, และข้อความสลิปครบถ้วน
 
-3. **🖥️ ระบบจอคอม POS Desktop (`payment_voice_service.dart`, `cashier_feed_service.dart`, `alert_service.dart`, `payment_modal.dart`)**:
+3. **🖥️ ระบบจอคอม POS Desktop (`payment_voice_service.dart`, `cashier_feed_service.dart`, `alert_service.dart`, `payment_modal.dart`, `general_settings_screen.dart`, `local_settings_service.dart`, `settings_service.dart`)**:
    - เพิ่มระบบดักฟัง SSE Stream อัตโนมัติใน `CashierFeedService` พร้อมระบบ Auto-reconnect ต่อใหม่อัตโนมัติหากเน็ตหลุด
    - **🔊 ระบบเสียงพูดภาษาไทย (Voice Alert)**: ปรับปรุง `PaymentVoiceService` ให้พูดข้อความตามที่พี่ติต้องการ:
      > *"ได้รับเงิน {ยอดเงิน} บาท เรียบร้อยแล้วค่ะ"*  
      (ดึงเสียงพูดสังเคราะห์ Edge-TTS จาก LXC 104 / LXC 101 พร้อมเล่นผ่าน Win32 Multimedia MCI รวดเร็ว ไม่หน่วงเครื่อง)
    - **🔔 แบนเนอร์แจ้งเตือนพรีเมียม (Overlay Notification)**: เพิ่ม `AlertService.showPaymentNotification` แสดงแถบสีเขียวมรกตที่มุมขวาบน ระบุยอดเงินตัวใหญ่ชัดเจน, ชื่อธนาคาร, และเวลาที่เงินเข้า
    - **⚡ ระบบเชื่อมโยงหน้าชำระเงิน (Smart Payment Auto-fill)**: ในหน้าต่าง `PaymentModal` หากเปิดค้างอยู่แล้วมีเงินเข้า จะกรอกตัวเลขยอดเงินที่ได้รับลงในช่องรับเงินให้อัตโนมัติ ช่วยให้แคชเชียร์ไม่ต้องพิมพ์ตัวเลขซ้ำและกดยืนยันจบบิลได้ทันที
+   - **🎛️ สวิตช์ตั้งค่าเปิด-ปิดเสียงเตือนเฉพาะเครื่อง (Per-Machine Local Voice Toggle - Default: ปิดการใช้งาน)**:
+     - เพิ่มฟิลด์การตั้งค่า `local_payment_voice_alert_enabled` ใน `LocalSettingsService` และ `SettingsService`
+     - กำหนดค่าเริ่มต้น **Default: ปิดการใช้งาน (false)** เพื่อไม่ให้ส่งเสียงดังรบกวนโดยไม่ตั้งใจ
+     - แยกการตั้งค่าเก็บในเครื่องนั้นๆ (Local SharedPreferences) ทำให้เครื่องแม่และเครื่องลูกแคชเชียร์สามารถเลือกเปิดหรือปิดเสียงพูดแยกกันได้อย่างอิสระ
+     - หากปิดเสียง: จะไม่ส่งเสียงพูดออกลำโพง แต่ยังคงแสดงป้ายแบนเนอร์สีเขียวแจ้งเตือนบนหน้าจอตามปกติ
+     - เพิ่มแผงตั้งค่าในการ์ด **"เสียงแจ้งเตือนเงินเข้า (Payment Voice Alert)"** หน้า **ตั้งค่าทั่วไป (General Policy)** ให้มี SwitchListTile สลับเปิด-ปิดพร้อมแสดงสถานะชัดเจน และมีปุ่มกดทดสอบเสียงลำโพง (TTS 150 บาท) ได้ตลอดเวลา
+   - **🛡️ ตรวจสอบสิทธิ์ผู้ใช้ User ID 2 (Username: "2", Role: CASHIER)**:
+     - ตรวจสอบตาราง `user` และ `user_permission` ในฐานข้อมูลจริง (`sorborikan`) พบว่า:
+       - User ID 4 (Username "2", Role: CASHIER "พนักงานขาย") มีสิทธิ์ `access_settings_menu = 1` และ `settings_general = 1` เปิดใช้งานอยู่แล้ว 100%
+       - เครื่องลูกแคชเชียร์ที่ล็อกอินด้วยไอดี 2 สามารถกดเข้าเมนู "ตั้งค่า" -> "ทั่วไป (VAT)" เพื่อสลับเปิด-ปิดเสียงเตือนของเครื่องตนเองได้ทันที ไม่ติดขัดเรื่องสิทธิ์การใช้งาน
 
 ---
 

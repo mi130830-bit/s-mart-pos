@@ -51,6 +51,9 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
   final TextEditingController _taxSeqCtrl = TextEditingController(text: '3');
   final TextEditingController _taxMaxCtrl = TextEditingController(text: '100');
 
+  // ── Voice Notification State (Local to this machine) ───────────────────────
+  bool _paymentVoiceEnabled = false;
+
   bool _isLoading = true;
 
   @override
@@ -94,6 +97,8 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
       _taxBookCtrl.text = settings.getInt('tax_invoice_book_number', defaultValue: 5).toString();
       _taxSeqCtrl.text = settings.getInt('tax_invoice_seq_number', defaultValue: 3).toString();
       _taxMaxCtrl.text = settings.getInt('tax_invoice_max_per_book', defaultValue: 100).toString();
+      // Voice Notification (Local to this machine)
+      _paymentVoiceEnabled = settings.paymentVoiceAlertEnabled;
       _isLoading = false;
     });
   }
@@ -122,6 +127,8 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
     await settings.set('tax_invoice_book_number', int.tryParse(_taxBookCtrl.text) ?? 5);
     await settings.set('tax_invoice_seq_number', int.tryParse(_taxSeqCtrl.text) ?? 3);
     await settings.set('tax_invoice_max_per_book', int.tryParse(_taxMaxCtrl.text) ?? 100);
+    // Voice Notification (Local to this machine)
+    await settings.setPaymentVoiceAlertEnabled(_paymentVoiceEnabled);
 
     if (mounted) {
       try {
@@ -295,30 +302,90 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.volume_up, size: 28, color: Colors.purple),
-                SizedBox(width: 10),
-                Text('ทดสอบเสียงลำโพงเครื่อง (Voice Test)',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Icon(Icons.record_voice_over, size: 28, color: Colors.purple),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'เสียงแจ้งเตือนเงินเข้า (Payment Voice Alert)',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        'ตั้งค่าเฉพาะเครื่องนี้ (Local Setting) แต่ละเครื่องแคชเชียร์เปิดหรือปิดแยกกันได้',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _paymentVoiceEnabled ? Colors.green.shade50 : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: _paymentVoiceEnabled ? Colors.green.shade300 : Colors.grey.shade300,
+                    ),
+                  ),
+                  child: Text(
+                    _paymentVoiceEnabled ? 'เปิดใช้งาน' : 'ปิดการใช้งาน (Default)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: _paymentVoiceEnabled ? Colors.green.shade800 : Colors.grey.shade700,
+                    ),
+                  ),
+                ),
               ],
             ),
-            const Divider(height: 20),
-            const Text(
-              'เมื่อลูกค้ายืนยันการโอนเงิน (ผ่านจอ ESP32) ระบบจะส่งเสียงภาษาไทยแจ้งเตือนออกลำโพงเครื่องแคชเชียร์ทันที',
-              style: TextStyle(color: Colors.grey, fontSize: 13),
+            const Divider(height: 24),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'เปิดเสียงพูดภาษาไทยเมื่อเงินเข้า',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              subtitle: Text(
+                _paymentVoiceEnabled
+                    ? 'เมื่อมีเงินเข้า ระบบจะสังเคราะห์เสียง "ได้รับเงิน [ยอดเงิน] บาท เรียบร้อยแล้วค่ะ" ออกลำโพงเครื่องนี้'
+                    : 'ปิดเสียงพูด (จะแสดงเฉพาะป้ายแจ้งเตือนสีเขียวบนหน้าจอแคชเชียร์ ไม่ส่งเสียงรบกวน)',
+                style: TextStyle(
+                  color: _paymentVoiceEnabled ? Colors.green.shade700 : Colors.grey.shade600,
+                  fontSize: 13,
+                ),
+              ),
+              value: _paymentVoiceEnabled,
+              activeTrackColor: Colors.purple.shade300,
+              onChanged: (val) async {
+                setState(() {
+                  _paymentVoiceEnabled = val;
+                });
+                await SettingsService().setPaymentVoiceAlertEnabled(val);
+                if (mounted) {
+                  AlertService.show(
+                    context: context,
+                    message: val
+                        ? '🔊 เปิดใช้งานเสียงพูดเตือนเงินเข้าสำหรับเครื่องนี้แล้ว'
+                        : '🔇 ปิดเสียงพูดเตือนเงินเข้าสำหรับเครื่องนี้แล้ว (แสดงเฉพาะป้ายเตือนบนจอ)',
+                    type: val ? 'success' : 'info',
+                  );
+                }
+              },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              height: 46,
+              height: 44,
               child: CustomButton(
                 onPressed: () {
-                  PaymentVoiceService().speakPaymentReceived(150.0);
+                  PaymentVoiceService().speakPaymentReceived(150.0, force: true);
                   AlertService.show(
                     context: context,
                     message:
-                        '🔊 กำลังส่งเสียงพูด: "ได้รับยอดเงิน 150 บาท แล้วค่ะ" ออกลำโพง...',
+                        '🔊 กำลังทดสอบเสียงพูด: "ได้รับเงิน 150 บาท เรียบร้อยแล้วค่ะ" ออกลำโพง...',
                     type: 'info',
                   );
                 },

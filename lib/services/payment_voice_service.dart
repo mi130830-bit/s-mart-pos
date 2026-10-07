@@ -79,10 +79,18 @@ class PaymentVoiceService {
   }
 
   /// เล่นไฟล์เสียงภาษาไทยแจ้งเตือนเงินเข้า
-  /// รูปแบบเสียง:
-  /// - หากมียอด: "ได้รับยอดเงิน [ยอดที่โอน] บาท แล้วค่ะ"
-  /// - ค่าเริ่มต้น/ออฟไลน์: "ได้รับยอดเงินแล้วค่ะ"
-  Future<void> speakPaymentReceived(double amount) async {
+  /// รูปแบบเสียง: "ได้รับเงิน [ยอดที่โอน] บาท เรียบร้อยแล้วค่ะ"
+  /// - force: true สำหรับการกดทดสอบเสียงจากหน้าตั้งค่า (จะเล่นเสียงแม้ปิดระบบอยู่)
+  Future<void> speakPaymentReceived(double amount, {bool force = false}) async {
+    // ✅ ตรวจสอบการตั้งค่าเปิด/ปิดเสียงของเครื่องนี้ (Default: false ปิดอยู่)
+    if (!force && !SettingsService().paymentVoiceAlertEnabled) {
+      if (kDebugMode) {
+        debugPrint(
+            '🔇 [PaymentVoiceService] Payment voice alert is disabled on this machine. Muted.');
+      }
+      return;
+    }
+
     try {
       final cacheDir = await _getCacheDirPath();
       final defaultFile = await _ensureDefaultAssetAudio(cacheDir);

@@ -64,6 +64,13 @@ class SettingsService {
             '⚡ [SettingsService] Local bills path override loaded: $localBillsPath');
       }
 
+      final localVoiceEnabled =
+          prefs.getBool('local_payment_voice_alert_enabled');
+      if (localVoiceEnabled != null) {
+        _memoryCache['__local_payment_voice_alert_enabled'] =
+            localVoiceEnabled.toString();
+      }
+
       debugPrint(
           '⚡ [SettingsService] Pre-loaded ${_memoryCache.length} critical settings from Prefs.');
     } catch (e) {
@@ -412,6 +419,20 @@ class SettingsService {
     _memoryCache['__local_bills_base_path'] = value;
     // บันทึกลง LocalSettingsService (SharedPreferences) เท่านั้น
     LocalSettingsService().setBillsBasePath(value);
+  }
+
+  /// ✅ เสียงพูดแจ้งเตือนเงินเข้า (สังเคราะห์เสียงภาษาไทย) — LOCAL ONLY (เครื่องใครเครื่องมัน)
+  /// ค่าเริ่มต้น Default: false (ปิดการใช้งาน)
+  bool get paymentVoiceAlertEnabled {
+    final val = _memoryCache['__local_payment_voice_alert_enabled'];
+    if (val == null) return false;
+    return val.toLowerCase() == 'true' || val == '1';
+  }
+
+  Future<void> setPaymentVoiceAlertEnabled(bool value) async {
+    _memoryCache['__local_payment_voice_alert_enabled'] = value.toString();
+    await LocalSettingsService().setPaymentVoiceAlertEnabled(value);
+    _notifyListeners();
   }
 
   // --- Point System Settings (Global) ---
