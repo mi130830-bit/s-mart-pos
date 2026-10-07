@@ -94,10 +94,10 @@ class PaymentVoiceService {
         final amountStr = (amount == amount.truncateToDouble())
             ? amount.toInt().toString()
             : amount.toStringAsFixed(2);
-        sentence = 'ได้รับยอดเงิน $amountStr บาท แล้วค่ะ';
+        sentence = 'ได้รับเงิน $amountStr บาท เรียบร้อยแล้วค่ะ';
         fileName = 'payment_${amountStr.replaceAll('.', '_')}.mp3';
       } else {
-        sentence = 'ได้รับยอดเงินแล้วค่ะ';
+        sentence = 'ได้รับเงินเรียบร้อยแล้วค่ะ';
         fileName = 'payment_default.mp3';
       }
 

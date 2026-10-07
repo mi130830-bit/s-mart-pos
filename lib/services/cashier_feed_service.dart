@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'settings_service.dart';
+import 'alert_service.dart';
+import 'payment_voice_service.dart';
 
 /// CashierFeedService
 /// บริการส่งข้อมูลยอดขายหน้าจอ POS Desktop ไปยัง Backend (LXC 101)
@@ -17,6 +19,16 @@ class CashierFeedService {
   final http.Client _client = http.Client();
   DateTime _lastSentTime = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastSentPayload = '';
+
+  // StreamController สำหรับแจ้งเตือนเงินเข้า Real-time
+  final StreamController<Map<String, dynamic>> _paymentEventsController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get onPaymentReceived =>
+      _paymentEventsController.stream;
+
+  bool _isListeningPaymentStream = false;
+  http.Client? _streamClient;
+
 
   // ชื่อเครื่องคอมพิวเตอร์ปัจจุบัน (เช่น MITI) สำหรับระบบ Smart Auto-Slotting
   String get deviceName {
@@ -281,4 +293,85 @@ class CashierFeedService {
       }
     }());
   }
+
+  /// 🎧 เริ่มฟังการแจ้งเตือนเงินเข้าแบบ Real-time (SSE Stream) จาก Backend
+  void startPaymentListener() {
+    if (_isListeningPaymentStream) return;
+    _isListeningPaymentStream = true;
+    _runPaymentSseLoop();
+  }
+
+  /// ⏹️ หยุดฟังการแจ้งเตือน
+  void stopPaymentListener() {
+    _isListeningPaymentStream = false;
+    _streamClient?.close();
+    _streamClient = null;
+  }
+
+  void _runPaymentSseLoop() async {
+    while (_isListeningPaymentStream) {
+      bool connectedAny = false;
+      for (final url in _targetUrls) {
+        if (!_isListeningPaymentStream) break;
+        final sseUrl = url.replaceAll('/update', '/stream');
+        try {
+          _streamClient?.close();
+          _streamClient = http.Client();
+          final request = http.Request('GET', Uri.parse(sseUrl));
+          request.headers['Accept'] = 'text/event-stream';
+          request.headers['Cache-Control'] = 'no-cache';
+
+          final response = await _streamClient!.send(request).timeout(const Duration(seconds: 15));
+          if (response.statusCode == 200) {
+            connectedAny = true;
+            debugPrint('📡 [CashierFeed] Connected to SSE Payment Stream at $sseUrl');
+
+            await response.stream
+                .transform(utf8.decoder)
+                .transform(const LineSplitter())
+                .forEach((line) {
+              if (line.startsWith('data: ')) {
+                final jsonStr = line.substring(6).trim();
+                if (jsonStr.isNotEmpty) {
+                  try {
+                    final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+                    final event = data['event']?.toString() ?? '';
+                    if (event == 'PAYMENT_RECEIVED') {
+                      final double amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
+                      final String sourceLabel = data['sourceLabel']?.toString() ?? 'ระบบรับเงิน';
+                      final String? rawText = data['text']?.toString();
+
+                      debugPrint('💰 [CashierFeed] Real-time Payment Received: $amount THB ($sourceLabel)');
+
+                      // 1. กระจายสัญญาณให้ผู้ฟังในแอป (เช่น หน้าคิดเงิน)
+                      _paymentEventsController.add(data);
+
+                      // 2. ส่งเสียงพูดผ่านลำโพงคอมพิวเตอร์
+                      PaymentVoiceService().speakPaymentReceived(amount);
+
+                      // 3. แสดงแบนเนอร์สีเขียวแจ้งเตือนบนหน้าจอคอม
+                      AlertService.showPaymentNotification(
+                        amount: amount,
+                        sourceLabel: sourceLabel,
+                        rawText: rawText,
+                      );
+                    }
+                  } catch (e) {
+                    debugPrint('⚠️ [CashierFeed] Parse SSE error: $e');
+                  }
+                }
+              }
+            });
+          }
+        } catch (_) {
+          // Stream disconnected or connection failed - retry next URL
+        }
+        if (connectedAny) break;
+      }
+
+      // หน่วงเวลา 3 วินาทีก่อนพยายามเชื่อมต่อใหม่ (Auto-reconnect)
+      await Future.delayed(const Duration(seconds: 3));
+    }
+  }
 }
+

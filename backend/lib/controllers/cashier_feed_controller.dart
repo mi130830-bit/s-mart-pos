@@ -14,6 +14,12 @@ class CashierFeedController {
   static final StreamController<String> _sseController =
       StreamController<String>.broadcast();
 
+  /// บรอดแคสต์สัญญาณเงินเข้า (เช่น จากกรุงศรีมั่งมี, แม่มณี, K SHOP) ไปยัง POS Desktop ทุกเครื่อง
+  static void broadcastPaymentEvent(Map<String, dynamic> eventData) {
+    _sseController.add(jsonEncode(eventData));
+  }
+
+
   // สถานะล่าสุดของเครื่องคิดเงินแต่ละเครื่อง (In-memory)
   static final Map<int, Map<String, dynamic>> _machines = {
     1: {

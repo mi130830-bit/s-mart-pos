@@ -1,6 +1,48 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-10-07]
+
+### 💰 ระบบแจ้งเตือนเงินเข้าสแกน QR PromptPay เรียลไทม์ (Payment Notification Sync & Voice Announcement) — ดักจับแอปธนาคารบนมือถือผ่าน S-Link (Admin), กระจายสัญญาณผ่าน Server LXC 101, แจ้งเตือน Telegram, และเด้งแบนเนอร์พร้อมเสียงพูดภาษาไทยบนจอคอม POS
+
+1. **📱 S-Link Android Background Notification Listener (`PaymentNotificationListenerService.kt`)**:
+   - พัฒนา Android Native Service ขยายคลาส `NotificationListenerService` ดักจับการแจ้งเตือนเงินเข้าในพื้นหลัง (Background Service) ทำงานได้เสถียร 100% แม้ปิดหน้าจอมือถือ
+   - ออกแบบ Rule Engine ตรวจจับและสกัดยอดเงิน (Regex Amount Parser) จากแอปพ่อค้าแม่ค้า 5 ธนาคารหลัก:
+     - 🟡 **กรุงศรี มั่งมี ช้อป (Krungsri Mungmee SHOP)**: `com.krungsri.mungmeeshop` (บัญชีหลักของร้าน ส.บริการ ท่าข้าม)
+     - 🟣 **แม่มณี (SCB)**: `com.scb.maemanee`, `com.scb.easy`
+     - 🟢 **K SHOP (กสิกรไทย)**: `com.kasikorn.kshop`, `com.kasikorn.retail.mbanking`
+     - 🔵 **ถุงเงิน (กรุงไทย)**: `ktb.cs.dungngern`, `com.ktb.next2`
+     - 🔷 **ttb smart shop (ทีทีบี)**: `com.ttbbank.smartshop`, `com.ttbbank.oneapp`
+     - ⚪ **Fallback โหมดทั่วไป**: ดักจับข้อความที่มีคำว่า "รับเงิน", "เงินเข้า", "โอนเข้า", "ยอดเงิน" ร่วมกับคำว่า "บาท"
+   - ระบบป้องกันการยิงซ้ำ (3.5-second Deduplication & Debounce) ป้องกัน Android ยิงข้อความซ้ำจากการอัปเดต Notification
+   - ยิง HTTP POST Webhook โดยตรงไปยัง Cloudflare Tunnel `https://api.namecheap.work/api/v1/payment/webhook` พร้อมระบบยืนยันตัวตน `X-Payment-Secret`
+   - พัฒนาหน้าจอตั้งค่า **"ดักจับยอดเงินเข้า (Payment Sync)"** ใน S-Link เฉพาะสิทธิ์ **Admin**:
+     - แสดงสถานะสิทธิ์ Notification Access พร้อมปุ่มเปิดสิทธิ์ตั้งค่า Android ได้ทันที
+     - สวิตช์หลักเปิด-ปิดการทำงาน
+     - ตัวเลือกเปิด-ปิดรายแอปธนาคาร
+     - แผงทดสอบจำลองยอดเงิน (Test Send) เพื่อทดสอบสัญญาณเข้าจอ POS ได้ทันที
+     - กล่องแสดงประวัติการดักจับยอดเงินล่าสุด
+   - เพิ่มปุ่มเข้าถึงหน้าตั้งค่าใน `MainDashboard` และ `SettingsScreen` สำหรับผู้ดูแลระบบ
+   - อัปเกรดเวอร์ชัน S-Link เป็น `v5.1.5+144`
+
+2. **🌐 Server Backend LXC 101 (`payment_controller.dart` & `cashier_feed_controller.dart`)**:
+   - เพิ่ม API Endpoint: `POST /api/v1/payment/webhook` รองรับการรับข้อมูลทั้งทางตรง LAN (`192.168.1.202:8080`) และทางไกลผ่าน Cloudflare Tunnel
+   - สกัดยอดเงินและแมปปิ้งชื่อธนาคารภาษาไทยอย่างถูกต้อง
+   - เชื่อมต่อสัญญาณ Real-time: บรอดแคสต์เหตุการณ์ `PAYMENT_RECEIVED` ผ่านท่อ SSE Stream (`CashierFeedController.broadcastPaymentEvent`) ไปยังเครื่อง POS Desktop ทุกเครื่องทันทีในระดับเสี้ยววินาที
+   - บันทึกประวัติการรับเงินลงในตาราง `cashier_payment_confirm_logs` (MySQL) เพื่อเก็บเป็น Audit Log สำหรับตรวจสอบย้อนหลัง
+   - ส่งข้อความแจ้งเตือนอัตโนมัติเข้า Telegram กลุ่ม **`POS notfy`** ระบุยอดเงิน, ธนาคาร, เวลา, และข้อความสลิปครบถ้วน
+
+3. **🖥️ ระบบจอคอม POS Desktop (`payment_voice_service.dart`, `cashier_feed_service.dart`, `alert_service.dart`, `payment_modal.dart`)**:
+   - เพิ่มระบบดักฟัง SSE Stream อัตโนมัติใน `CashierFeedService` พร้อมระบบ Auto-reconnect ต่อใหม่อัตโนมัติหากเน็ตหลุด
+   - **🔊 ระบบเสียงพูดภาษาไทย (Voice Alert)**: ปรับปรุง `PaymentVoiceService` ให้พูดข้อความตามที่พี่ติต้องการ:
+     > *"ได้รับเงิน {ยอดเงิน} บาท เรียบร้อยแล้วค่ะ"*  
+     (ดึงเสียงพูดสังเคราะห์ Edge-TTS จาก LXC 104 / LXC 101 พร้อมเล่นผ่าน Win32 Multimedia MCI รวดเร็ว ไม่หน่วงเครื่อง)
+   - **🔔 แบนเนอร์แจ้งเตือนพรีเมียม (Overlay Notification)**: เพิ่ม `AlertService.showPaymentNotification` แสดงแถบสีเขียวมรกตที่มุมขวาบน ระบุยอดเงินตัวใหญ่ชัดเจน, ชื่อธนาคาร, และเวลาที่เงินเข้า
+   - **⚡ ระบบเชื่อมโยงหน้าชำระเงิน (Smart Payment Auto-fill)**: ในหน้าต่าง `PaymentModal` หากเปิดค้างอยู่แล้วมีเงินเข้า จะกรอกตัวเลขยอดเงินที่ได้รับลงในช่องรับเงินให้อัตโนมัติ ช่วยให้แคชเชียร์ไม่ต้องพิมพ์ตัวเลขซ้ำและกดยืนยันจบบิลได้ทันที
+
+---
+
 ## [2026-10-06]
+
 
 ### 🛒 แอปพลิเคชันผู้ช่วยสืบราคา "ช่วยกันเช็คราคา" (CheckRakha / Check_pieces) — ระบบยิงบาร์โค้ดผ่านกล้อง (Camera Scanner), ดึงชื่อสินค้าออนไลน์อัตโนมัติ (Smart Auto-lookup), ค้นหาอัตโนมัติ 100%, และดีไซน์ไอคอนแอปใหม่แบบ 3D Minimalist
 

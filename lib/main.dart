@@ -38,6 +38,7 @@ import 'services/hr/advance_sync_service.dart';
 import 'services/hr/fingerprint_attendance_service.dart';
 import 'services/ai/face_receptionist_service.dart';
 import 'services/system_error_logger.dart';
+import 'services/cashier_feed_service.dart';
 
 void main(List<String> args) {
   runZonedGuarded(
@@ -205,7 +206,11 @@ void main(List<String> args) {
           // ✅ Start Face AI Receptionist Camera (Background/Headless)
           // ⚠️ Fail-Safe: ถ้าไม่มีกล้อง Webcam ต่ออยู่จะ Skip เงียบๆ ไม่ทำให้แอปพัง
           FaceReceptionistService().start();
+
+          // 💰 Start Real-time Payment Listener (แจ้งเตือนเงินเข้า มั่งมี/แม่มณี/K SHOP + เสียงพูด)
+          CashierFeedService().startPaymentListener();
         } catch (e) {
+
           debugPrint('⚠️ [Background Init Error]: $e');
         }
       });

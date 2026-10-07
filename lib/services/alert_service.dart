@@ -5,6 +5,130 @@ class AlertService {
       GlobalKey<NavigatorState>();
 
   static OverlayEntry? _overlayEntry;
+  static OverlayEntry? _paymentOverlayEntry;
+
+  /// แสดงแถบแจ้งเตือนเงินเข้าสุดพรีเมียม (สีเขียว + ไอคอนกระเป๋าเงิน + ยอดเงินตัวใหญ่)
+  static void showPaymentNotification({
+    required double amount,
+    required String sourceLabel,
+    String? rawText,
+    Duration duration = const Duration(seconds: 8),
+  }) {
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null) {
+      debugPrint('⚠️ AlertService: Context is null, cannot show payment notification');
+      return;
+    }
+
+    _paymentOverlayEntry?.remove();
+    _paymentOverlayEntry = null;
+
+    final amountStr = (amount == amount.truncateToDouble())
+        ? amount.toInt().toString()
+        : amount.toStringAsFixed(2);
+    final now = DateTime.now();
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+
+    final entry = OverlayEntry(
+      builder: (context) => Positioned(
+        top: 32,
+        right: 32,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 400, minWidth: 320),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF15803D), Color(0xFF16A34A)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.account_balance_wallet_rounded,
+                      color: Colors.white, size: 30),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            sourceLabel,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            timeStr,
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'ได้รับเงิน $amountStr บาท',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'เรียบร้อยแล้วค่ะ',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    _paymentOverlayEntry = entry;
+    Overlay.of(ctx).insert(entry);
+
+    Future.delayed(duration, () {
+      if (_paymentOverlayEntry == entry) {
+        entry.remove();
+        _paymentOverlayEntry = null;
+      }
+    });
+  }
+
 
   static void show({
     BuildContext? context,

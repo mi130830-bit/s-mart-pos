@@ -17,12 +17,15 @@ import 'payment_modal/controllers/coupon_controller.dart';
 import 'payment_modal/controllers/slip_verification_controller.dart';
 import 'payment_modal/controllers/payment_modal_controller.dart';
 
+import 'dart:async';
 import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
 import '../../services/system/hardware_service.dart';
+import '../../services/cashier_feed_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
 import '../../state/auth_provider.dart';
 import '../../utils/snackbar_utils.dart';
+
 
 class PaymentModal extends ConsumerStatefulWidget {
   final VoidCallback onPaymentSuccess;
@@ -40,12 +43,30 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
         PaymentModalControllerMixin {
   bool _isTaxInvoiceRequested = false;
   String _taxInvoicePaperFormat = 'a4';
+  StreamSubscription? _paymentSub;
 
   @override
   void initState() {
-
     super.initState();
     initializeCouponFromPosState(ref.read(posProvider.notifier));
+
+    // 💰 ดักฟังยอดเงินเข้าแบบ Real-time: หากมีแจ้งเตือนเงินเข้า ให้ Auto-fill ช่องรับเงินทันที!
+    _paymentSub = CashierFeedService().onPaymentReceived.listen((event) {
+      if (!mounted) return;
+      final double amount = (event['amount'] as num?)?.toDouble() ?? 0.0;
+      if (amount > 0) {
+        final posState = ref.read(posProvider.notifier);
+        final sessionNotifier = ref.read(paymentSessionProvider.notifier);
+        sessionNotifier.setReceivedAmount(Decimal.parse(amount.toString()));
+        amountCtrl.text = (amount == amount.truncateToDouble())
+            ? amount.toInt().toString()
+            : amount.toStringAsFixed(2);
+        amountCtrl.selection =
+            TextSelection(baseOffset: 0, extentOffset: amountCtrl.text.length);
+        updateDisplayToCustomer(posState);
+      }
+    });
+
     amountFocusNode.onKeyEvent = (node, event) {
       if (event is KeyDownEvent) {
         if (event.logicalKey == LogicalKeyboardKey.space) {
@@ -103,6 +124,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
 
   @override
   void dispose() {
+    _paymentSub?.cancel();
     disposePaymentController();
     disposeCouponController();
     super.dispose();
