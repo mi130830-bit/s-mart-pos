@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/settings_service.dart';
+import '../../services/local_settings_service.dart';
 import '../../services/alert_service.dart';
 import '../../services/payment_voice_service.dart';
 import '../../widgets/common/custom_buttons.dart';
@@ -74,6 +75,17 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
 
   Future<void> _loadSettings() async {
     final settings = SettingsService();
+
+    // Voice Notification (Local to this machine)
+    bool voiceEnabled = settings.paymentVoiceAlertEnabled;
+    if (!voiceEnabled) {
+      voiceEnabled = await LocalSettingsService().getPaymentVoiceAlertEnabled();
+      if (voiceEnabled) {
+        await settings.setPaymentVoiceAlertEnabled(true);
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
       // Policy
       _vatRate = settings.vatRate;
@@ -97,8 +109,7 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
       _taxBookCtrl.text = settings.getInt('tax_invoice_book_number', defaultValue: 5).toString();
       _taxSeqCtrl.text = settings.getInt('tax_invoice_seq_number', defaultValue: 3).toString();
       _taxMaxCtrl.text = settings.getInt('tax_invoice_max_per_book', defaultValue: 100).toString();
-      // Voice Notification (Local to this machine)
-      _paymentVoiceEnabled = settings.paymentVoiceAlertEnabled;
+      _paymentVoiceEnabled = voiceEnabled;
       _isLoading = false;
     });
   }

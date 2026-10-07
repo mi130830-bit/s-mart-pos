@@ -40,19 +40,23 @@
        (ดึงเสียงพูดสังเคราะห์ Edge-TTS จาก LXC 104 / LXC 101 พร้อมเล่นผ่าน Win32 Multimedia MCI รวดเร็ว ไม่หน่วงเครื่อง)
      - เปลี่ยน Prefix ไฟล์แคชเสียงเป็น `payment_th_*.mp3` เพื่อบังคับล้างและดาวน์โหลดเสียงอ่านคำเต็มชุดใหม่ ไม่ไปดึงไฟล์แคชเดิมที่เคยอ่านเรียงตัวเลข
      - ปรับปุ่มทดสอบเสียงในหน้าตั้งค่าทั่วไปเป็นยอด **1,200 บาท** (TTS 1,200 บาท) เพื่อให้กดทดสอบฟังเสียง *"หนึ่งพันสองร้อยบาท"* ได้ทันที
-   - **🔔 แบนเนอร์แจ้งเตือนพรีเมียม (Overlay Notification)**: เพิ่ม `AlertService.showPaymentNotification` แสดงแถบสีเขียวมรกตที่มุมขวาบน ระบุยอดเงินตัวใหญ่ชัดเจน, ชื่อธนาคาร, และเวลาที่เงินเข้า
+   - **🔔 แบนเนอร์แจ้งเตือนพรีเมียม (Overlay Notification)**: เพิ่ม `AlertService.showPaymentNotification` แสดงแถบสีเขียวมรกตที่มุมขวาบน ระบุยอดเงินตัวใหญ่ชัดเจน, ชื่อธนาคาร, และเวลาที่เงินเข้า (แก้ไขปัญหา `No Overlay widget found` โดยดึง `overlayState` จาก `navigatorKey.currentState?.overlay` แทนการใช้ `Overlay.of(ctx)` ทำให้แสดงแบนเนอร์ลอยบนจอคอมได้สำเร็จ 100% ทุกหน้าจอ)
    - **⚡ ระบบเชื่อมโยงหน้าชำระเงิน (Smart Payment Auto-fill)**: ในหน้าต่าง `PaymentModal` หากเปิดค้างอยู่แล้วมีเงินเข้า จะกรอกตัวเลขยอดเงินที่ได้รับลงในช่องรับเงินให้อัตโนมัติ ช่วยให้แคชเชียร์ไม่ต้องพิมพ์ตัวเลขซ้ำและกดยืนยันจบบิลได้ทันที
    - **🎛️ สวิตช์ตั้งค่าเปิด-ปิดเสียงเตือนเฉพาะเครื่อง (Per-Machine Local Voice Toggle - Default: ปิดการใช้งาน)**:
      - เพิ่มฟิลด์การตั้งค่า `local_payment_voice_alert_enabled` ใน `LocalSettingsService` และ `SettingsService`
      - กำหนดค่าเริ่มต้น **Default: ปิดการใช้งาน (false)** เพื่อไม่ให้ส่งเสียงดังรบกวนโดยไม่ตั้งใจ
      - แยกการตั้งค่าเก็บในเครื่องนั้นๆ (Local SharedPreferences) ทำให้เครื่องแม่และเครื่องลูกแคชเชียร์สามารถเลือกเปิดหรือปิดเสียงพูดแยกกันได้อย่างอิสระ
      - หากปิดเสียง: จะไม่ส่งเสียงพูดออกลำโพง แต่ยังคงแสดงป้ายแบนเนอร์สีเขียวแจ้งเตือนบนหน้าจอตามปกติ
-     - เพิ่มแผงตั้งค่าในการ์ด **"เสียงแจ้งเตือนเงินเข้า (Payment Voice Alert)"** หน้า **ตั้งค่าทั่วไป (General Policy)** ให้มี SwitchListTile สลับเปิด-ปิดพร้อมแสดงสถานะชัดเจน และมีปุ่มกดทดสอบเสียงลำโพง (TTS 150 บาท) ได้ตลอดเวลา
+      - เพิ่มแผงตั้งค่าในการ์ด **"เสียงแจ้งเตือนเงินเข้า (Payment Voice Alert)"** หน้า **ตั้งค่าทั่วไป (General Policy)** ให้มี SwitchListTile สลับเปิด-ปิดพร้อมแสดงสถานะชัดเจน และมีปุ่มกดทดสอบเสียงลำโพง (TTS 1,200 บาท) ได้ตลอดเวลา
+      - **💾 ระบบจดจำสถานะเปิดเสียงถาวรเมื่อรีสตาร์ท (Persistent Across Restarts & DB Sync)**:
+        - แก้ไขปัญหาเมื่อรีสตาร์ทโปรแกรมแล้วเสียงกลับไปเป็นปิด: ตรวจพบว่าใน `SettingsService.loadSettings()` มีคำสั่ง `_memoryCache.clear()` ล้างแคชทั้งหมดหลังเชื่อมต่อ MySQL ทำให้ค่า Local Override หลุดหาย
+        - แก้ไขโดยเพิ่มเมธอด `_loadLocalOverrides(prefs)` ให้โหลดค่าเฉพาะเครื่อง (`local_payment_voice_alert_enabled`, `local_api_url`, `local_bills_base_path`) กลับเข้าแคชเสมอทั้งตอนก่อนต่อฐานข้อมูล (`preLoad`) และหลังโหลดข้อมูล MySQL สำเร็จ (`loadSettings`)
+        - เพิ่มระบบ Dual Fallback ใน `PaymentVoiceService.speakPaymentReceived` และ `GeneralSettingsScreen._loadSettings` ให้ตรวจเช็คค่าตรงจาก `LocalSettingsService().getPaymentVoiceAlertEnabled()` ใน SharedPreferences หากใน Memory cache ยังไม่ได้ตั้งค่า ทำให้จำสถานะ "เปิดใช้งาน" ได้ถาวร 100% แม้ปิด-เปิดโปรแกรมใหม่
    - **🛡️ ตรวจสอบสิทธิ์ผู้ใช้ User ID 2 (Username: "2", Role: CASHIER)**:
      - ตรวจสอบตาราง `user` และ `user_permission` ในฐานข้อมูลจริง (`sorborikan`) พบว่า:
        - User ID 4 (Username "2", Role: CASHIER "พนักงานขาย") มีสิทธิ์ `access_settings_menu = 1` และ `settings_general = 1` เปิดใช้งานอยู่แล้ว 100%
        - เครื่องลูกแคชเชียร์ที่ล็อกอินด้วยไอดี 2 สามารถกดเข้าเมนู "ตั้งค่า" -> "ทั่วไป (VAT)" เพื่อสลับเปิด-ปิดเสียงเตือนของเครื่องตนเองได้ทันที ไม่ติดขัดเรื่องสิทธิ์การใช้งาน
-   - **📦 บิลด์ตัวติดตั้งโปรแกรม Setup Installer ใหม่ (v1.9.9 อัปเดตเสียงอ่านภาษาไทยเต็มรูป)**:
+    - **📦 บิลด์ตัวติดตั้งโปรแกรม Setup Installer ใหม่ (v1.9.9 อัปเดตเสียงอ่านภาษาไทยเต็มรูป + แก้แบนเนอร์ Overlay + จดจำค่าเปิดเสียงถาวร)**:
      - อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น **`1.9.9`**
      - ฝังระบบแปลงตัวเลขเป็นคำอ่านภาษาไทยตัวหนังสือ (`ThaiBahtText`) เพื่อให้อ่านออกเสียงยอดเงินถูกต้องเป็นธรรมชาติ เช่น 1,200 ➔ *"หนึ่งพันสองร้อยบาท"* (ไม่อ่านเรียงตัวเลขอีกต่อไป)
      - ผ่านการตรวจสอบโค้ด `dart analyze`: **No issues found! 100% (0 errors, 0 warnings)**
@@ -3367,7 +3371,8 @@
    - 🔴 **Dynamic .toDouble() Crash:** เพิ่ม _parseDouble(dynamic) ป้องกัน Exception ใน ttendance_model.dart
 3. **แก้ไขข้อบกพร่องระดับ High (4 รายการ):**
    - 🟠 **Telegram Bot Token Hardcoded:** ย้าย Token/Chat ID ไปไว้ใน EnvConfig พร้อม fallback ปลอดภัย ใน gps_controller.dart
-   - 🟠 **Safe Job Deletion:** ปรับปรุง econcileActiveJobs ใน local_job_repository.dart ไม่ให้ลบงานออฟไลน์เมื่อ Firestore ถูกล้างแคช
+   - 🟠 **Safe Job Deletion:** ปรับปรุง 
+econcileActiveJobs ใน local_job_repository.dart ไม่ให้ลบงานออฟไลน์เมื่อ Firestore ถูกล้างแคช
    - 🟠 **Missing customerId in sync_queue:** เพิ่มคอลัมน์ customerId ในตาราง sync_queue และเพิ่ม SQLite migration v6 ใน local_db_service.dart
    - 🟠 **Windows ProcessSignal.sigkill:** ปรับปรุง stop() ใน ace_receptionist_service.dart ให้ใช้ kill() และ 	askkill ปลอดภัยบน Windows
 4. **แก้ไขข้อบกพร่องระดับ Medium & Improvement (6 รายการ):**

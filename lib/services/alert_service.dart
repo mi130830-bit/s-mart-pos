@@ -15,8 +15,10 @@ class AlertService {
     Duration duration = const Duration(seconds: 8),
   }) {
     final ctx = navigatorKey.currentContext;
-    if (ctx == null) {
-      debugPrint('⚠️ AlertService: Context is null, cannot show payment notification');
+    final overlayState = navigatorKey.currentState?.overlay ??
+        (ctx != null ? Overlay.maybeOf(ctx) : null);
+    if (overlayState == null) {
+      debugPrint('⚠️ AlertService: OverlayState is null, cannot show payment notification');
       return;
     }
 
@@ -119,7 +121,7 @@ class AlertService {
     );
 
     _paymentOverlayEntry = entry;
-    Overlay.of(ctx).insert(entry);
+    overlayState.insert(entry);
 
     Future.delayed(duration, () {
       if (_paymentOverlayEntry == entry) {
@@ -137,9 +139,12 @@ class AlertService {
     Duration duration = const Duration(seconds: 3),
   }) {
     final ctx = context ?? navigatorKey.currentContext;
-    if (ctx == null) {
+    final overlayState = (context != null ? Overlay.maybeOf(context) : null) ??
+        navigatorKey.currentState?.overlay ??
+        (ctx != null ? Overlay.maybeOf(ctx) : null);
+    if (overlayState == null) {
       debugPrint(
-          '⚠️ AlertService: Context is null, cannot show toast: $message');
+          '⚠️ AlertService: OverlayState is null, cannot show toast: $message');
       return;
     }
     // Remove existing if any
@@ -158,7 +163,7 @@ class AlertService {
     );
 
     _overlayEntry = entry;
-    Overlay.of(ctx).insert(entry);
+    overlayState.insert(entry);
 
     Future.delayed(duration, () {
       if (_overlayEntry == entry) {

@@ -48,28 +48,8 @@ class SettingsService {
         }
       }
 
-      // ✅ โหลด Local Override ของ API URL และ Bills Path (เครื่องใครเครื่องมัน)
-      // ใช้ key พิเศษ __ เพื่อแยกจาก Global MySQL keys
-      final localApiUrl = prefs.getString('local_api_url');
-      if (localApiUrl != null && localApiUrl.isNotEmpty) {
-        _memoryCache['__local_api_url'] = localApiUrl;
-        debugPrint(
-            '⚡ [SettingsService] Local API URL override loaded: $localApiUrl');
-      }
-
-      final localBillsPath = prefs.getString('local_bills_base_path');
-      if (localBillsPath != null && localBillsPath.isNotEmpty) {
-        _memoryCache['__local_bills_base_path'] = localBillsPath;
-        debugPrint(
-            '⚡ [SettingsService] Local bills path override loaded: $localBillsPath');
-      }
-
-      final localVoiceEnabled =
-          prefs.getBool('local_payment_voice_alert_enabled');
-      if (localVoiceEnabled != null) {
-        _memoryCache['__local_payment_voice_alert_enabled'] =
-            localVoiceEnabled.toString();
-      }
+      // ✅ โหลด Local Override ของ API URL, Bills Path, และ Voice Alert (เครื่องใครเครื่องมัน)
+      _loadLocalOverrides(prefs);
 
       debugPrint(
           '⚡ [SettingsService] Pre-loaded ${_memoryCache.length} critical settings from Prefs.');
@@ -77,6 +57,32 @@ class SettingsService {
       debugPrint('⚠️ [SettingsService] Pre-load failed: $e');
     } finally {
       _notifyListeners();
+    }
+  }
+
+  /// โหลดการตั้งค่าเฉพาะเครื่อง (Local Override) จาก SharedPreferences เข้า Memory Cache
+  void _loadLocalOverrides(SharedPreferences prefs) {
+    final localApiUrl = prefs.getString('local_api_url');
+    if (localApiUrl != null && localApiUrl.isNotEmpty) {
+      _memoryCache['__local_api_url'] = localApiUrl;
+      debugPrint(
+          '⚡ [SettingsService] Local API URL override loaded: $localApiUrl');
+    }
+
+    final localBillsPath = prefs.getString('local_bills_base_path');
+    if (localBillsPath != null && localBillsPath.isNotEmpty) {
+      _memoryCache['__local_bills_base_path'] = localBillsPath;
+      debugPrint(
+          '⚡ [SettingsService] Local bills path override loaded: $localBillsPath');
+    }
+
+    final localVoiceEnabled =
+        prefs.getBool('local_payment_voice_alert_enabled');
+    if (localVoiceEnabled != null) {
+      _memoryCache['__local_payment_voice_alert_enabled'] =
+          localVoiceEnabled.toString();
+      debugPrint(
+          '⚡ [SettingsService] Local payment voice alert loaded: $localVoiceEnabled');
     }
   }
 
@@ -117,6 +123,9 @@ class SettingsService {
           await prefs.setString(key, value);
         }
       }
+
+      // ✅ Re-load local overrides into _memoryCache so they are preserved after _memoryCache.clear()
+      _loadLocalOverrides(prefs);
 
       debugPrint(
           '✅ [SettingsService] Loaded ${_memoryCache.length} settings from DB and synced to Prefs.');

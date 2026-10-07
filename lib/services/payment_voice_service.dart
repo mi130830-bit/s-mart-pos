@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:win32/win32.dart';
 import 'settings_service.dart';
+import 'local_settings_service.dart';
 import 'utils/thai_baht_text.dart';
 
 /// PaymentVoiceService
@@ -104,12 +105,22 @@ class PaymentVoiceService {
   /// - force: true สำหรับการกดทดสอบเสียงจากหน้าตั้งค่า (จะเล่นเสียงแม้ปิดระบบอยู่)
   Future<void> speakPaymentReceived(double amount, {bool force = false}) async {
     // ✅ ตรวจสอบการตั้งค่าเปิด/ปิดเสียงของเครื่องนี้ (Default: false ปิดอยู่)
-    if (!force && !SettingsService().paymentVoiceAlertEnabled) {
-      if (kDebugMode) {
-        debugPrint(
-            '🔇 [PaymentVoiceService] Payment voice alert is disabled on this machine. Muted.');
+    if (!force) {
+      bool isEnabled = SettingsService().paymentVoiceAlertEnabled;
+      if (!isEnabled) {
+        // Fallback: ตรวจสอบจาก LocalSettingsService ตรงๆ ป้องกันกรณี Memory cache พลาดจังหวะโหลด
+        isEnabled = await LocalSettingsService().getPaymentVoiceAlertEnabled();
+        if (isEnabled) {
+          await SettingsService().setPaymentVoiceAlertEnabled(true);
+        }
       }
-      return;
+      if (!isEnabled) {
+        if (kDebugMode) {
+          debugPrint(
+              '🔇 [PaymentVoiceService] Payment voice alert is disabled on this machine. Muted.');
+        }
+        return;
+      }
     }
 
     try {
