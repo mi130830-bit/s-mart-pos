@@ -48,6 +48,12 @@
      - ตรวจสอบตาราง `user` และ `user_permission` ในฐานข้อมูลจริง (`sorborikan`) พบว่า:
        - User ID 4 (Username "2", Role: CASHIER "พนักงานขาย") มีสิทธิ์ `access_settings_menu = 1` และ `settings_general = 1` เปิดใช้งานอยู่แล้ว 100%
        - เครื่องลูกแคชเชียร์ที่ล็อกอินด้วยไอดี 2 สามารถกดเข้าเมนู "ตั้งค่า" -> "ทั่วไป (VAT)" เพื่อสลับเปิด-ปิดเสียงเตือนของเครื่องตนเองได้ทันที ไม่ติดขัดเรื่องสิทธิ์การใช้งาน
+   - **📦 บิลด์ตัวติดตั้งโปรแกรม Setup Installer ใหม่ (v1.9.9 เลขใหม่ตามคำสั่งพี่ติ)**:
+     - อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น **`1.9.9`**
+     - ผ่านการตรวจสอบโค้ด `dart analyze`: **No issues found! 100% (0 errors, 0 warnings)**
+     - คอมไพล์โปรแกรม Flutter Windows Release (`flutter build windows --release`) สำเร็จสมบูรณ์
+     - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v1.9.9.exe`** (ขนาด 28.46 MB)
+     - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.9.exe`** ตามกฎเหล็กความปลอดภัยสูงสุดของทีมเรียบร้อย 100%
 
 ---
 
