@@ -381,16 +381,16 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
               height: 44,
               child: CustomButton(
                 onPressed: () {
-                  PaymentVoiceService().speakPaymentReceived(150.0, force: true);
+                  PaymentVoiceService().speakPaymentReceived(1200.0, force: true);
                   AlertService.show(
                     context: context,
                     message:
-                        '🔊 กำลังทดสอบเสียงพูด: "ได้รับเงิน 150 บาท เรียบร้อยแล้วค่ะ" ออกลำโพง...',
+                        '🔊 กำลังทดสอบเสียงพูด: "ได้รับเงิน หนึ่งพันสองร้อยบาท เรียบร้อยแล้วค่ะ" ออกลำโพง...',
                     type: 'info',
                   );
                 },
                 icon: Icons.volume_up,
-                label: '🔊 กดทดสอบเสียงพูดลำโพง (TTS 150 บาท)',
+                label: '🔊 กดทดสอบเสียงพูดลำโพง (TTS 1,200 บาท)',
                 type: ButtonType.primary,
                 backgroundColor: Colors.purple.shade600,
               ),

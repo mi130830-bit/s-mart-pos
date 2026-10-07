@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:win32/win32.dart';
 import 'settings_service.dart';
+import 'utils/thai_baht_text.dart';
 
 /// PaymentVoiceService
 /// จัดการเล่นเสียงภาษาไทยแจ้งเตือนเงินเข้า ("ได้รับยอดเงิน [XXX] บาท แล้วค่ะ")
@@ -78,8 +79,28 @@ class PaymentVoiceService {
     }
   }
 
+  /// แปลงตัวเลขเป็นคำอ่านภาษาไทยสำหรับการสังเคราะห์เสียงพูด
+  /// เช่น 1200.0 -> "หนึ่งพันสองร้อยบาท"
+  /// 150.0 -> "หนึ่งร้อยห้าสิบบาท"
+  /// 20.50 -> "ยี่สิบบาทห้าสิบสตางค์"
+  String _formatThaiSpokenAmount(double amount) {
+    if (amount <= 0) return '';
+    try {
+      String text = ThaiBahtText.format(amount, wrapParentheses: false);
+      if (text.endsWith('ถ้วน')) {
+        text = text.substring(0, text.length - 4);
+      }
+      return text.trim();
+    } catch (_) {
+      final amountStr = (amount == amount.truncateToDouble())
+          ? amount.toInt().toString()
+          : amount.toStringAsFixed(2);
+      return '$amountStr บาท';
+    }
+  }
+
   /// เล่นไฟล์เสียงภาษาไทยแจ้งเตือนเงินเข้า
-  /// รูปแบบเสียง: "ได้รับเงิน [ยอดที่โอน] บาท เรียบร้อยแล้วค่ะ"
+  /// รูปแบบเสียง: "ได้รับเงิน [ยอดอ่านภาษาไทย] เรียบร้อยแล้วค่ะ"
   /// - force: true สำหรับการกดทดสอบเสียงจากหน้าตั้งค่า (จะเล่นเสียงแม้ปิดระบบอยู่)
   Future<void> speakPaymentReceived(double amount, {bool force = false}) async {
     // ✅ ตรวจสอบการตั้งค่าเปิด/ปิดเสียงของเครื่องนี้ (Default: false ปิดอยู่)
@@ -102,8 +123,9 @@ class PaymentVoiceService {
         final amountStr = (amount == amount.truncateToDouble())
             ? amount.toInt().toString()
             : amount.toStringAsFixed(2);
-        sentence = 'ได้รับเงิน $amountStr บาท เรียบร้อยแล้วค่ะ';
-        fileName = 'payment_${amountStr.replaceAll('.', '_')}.mp3';
+        final spokenAmount = _formatThaiSpokenAmount(amount);
+        sentence = 'ได้รับเงิน $spokenAmount เรียบร้อยแล้วค่ะ';
+        fileName = 'payment_th_${amountStr.replaceAll('.', '_')}.mp3';
       } else {
         sentence = 'ได้รับเงินเรียบร้อยแล้วค่ะ';
         fileName = 'payment_default.mp3';
