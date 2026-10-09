@@ -43,6 +43,7 @@ async function loadData() {
         const customerRes = await fetch(`${MEMBER_API}/me`, {
             headers: liffAuthHeaders()
         });
+        if (!customerRes.ok && customerRes.status !== 404) throw new Error("ไม่สามารถยืนยันสมาชิกได้ กรุณาเปิด LINE ใหม่");
         if (!customerRes.ok) {
             showRegistrationForm(profile.displayName);
             return;
@@ -71,7 +72,7 @@ async function loadData() {
 
 
 async function loadCatalog() {
-    const rewardsRes = await fetch(REWARD_CATALOG_API);
+    const rewardsRes = await fetch(REWARD_CATALOG_API, {headers:liffAuthHeaders()});
     if (!rewardsRes.ok) throw new Error("ไม่สามารถโหลดรายการของรางวัลได้");
     currentRewards = await rewardsRes.json();
     renderRewards();
@@ -84,6 +85,7 @@ async function loadCoupons() {
     grid.classList.remove('hidden');
     try {
         const res = await fetch(`${MEMBER_API}/my-coupons`, { headers: liffAuthHeaders() });
+        if (!res.ok) throw new Error("โหลดคูปองไม่สำเร็จ");
         const coupons = await res.json();
         renderCoupons(coupons);
     } catch (e) {
@@ -98,6 +100,7 @@ async function loadHistory() {
     grid.classList.remove('hidden');
     try {
         const res = await fetch(`${MEMBER_API}/my-history`, { headers: liffAuthHeaders() });
+        if (!res.ok) throw new Error("โหลดประวัติไม่สำเร็จ");
         const history = await res.json();
         renderHistory(history);
     } catch (e) {
@@ -128,10 +131,10 @@ function renderRewards() {
         return;
     }
     currentRewards.forEach(reward => {
-        const canAfford = currentUser.currentPoints >= reward.point_price;
+        const canAfford = !reward.is_claim_limit_reached && (reward.claim_type === 'FREE_CLAIM' || currentUser.currentPoints >= reward.point_price);
         const isCoupon = reward.reward_type === 'COUPON';
         const btnClass = canAfford ? 'btn-redeem' : 'btn-redeem btn-disabled';
-        const btnText = canAfford ? 'แลกรางวัล' : 'แต้มไม่พอ';
+        const btnText = reward.is_claim_limit_reached ? 'รับสิทธิ์ครบแล้ว' : (reward.claim_type === 'FREE_CLAIM' ? 'รับคูปองฟรี' : (canAfford ? 'แลกรางวัล' : 'แต้มไม่พอ'));
         const imageUrl = reward.image_url ? `/public${reward.image_url}` : 'https://via.placeholder.com/300x200?text=No+Image';
         const typeBadge = isCoupon ? `<span class="coupon-badge">🎟️ คูปองลด ฿${parseFloat(reward.discount_value).toFixed(0)}</span>` : '';
 
@@ -139,24 +142,25 @@ function renderRewards() {
         card.className = 'reward-card glass';
         card.innerHTML = `
             <div class="reward-image-wrapper">
-                <img src="${imageUrl}" alt="${reward.name}" class="reward-image" onerror="this.src='https://via.placeholder.com/300x200?text=No+Image'">
+                <img src="${liffEscapeHtml(imageUrl)}" alt="${liffEscapeHtml(reward.name)}" class="reward-image" onerror="this.src='https://via.placeholder.com/300x200?text=No+Image'">
                 <div class="stock-badge">เหลือ ${reward.stock_quantity}</div>
                 ${typeBadge}
             </div>
             <div class="reward-details">
-                <h4 class="reward-name">${reward.name}</h4>
-                <p class="reward-desc">${reward.description || ''}</p>
+                <h4 class="reward-name">${liffEscapeHtml(reward.name)}</h4>
+                <p class="reward-desc">${liffEscapeHtml(reward.description || '')}</p>
                 <div class="reward-footer">
                     <div class="reward-cost">
                         <span class="crystal-icon">💎</span>
                         <span>${parseInt(reward.point_price).toLocaleString()}</span>
                     </div>
-                    <button class="${btnClass}" ${!canAfford ? 'disabled' : ''} onclick="confirmRedeem(${reward.id}, '${reward.name}', ${reward.point_price}, '${reward.reward_type}', ${reward.discount_value || 0})">
+                    <button class="${btnClass}" ${!canAfford ? 'disabled' : ''} data-reward-action="redeem">
                         ${btnText}
                     </button>
                 </div>
             </div>
         `;
+        card.querySelector('[data-reward-action]')?.addEventListener('click', () => confirmRedeem(reward.id, reward.name, reward.claim_type === 'FREE_CLAIM' ? 0 : reward.point_price, reward.reward_type, reward.discount_value || 0));
         grid.appendChild(card);
     });
     grid.classList.remove('hidden');
@@ -256,7 +260,7 @@ function confirmRedeem(rewardId, rewardName, pointPrice, rewardType, discountVal
     const typeNote = isCoupon ? `<br><small style="color:var(--gold-color)">🎟️ คุณจะได้รับคูปองส่วนลด ฿${parseFloat(discountValue).toFixed(0)}</small>` : '';
     Swal.fire({
         title: 'ยืนยันการแลกรางวัล',
-        html: `คุณต้องการใช้ <b>${parseInt(pointPrice).toLocaleString()} คริสตัล</b><br>เพื่อแลกรับ <b>${rewardName}</b> ใช่หรือไม่?${typeNote}`,
+        html: `คุณต้องการใช้ <b>${parseInt(pointPrice).toLocaleString()} คริสตัล</b><br>เพื่อแลกรับ <b>${liffEscapeHtml(rewardName)}</b> ใช่หรือไม่?${typeNote}`,
         icon: 'question',
         showCancelButton: true,
         confirmButtonColor: '#f59e0b',
@@ -274,17 +278,23 @@ function confirmRedeem(rewardId, rewardName, pointPrice, rewardType, discountVal
 async function processRedemption(rewardId, rewardType) {
     Swal.fire({ title: 'กำลังดำเนินการ...', allowOutsideClick: false, background: '#1e293b', color: '#f8fafc', didOpen: () => Swal.showLoading() });
     try {
-        const response = await fetch(`${MEMBER_API}/redeem`, {
+        const reward = currentRewards.find(item => Number(item.id) === Number(rewardId));
+        const isFree = reward?.claim_type === 'FREE_CLAIM';
+        const pendingKey = 'liff_reward_request_' + currentUser.id + '_' + rewardId;
+        const requestId = localStorage.getItem(pendingKey) || (crypto.randomUUID ? crypto.randomUUID() : fallbackUuidV4());
+        localStorage.setItem(pendingKey, requestId);
+        const response = await fetch(MEMBER_API + (isFree ? '/claim' : '/redeem'), {
             method: 'POST',
             headers: liffAuthHeaders(true),
-            body: JSON.stringify({ rewardId })
+            body: JSON.stringify({ rewardId, clientRequestId:requestId })
         });
         const data = await response.json();
         if (response.ok && data.success) {
-            currentUser.currentPoints = data.remainingPoints;
-            document.getElementById('user-points').textContent = parseInt(data.remainingPoints).toLocaleString();
+            localStorage.removeItem(pendingKey);
+            currentUser.currentPoints = data.remainingPoints ?? currentUser.currentPoints;
+            document.getElementById('user-points').textContent = parseInt(currentUser.currentPoints).toLocaleString();
 
-            if (data.rewardType === 'COUPON' && data.couponCode) {
+            if (data.couponCode) {
                 // Show coupon code immediately
                 Swal.fire({
                     title: '🎟️ ได้รับคูปองแล้ว!',
@@ -385,9 +395,7 @@ function fallbackUuidV4() {
     if (window.crypto && window.crypto.getRandomValues) {
         window.crypto.getRandomValues(bytes);
     } else {
-        for (let index = 0; index < bytes.length; index += 1) {
-            bytes[index] = Math.floor(Math.random() * 256);
-        }
+        throw new Error("กรุณาเปิดเว็บผ่าน HTTPS");
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -400,7 +408,12 @@ async function consumePairingFromUrl() {
     const token = params.get('pair');
     if (!token) return;
     try {
-        const response = await fetch(`${MEMBERSHIP_API}/pairing/consume`, {
+        const preview = await fetch(MEMBERSHIP_API + '/pairing/preview', {method:'POST',headers:liffAuthHeaders(true),body:JSON.stringify({token})});
+        const data = await preview.json();
+        if (!preview.ok) throw new Error(data.error || 'QR หมดอายุ');
+        const confirmation = await Swal.fire({title:'ยืนยันผูกสมาชิกกับ LINE?',text:[data.customer.name,data.customer.phoneMasked,data.customer.memberCode].join(' · '),showCancelButton:true,confirmButtonText:'ยืนยัน',cancelButtonText:'ยกเลิก'});
+        if (!confirmation.isConfirmed) return;
+        const response = await fetch(MEMBERSHIP_API + '/pairing/consume', {
             method: 'POST',
             headers: liffAuthHeaders(true),
             body: JSON.stringify({ token })
@@ -456,3 +469,5 @@ function showError(message) {
     document.getElementById('error-text').textContent = message;
     errorContainer.classList.remove('hidden');
 }
+
+function liffEscapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char])); }

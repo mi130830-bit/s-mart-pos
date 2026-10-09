@@ -52,6 +52,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const liffPromise = initLiffAuth();
 
     await Promise.allSettled([dataPromise, liffPromise]);
+    if (currentUser.isLoggedIn) await refreshMemberCatalog();
     await handlePairingFromUrl();
 
     // 🚀 Smart Startup Routing:
@@ -175,7 +176,7 @@ function getCategoryEmoji(name) {
 
 async function fetchFeaturedProducts() {
     try {
-        const res = await fetch(`${API_BASE}/featured`);
+        const res = await fetch(`${API_BASE}/featured`, {headers:liffBearerHeaders()});
         const json = await res.json();
         if (json.status === "success" && Array.isArray(json.data)) {
             featuredProducts = json.data;
@@ -199,7 +200,7 @@ function renderFeatured() {
         const inCartQty = cart[p.id]?.quantity || 0;
         const isGuest = !currentUser.isLoggedIn || !currentMember;
         const isPriceLocked = Boolean(currentMember && currentMember.canViewPrice === false);
-        const priceText = isGuest ? '🔒 เข้าสู่ระบบสมาชิก' : (isPriceLocked ? '🔒 ระงับสิทธิ์' : `฿${formatMoney(p.retailPrice)}`);
+        const priceText = isGuest ? '🔒 เข้าสู่ระบบสมาชิก' : (isPriceLocked ? '🔒 ระงับสิทธิ์' : (p.retailPrice == null ? 'กำลังโหลดราคา' : `฿${formatMoney(p.retailPrice)}`));
         
         let actionBtn = '';
         if (isGuest) {
@@ -261,7 +262,7 @@ async function fetchProducts() {
             url += `&q=${encodeURIComponent(searchKeyword)}&search=${encodeURIComponent(searchKeyword)}`;
         }
 
-        const res = await fetch(url);
+        const res = await fetch(url, {headers:liffBearerHeaders()});
         const json = await res.json();
 
         if (json.status === "success" && Array.isArray(json.data)) {
@@ -345,6 +346,9 @@ function renderProductGrid() {
                     📞 ติดต่อร้านค้า
                 </button>
             `;
+        } else if (p.retailPrice == null) {
+            priceRowHtml = "<span>ยังโหลดราคาไม่สำเร็จ</span>";
+            footerHtml = '<button type="button" class="btn-add-cart" onclick="refreshMemberCatalog()">โหลดราคาใหม่</button>';
         } else {
             priceRowHtml = `
                 <span class="product-price">฿${formatMoney(p.retailPrice)}</span>

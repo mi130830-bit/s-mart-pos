@@ -288,8 +288,16 @@ class MemberTierRules {
 class MemberTierService {
   Future<int?> resolveCustomerId(
     MySQLConnection conn,
-    String lineSubject,
-  ) async {
+    String lineSubject, {
+    int? authenticatedCustomerId,
+  }) async {
+    if (authenticatedCustomerId != null) {
+      final active = await conn.execute(
+        'SELECT id FROM customer WHERE id = :id AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1',
+        {'id': authenticatedCustomerId},
+      );
+      return active.rows.isEmpty ? null : authenticatedCustomerId;
+    }
     final canonical = await conn.execute(
       '''SELECT customer_id FROM customer_identity_owner
          WHERE provider = 'LINE' AND subject = :subject LIMIT 1''',
@@ -316,9 +324,14 @@ class MemberTierService {
   Future<Map<String, dynamic>?> memberProfile(
     String lineSubject, {
     DateTime? now,
+    int? authenticatedCustomerId,
   }) async {
     final conn = await DbConfig().connection;
-    final customerId = await resolveCustomerId(conn, lineSubject);
+    final customerId = await resolveCustomerId(
+      conn,
+      lineSubject,
+      authenticatedCustomerId: authenticatedCustomerId,
+    );
     if (customerId == null) return null;
     return memberProfileByCustomerId(customerId, now: now, connection: conn);
   }
@@ -404,12 +417,14 @@ class MemberTierService {
            AND (status != 'VOID' AND status != 'CANCELLED' OR status IS NULL)''',
       {'customerId': customerId},
     );
-    final totalOrders = int.tryParse(
+    final totalOrders =
+        int.tryParse(
           orderHistoryRes.rows.first.assoc()['total_orders']?.toString() ?? '0',
         ) ??
         0;
     final hasPurchased = totalOrders > 0;
-    final isPriceAccessOverridden = int.tryParse(row['price_access_override']?.toString() ?? '0') == 1;
+    final isPriceAccessOverridden =
+        int.tryParse(row['price_access_override']?.toString() ?? '0') == 1;
 
     // ── กฎ 3 วัน (3-Day Rule): หากยังไม่เคยซื้อเลย และสมัครเกิน 3 วัน ระงับสิทธิ์ดูราคา ──
     bool canViewPrice = true;
@@ -436,9 +451,15 @@ class MemberTierService {
 
     // ── ตรวจสอบการตั้งรหัส PIN ครั้งแรก ──────────────────────────────────
     final savedPin = (row['pin_code'] ?? '').toString().trim();
-    final cleanPhone = (row['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : cleanPhone;
-    final requireSetPin = savedPin.isEmpty || (defaultPin.isNotEmpty && savedPin == defaultPin);
+    final cleanPhone = (row['phone'] ?? '').toString().replaceAll(
+      RegExp(r'[^0-9]'),
+      '',
+    );
+    final defaultPin = cleanPhone.length >= 4
+        ? cleanPhone.substring(cleanPhone.length - 4)
+        : cleanPhone;
+    final requireSetPin =
+        savedPin.isEmpty || (defaultPin.isNotEmpty && savedPin == defaultPin);
 
     final entitlement = MemberTierRules.deriveEntitlement(
       monthlySpend: monthlySpend,
@@ -460,9 +481,11 @@ class MemberTierService {
     }
 
     String shippingAddress = (row['shippingAddress'] ?? '').toString().trim();
-    double distanceKm = double.tryParse(row['distanceKm']?.toString() ?? '0') ?? 0.0;
+    double distanceKm =
+        double.tryParse(row['distanceKm']?.toString() ?? '0') ?? 0.0;
     String gpsLocation = (row['gpsLocation'] ?? '').toString().trim();
-    if (gpsLocation.isEmpty && (shippingAddress.contains(',') || shippingAddress.startsWith('http'))) {
+    if (gpsLocation.isEmpty &&
+        (shippingAddress.contains(',') || shippingAddress.startsWith('http'))) {
       gpsLocation = shippingAddress;
     }
 
@@ -481,13 +504,17 @@ class MemberTierService {
         if (recentOrderRes.rows.isNotEmpty) {
           final orderRow = recentOrderRes.rows.first.assoc();
           if (shippingAddress.isEmpty) {
-            shippingAddress = (orderRow['deliveryAddress'] ?? '').toString().trim();
+            shippingAddress = (orderRow['deliveryAddress'] ?? '')
+                .toString()
+                .trim();
           }
           if (gpsLocation.isEmpty) {
             gpsLocation = (orderRow['gpsLocation'] ?? '').toString().trim();
           }
           if (distanceKm <= 0) {
-            distanceKm = double.tryParse(orderRow['distanceKm']?.toString() ?? '0') ?? 0.0;
+            distanceKm =
+                double.tryParse(orderRow['distanceKm']?.toString() ?? '0') ??
+                0.0;
           }
         }
       } catch (_) {}
@@ -545,11 +572,16 @@ class MemberTierService {
 
   Future<List<Map<String, dynamic>>> memberOrders({
     required String lineSubject,
+    int? authenticatedCustomerId,
     required int limit,
     required String status,
   }) async {
     final conn = await DbConfig().connection;
-    final customerId = await resolveCustomerId(conn, lineSubject);
+    final customerId = await resolveCustomerId(
+      conn,
+      lineSubject,
+      authenticatedCustomerId: authenticatedCustomerId,
+    );
     if (customerId == null) return const [];
 
     var sql = '''SELECT o.id, o.orderNumber, o.deliveryType, o.deliveryFee,

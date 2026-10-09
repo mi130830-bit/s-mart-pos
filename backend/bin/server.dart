@@ -6,6 +6,7 @@ import 'package:shelf_static/shelf_static.dart';
 import 'package:dotenv/dotenv.dart';
 
 import 'package:backend/api_router.dart';
+import 'package:backend/db_config.dart';
 import 'package:backend/middlewares/cors_middleware.dart';
 import 'package:backend/middlewares/jwt_middleware.dart';
 import 'package:backend/controllers/paint_controller.dart';
@@ -52,9 +53,11 @@ void main(List<String> args) async {
   final shopStaticHandler = Directory(publicShopDir).existsSync()
       ? createStaticHandler(publicShopDir, defaultDocument: 'index.html')
       : (Directory('$writableDir/shop').existsSync()
-          ? createStaticHandler('$writableDir/shop',
-              defaultDocument: 'index.html')
-          : staticHandler);
+            ? createStaticHandler(
+                '$writableDir/shop',
+                defaultDocument: 'index.html',
+              )
+            : staticHandler);
 
   Response serveGpsHtml(Request req) {
     final candidatePaths = [
@@ -103,11 +106,18 @@ void main(List<String> args) async {
   }
 
   final securedPipeline = Pipeline().addMiddleware(jwtMiddleware());
-  final paintHandler = securedPipeline.addHandler(PaintController().router.call);
+  final paintHandler = securedPipeline.addHandler(
+    PaintController().router.call,
+  );
 
   // Main Router
   final router = Router()
-    ..mount('/api/v1', ApiRouter().router.call)
+    ..mount(
+      '/api/v1',
+      Pipeline()
+          .addMiddleware(DbConfig.requestScope())
+          .addHandler(ApiRouter().router.call),
+    )
     ..mount('/paint', paintHandler)
     ..mount('/shop/', (Request req) {
       return shopStaticHandler(req);

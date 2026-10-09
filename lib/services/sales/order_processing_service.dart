@@ -1,3 +1,4 @@
+import 'order_point_usage_service.dart';
 import 'package:flutter/foundation.dart';
 
 // Services
@@ -165,6 +166,7 @@ class OrderProcessingService {
     // คำนวณเงินทอน (ถ้าจ่ายด้วยเครดิต received จะน้อยกว่ายอดรวม เงินทอนจะเป็น 0)
     final currentChange = (received - grandTotal).clamp(0.0, double.infinity);
 
+    await OrderPointUsageService(_dbService).ensureSchema();
     try {
       return await _dbService.runExclusiveTransaction(() async {
         final previous = await reconcile();
@@ -711,7 +713,7 @@ class OrderProcessingService {
               // only just generated.
               if (pointsUsed > 0) {
                 await _customerRepo.redeemPoints(currentCustomer.id, pointsUsed,
-                    useTransaction: false);
+                    useTransaction: false, orderId: orderId);
                 debugPrint(
                     '✅ [Points] Redeemed $pointsUsed pts for order #$orderId');
               }

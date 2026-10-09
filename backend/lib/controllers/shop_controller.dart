@@ -9,17 +9,14 @@ import '../services/line_identity_service.dart';
 import '../services/member_tier_service.dart';
 import '../services/online_order_service.dart';
 import '../services/shop_catalog_service.dart';
-
-class _LoginAttemptTracker {
-  int failedAttempts = 0;
-  DateTime lockedUntil = DateTime.fromMillisecondsSinceEpoch(0);
-}
+import '../services/member_phone_auth_service.dart';
+import '../services/member_session_service.dart';
+import '../services/membership_service.dart';
 
 class ShopController {
   final MemberTierService _memberTierService = MemberTierService();
   final OnlineOrderService _onlineOrderService = OnlineOrderService();
   final ShopCatalogService _catalogService = ShopCatalogService();
-  static final Map<String, _LoginAttemptTracker> _failedLogins = {};
 
   Router get adminRouter {
     final router = Router();
@@ -33,11 +30,23 @@ class ShopController {
   Router get publicRouter {
     final router = Router();
     router.get('/info', _getShopInfo);
-    router.get('/products', _getProducts);
+    router.get(
+      '/products',
+      optionalLiffAuthMiddleware()(_catalogResponse(_getProducts)),
+    );
     router.get('/categories', _getCategories);
-    router.get('/featured', _getFeaturedProducts);
-    router.get('/paint-lookup', _lookupPaintProduct);
-    router.get('/metal-sheet-options', _getMetalSheetOptions);
+    router.get(
+      '/featured',
+      optionalLiffAuthMiddleware()(_catalogResponse(_getFeaturedProducts)),
+    );
+    router.get(
+      '/paint-lookup',
+      optionalLiffAuthMiddleware()(_catalogResponse(_lookupPaintProduct)),
+    );
+    router.get(
+      '/metal-sheet-options',
+      optionalLiffAuthMiddleware()(_catalogResponse(_getMetalSheetOptions)),
+    );
     router.post('/phone-login', optionalLiffAuthMiddleware()(_phoneLogin));
     router.post('/register', optionalLiffAuthMiddleware()(_registerMember));
     router.post('/change-pin', optionalLiffAuthMiddleware()(_changePin));
@@ -49,12 +58,47 @@ class ShopController {
   Router get memberRouter {
     final router = Router();
     router.get('/me', _getCustomerProfile);
+    router.post('/logout', _logout);
     router.get('/orders', _getMemberOrders);
     router.put('/address', _updateMemberAddress);
     router.post('/address', _updateMemberAddress);
     return router;
   }
 
+  Handler _catalogResponse(Handler handler) => (request) async {
+    final identity = request.context[lineIdentityContextKey];
+    final profile = identity is LineIdentity
+        ? await _memberTierService.memberProfile(
+            identity.subject,
+            authenticatedCustomerId: identity.customerId,
+          )
+        : null;
+    final response = await handler(request);
+    if (profile != null && profile['canViewPrice'] == true)
+      return response.change(headers: {'cache-control': 'private, no-store'});
+    if (response.statusCode != 200) return response;
+    dynamic redact(dynamic value) {
+      if (value is List) return value.map(redact).toList();
+      if (value is Map)
+        return {
+          for (final entry in value.entries)
+            if (!RegExp(
+              'price|cost|total|discount',
+              caseSensitive: false,
+            ).hasMatch(entry.key.toString()))
+              entry.key: redact(entry.value),
+        };
+      return value;
+    }
+
+    return Response.ok(
+      jsonEncode(redact(jsonDecode(await response.readAsString()))),
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': 'private, no-store',
+      },
+    );
+  };
 
   bool _isAdmin(Request request) {
     final user = request.context['user'];
@@ -128,7 +172,8 @@ class ShopController {
       final int offset = (page - 1) * limit;
       final String? categoryId =
           params['category_id']?.trim() ?? params['category']?.trim();
-      final String? query = params['q']?.trim() ??
+      final String? query =
+          params['q']?.trim() ??
           params['search']?.trim() ??
           params['keyword']?.trim();
       if ((categoryId?.length ?? 0) > 100 || (query?.length ?? 0) > 100) {
@@ -193,13 +238,17 @@ class ShopController {
           'data': {
             'name': map['shop_name'] ?? 'ร้าน ส.บริการ ท่าข้าม',
             'shortName': map['shop_short_name'] ?? 'ร้าน ส.บริการ',
-            'address': map['shop_address'] ?? 'จำหน่ายวัสดุก่อสร้าง อุปกรณ์ไฟฟ้าและประปา',
+            'address':
+                map['shop_address'] ??
+                'จำหน่ายวัสดุก่อสร้าง อุปกรณ์ไฟฟ้าและประปา',
             'shortAddress': map['shop_short_address'] ?? '',
             'phone': map['shop_phone'] ?? '085-1377402, 086-1991923',
             'taxId': map['shop_tax_id'] ?? '',
             'footer': map['shop_footer'] ?? 'ขอบคุณที่ใช้บริการ',
-            'latitude': double.tryParse(map['shop_latitude'] ?? '') ?? 16.160189,
-            'longitude': double.tryParse(map['shop_longitude'] ?? '') ?? 100.802307,
+            'latitude':
+                double.tryParse(map['shop_latitude'] ?? '') ?? 16.160189,
+            'longitude':
+                double.tryParse(map['shop_longitude'] ?? '') ?? 100.802307,
           },
         }),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
@@ -230,14 +279,12 @@ class ShopController {
           request.url.queryParameters['all'] == 'true' ||
           request.url.queryParameters['all'] == '1';
 
-      final categories =
-          await _catalogService.getCategoriesData(showAll: showAll);
+      final categories = await _catalogService.getCategoriesData(
+        showAll: showAll,
+      );
 
       return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'data': categories,
-        }),
+        jsonEncode({'status': 'success', 'data': categories}),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     } catch (error) {
@@ -283,7 +330,10 @@ class ShopController {
           headers: {'Content-Type': 'application/json; charset=utf-8'},
         );
       }
-      final customer = await _memberTierService.memberProfile(identity.subject);
+      final customer = await _memberTierService.memberProfile(
+        identity.subject,
+        authenticatedCustomerId: identity.customerId,
+      );
       if (customer == null) {
         return Response.ok(
           jsonEncode({'status': 'success', 'exists': false}),
@@ -325,6 +375,7 @@ class ShopController {
       );
       final orders = await _memberTierService.memberOrders(
         lineSubject: identity.subject,
+        authenticatedCustomerId: identity.customerId,
         limit: limit,
         status: status,
       );
@@ -364,7 +415,11 @@ class ShopController {
         );
       }
       final conn = await DbConfig().connection;
-      final customerId = await _memberTierService.resolveCustomerId(conn, identity.subject);
+      final customerId = await _memberTierService.resolveCustomerId(
+        conn,
+        identity.subject,
+        authenticatedCustomerId: identity.customerId,
+      );
       if (customerId == null) {
         return Response.ok(
           jsonEncode({'status': 'error', 'message': 'ไม่พบข้อมูลลูกค้าในระบบ'}),
@@ -374,24 +429,27 @@ class ShopController {
 
       final body = await request.readAsString();
       final data = jsonDecode(body) as Map<String, dynamic>;
-      final phone = (data['phone'] ?? '').toString().trim();
+      // Login phone is changed only through staff-verified identity recovery.
+
       final address = (data['address'] ?? '').toString().trim();
       final shippingAddress = (data['shippingAddress'] ?? '').toString().trim();
       final gpsLocation = (data['gpsLocation'] ?? '').toString().trim();
-      final distanceKm = double.tryParse(data['distanceKm']?.toString() ?? '0') ?? 0.0;
+      final distanceKm =
+          double.tryParse(data['distanceKm']?.toString() ?? '0') ?? 0.0;
 
-      final effectiveShip = shippingAddress.isNotEmpty ? shippingAddress : gpsLocation;
+      final effectiveShip = shippingAddress.isNotEmpty
+          ? shippingAddress
+          : gpsLocation;
       await conn.execute(
         '''UPDATE customer
-           SET phone = COALESCE(NULLIF(:phone, ''), phone),
-               address = COALESCE(NULLIF(:address, ''), address),
-               shippingAddress = COALESCE(NULLIF(:shippingAddress, ''), shippingAddress),
+           SET address = COALESCE(NULLIF(:address, ''), address),
+               shippingAddress = :shippingAddress, gpsLocation = :gpsLocation,
                distanceKm = CASE WHEN :distanceKm > 0 THEN :distanceKm ELSE distanceKm END
            WHERE id = :customerId''',
         {
-          'phone': phone,
           'address': address,
           'shippingAddress': effectiveShip,
+          'gpsLocation': gpsLocation,
           'distanceKm': distanceKm,
           'customerId': customerId,
         },
@@ -436,11 +494,27 @@ class ShopController {
       final input = OnlineOrderRules.parseInput(decoded);
       final contextIdentity = request.context[lineIdentityContextKey];
       final identity = contextIdentity is LineIdentity ? contextIdentity : null;
+      final profile = identity == null
+          ? null
+          : await _memberTierService.memberProfile(
+              identity.subject,
+              authenticatedCustomerId: identity.customerId,
+            );
+      if (profile == null || profile['canViewPrice'] != true) {
+        return Response.forbidden(
+          jsonEncode({
+            'status': 'error',
+            'code': 'MEMBER_PRICE_ACCESS_REQUIRED',
+            'message': 'กรุณาเข้าสู่ระบบสมาชิกที่มีสิทธิ์ดูราคา',
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      }
       final result = await _onlineOrderService.create(
         input: input,
         identity: identity,
       );
-      if (identity != null && !result.isReplay) {
+      if (identity != null && identity.customerId == null && !result.isReplay) {
         await _sendOrderNotification(identity.subject, result);
       }
       return Response.ok(
@@ -732,7 +806,9 @@ class ShopController {
   // GET /api/v1/shop/paint-lookup?code=141-4&size=2.5gl&brand=beger_cool_2in1
   Future<Response> _lookupPaintProduct(Request req) async {
     final code = (req.url.queryParameters['code'] ?? '').trim();
-    final size = (req.url.queryParameters['size'] ?? '1gl').toLowerCase().trim();
+    final size = (req.url.queryParameters['size'] ?? '1gl')
+        .toLowerCase()
+        .trim();
 
     if (code.isEmpty) {
       return Response.ok(
@@ -750,10 +826,20 @@ class ShopController {
 
       List<String> sizeKeywords = [];
       List<String> sizeExcludeKeywords = [];
-      if (size.contains('0.25') || size.contains('quarter') || size.contains('1/4')) {
+      if (size.contains('0.25') ||
+          size.contains('quarter') ||
+          size.contains('1/4')) {
         sizeKeywords = ['1/4', '0.9', '0.85', '0.94', 'กระป๋อง'];
       } else if (size.contains('2.5') || size.contains('9')) {
-        sizeKeywords = ['2.5', '9l', '9 l', '9ลิตร', '9 ลิตร', '2.5กล', '2.5 กล'];
+        sizeKeywords = [
+          '2.5',
+          '9l',
+          '9 l',
+          '9ลิตร',
+          '9 ลิตร',
+          '2.5กล',
+          '2.5 กล',
+        ];
       } else {
         sizeKeywords = ['1กล', '1 กล', '3.5', '3.785', '1gl'];
         sizeExcludeKeywords = ['2.5', '9l', '9 l', '9ลิตร', '1/4', '0.9'];
@@ -819,8 +905,10 @@ class ShopController {
             'id': int.parse(m['id']!),
             'barcode': m['barcode'] ?? '',
             'name': m['name'] ?? '',
-            'price': double.tryParse(m['retailPrice']?.toString() ?? '0') ?? 0.0,
-            'stock': double.tryParse(m['stockQuantity']?.toString() ?? '0') ?? 0.0,
+            'price':
+                double.tryParse(m['retailPrice']?.toString() ?? '0') ?? 0.0,
+            'stock':
+                double.tryParse(m['stockQuantity']?.toString() ?? '0') ?? 0.0,
           };
           break;
         }
@@ -838,11 +926,7 @@ class ShopController {
       }
 
       return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'found': false,
-          'product': null,
-        }),
+        jsonEncode({'status': 'success', 'found': false, 'product': null}),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     } catch (e) {
@@ -867,486 +951,100 @@ class ShopController {
         "FROM product "
         "WHERE barcode IN ('MS-760-AZ030', 'MS-760-AZ035', 'MS-760-COL035', 'MS-760-COL040', 'MS-OPT-PE5MM', 'MS-OPT-PU25MM') "
         "  AND isActive = 1 "
-        "ORDER BY id ASC"
+        "ORDER BY id ASC",
       );
 
       final Map<String, dynamic> options = {};
       for (final row in results.rows) {
         final m = row.assoc();
         final barcode = m['barcode'] ?? '';
-        final price = double.tryParse(m['retailPrice']?.toString() ?? '0') ?? 0.0;
+        final price =
+            double.tryParse(m['retailPrice']?.toString() ?? '0') ?? 0.0;
         options[barcode] = {
           'id': int.parse(m['id']!),
           'barcode': barcode,
           'name': m['name'],
           'price': price,
-          'stock': double.tryParse(m['stockQuantity']?.toString() ?? '0') ?? 0.0,
+          'stock':
+              double.tryParse(m['stockQuantity']?.toString() ?? '0') ?? 0.0,
         };
       }
 
       return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'data': options,
-        }),
+        jsonEncode({'status': 'success', 'data': options}),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     } catch (e) {
       stderr.writeln('❌ Metal sheet options error: $e');
-      return Response.internalServerError(
-        body: jsonEncode({
-          'status': 'error',
-          'message': e.toString(),
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    }
-  }
-
-  // POST /api/v1/shop/phone-login
-  Future<Response> _phoneLogin(Request request) async {
-    try {
-      final body = await request.readAsString();
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      final rawPhone = (data['phone'] ?? '').toString().trim();
-      final inputPin = (data['pin'] ?? '').toString().trim();
-      final cleanPhone = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
-
-      final now = DateTime.now();
-      final tracker = _failedLogins[cleanPhone];
-      if (tracker != null && tracker.lockedUntil.isAfter(now)) {
-        final remainingMinutes =
-            tracker.lockedUntil.difference(now).inMinutes + 1;
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'ACCOUNT_LOCKED',
-            'message':
-                'ใส่รหัส PIN ผิดเกิน 5 ครั้ง บัญชีถูกล็อคชั่วคราว กรุณารอ $remainingMinutes นาทีก่อนลองใหม่อีกครั้งครับ',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      if (cleanPhone.length < 8) {
-        return Response.badRequest(
-          body: jsonEncode({
-            'status': 'error',
-            'message': 'กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      if (inputPin.isEmpty) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'PIN_REQUIRED',
-            'message': 'กรุณากรอกรหัส PIN (รหัสเริ่มต้นคือเลขท้าย 4 ตัวของเบอร์โทรศัพท์)',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      final conn = await DbConfig().connection;
-      final results = await conn.execute(
-        '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
-                  c.address, c.shippingAddress, c.line_display_name,
-                  c.line_picture_url, c.tierId, c.pin_code,
-                  COALESCE(c.distanceKm, 0.0) AS distanceKm,
-                  COALESCE(t.name, 'ลูกค้าทั่วไป') AS member_tier,
-                  COALESCE(t.loyaltySegment, 'CUSTOMER') AS loyalty_segment
-           FROM customer c
-           LEFT JOIN member_tier t ON c.tierId = t.id
-           WHERE (REPLACE(REPLACE(c.phone, '-', ''), ' ', '') LIKE :phone OR c.phone = :rawPhone)
-             AND (c.isDeleted = 0 OR c.isDeleted IS NULL)
-           ORDER BY c.id DESC LIMIT 1''',
-        {
-          'phone': '%$cleanPhone%',
-          'rawPhone': rawPhone,
-        },
-      );
-
-      if (results.rows.isEmpty) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'success',
-            'exists': false,
-            'message': 'ไม่พบข้อมูลสมาชิกร้านจากเบอร์โทรนี้',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      final row = results.rows.first.assoc();
-      final savedPin = (row['pin_code'] ?? '').toString().trim();
-      final defaultPin = cleanPhone.length >= 4
-          ? cleanPhone.substring(cleanPhone.length - 4)
-          : cleanPhone;
-      final expectedPin = savedPin.isNotEmpty ? savedPin : defaultPin;
-
-      if (inputPin != expectedPin) {
-        final tr = _failedLogins.putIfAbsent(
-            cleanPhone, () => _LoginAttemptTracker());
-        tr.failedAttempts++;
-        if (tr.failedAttempts >= 5) {
-          tr.lockedUntil = now.add(const Duration(minutes: 10));
-          return Response.ok(
-            jsonEncode({
-              'status': 'error',
-              'code': 'ACCOUNT_LOCKED',
-              'message':
-                  'ใส่รหัส PIN ผิดเกิน 5 ครั้ง บัญชีถูกล็อคชั่วคราว 10 นาทีเพื่อความปลอดภัยครับ',
-            }),
-            headers: {'Content-Type': 'application/json; charset=utf-8'},
-          );
-        }
-        final attemptsLeft = 5 - tr.failedAttempts;
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'INVALID_PIN',
-            'message':
-                'รหัส PIN ไม่ถูกต้อง (เหลือโอกาสลองอีก $attemptsLeft ครั้งครับ)',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      // PIN ถูกต้อง ล้างประวัติการใส่ผิด
-      _failedLogins.remove(cleanPhone);
-
-      final customerId = int.parse(row['id']!);
-
-      // 🔗 Auto-Link LINE Account with this Customer Record ONLY if cryptographically verified
-      final identity = request.context[lineIdentityContextKey];
-      final lineSubject = (identity is LineIdentity) ? identity.subject : '';
-      final lineDisplayName = (identity is LineIdentity)
-          ? (identity.displayName ?? (data['lineDisplayName'] ?? '').toString().trim())
-          : '';
-      final linePictureUrl = (identity is LineIdentity)
-          ? (identity.pictureUrl ?? (data['linePictureUrl'] ?? '').toString().trim())
-          : '';
-
-      if (lineSubject.isNotEmpty) {
-        try {
-          await conn.execute(
-            '''INSERT INTO customer_identity_owner (provider, subject, customer_id)
-               VALUES ('LINE', :subject, :customerId)
-               ON DUPLICATE KEY UPDATE customer_id = :customerId''',
-            {'subject': lineSubject, 'customerId': customerId},
-          );
-          await conn.execute(
-            '''UPDATE customer 
-               SET line_user_id = :subject,
-                   line_display_name = COALESCE(NULLIF(:displayName, ''), line_display_name),
-                   line_picture_url = COALESCE(NULLIF(:picUrl, ''), line_picture_url)
-               WHERE id = :customerId''',
-            {
-              'subject': lineSubject,
-              'displayName': lineDisplayName,
-              'picUrl': linePictureUrl,
-              'customerId': customerId,
-            },
-          );
-          stderr.writeln('🔗 [ShopController] Successfully linked LINE ($lineSubject) to Customer #$customerId (${row['firstName']})');
-        } catch (linkErr) {
-          stderr.writeln('⚠️ [ShopController] Failed to auto-link LINE: $linkErr');
-        }
-      }
-
-      final customer = await _memberTierService.memberProfileByCustomerId(
-        customerId,
-        connection: conn,
-      );
-
-      if (customer == null) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'success',
-            'exists': false,
-            'message': 'ไม่พบข้อมูลสมาชิกร้าน',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'exists': true,
-          'customer': customer,
-          'linkedLine': lineSubject.isNotEmpty,
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    } catch (e) {
-      stderr.writeln('❌ Phone login error: $e');
-      return Response.internalServerError(
-        body: jsonEncode({
-          'status': 'error',
-          'message': e.toString(),
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    }
-  }
-
-  // POST /api/v1/shop/register
-  Future<Response> _registerMember(Request request) async {
-    try {
-      final body = await request.readAsString();
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      final name = (data['name'] ?? '').toString().trim();
-      final rawPhone = (data['phone'] ?? '').toString().trim();
-      final cleanPhone = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
-      final rawPin = (data['pin'] ?? '').toString().trim();
-      final address = (data['address'] ?? '').toString().trim();
-
-      if (name.isEmpty) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'NAME_REQUIRED',
-            'message': 'กรุณาระบุชื่อ-นามสกุล',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      if (cleanPhone.length < 9) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'INVALID_PHONE',
-            'message': 'กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง (9-10 หลัก)',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      // บังคับต้องกำหนดรหัส PIN 4-6 หลักตั้งแต่ครั้งแรก
-      if (rawPin.isEmpty || !RegExp(r'^[0-9]{4,6}$').hasMatch(rawPin)) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'PIN_REQUIRED',
-            'message': 'กรุณากำหนดรหัส PIN ตัวเลข 4 ถึง 6 หลักเพื่อความปลอดภัยของบัญชีครับ',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      final conn = await DbConfig().connection;
-
-      // 1. Check if phone already exists
-      final existing = await conn.execute(
-        '''SELECT id, firstName, phone FROM customer
-           WHERE (REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE :phone OR phone = :rawPhone)
-             AND (isDeleted = 0 OR isDeleted IS NULL)
-           LIMIT 1''',
-        {'phone': '%$cleanPhone%', 'rawPhone': rawPhone},
-      );
-
-      if (existing.rows.isNotEmpty) {
-        final exRow = existing.rows.first.assoc();
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'PHONE_EXISTS',
-            'message': 'เบอร์โทรนี้เคยลงทะเบียนไว้แล้วในชื่อ "${exRow['firstName']}" ครับ กรุณาเลือก "เชื่อมโยงเบอร์เดิม" เพื่อเข้าสู่ระบบได้ทันที',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      // 2. Generate Member Code
-      final lastCust = await conn.execute(
-        'SELECT id FROM customer ORDER BY id DESC LIMIT 1',
-      );
-      int nextId = 1;
-      if (lastCust.rows.isNotEmpty) {
-        nextId = (int.tryParse(lastCust.rows.first.assoc()['id']?.toString() ?? '') ?? 0) + 1;
-      }
-      final memberCode = 'MB${nextId.toString().padLeft(5, '0')}';
-      final pinToSave = rawPin;
-
-      // 3. Extract LINE info ONLY if cryptographically verified
-      final identity = request.context[lineIdentityContextKey];
-      final lineSubject = (identity is LineIdentity) ? identity.subject : '';
-      final lineDisplayName = (identity is LineIdentity)
-          ? (identity.displayName ?? (data['lineDisplayName'] ?? '').toString().trim())
-          : '';
-      final linePictureUrl = (identity is LineIdentity)
-          ? (identity.pictureUrl ?? (data['linePictureUrl'] ?? '').toString().trim())
-          : '';
-
-      // 4. Insert Customer Record
-      final insertRes = await conn.execute(
-        '''INSERT INTO customer (
-             memberCode, firstName, lastName, phone, address,
-             tierId, pin_code, line_user_id, line_display_name, line_picture_url,
-             createdAt, updatedAt, isDeleted
-           ) VALUES (
-             :code, :name, '', :phone, :address,
-             1, :pin, :lineId, :lineName, :linePic,
-             NOW(), NOW(), 0
-           )''',
-        {
-          'code': memberCode,
-          'name': name,
-          'phone': rawPhone,
-          'address': address,
-          'pin': pinToSave,
-          'lineId': lineSubject.isNotEmpty ? lineSubject : null,
-          'lineName': lineDisplayName.isNotEmpty ? lineDisplayName : null,
-          'linePic': linePictureUrl.isNotEmpty ? linePictureUrl : null,
-        },
-      );
-
-      final newCustomerId = insertRes.lastInsertID.toInt();
-
-      // 5. Link Identity Owner if LINE ID is present
-      if (lineSubject.isNotEmpty && newCustomerId > 0) {
-        await conn.execute(
-          '''INSERT INTO customer_identity_owner (provider, subject, customer_id)
-             VALUES ('LINE', :subject, :customerId)
-             ON DUPLICATE KEY UPDATE customer_id = :customerId''',
-          {'subject': lineSubject, 'customerId': newCustomerId},
-        );
-      }
-
-      final customer = await _memberTierService.memberProfileByCustomerId(
-        newCustomerId,
-        connection: conn,
-      );
-
-      return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'exists': true,
-          'message': 'สมัครสมาชิกและเชื่อมโยงบัญชีเรียบร้อยแล้ว',
-          'customer': customer,
-          'linkedLine': lineSubject.isNotEmpty,
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    } catch (e) {
-      stderr.writeln('❌ Register member error: $e');
-      return Response.internalServerError(
-        body: jsonEncode({
-          'status': 'error',
-          'message': e.toString(),
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    }
-  }
-
-  // POST /api/v1/shop/change-pin
-  Future<Response> _changePin(Request request) async {
-    try {
-      final body = await request.readAsString();
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      final rawPhone = (data['phone'] ?? '').toString().trim();
-      final cleanPhone = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
-      final currentPin = (data['currentPin'] ?? '').toString().trim();
-      final newPin = (data['newPin'] ?? '').toString().trim();
-
-      if (cleanPhone.length < 8) {
-        return Response.badRequest(
-          body: jsonEncode({'status': 'error', 'message': 'กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง'}),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      if (!RegExp(r'^[0-9]{4,6}$').hasMatch(newPin)) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'INVALID_NEW_PIN_FORMAT',
-            'message': 'รหัส PIN ใหม่ต้องเป็นตัวเลข 4 ถึง 6 หลักครับ',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      final conn = await DbConfig().connection;
-      final results = await conn.execute(
-        '''SELECT id, phone, pin_code FROM customer
-           WHERE (REPLACE(REPLACE(phone, '-', ''), ' ', '') LIKE :phone OR phone = :rawPhone)
-             AND (isDeleted = 0 OR isDeleted IS NULL)
-           ORDER BY id DESC LIMIT 1''',
-        {'phone': '%$cleanPhone%', 'rawPhone': rawPhone},
-      );
-
-      if (results.rows.isEmpty) {
-        return Response.ok(
-          jsonEncode({'status': 'error', 'message': 'ไม่พบข้อมูลสมาชิกในระบบ'}),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      final row = results.rows.first.assoc();
-      final savedPin = (row['pin_code'] ?? '').toString().trim();
-      final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : cleanPhone;
-      final expectedPin = savedPin.isNotEmpty ? savedPin : defaultPin;
-
-      final customerId = int.parse(row['id']!);
-
-      // ตรวจสอบความถูกต้องของสิทธิ์:
-      // อนุญาตให้ข้ามการตรวจสอบ currentPin ได้ก็ต่อเมื่อ LINE Identity นั้น
-      // เป็นเจ้าของบัญชีลูกค้านี้จริงในระบบ (ผูกใน customer_identity_owner หรือ customer.line_user_id)
-      final identity = request.context[lineIdentityContextKey];
-      final isLineVerified = identity is LineIdentity;
-      bool isVerifiedAccountOwner = false;
-
-      if (isLineVerified) {
-        final lineSub = identity.subject;
-        final ownerCheck = await conn.execute(
-          '''SELECT 1 FROM customer_identity_owner 
-             WHERE provider = 'LINE' AND subject = :sub AND customer_id = :cid
-             UNION
-             SELECT 1 FROM customer WHERE id = :cid AND line_user_id = :sub
-             LIMIT 1''',
-          {'sub': lineSub, 'cid': customerId},
-        );
-        isVerifiedAccountOwner = ownerCheck.rows.isNotEmpty;
-      }
-
-      // หากไม่ใช่เจ้าของ LINE ที่ยืนยันตัวตนแล้ว จะต้องตรวจ currentPin ให้ตรงเสมอ
-      if (!isVerifiedAccountOwner && currentPin != expectedPin) {
-        return Response.ok(
-          jsonEncode({
-            'status': 'error',
-            'code': 'INVALID_CURRENT_PIN',
-            'message': 'รหัส PIN เดิมไม่ถูกต้องครับ',
-          }),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      }
-
-      await conn.execute(
-        'UPDATE customer SET pin_code = :newPin WHERE id = :id',
-        {'newPin': newPin, 'id': customerId},
-      );
-
-      return Response.ok(
-        jsonEncode({
-          'status': 'success',
-          'message': 'เปลี่ยนรหัส PIN เรียบร้อยแล้วครับ สามารถใช้รหัสใหม่ล็อกอินได้ทันที',
-        }),
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
-      );
-    } catch (e) {
-      stderr.writeln('❌ Change PIN error: $e');
       return Response.internalServerError(
         body: jsonEncode({'status': 'error', 'message': e.toString()}),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     }
   }
+
+  Future<Response> _phoneAction(Request request, String action) async {
+    try {
+      final body = jsonDecode(await request.readAsString());
+      if (body is! Map<String, dynamic>) throw const FormatException();
+      final value = request.context[lineIdentityContextKey];
+      final identity = value is LineIdentity ? value : null;
+      final service = MemberPhoneAuthService();
+      final result = action == 'login'
+          ? await service.login(body, identity)
+          : action == 'register'
+          ? await service.register(body, identity)
+          : await service.changePin(body, identity);
+      return Response.ok(
+        jsonEncode(result),
+        headers: {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+        },
+      );
+    } on MembershipException catch (error) {
+      return Response(
+        error.statusCode,
+        body: jsonEncode({
+          'status': 'error',
+          'code': error.code,
+          'message': error.message,
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    } on FormatException {
+      return Response.badRequest(
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Invalid request body',
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (error) {
+      stderr.writeln('Member authentication failed: $error');
+      return Response.internalServerError(
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่',
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+  Future<Response> _phoneLogin(Request request) =>
+      _phoneAction(request, 'login');
+  Future<Response> _registerMember(Request request) =>
+      _phoneAction(request, 'register');
+  Future<Response> _changePin(Request request) =>
+      _phoneAction(request, 'change');
+  Future<Response> _logout(Request request) async {
+    final token = bearerToken(request.headers['authorization']);
+    if (token != null && token.startsWith('sm_'))
+      await MemberSessionService().revoke(token);
+    return Response.ok(
+      '{"status":"success"}',
+      headers: {'content-type': 'application/json'},
+    );
+  }
 }
-
-

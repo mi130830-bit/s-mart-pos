@@ -127,7 +127,10 @@ class MembershipController {
       }
       final body = _body(await request.readAsString());
       final newPin = body['newPin']?.toString();
-      final result = await _service.resetCustomerPin(customerId, newPin: newPin);
+      final result = await _service.resetCustomerPin(
+        customerId,
+        newPin: newPin,
+      );
       return Response.ok(
         jsonEncode({'success': true, 'data': result}),
         headers: {'content-type': 'application/json'},
@@ -218,7 +221,7 @@ class MembershipController {
 
   LineIdentity _identity(Request request) {
     final identity = request.context[lineIdentityContextKey];
-    if (identity is! LineIdentity) {
+    if (identity is! LineIdentity || identity.customerId != null) {
       throw const MembershipException(
         401,
         'UNAUTHORIZED',

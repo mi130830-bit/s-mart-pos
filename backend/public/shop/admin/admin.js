@@ -566,7 +566,7 @@ function bindCustomerActions(root) {
     button.addEventListener('click', async () => {
       const id = Number(button.dataset.resetPin);
       if (!id) return;
-      const newPin = prompt('กรุณาระบุรหัส PIN ใหม่ที่ต้องการตั้งให้ลูกค้า (ตัวเลข 4-6 หลัก)\nหรือกด "ตกลง" โดยเว้นว่างไว้เพื่อรีเซ็ตกลับเป็นเลขท้าย 4 ตัวของเบอร์โทรศัพท์:');
+      const newPin = prompt('กรุณาระบุรหัส PIN ใหม่ที่ต้องการตั้งให้ลูกค้า (ตัวเลข 4-6 หลัก)\nหรือกด "ตกลง" โดยเว้นว่างไว้เพื่อสร้าง PIN สุ่ม 6 หลัก:');
       if (newPin === null) return;
       try {
         const res = await request(`/membership-admin/customers/${id}/reset-pin`, {

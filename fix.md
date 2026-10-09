@@ -2,6 +2,18 @@
 
 ## [2026-10-09]
 
+### ระบบสมาชิก ร้านออนไลน์ และบัญชีแต้ม — ตรวจและแก้ครบวงจร
+
+1. **สมัคร/ล็อกอิน/เชื่อม LINE**: เพิ่ม session สมาชิกจากเบอร์โทรที่ตรวจสอบบนเซิร์ฟเวอร์ เก็บเฉพาะ token hash หมดอายุใน 7 วัน; hash PIN ด้วย bcrypt; ปิด PIN เริ่มต้นจากท้ายเบอร์และให้ตั้งใหม่ผ่าน LINE ที่ยืนยันแล้วหรือเจ้าหน้าที่; ใช้ตัวนับลอง PIN ร่วมกันทั้ง login/change PIN และ revoke session เมื่อเปลี่ยน PIN; normalize เบอร์และปฏิเสธเบอร์ซ้ำกำกวม; signup มี UUID ป้องกันคำขอซ้ำ; ป้องกันการย้ายเจ้าของ LINE โดยไม่ผ่านขั้นตอน recovery
+2. **เว็บ /shop และ LIFF เดิม**: ไม่ถือว่าข้อมูลใน localStorage เป็นการล็อกอิน; ส่ง session ไปหน้าแต้ม คูปอง ที่อยู่ ประวัติ และ checkout; logout ล้างสถานะและหยุด auto-login; QR pairing แสดงข้อมูลปิดบังก่อนยืนยัน; แสดง account locked/address error ตามจริง; ประวัติซื้อใช้ order API; แลกแต้ม/รับคูปองใช้ UUID เดิมเมื่อ retry รวมทั้ง LIFF เดิม; refresh หลังแลกสำเร็จล้มเหลวไม่แจ้งว่าแลกล้มเหลว; ซ่อนราคาใน API และป้องกันตะกร้าใช้ราคาที่ไม่มีสิทธิ์อ่าน
+3. **ความถูกต้องของธุรกรรม**: แยก connection ต่อ HTTP request เพื่อไม่ให้ transaction ต่างคำขอปะปน; ตัดแต้มจาก ledger จริง; บันทึกล็อตแต้มที่ใช้ในแต่ละบิล; void คืนล็อตเดิมครั้งเดียวและคงวันหมดอายุ; unvoid ตรวจแต้มก่อนหักคืน; เปลี่ยนสมาชิกในบิลย้าย award/ledger จริงและปฏิเสธล็อตที่ใช้แล้วหรือบิลส่วนลดแต้ม/คูปองที่ไม่ควรย้าย
+4. **Schema เพิ่มเติม**: migration 20261009_012_member_sessions_point_usage เพิ่ม member_registration_request, member_session, member_pin_attempt, order_point_usage; ยังไม่ได้รัน migration บนฐานข้อมูลจริง และไม่ได้ deploy/build แอป
+5. **Backup ก่อนแก้**: backup_archive/2026-10-09/membership_full_checkpoint.bak.zip เป็น source checkpoint จาก Git HEAD และจัดเก็บผ่าน scripts/rotate_backups.ps1; ไม่ใช่ backup ฐานข้อมูล production
+6. **การตรวจสอบ**: backend tests 56, JavaScript browser-logic tests 16, Flutter points/transfer tests 7 รวม 79 ผ่าน; backend analyzer และ Flutter analyzer เฉพาะ 7 ไฟล์ที่เกี่ยวข้องผ่านโดยไม่พบปัญหา; ตรวจ JavaScript syntax และ git diff --check ผ่าน; รายละเอียดและข้อจำกัดการนำขึ้นระบบอยู่ใน docs/membership-hardening-2026-10-09.md
+7. **ข้อจำกัดข้อมูลเก่า**: บิลเก่าที่ไม่มีประวัติล็อตแต้มที่ใช้ไม่สามารถคืนแต้มย้อนหลังอย่างถูกต้องอัตโนมัติได้; ไม่เดาหรือแก้ยอดประวัติจริง ต้องตรวจบัญชีรายบิลก่อนแก้ข้อมูล; การทดสอบนี้ใช้ mock/fake ไม่ได้ยืนยัน SQL integration หรือ LINE จริง
+
+
+
 ### 🧾 ระบบสแกนใบเสร็จด้วย AI (Receipt Scanner & Bottom Promo Extraction) — แอป "ช่วยกันเช็คราคา" (CheckRakha)
 
 1. **🧠 โมเดลข้อมูลและการประมวลผลผ่าน AI Vision (`receipt_data.dart`, `receipt_ai_service.dart`)**:

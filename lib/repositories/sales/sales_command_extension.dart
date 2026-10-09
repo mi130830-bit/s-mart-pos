@@ -202,82 +202,142 @@ extension SalesCommandExtension on SalesRepository {
 
   // --- 8. ยกเลิกบิล (Void Order) แทนการลบ ---
   Future<void> updateOrderCustomer(int orderId, int customerId) async {
-    if (!_dbService.isConnected()) await _dbService.connect();
-
-    // 1. Fetch current order info
-    final orderRes = await _dbService.query(
-        'SELECT customerId, grandTotal, status FROM `order` WHERE id = :id',
-        {'id': orderId});
-    if (orderRes.isEmpty) throw Exception('Order #$orderId not found');
-
-    final order = orderRes.first;
-    final int? oldCid = order['customerId'] != null
-        ? int.parse(order['customerId'].toString())
-        : null;
-    final double grandTotal =
-        double.tryParse(order['grandTotal'].toString()) ?? 0.0;
-
-    // 2. Start Transaction
-    await _dbService.execute('START TRANSACTION;');
-    try {
-      // 2.1 Update Order Table
-      await _dbService.execute(
-        'UPDATE `order` SET customerId = :cid WHERE id = :id',
-        {'cid': customerId == 0 ? null : customerId, 'id': orderId},
-      );
-
-      // 2.2 Handle Points & Spending (Retroactive)
-      final settings = SettingsService();
-      if (settings.pointEnabled) {
-        double rate = settings.pointPriceRate;
-        if (rate <= 0) rate = 100.0;
-        final int points = (grandTotal / rate).floor();
-
-        // (A) Remove from OLD customer (if not walkthrough)
-        if (oldCid != null && oldCid > 0) {
-          await _dbService.execute(
-            'UPDATE customer SET totalSpending = totalSpending - :s, currentPoints = currentPoints - :p WHERE id = :id',
-            {'s': grandTotal, 'p': points, 'id': oldCid},
-          );
+    await OrderPointUsageService(_dbService).ensureSchema();
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION');
+      try {
+        final orders = await _dbService.query(
+            'SELECT customerId, grandTotal, status, received FROM `order` WHERE id = :id FOR UPDATE',
+            {'id': orderId});
+        if (orders.isEmpty) throw StateError('ไม่พบบิล');
+        final order = orders.first;
+        final oldId = int.tryParse(order['customerId']?.toString() ?? '') ?? 0;
+        if (oldId == customerId) {
+          await _dbService.execute('COMMIT');
+          return;
         }
-
-        // (B) Add to NEW customer
-        if (customerId > 0) {
-          await _dbService.execute(
-            'UPDATE customer SET totalSpending = totalSpending + :s, currentPoints = currentPoints + :p WHERE id = :id',
-            {'s': grandTotal, 'p': points, 'id': customerId},
-          );
-        }
-      } else {
-        // Just Update totalSpending if points disabled but tracking is on
-        if (oldCid != null && oldCid > 0) {
-          await _dbService.execute(
-            'UPDATE customer SET totalSpending = totalSpending - :s WHERE id = :id',
-            {'s': grandTotal, 'id': oldCid},
-          );
+        if (order['status'] == 'VOID') {
+          throw StateError('ห้ามเปลี่ยนสมาชิกของบิลที่ยกเลิกแล้ว');
         }
         if (customerId > 0) {
-          await _dbService.execute(
-            'UPDATE customer SET totalSpending = totalSpending + :s WHERE id = :id',
-            {'s': grandTotal, 'id': customerId},
-          );
+          final target = await _dbService.query(
+              'SELECT id FROM customer WHERE id = :id AND (isDeleted = 0 OR isDeleted IS NULL) FOR UPDATE',
+              {'id': customerId});
+          if (target.isEmpty) throw StateError('ไม่พบสมาชิกปลายทาง');
         }
+        final usages = await _dbService.query(
+            'SELECT order_id FROM order_point_usage WHERE order_id = :id AND refunded_at IS NULL LIMIT 1 FOR UPDATE',
+            {'id': orderId});
+        final coupons = await _dbService.query(
+            'SELECT id FROM reward_coupon WHERE order_id = :id LIMIT 1 FOR UPDATE',
+            {'id': orderId});
+        if (usages.isNotEmpty || coupons.isNotEmpty) {
+          throw StateError(
+              'บิลที่ใช้แต้ม/คูปองต้องยกเลิกและเปิดใหม่ จึงจะเปลี่ยนเจ้าของสิทธิ์ได้');
+        }
+        final awards = await _dbService.query(
+            'SELECT customer_id, point_ledger_id, base_amount, awarded_points FROM loyalty_order_award WHERE order_id = :id AND reversed_at IS NULL FOR UPDATE',
+            {'id': orderId});
+        if (awards.isNotEmpty) {
+          final award = awards.first;
+          if (int.parse(award['customer_id'].toString()) != oldId) {
+            throw StateError('เจ้าของแต้มไม่ตรงกับบิล กรุณาตรวจสอบ');
+          }
+          if (customerId == 0) {
+            await _loyaltyAwardService.reverseAwardWithinTransaction(
+                orderId: orderId,
+                reason: 'Remove order member',
+                source: 'TRANSFER_MEMBER');
+          } else {
+            final lots = await _dbService.query(
+                'SELECT customer_id, points_earned, points_used FROM point_ledger WHERE id = :id FOR UPDATE',
+                {'id': award['point_ledger_id']});
+            if (lots.length != 1 ||
+                int.parse(lots.first['points_used'].toString()) != 0 ||
+                lots.first['customer_id'].toString() != oldId.toString() ||
+                lots.first['points_earned'].toString() !=
+                    award['awarded_points'].toString()) {
+              throw StateError(
+                  'แต้มบิลนี้ถูกใช้แล้วหรือข้อมูลไม่ตรง ไม่สามารถย้ายสมาชิกได้');
+            }
+            await _dbService.execute(
+                'UPDATE point_ledger SET customer_id = :cid WHERE id = :id',
+                {'cid': customerId, 'id': award['point_ledger_id']});
+            await _dbService.execute(
+                'UPDATE loyalty_order_award SET customer_id = :cid WHERE order_id = :id',
+                {'cid': customerId, 'id': orderId});
+            await _dbService.execute(
+                'UPDATE loyalty_payment_event SET customer_id = :cid WHERE id = (SELECT current_payment_event_id FROM loyalty_order_award WHERE order_id = :id)',
+                {'cid': customerId, 'id': orderId});
+            final moved = await _dbService.execute(
+                'UPDATE customer SET totalSpending = totalSpending - :amount WHERE id = :id AND totalSpending >= :amount',
+                {'amount': award['base_amount'], 'id': oldId});
+            if (moved.affectedRows != BigInt.one) {
+              throw StateError('ยอดซื้อเดิมไม่ตรง กรุณาตรวจสอบ');
+            }
+            await _dbService.execute(
+                'UPDATE customer SET totalSpending = COALESCE(totalSpending, 0) + :amount WHERE id = :id',
+                {'amount': award['base_amount'], 'id': customerId});
+          }
+        } else {
+          final legacy = await _dbService.query(
+              'SELECT id FROM point_ledger WHERE order_id = :id LIMIT 1',
+              {'id': orderId});
+          if (legacy.isNotEmpty) {
+            throw StateError(
+                'บิลเก่ามีแต้มที่ยังไม่ผูกประวัติ กรุณาตรวจสอบก่อนย้าย');
+          }
+          final paid = {'COMPLETED', 'PAID'}.contains(order['status']) &&
+              (double.tryParse(order['received'].toString()) ?? 0) + .01 >=
+                  (double.tryParse(order['grandTotal'].toString()) ?? 0);
+          if (paid && oldId > 0) {
+            final amount = order['grandTotal'];
+            final moved = await _dbService.execute(
+                'UPDATE customer SET totalSpending = totalSpending - :amount WHERE id = :id AND totalSpending >= :amount',
+                {'amount': amount, 'id': oldId});
+            if (moved.affectedRows != BigInt.one) {
+              throw StateError('ยอดซื้อเดิมไม่ตรง กรุณาตรวจสอบ');
+            }
+            if (customerId > 0) {
+              await _dbService.execute(
+                  'UPDATE customer SET totalSpending = COALESCE(totalSpending, 0) + :amount WHERE id = :id',
+                  {'amount': amount, 'id': customerId});
+            }
+          }
+        }
+        await _dbService.execute(
+            'UPDATE `order` SET customerId = :cid WHERE id = :id',
+            {'cid': customerId == 0 ? null : customerId, 'id': orderId});
+        if (oldId == 0 && customerId > 0) {
+          await _loyaltyAwardService.awardClosedOrderWithinTransaction(
+              orderId: orderId, source: 'TRANSFER_MEMBER');
+        }
+        for (final id in {oldId, customerId}.where((id) => id > 0)) {
+          await _dbService.execute('''UPDATE customer SET currentPoints = (
+            SELECT COALESCE(SUM(points_earned - points_used),0) FROM point_ledger
+            WHERE customer_id = :id AND (expires_at IS NULL OR expires_at > NOW())) WHERE id = :id''',
+              {'id': id});
+        }
+        await _activityRepo.log(
+            action: 'UPDATE_ORDER_CUSTOMER',
+            details:
+                'เปลี่ยนสมาชิกบิล #$orderId จาก $oldId เป็น $customerId พร้อมบัญชีแต้ม');
+        await _dbService.execute('COMMIT');
+      } catch (_) {
+        await _dbService.execute('ROLLBACK');
+        rethrow;
       }
-
-      await _dbService.execute('COMMIT;');
-
-      _activityRepo.log(
-        action: 'UPDATE_ORDER_CUSTOMER',
-        details:
-            'เปลี่ยนลูกค้าบิล #$orderId จาก ID:$oldCid เป็น ID:$customerId',
-      );
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      rethrow;
-    }
+    });
   }
 
   Future<void> voidOrder(int orderId,
+      {String reason = '', bool returnToStock = true}) async {
+    await OrderPointUsageService(_dbService).ensureSchema();
+    return _dbService.runExclusiveTransaction(() => _voidOrderLocked(orderId,
+        reason: reason, returnToStock: returnToStock));
+  }
+
+  Future<void> _voidOrderLocked(int orderId,
       {String reason = '', bool returnToStock = true}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     var grandTotal = 0.0;
@@ -301,6 +361,7 @@ extension SalesCommandExtension on SalesRepository {
       }
       grandTotal =
           double.tryParse(orderRes.first['grandTotal'].toString()) ?? 0.0;
+      await OrderPointUsageService(_dbService).refundWithinTransaction(orderId);
       await _loyaltyAwardService.reverseAwardWithinTransaction(
         orderId: orderId,
         reason: reason.trim().isEmpty ? 'Void order' : reason,
@@ -412,6 +473,12 @@ extension SalesCommandExtension on SalesRepository {
   // 10. กู้คืนบิล (Un-Void)
   // Warning: This only restores Sales Amount & Debt. It DOES NOT re-deduct stock.
   Future<void> unvoidOrder(int orderId, String reason) async {
+    await OrderPointUsageService(_dbService).ensureSchema();
+    return _dbService
+        .runExclusiveTransaction(() => _unvoidOrderLocked(orderId, reason));
+  }
+
+  Future<void> _unvoidOrderLocked(int orderId, String reason) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     try {
       await _dbService.execute('START TRANSACTION;');
@@ -433,6 +500,9 @@ extension SalesCommandExtension on SalesRepository {
           ) ??
           0;
       final fullyPaid = grandTotal > 0 && received + 0.01 >= grandTotal;
+
+      await OrderPointUsageService(_dbService)
+          .restoreWithinTransaction(orderId);
 
       // 1. Restore Order Status
       await _dbService.query(
@@ -514,6 +584,12 @@ extension SalesCommandExtension on SalesRepository {
 
   // 11. เปลี่ยนบิลที่จ่ายแล้วเป็น "ยังไม่ได้จ่าย" (Mark as Unpaid)
   Future<void> markOrderAsUnpaid(int orderId) async {
+    await OrderPointUsageService(_dbService).ensureSchema();
+    return _dbService
+        .runExclusiveTransaction(() => _markOrderAsUnpaidLocked(orderId));
+  }
+
+  Future<void> _markOrderAsUnpaidLocked(int orderId) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     var grandTotal = 0.0;
     await _dbService.execute('START TRANSACTION;');
@@ -539,6 +615,13 @@ extension SalesCommandExtension on SalesRepository {
       if (paymentCheck.isNotEmpty) {
         throw Exception(
             'ไม่สามารถเปลี่ยนสถานะบิลที่ชำระหนี้แล้วได้ กรุณายกเลิกรายการรับชำระหนี้ก่อน');
+      }
+      final usedPoints = await _dbService.query(
+          'SELECT order_id FROM order_point_usage WHERE order_id = :id AND refunded_at IS NULL LIMIT 1',
+          {'id': orderId});
+      if (usedPoints.isNotEmpty) {
+        throw StateError(
+            'บิลนี้ใช้แต้ม กรุณายกเลิกบิลและเปิดใหม่เพื่อคืนแต้มและคำนวณยอดใหม่');
       }
       final paymentMethod =
           order['paymentMethod']?.toString().toUpperCase() ?? '';

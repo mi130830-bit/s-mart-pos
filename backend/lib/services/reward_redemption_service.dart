@@ -83,6 +83,7 @@ class RewardRedemptionRules {
 class RewardRedemptionService {
   Future<Map<String, dynamic>> redeem({
     required String lineSubject,
+    int? authenticatedCustomerId,
     required int rewardId,
     required String clientRequestId,
   }) async {
@@ -101,13 +102,13 @@ class RewardRedemptionService {
     await conn.execute('START TRANSACTION');
     try {
       final owner = await conn.execute(
-        '''SELECT o.customer_id
-           FROM customer_identity_owner o
-           JOIN customer c ON c.id = o.customer_id
-           WHERE o.provider = 'LINE' AND o.subject = :subject
+        '''SELECT c.id AS customer_id
+           FROM customer c
+           LEFT JOIN customer_identity_owner o ON c.id = o.customer_id AND o.provider = 'LINE'
+           WHERE ((:sessionId IS NULL AND o.provider = 'LINE' AND o.subject = :subject) OR c.id = :sessionId)
              AND (c.isDeleted = 0 OR c.isDeleted IS NULL)
            LIMIT 1 FOR UPDATE''',
-        {'subject': lineSubject},
+        {'subject': lineSubject, 'sessionId': authenticatedCustomerId},
       );
       if (owner.rows.isEmpty) {
         throw const RewardRedemptionException(
@@ -449,37 +450,58 @@ class RewardRedemptionService {
   // ---------------------------------------------------------------------------
   Future<Map<String, dynamic>> claimFreeCoupon({
     required String lineSubject,
+    int? authenticatedCustomerId,
     required int rewardId,
     required String clientRequestId,
   }) async {
     if (rewardId <= 0) {
-      throw const RewardRedemptionException(400, 'INVALID_REWARD', 'Invalid reward');
+      throw const RewardRedemptionException(
+        400,
+        'INVALID_REWARD',
+        'Invalid reward',
+      );
     }
-    final requestId = RewardRedemptionRules.validateClientRequestId(clientRequestId);
+    final requestId = RewardRedemptionRules.validateClientRequestId(
+      clientRequestId,
+    );
     final conn = await DbConfig().connection;
     int? customerId;
     await conn.execute('START TRANSACTION');
     try {
       // 1. ยืนยัน identity
       final owner = await conn.execute(
-        '''SELECT o.customer_id
-           FROM customer_identity_owner o
-           JOIN customer c ON c.id = o.customer_id
-           WHERE o.provider = 'LINE' AND o.subject = :subject
+        '''SELECT c.id AS customer_id
+           FROM customer c
+           LEFT JOIN customer_identity_owner o ON c.id = o.customer_id AND o.provider = 'LINE'
+           WHERE ((:sessionId IS NULL AND o.provider = 'LINE' AND o.subject = :subject) OR c.id = :sessionId)
              AND (c.isDeleted = 0 OR c.isDeleted IS NULL)
            LIMIT 1 FOR UPDATE''',
-        {'subject': lineSubject},
+        {'subject': lineSubject, 'sessionId': authenticatedCustomerId},
       );
       if (owner.rows.isEmpty) {
-        throw const RewardRedemptionException(404, 'MEMBER_NOT_FOUND', 'Member not found');
+        throw const RewardRedemptionException(
+          404,
+          'MEMBER_NOT_FOUND',
+          'Member not found',
+        );
       }
-      customerId = int.parse(owner.rows.first.assoc()['customer_id'].toString());
+      customerId = int.parse(
+        owner.rows.first.assoc()['customer_id'].toString(),
+      );
 
       // 2. Idempotency check
       final replay = await _findReplay(conn, requestId, forUpdate: true);
       if (replay != null) {
-        if (!RewardRedemptionRules.replayMatches(replay, customerId: customerId, rewardId: rewardId)) {
-          throw const RewardRedemptionException(409, 'IDEMPOTENCY_CONFLICT', 'clientRequestId was already used');
+        if (!RewardRedemptionRules.replayMatches(
+          replay,
+          customerId: customerId,
+          rewardId: rewardId,
+        )) {
+          throw const RewardRedemptionException(
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            'clientRequestId was already used',
+          );
         }
         final response = await _replayResponse(conn, replay);
         await conn.execute('COMMIT');
@@ -499,32 +521,47 @@ class RewardRedemptionService {
         {'rewardId': rewardId},
       );
       if (rewardResult.rows.isEmpty) {
-        throw const RewardRedemptionException(404, 'REWARD_NOT_FOUND', 'Reward not found');
+        throw const RewardRedemptionException(
+          404,
+          'REWARD_NOT_FOUND',
+          'Reward not found',
+        );
       }
       final reward = rewardResult.rows.first.assoc();
 
       // 4. ตรวจว่าเป็น FREE_CLAIM จริง
       if ((reward['claim_type'] ?? 'POINTS_REDEEM') != 'FREE_CLAIM') {
-        throw const RewardRedemptionException(400, 'NOT_FREE_CLAIM', 'This reward requires points to redeem');
+        throw const RewardRedemptionException(
+          400,
+          'NOT_FREE_CLAIM',
+          'This reward requires points to redeem',
+        );
       }
 
       // 5. ตรวจสต็อก
       final stock = int.parse(reward['stock_quantity']!);
       if (stock <= 0) {
-        throw const RewardRedemptionException(409, 'OUT_OF_STOCK', 'Reward is out of stock');
+        throw const RewardRedemptionException(
+          409,
+          'OUT_OF_STOCK',
+          'Reward is out of stock',
+        );
       }
 
       // 6. ตรวจโควตาต่อคน
-      final limitPerUser = int.tryParse(reward['claim_limit_per_user']?.toString() ?? '1') ?? 1;
+      final limitPerUser =
+          int.tryParse(reward['claim_limit_per_user']?.toString() ?? '1') ?? 1;
       if (limitPerUser > 0) {
         final claimed = await conn.execute(
           '''SELECT COUNT(*) AS cnt FROM reward_coupon
              WHERE customer_id = :customerId AND reward_id = :rewardId''',
           {'customerId': customerId, 'rewardId': rewardId},
         );
-        final claimedCount = int.tryParse(
-          claimed.rows.first.assoc()['cnt']?.toString() ?? '0',
-        ) ?? 0;
+        final claimedCount =
+            int.tryParse(
+              claimed.rows.first.assoc()['cnt']?.toString() ?? '0',
+            ) ??
+            0;
         if (claimedCount >= limitPerUser) {
           throw const RewardRedemptionException(
             409,
@@ -540,7 +577,11 @@ class RewardRedemptionService {
         {'id': rewardId},
       );
       if (stockUpdate.affectedRows != BigInt.one) {
-        throw const RewardRedemptionException(409, 'OUT_OF_STOCK', 'Reward is out of stock');
+        throw const RewardRedemptionException(
+          409,
+          'OUT_OF_STOCK',
+          'Reward is out of stock',
+        );
       }
 
       // 8. บันทึก redemption (points_used = 0)
@@ -549,13 +590,23 @@ class RewardRedemptionService {
         '''INSERT INTO reward_redemption
            (customer_id, reward_id, points_used, status, reward_type, client_request_id)
            VALUES (:customerId, :rewardId, 0, 'PENDING', :rewardType, :requestId)''',
-        {'customerId': customerId, 'rewardId': rewardId, 'rewardType': rewardType, 'requestId': requestId},
+        {
+          'customerId': customerId,
+          'rewardId': rewardId,
+          'rewardType': rewardType,
+          'requestId': requestId,
+        },
       );
       final redemptionId = redemption.lastInsertID.toInt();
 
       // 9. สร้างรหัสคูปอง (prefix FREE)
-      final discountValue = double.tryParse(reward['discount_value'] ?? '0') ?? 0;
-      final expiryDays = (int.tryParse(reward['coupon_expiry_days'] ?? '30') ?? 30).clamp(1, 3650);
+      final discountValue =
+          double.tryParse(reward['discount_value'] ?? '0') ?? 0;
+      final expiryDays =
+          (int.tryParse(reward['coupon_expiry_days'] ?? '30') ?? 30).clamp(
+            1,
+            3650,
+          );
       final couponCode = await _insertCouponWithRetry(
         conn,
         customerId: customerId,
@@ -577,13 +628,25 @@ class RewardRedemptionService {
       };
     } catch (error) {
       await conn.execute('ROLLBACK');
-      if (RewardRedemptionRules.isDuplicateKeyError(error) && customerId != null) {
+      if (RewardRedemptionRules.isDuplicateKeyError(error) &&
+          customerId != null) {
         final winner = await _findReplay(conn, requestId, forUpdate: false);
         if (winner != null) {
-          if (!RewardRedemptionRules.replayMatches(winner, customerId: customerId, rewardId: rewardId)) {
-            throw const RewardRedemptionException(409, 'IDEMPOTENCY_CONFLICT', 'clientRequestId was already used');
+          if (!RewardRedemptionRules.replayMatches(
+            winner,
+            customerId: customerId,
+            rewardId: rewardId,
+          )) {
+            throw const RewardRedemptionException(
+              409,
+              'IDEMPOTENCY_CONFLICT',
+              'clientRequestId was already used',
+            );
           }
-          return {...await _replayResponse(conn, winner), 'idempotentReplay': true};
+          return {
+            ...await _replayResponse(conn, winner),
+            'idempotentReplay': true,
+          };
         }
       }
       rethrow;

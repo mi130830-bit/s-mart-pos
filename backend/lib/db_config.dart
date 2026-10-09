@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:shelf/shelf.dart';
 import 'package:mysql_client_plus/mysql_client_plus.dart';
 import 'package:dotenv/dotenv.dart';
 
@@ -9,11 +11,38 @@ class DbConfig {
 
   MySQLConnection? _conn;
 
-  Future<MySQLConnection> get connection async {
-    if (_conn != null && _conn!.connected) {
-      return _conn!;
-    }
+  static final _scopeKey = Object();
+  static Middleware requestScope({
+    Future<MySQLConnection> Function()? connect,
+  }) =>
+      (inner) => (request) async {
+        final scope = _RequestConnection(connect);
+        return runZoned(() async {
+          try {
+            return await inner(request);
+          } finally {
+            scope.closed = true;
+            final pending = scope.pending;
+            if (pending != null) {
+              try {
+                await (await pending).close();
+              } catch (_) {}
+            }
+          }
+        }, zoneValues: {_scopeKey: scope});
+      };
 
+  Future<MySQLConnection> get connection async {
+    final scope = Zone.current[_scopeKey] as _RequestConnection?;
+    if (scope != null) {
+      if (scope.closed) throw StateError('Database request scope has ended');
+      return scope.pending ??= (scope.connect ?? _connect)();
+    }
+    if (_conn != null && _conn!.connected) return _conn!;
+    return _conn = await _connect();
+  }
+
+  Future<MySQLConnection> _connect() async {
     // Load env if not loaded (though main should load it)
     var env = DotEnv(includePlatformEnvironment: true)..load();
 
@@ -25,7 +54,7 @@ class DbConfig {
 
     stdout.writeln('🔌 Connecting to DB: $host:$port ($db)...');
 
-    _conn = await MySQLConnection.createConnection(
+    final conn = await MySQLConnection.createConnection(
       host: host,
       port: port,
       userName: user,
@@ -34,8 +63,15 @@ class DbConfig {
       secure: false,
     );
 
-    await _conn!.connect();
+    await conn.connect();
     stdout.writeln('✅ Connected to MySQL');
-    return _conn!;
+    return conn;
   }
+}
+
+class _RequestConnection {
+  _RequestConnection(this.connect);
+  final Future<MySQLConnection> Function()? connect;
+  Future<MySQLConnection>? pending;
+  bool closed = false;
 }

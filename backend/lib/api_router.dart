@@ -70,7 +70,7 @@ class ApiRouter {
     router.mount(
       '/shop-member',
       Pipeline()
-          .addMiddleware(liffAuthMiddleware())
+          .addMiddleware(liffAuthMiddleware(allowMemberSession: true))
           .addHandler(shopController.memberRouter.call),
     );
     router.mount(
@@ -131,7 +131,7 @@ class ApiRouter {
     router.mount(
       '/rewards-member',
       Pipeline()
-          .addMiddleware(liffAuthMiddleware())
+          .addMiddleware(liffAuthMiddleware(allowMemberSession: true))
           .addHandler(rewardController.memberRouter.call),
     );
     router.mount(
@@ -177,7 +177,10 @@ class ApiRouter {
       securedPipeline.addHandler(gpsController.jobRouter.call),
     );
     router.mount('/gps', gpsController.publicRouter.call);
-    router.mount('/chat', securedPipeline.addHandler(ChatController().router.call));
+    router.mount(
+      '/chat',
+      securedPipeline.addHandler(ChatController().router.call),
+    );
 
     return router;
   }

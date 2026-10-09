@@ -432,7 +432,11 @@ class OnlineOrderService {
 
       var customerId = identity == null
           ? null
-          : await _memberTierService.resolveCustomerId(conn, identity.subject);
+          : await _memberTierService.resolveCustomerId(
+              conn,
+              identity.subject,
+              authenticatedCustomerId: identity.customerId,
+            );
       if (customerId != null) {
         final activeCustomer = await conn.execute(
           '''SELECT id FROM customer WHERE id = :id
@@ -508,7 +512,7 @@ class OnlineOrderService {
           'customerId': customerId,
           'customerName': input.customerName,
           'customerPhone': input.customerPhone,
-          'lineUserId': identity?.subject,
+          'lineUserId': identity?.customerId == null ? identity?.subject : null,
           'lineDisplayName': identity?.displayName ?? '',
           'deliveryType': input.deliveryType,
           'deliveryAddress': input.deliveryAddress,
@@ -531,11 +535,15 @@ class OnlineOrderService {
       final orderId = inserted.lastInsertID.toInt();
 
       // ── ซิงค์ที่อยู่จัดส่งและระยะทางกลับไปยังตาราง customer ใน MySQL อัตโนมัติ ──
-      if (customerId != null && customerId > 0 && input.deliveryType == 'delivery') {
+      if (customerId != null &&
+          customerId > 0 &&
+          input.deliveryType == 'delivery') {
         try {
           final effectiveAddr = input.deliveryAddress.trim();
           final effectiveGps = input.gpsLocation.trim();
-          final targetAddress = effectiveAddr.isNotEmpty ? effectiveAddr : effectiveGps;
+          final targetAddress = effectiveAddr.isNotEmpty
+              ? effectiveAddr
+              : effectiveGps;
           if (targetAddress.isNotEmpty) {
             await conn.execute(
               '''UPDATE customer

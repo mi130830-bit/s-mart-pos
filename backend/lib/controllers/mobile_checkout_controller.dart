@@ -210,7 +210,6 @@ class MobileCheckoutController {
           final cap = (subtotal * .75 * pointRate).floor();
           if (pointsUsed > cap)
             throw StateError('Points exceed the 75% redemption cap');
-          await _redeemPoints(conn, customerId!, pointsUsed);
         }
 
         final pointDiscount = pointsUsed == 0 ? 0.0 : pointsUsed / pointRate;
@@ -247,6 +246,8 @@ class MobileCheckoutController {
           },
         );
         final orderId = created.lastInsertID.toInt();
+        if (pointsUsed > 0)
+          await _redeemPoints(conn, customerId!, pointsUsed, orderId);
         if (coupon != null)
           await _consumeCoupon(
             conn,
@@ -485,18 +486,17 @@ class MobileCheckoutController {
     );
   }
 
-  Future<void> _redeemPoints(dynamic conn, int customerId, int amount) async {
+  Future<void> _redeemPoints(
+    dynamic conn,
+    int customerId,
+    int amount,
+    int orderId,
+  ) async {
     final customer = await conn.execute(
       'SELECT id, currentPoints FROM customer WHERE id = :id FOR UPDATE',
       {'id': customerId},
     );
     if (customer.rows.isEmpty) throw StateError('Customer not found');
-    final current =
-        int.tryParse(
-          customer.rows.first.assoc()['currentPoints']?.toString() ?? '',
-        ) ??
-        0;
-    if (current < amount) throw StateError('Insufficient available points');
     final rows = await conn.execute(
       '''SELECT id, points_earned - points_used AS available FROM point_ledger
       WHERE customer_id = :id AND points_earned > points_used AND (expires_at IS NULL OR expires_at > NOW())
@@ -512,6 +512,12 @@ class MobileCheckoutController {
         await conn.execute(
           'UPDATE point_ledger SET points_used = points_used + :used WHERE id = :id',
           {'used': used, 'id': data['id']},
+        );
+      if (used > 0)
+        await conn.execute(
+          '''INSERT INTO order_point_usage
+        (order_id, ledger_id, customer_id, points_used) VALUES (:oid, :lid, :cid, :pts)''',
+          {'oid': orderId, 'lid': data['id'], 'cid': customerId, 'pts': used},
         );
       remaining -= used;
       if (remaining == 0) break;
@@ -552,7 +558,9 @@ class MobileCheckoutController {
         },
       );
       if (line['track'] == true) {
-        final pid = line['id'] is int ? line['id'] as int : int.parse(line['id'].toString());
+        final pid = line['id'] is int
+            ? line['id'] as int
+            : int.parse(line['id'].toString());
         await LinkedStockService.deductStock(
           conn,
           productId: pid,

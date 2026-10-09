@@ -38,6 +38,10 @@ function addToCart(productId) {
     const product = allProducts.find(p => String(p.id) === String(productId)) || 
                     featuredProducts.find(p => String(p.id) === String(productId));
     if (!product) return;
+    if (product.retailPrice == null || !Number.isFinite(Number(product.retailPrice))) {
+        Swal.fire("ยังโหลดราคาไม่สำเร็จ", "กรุณาลองโหลดสินค้าใหม่", "warning");
+        refreshMemberCatalog(); return;
+    }
 
     invalidateCartRequest();
 
@@ -539,6 +543,7 @@ function getCurrentGpsLocation() {
 }
 
 async function submitOrder() {
+    if (!currentUser.isLoggedIn || !currentMember) { showLoginOptionsModal(); return; }
     const items = Object.values(cart);
     if (items.length === 0) {
         Swal.fire("ตะกร้าว่างเปล่า", "กรุณาเลือกสินค้าก่อนยืนยันการสั่งซื้อครับ", "warning");
@@ -623,10 +628,7 @@ async function submitOrder() {
 
         const res = await fetch(`${API_BASE}/orders`, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                ...(liffIdToken ? { "Authorization": `Bearer ${liffIdToken}` } : {})
-            },
+            headers: liffBearerHeaders(true),
             body: JSON.stringify(payload)
         });
 

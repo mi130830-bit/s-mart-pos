@@ -15,7 +15,7 @@ class RewardController {
   final RewardRedemptionService _redemptionService = RewardRedemptionService();
   Router get publicRouter {
     final router = Router();
-    router.get('/', _getRewards);
+    router.get('/', optionalLiffAuthMiddleware()(_getRewards));
     return router;
   }
 
@@ -60,18 +60,11 @@ class RewardController {
       int? currentCustomerId;
       final identity = request.context[lineIdentityContextKey];
       if (identity is LineIdentity) {
-        final ownerRes = await conn.execute(
-          '''SELECT o.customer_id FROM customer_identity_owner o
-             JOIN customer c ON c.id = o.customer_id
-             WHERE o.provider = 'LINE' AND o.subject = :subject
-               AND (c.isDeleted = 0 OR c.isDeleted IS NULL) LIMIT 1''',
-          {'subject': identity.subject},
+        currentCustomerId = await _memberTierService.resolveCustomerId(
+          conn,
+          identity.subject,
+          authenticatedCustomerId: identity.customerId,
         );
-        if (ownerRes.rows.isNotEmpty) {
-          currentCustomerId = int.tryParse(
-            ownerRes.rows.first.assoc()['customer_id']?.toString() ?? '',
-          );
-        }
       }
 
       final sql = '''
@@ -90,16 +83,19 @@ class RewardController {
         final r = Map<String, dynamic>.from(row.assoc());
         // เช็คโควตาต่อคนสำหรับ FREE_CLAIM
         if (currentCustomerId != null) {
-          final limitPerUser = int.tryParse(r['claim_limit_per_user']?.toString() ?? '0') ?? 0;
+          final limitPerUser =
+              int.tryParse(r['claim_limit_per_user']?.toString() ?? '0') ?? 0;
           if (limitPerUser > 0) {
             final claimedRes = await conn.execute(
               '''SELECT COUNT(*) AS cnt FROM reward_redemption
                  WHERE customer_id = :cid AND reward_id = :rid''',
               {'cid': currentCustomerId, 'rid': r['id']},
             );
-            final cnt = int.tryParse(
-              claimedRes.rows.first.assoc()['cnt']?.toString() ?? '0',
-            ) ?? 0;
+            final cnt =
+                int.tryParse(
+                  claimedRes.rows.first.assoc()['cnt']?.toString() ?? '0',
+                ) ??
+                0;
             r['user_claimed_count'] = cnt;
             r['is_claim_limit_reached'] = cnt >= limitPerUser;
           } else {
@@ -129,19 +125,18 @@ class RewardController {
       if (identity is! LineIdentity) {
         return Response.unauthorized('Unauthorized');
       }
-      final lineUserId = identity.subject;
       final conn = await DbConfig().connection;
-      final sql = '''
-        SELECT id, memberCode, firstName, lastName, line_display_name, isDeleted
-        FROM customer 
-        WHERE TRIM(line_user_id) = :lineUserId 
-        AND (isDeleted = 0 OR isDeleted IS NULL)
-        LIMIT 1
-      ''';
-      final result = await conn.execute(sql, {'lineUserId': lineUserId.trim()});
-      if (result.rows.isEmpty) {
-        return Response.notFound(jsonEncode({'error': 'Customer not found'}));
-      }
+      final id = await _memberTierService.resolveCustomerId(
+        conn,
+        identity.subject,
+        authenticatedCustomerId: identity.customerId,
+      );
+      final result = await conn.execute(
+        'SELECT id, memberCode, firstName, lastName, line_display_name FROM customer WHERE id = :id',
+        {'id': id},
+      );
+      if (result.rows.isEmpty)
+        return _codedError(404, 'MEMBER_NOT_FOUND', 'Member not found');
       var customerMap = result.rows.first.assoc();
       String fName = customerMap['firstName']?.toString() ?? '';
       String lName = customerMap['lastName']?.toString() ?? '';
@@ -179,7 +174,8 @@ class RewardController {
   // POST /api/v1/rewards/link-phone
   Future<Response> _linkCustomer(Request request) async {
     final identity = request.context[lineIdentityContextKey];
-    if (identity is! LineIdentity) return Response.unauthorized('Unauthorized');
+    if (identity is! LineIdentity || identity.customerId != null)
+      return Response.unauthorized('LINE authentication required');
     try {
       final data = jsonDecode(await request.readAsString());
       final requestUuid = data['requestUuid']?.toString().trim();
@@ -231,6 +227,7 @@ class RewardController {
       }
       final result = await _redemptionService.redeem(
         lineSubject: identity.subject,
+        authenticatedCustomerId: identity.customerId,
         rewardId: rewardId,
         clientRequestId: decoded['clientRequestId']?.toString() ?? '',
       );
@@ -264,6 +261,7 @@ class RewardController {
       }
       final result = await _redemptionService.claimFreeCoupon(
         lineSubject: identity.subject,
+        authenticatedCustomerId: identity.customerId,
         rewardId: rewardId,
         clientRequestId: decoded['clientRequestId']?.toString() ?? '',
       );
@@ -292,16 +290,14 @@ class RewardController {
       if (identity is! LineIdentity) {
         return Response.unauthorized('Unauthorized');
       }
-      final lineUserId = identity.subject;
       final conn = await DbConfig().connection;
-      final custResult = await conn.execute(
-        'SELECT id FROM customer WHERE TRIM(line_user_id) = :lineUserId AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1',
-        {'lineUserId': lineUserId.trim()},
+      final customerId = await _memberTierService.resolveCustomerId(
+        conn,
+        identity.subject,
+        authenticatedCustomerId: identity.customerId,
       );
-      if (custResult.rows.isEmpty) {
-        return Response.notFound(jsonEncode({'error': 'Customer not found'}));
-      }
-      final customerId = custResult.rows.first.assoc()['id'];
+      if (customerId == null)
+        return _codedError(404, 'MEMBER_NOT_FOUND', 'Member not found');
       final result = await conn.execute(
         '''
         SELECT rr.id, rr.points_used, rr.redeemed_at,
@@ -346,6 +342,7 @@ class RewardController {
       final customerId = await _memberTierService.resolveCustomerId(
         conn,
         identity.subject,
+        authenticatedCustomerId: identity.customerId,
       );
       if (customerId == null) {
         return Response.notFound(jsonEncode({'error': 'Member not found'}));
@@ -539,14 +536,24 @@ class RewardController {
         );
       }
       final desc = body['description']?.toString().trim() ?? '';
-      final pointPrice = int.tryParse(body['point_price']?.toString() ?? '0') ?? 0;
-      final stock = int.tryParse(body['stock_quantity']?.toString() ?? '0') ?? 0;
+      final pointPrice =
+          int.tryParse(body['point_price']?.toString() ?? '0') ?? 0;
+      final stock =
+          int.tryParse(body['stock_quantity']?.toString() ?? '0') ?? 0;
       final imageUrl = body['image_url']?.toString().trim() ?? '';
       final rewardType = body['reward_type']?.toString().trim() ?? 'GIFT';
-      final discountValue = double.tryParse(body['discount_value']?.toString() ?? '0') ?? 0.0;
-      final claimType = body['claim_type']?.toString().trim() ?? 'POINTS_REDEEM';
-      final claimLimitPerUser = int.tryParse(body['claim_limit_per_user']?.toString() ?? '1') ?? 1;
-      final isActive = body['is_active'] == true || body['is_active'] == 1 || body['is_active'] == '1' ? 1 : 0;
+      final discountValue =
+          double.tryParse(body['discount_value']?.toString() ?? '0') ?? 0.0;
+      final claimType =
+          body['claim_type']?.toString().trim() ?? 'POINTS_REDEEM';
+      final claimLimitPerUser =
+          int.tryParse(body['claim_limit_per_user']?.toString() ?? '1') ?? 1;
+      final isActive =
+          body['is_active'] == true ||
+              body['is_active'] == 1 ||
+              body['is_active'] == '1'
+          ? 1
+          : 0;
 
       final conn = await DbConfig().connection;
       final sql = '''
@@ -590,7 +597,9 @@ class RewardController {
     try {
       final rewardId = int.tryParse(id);
       if (rewardId == null) {
-        return Response.badRequest(body: jsonEncode({'error': 'รหัสรางวัลไม่ถูกต้อง'}));
+        return Response.badRequest(
+          body: jsonEncode({'error': 'รหัสรางวัลไม่ถูกต้อง'}),
+        );
       }
       final body = jsonDecode(await request.readAsString());
       final name = body['name']?.toString().trim() ?? '';
@@ -601,14 +610,24 @@ class RewardController {
         );
       }
       final desc = body['description']?.toString().trim() ?? '';
-      final pointPrice = int.tryParse(body['point_price']?.toString() ?? '0') ?? 0;
-      final stock = int.tryParse(body['stock_quantity']?.toString() ?? '0') ?? 0;
+      final pointPrice =
+          int.tryParse(body['point_price']?.toString() ?? '0') ?? 0;
+      final stock =
+          int.tryParse(body['stock_quantity']?.toString() ?? '0') ?? 0;
       final imageUrl = body['image_url']?.toString().trim() ?? '';
       final rewardType = body['reward_type']?.toString().trim() ?? 'GIFT';
-      final discountValue = double.tryParse(body['discount_value']?.toString() ?? '0') ?? 0.0;
-      final claimType = body['claim_type']?.toString().trim() ?? 'POINTS_REDEEM';
-      final claimLimitPerUser = int.tryParse(body['claim_limit_per_user']?.toString() ?? '1') ?? 1;
-      final isActive = body['is_active'] == true || body['is_active'] == 1 || body['is_active'] == '1' ? 1 : 0;
+      final discountValue =
+          double.tryParse(body['discount_value']?.toString() ?? '0') ?? 0.0;
+      final claimType =
+          body['claim_type']?.toString().trim() ?? 'POINTS_REDEEM';
+      final claimLimitPerUser =
+          int.tryParse(body['claim_limit_per_user']?.toString() ?? '1') ?? 1;
+      final isActive =
+          body['is_active'] == true ||
+              body['is_active'] == 1 ||
+              body['is_active'] == '1'
+          ? 1
+          : 0;
 
       final conn = await DbConfig().connection;
       final sql = '''
@@ -651,7 +670,9 @@ class RewardController {
     try {
       final rewardId = int.tryParse(id);
       if (rewardId == null) {
-        return Response.badRequest(body: jsonEncode({'error': 'รหัสรางวัลไม่ถูกต้อง'}));
+        return Response.badRequest(
+          body: jsonEncode({'error': 'รหัสรางวัลไม่ถูกต้อง'}),
+        );
       }
       final conn = await DbConfig().connection;
       await conn.execute(

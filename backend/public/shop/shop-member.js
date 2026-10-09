@@ -1,158 +1,101 @@
-/* ==========================================================================
-   MEMBER & LINE LIFF AUTH MODULE (Multi-Channel Login & Session Persistence)
-   ========================================================================== */
-
 const LIFF_ID = "2009815377-VjmykeWs";
 const MEMBER_PROFILE_STORAGE_KEY = "smartpos_shop_member_profile";
 const MEMBER_TOKEN_STORAGE_KEY = "smartpos_shop_liff_token";
+const PHONE_SESSION_KEY = "smartpos_shop_member_token";
+const LOGGED_OUT_KEY = "smartpos_shop_logged_out";
 
-async function initLiffAuth() {
-    // 1. Instant Session Hydration from LocalStorage (เปิดค้างไว้ / รีเฟรชก็ยังจำได้ 100%)
-    loadSavedMemberSession();
-
-    // 2. LIFF Silent Auth (เมื่อเปิดใน LINE OA หรือผ่าน LINE In-App Browser)
-    try {
-        if (typeof liff === "undefined") {
-            console.log("LIFF SDK not available, running in guest / saved session mode.");
-            updateUserUI();
-            return;
-        }
-
-        await liff.init({ liffId: LIFF_ID });
-
-        if (liff.isLoggedIn()) {
-            liffIdToken = liff.getIDToken();
-            if (liffIdToken) {
-                localStorage.setItem(MEMBER_TOKEN_STORAGE_KEY, liffIdToken);
-            }
-            try {
-                const profile = await liff.getProfile();
-                currentUser.lineUserId = profile.userId;
-                currentUser.lineDisplayName = profile.displayName;
-                currentUser.linePictureUrl = profile.pictureUrl || "";
-            } catch (pErr) {
-                console.warn("Could not fetch LINE profile:", pErr);
-            }
-
-            await fetchCustomerProfile();
-        } else {
-            console.log("User is guest / external browser");
-            updateUserUI();
-        }
-    } catch (err) {
-        console.warn("LIFF initialization error / fallback to saved session:", err);
-        updateUserUI();
-    }
+function secureMemberUuid() {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    if (!globalThis.crypto?.getRandomValues) throw new Error("กรุณาเปิดเว็บผ่าน HTTPS");
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
-
-function liffBearerHeaders(includeJson = false) {
+function pendingMemberRequest(action, payload) {
+    const key = 'smartpos_member_request_' + action;
+    const fingerprint = JSON.stringify(payload);
+    let saved; try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+    if (!saved || saved.fingerprint !== fingerprint) {
+        saved = {fingerprint, id: secureMemberUuid()};
+        localStorage.setItem(key, JSON.stringify(saved));
+    }
+    return saved.id;
+}
+function finishMemberRequest(action) { localStorage.removeItem('smartpos_member_request_' + action); }
+function liffBearerHeaders(includeJson = false, lineOnly = false) {
     const headers = {};
-    const token = liffIdToken || localStorage.getItem(MEMBER_TOKEN_STORAGE_KEY);
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (includeJson) headers["Content-Type"] = "application/json";
+    const token = lineOnly ? liffIdToken : (localStorage.getItem(PHONE_SESSION_KEY) || liffIdToken);
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (includeJson) headers['Content-Type'] = 'application/json';
     return headers;
 }
-
 function loadSavedMemberSession() {
-    try {
-        const saved = localStorage.getItem(MEMBER_PROFILE_STORAGE_KEY);
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed && (parsed.name || parsed.phone)) {
-                currentUser = { ...currentUser, ...parsed, isLoggedIn: true };
-                currentMember = parsed;
-                prefillCustomerForm(currentUser);
-                updateUserUI();
-            }
-        }
-    } catch (e) {
-        console.warn("Error reading member session from storage:", e);
-    }
+    // Cached profile is display data, never proof of authentication.
+    currentUser.isLoggedIn = false;
+    currentMember = null;
 }
-
 function saveMemberSession(memberData) {
-    try {
-        localStorage.setItem(MEMBER_PROFILE_STORAGE_KEY, JSON.stringify(memberData));
-    } catch (e) {}
+    localStorage.setItem(MEMBER_PROFILE_STORAGE_KEY, JSON.stringify(memberData));
 }
-
+function acceptMemberResult(json) {
+    if (json.memberToken) localStorage.setItem(PHONE_SESSION_KEY, json.memberToken);
+    localStorage.removeItem(LOGGED_OUT_KEY);
+    const cust = json.customer;
+    currentMember = cust;
+    currentUser = {...currentUser, ...cust, isLoggedIn: true};
+    saveMemberSession(cust);
+    prefillCustomerForm(currentUser); updateUserUI(); renderMemberHome();
+}
 function clearMemberSession() {
-    try {
-        localStorage.removeItem(MEMBER_PROFILE_STORAGE_KEY);
-        localStorage.removeItem(MEMBER_TOKEN_STORAGE_KEY);
-        liffIdToken = null;
-        currentMember = null;
-        currentUser = {
-            lineUserId: "",
-            lineDisplayName: "",
-            linePictureUrl: "",
-            name: "",
-            firstName: "",
-            lastName: "",
-            phone: "",
-            address: "",
-            shippingAddress: "",
-            gpsLocation: "",
-            distanceKm: 0,
-            memberTier: "ลูกค้าทั่วไป",
-            points: 0,
-            isLoggedIn: false
-        };
-        updateUserUI();
-        renderMemberHome();
-    } catch (e) {}
-}
-
-async function fetchCustomerProfile() {
-    try {
-        const res = await fetch(`/api/v1/shop-member/me`, {
-            headers: liffBearerHeaders()
-        });
-        const json = await res.json();
-
-        if (json.status === "success" && json.exists && json.customer) {
-            const cust = json.customer;
-            currentMember = cust;
-            currentUser.isLoggedIn = true;
-            currentUser.name = cust.name || currentUser.name || currentUser.lineDisplayName;
-            currentUser.firstName = cust.firstName || "";
-            currentUser.lastName = cust.lastName || "";
-            currentUser.phone = cust.phone || "";
-            currentUser.address = cust.address || "";
-            currentUser.shippingAddress = cust.shippingAddress || "";
-            currentUser.gpsLocation = cust.gpsLocation || "";
-            currentUser.distanceKm = Number(cust.distanceKm || 0);
-            currentUser.memberTier = cust.memberTier || "ลูกค้าทั่วไป";
-            currentUser.points = cust.points || 0;
-
-            saveMemberSession(currentUser);
-            prefillCustomerForm(currentUser);
-
-            // 🔐 บังคับตั้งรหัส PIN ครั้งแรก หากยังไม่เคยตั้ง
-            if (cust.requireSetPin) {
-                setTimeout(() => {
-                    promptFirstTimePinSetup(cust.phone);
-                }, 600);
-            }
-        } else if (res.ok && json.status === "success" && json.exists === false) {
-            // บัญชียืนยัน LINE แล้ว แต่ยังไม่ได้ผูกกับเบอร์สมาชิกใดๆ ในร้าน
-            currentMember = null;
-            currentUser.isLoggedIn = false;
-            currentUser.phone = "";
-            currentUser.points = 0;
-            const nameInp = document.getElementById("custNameInput");
-            if (nameInp && !nameInp.value) nameInp.value = currentUser.lineDisplayName || "";
-            // ไม่เด้ง Auto-Prompt Popup ให้กวนใจผู้ใช้ แสดงหน้าศูนย์สมาชิกที่มีปุ่มให้เลือกตามสะดวก
-        } else {
-            // กรณีเครือข่ายขัดข้อง หรือ Token มีปัญหาชั่วคราว ให้คง Session ในเครื่องไว้
-            console.warn("Could not verify LINE session from server, keeping local session if present:", json);
-        }
-    } catch (err) {
-        console.error("Error fetching customer profile:", err);
-    } finally {
-        updateUserUI();
-        renderMemberHome();
+    localStorage.removeItem(MEMBER_PROFILE_STORAGE_KEY);
+    localStorage.removeItem(MEMBER_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(PHONE_SESSION_KEY);
+    liffIdToken = null; currentMember = null;
+    currentUser = {lineUserId:'', lineDisplayName:'', linePictureUrl:'', name:'', phone:'', address:'', shippingAddress:'', gpsLocation:'', distanceKm:0, memberTier:'ลูกค้าทั่วไป', points:0, isLoggedIn:false};
+    myRedeemedCoupons = [];
+    for (const id of ['custNameInput','custPhoneInput','custAddressInput','custGpsInput']) {
+        const element = document.getElementById(id); if (element) element.value = '';
     }
+    updateUserUI(); renderMemberHome();
+}
+async function refreshMemberCatalog() {
+    if (typeof fetchProducts === 'function') await Promise.all([fetchProducts(), fetchFeaturedProducts()]);
+}
+async function initLiffAuth() {
+    loadSavedMemberSession();
+    if (localStorage.getItem(LOGGED_OUT_KEY)) { updateUserUI(); return; }
+    if (localStorage.getItem(PHONE_SESSION_KEY)) {
+        try { if (await fetchCustomerProfile()) { await refreshMemberCatalog(); return; } } catch (_) {}
+    }
+    try {
+        if (typeof liff === 'undefined') return;
+        await liff.init({liffId: LIFF_ID});
+        if (liff.isLoggedIn()) {
+            liffIdToken = liff.getIDToken();
+            const profile = await liff.getProfile();
+            currentUser.lineUserId = profile.userId;
+            currentUser.lineDisplayName = profile.displayName;
+            currentUser.linePictureUrl = profile.pictureUrl || '';
+            await fetchCustomerProfile();
+            await refreshMemberCatalog();
+        }
+    } catch (error) { console.warn('Member authentication unavailable', error); }
+    finally { updateUserUI(); renderMemberHome(); }
+}
+async function fetchCustomerProfile() {
+    const res = await fetch('/api/v1/shop-member/me', {headers:liffBearerHeaders()});
+    const json = await res.json();
+    if (res.status === 401) { clearMemberSession(); return false; }
+    if (!res.ok) throw new Error('ไม่สามารถตรวจสอบสมาชิกได้ กรุณาลองใหม่');
+    if (json.exists && json.customer) {
+        acceptMemberResult(json);
+        if (json.customer.requireSetPin && liffIdToken) setTimeout(() => promptFirstTimePinSetup(json.customer.phone), 600);
+        return true;
+    }
+    currentMember = null; currentUser.isLoggedIn = false; currentUser.points = 0;
+    localStorage.removeItem(MEMBER_PROFILE_STORAGE_KEY);
+    updateUserUI(); renderMemberHome(); return false;
 }
 
 function prefillCustomerForm(user) {
@@ -299,12 +242,14 @@ async function loginWithLine() {
             return;
         }
 
-        if (!liff.isReady) {
-            await liff.init({ liffId: LIFF_ID });
-        }
+        await liff.init({ liffId: LIFF_ID });
 
+        localStorage.removeItem(LOGGED_OUT_KEY);
+        localStorage.removeItem(PHONE_SESSION_KEY);
         if (liff.isLoggedIn()) {
+            liffIdToken = liff.getIDToken();
             await fetchCustomerProfile();
+            await refreshMemberCatalog();
             Swal.fire({
                 title: "✅ เข้าสู่ระบบแล้ว",
                 text: `ยินดีต้อนรับ ${currentUser.name || currentUser.lineDisplayName}`,
@@ -401,7 +346,7 @@ async function performPhoneLogin(phoneNumber, pin) {
 
         const res = await fetch(`${API_BASE}/phone-login`, {
             method: "POST",
-            headers: liffBearerHeaders(true),
+            headers: liffBearerHeaders(true, true),
             body: JSON.stringify({
                 phone: phoneNumber,
                 pin: pin,
@@ -414,6 +359,7 @@ async function performPhoneLogin(phoneNumber, pin) {
         const json = await res.json();
 
         if (json.status === "success" && json.exists && json.customer) {
+            acceptMemberResult(json);
             const cust = json.customer;
             currentUser = {
                 ...currentUser,
@@ -426,10 +372,11 @@ async function performPhoneLogin(phoneNumber, pin) {
             };
             currentMember = cust;
 
-            saveMemberSession(currentUser);
+            saveMemberSession(cust);
             prefillCustomerForm(currentUser);
             updateUserUI();
             renderMemberHome();
+            await refreshMemberCatalog();
 
             const isLinked = json.linkedLine || !!currentUser.lineUserId;
             Swal.fire({
@@ -452,7 +399,7 @@ async function performPhoneLogin(phoneNumber, pin) {
                 html: `
                     รหัส PIN ที่ระบุไม่ถูกต้องครับ<br>
                     <small style="color:#64748b;display:block;margin-top:6px;">
-                        💡 รหัสเริ่มต้นคือ <strong>เลขท้าย 4 ตัวของเบอร์โทรศัพท์</strong> (หากยังไม่เคยเปลี่ยนรหัส)
+                        💡 หากยังไม่มี PIN กรุณาเข้า LINE ที่ผูกไว้ หรือติดต่อพนักงาน
                     </small>
                 `,
                 icon: "error",
@@ -461,7 +408,7 @@ async function performPhoneLogin(phoneNumber, pin) {
             }).then(() => {
                 promptPhoneLogin(phoneNumber);
             });
-        } else {
+        } else if (json.code === "MEMBER_NOT_FOUND" || json.exists === false) {
             Swal.fire({
                 title: "ไม่พบเบอร์โทรนี้ในระบบ",
                 text: "เบอร์นี้ยังไม่มีประวัติในระบบสมาชิก ต้องการสมัครสมาชิกใหม่หรือไม่ครับ",
@@ -476,6 +423,7 @@ async function performPhoneLogin(phoneNumber, pin) {
                 }
             });
         }
+        else { Swal.fire("เข้าสู่ระบบไม่สำเร็จ", json.message || json.error || "กรุณาลองใหม่", "warning"); }
     } catch (e) {
         console.error("Phone login error:", e);
         Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้", "error");
@@ -548,8 +496,9 @@ async function performNewMemberRegister(name, phone, pin) {
 
         const res = await fetch(`${API_BASE}/register`, {
             method: "POST",
-            headers: liffBearerHeaders(true),
+            headers: liffBearerHeaders(true, true),
             body: JSON.stringify({
+                requestUuid: pendingMemberRequest("signup", {name, phone}),
                 name: name,
                 phone: phone,
                 pin: pin,
@@ -562,6 +511,8 @@ async function performNewMemberRegister(name, phone, pin) {
         const json = await res.json();
 
         if (json.status === "success" && json.customer) {
+            finishMemberRequest("signup");
+            acceptMemberResult(json);
             const cust = json.customer;
             currentUser = {
                 ...currentUser,
@@ -579,17 +530,18 @@ async function performNewMemberRegister(name, phone, pin) {
             };
             currentMember = cust;
 
-            saveMemberSession(currentUser);
+            saveMemberSession(cust);
             prefillCustomerForm(currentUser);
             updateUserUI();
             renderMemberHome();
+            await refreshMemberCatalog();
 
             Swal.fire({
                 title: "🎉 สมัครสมาชิกสำเร็จ!",
                 html: `
                     ยินดีต้อนรับคุณ <strong>${escapeHtml(cust.name)}</strong><br>
                     รหัสสมาชิก: <span style="color:#059669;font-weight:800;">${escapeHtml(cust.memberCode || '')}</span><br>
-                    ระบบได้เชื่อมโยงบัญชี LINE ของท่านเรียบร้อยแล้วครับ
+                    ${json.linkedLine ? "เชื่อมโยง LINE เรียบร้อยแล้ว" : "เข้าสู่ระบบด้วยเบอร์โทรศัพท์เรียบร้อยแล้ว"}
                 `,
                 icon: "success",
                 confirmButtonColor: "#059669",
@@ -629,9 +581,15 @@ function logoutMember() {
         confirmButtonText: "ออกจากระบบ",
         cancelButtonText: "ยกเลิก",
         confirmButtonColor: "#dc2626"
-    }).then((result) => {
+    }).then(async (result) => {
         if (result.isConfirmed) {
+            try { await fetch('/api/v1/shop-member/logout', {method:'POST', headers:liffBearerHeaders(true)}); } catch (_) {}
+            localStorage.setItem(LOGGED_OUT_KEY, '1');
+            if (typeof liff !== 'undefined' && liff.isLoggedIn() && !liff.isInClient()) liff.logout();
             clearMemberSession();
+            if (typeof cart !== 'undefined') { cart = {}; saveCartToStorage(); updateCartUI(); }
+            if (typeof SAVED_CUSTOMER_KEY !== 'undefined') localStorage.removeItem(SAVED_CUSTOMER_KEY);
+            await refreshMemberCatalog();
             renderMemberProfileView();
             if (typeof switchTab === "function") switchTab("member");
             Swal.fire({
@@ -678,11 +636,27 @@ function renderMemberHome() {
 }
 
 async function handlePairingFromUrl() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const pairToken = urlParams.get("pair");
-    if (pairToken) {
-        console.log("Found pair token in URL:", pairToken);
-    }
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get('pair');
+    if (!token) return;
+    try {
+        if (typeof liff === 'undefined') throw new Error('กรุณาเปิดผ่าน LINE');
+        await liff.init({liffId:LIFF_ID});
+        if (!liff.isLoggedIn()) { liff.login({redirectUri:url.href}); return; }
+        liffIdToken = liff.getIDToken();
+        const preview = await fetch('/api/v1/membership-member/pairing/preview', {method:'POST',headers:liffBearerHeaders(true,true),body:JSON.stringify({token})});
+        const data = await preview.json();
+        if (!preview.ok) throw new Error(data.error || 'QR หมดอายุ กรุณาขอใหม่');
+        const answer = await Swal.fire({title:'ยืนยันผูกสมาชิกนี้กับ LINE?',text:[data.customer.name,data.customer.phoneMasked,data.customer.memberCode].join(' · '),showCancelButton:true,confirmButtonText:'ยืนยันผูกสมาชิก',cancelButtonText:'ยกเลิก'});
+        if (!answer.isConfirmed) return;
+        const response = await fetch('/api/v1/membership-member/pairing/consume', {method:'POST',headers:liffBearerHeaders(true,true),body:JSON.stringify({token})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'ไม่สามารถผูกสมาชิกได้');
+        localStorage.removeItem(PHONE_SESSION_KEY); localStorage.removeItem(LOGGED_OUT_KEY);
+        await fetchCustomerProfile(); await refreshMemberCatalog();
+        url.searchParams.delete('pair'); window.history.replaceState({},'',url.href);
+        await Swal.fire('ผูกสมาชิกสำเร็จ','','success');
+    } catch (error) { await Swal.fire('ไม่สามารถผูกสมาชิกได้',error.message,'error'); }
 }
 
 /* =========================================================
@@ -753,11 +727,13 @@ async function fetchMyCoupons() {
         const res = await fetch(`/api/v1/rewards-member/my-coupons`, {
             headers: liffBearerHeaders()
         });
+        if (!res.ok) throw new Error("ไม่สามารถโหลดคูปอง กรุณาเข้าสู่ระบบใหม่");
         const json = await res.json();
         myRedeemedCoupons = Array.isArray(json) ? json : (json.coupons || []);
         updateMyCouponsBadge();
     } catch (e) {
         console.error("Error fetching my coupons:", e);
+        Swal.fire("โหลดคูปองไม่สำเร็จ", e.message, "warning");
         myRedeemedCoupons = [];
         updateMyCouponsBadge();
     }
@@ -975,14 +951,15 @@ async function redeemReward(rewardId) {
                     headers: liffBearerHeaders(true),
                     body: JSON.stringify({
                         rewardId: reward.id,
-                        clientRequestId: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `req_${Date.now()}`
+                        clientRequestId: pendingMemberRequest("redeem:" + rewardId, {member:currentMember.id, rewardId})
                     })
                 });
 
                 const json = await res.json();
                 if (res.ok && json.success) {
-                    await fetchCustomerProfile();
-                    await loadRewardsAndCoupons();
+                    finishMemberRequest("redeem:" + rewardId);
+                    if (Number.isFinite(Number(json.remainingPoints))) currentUser.points = Number(json.remainingPoints);
+                    await Promise.allSettled([fetchCustomerProfile(), loadRewardsAndCoupons()]);
 
                     Swal.fire({
                         title: "🎉 แลกรางวัลสำเร็จ!",
@@ -1033,14 +1010,14 @@ async function claimCoupon(rewardId) {
                     headers: liffBearerHeaders(true),
                     body: JSON.stringify({
                         rewardId: reward.id,
-                        clientRequestId: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `req_claim_${Date.now()}`
+                        clientRequestId: pendingMemberRequest("claim:" + rewardId, {member:currentMember.id, rewardId})
                     })
                 });
 
                 const json = await res.json();
                 if (res.ok && json.success) {
-                    await fetchCustomerProfile();
-                    await loadRewardsAndCoupons();
+                    if (Number.isFinite(Number(json.remainingPoints))) currentUser.points = Number(json.remainingPoints);
+                    await Promise.allSettled([fetchCustomerProfile(), loadRewardsAndCoupons()]);
 
                     Swal.fire({
                         title: "🎉 รับคูปองสำเร็จ!",
@@ -1332,7 +1309,7 @@ function promptChangePin() {
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">รหัส PIN ปัจจุบัน</label>
                 <input id="swalCurrentPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 6px;width:100%;font-size:15px;" placeholder="รหัส PIN ปัจจุบัน">
                 <small style="color:#64748b;display:block;font-size:10px;margin-bottom:12px;">
-                    💡 รหัสเริ่มต้นคือ <strong>เลขท้าย 4 ตัวของเบอร์โทรศัพท์</strong> (หากยังไม่เคยเปลี่ยน)
+                    💡 หากยังไม่มี PIN กรุณาติดต่อร้าน หรือยืนยันผ่าน LINE ที่ผูกไว้
                 </small>
 
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">รหัส PIN ใหม่ (ตัวเลข 4-6 หลัก)</label>
@@ -1371,7 +1348,7 @@ function promptChangePin() {
                 Swal.fire({ title: "กำลังบันทึก...", allowOutsideClick: false, didOpen: () => Swal.showLoading() });
                 const res = await fetch(`${API_BASE}/change-pin`, {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: liffBearerHeaders(true),
                     body: JSON.stringify({
                         phone: currentUser.phone,
                         currentPin: result.value.currentPin,
@@ -1380,6 +1357,7 @@ function promptChangePin() {
                 });
                 const json = await res.json();
                 if (json.status === "success") {
+                    if (json.customer) acceptMemberResult(json);
                     Swal.fire("🎉 สำเร็จ", json.message || "เปลี่ยนรหัส PIN เรียบร้อยแล้วครับ", "success");
                 } else {
                     Swal.fire("ไม่สามารถเปลี่ยนรหัสได้", json.message || "รหัส PIN เดิมไม่ถูกต้อง", "error");
@@ -1400,7 +1378,7 @@ function promptEditDeliveryAddress() {
         html: `
             <div style="text-align:left;font-size:13px;">
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">เบอร์โทรศัพท์ติดต่อ</label>
-                <input id="swalPhone" class="swal2-input" style="margin:0 0 12px;width:100%;font-size:14px;" value="${escapeHtml(currentUser.phone || '')}" placeholder="เช่น 0812345678">
+                <input id="swalPhone" readonly class="swal2-input" style="margin:0 0 12px;width:100%;font-size:14px;" value="${escapeHtml(currentUser.phone || '')}" placeholder="เช่น 0812345678">
                 
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">ที่อยู่จัดส่ง / จุดสังเกตหน้างาน</label>
                 <textarea id="swalShippingAddress" class="swal2-textarea" style="margin:0 0 12px;width:100%;height:75px;font-size:14px;" placeholder="ระบุบ้านเลขที่, ซอย, ถนน, ตำบล หรือจุดสังเกตหน้างาน">${escapeHtml(defaultAddr)}</textarea>
@@ -1437,30 +1415,13 @@ function promptEditDeliveryAddress() {
                     })
                 });
                 const json = await res.json();
-                if (json.status === "success" && json.customer) {
-                    const cust = json.customer;
-                    currentMember = cust;
-                    currentUser.phone = cust.phone;
-                    currentUser.shippingAddress = cust.shippingAddress;
-                    currentUser.gpsLocation = cust.gpsLocation;
-                    currentUser.distanceKm = Number(cust.distanceKm || 0);
-                    saveMemberSession(currentUser);
-                    prefillCustomerForm(currentUser);
-                    renderMemberProfileView();
-                    Swal.fire("บันทึกสำเร็จ", "ข้อมูลจัดส่งถูกอัปเดตลงระบบเรียบร้อยแล้วครับ", "success");
-                    return;
-                }
-            } catch (err) {
-                console.warn("Save address API error, keeping local update:", err);
+                if (!res.ok || json.status !== 'success' || !json.customer) throw new Error(json.message || json.error || 'เซิร์ฟเวอร์ไม่รับข้อมูล');
+                acceptMemberResult(json);
+                renderMemberProfileView();
+                Swal.fire('บันทึกสำเร็จ','บันทึกที่อยู่ลงระบบแล้ว','success');
+            } catch (error) {
+                Swal.fire('บันทึกไม่สำเร็จ', error.message || 'กรุณาลองใหม่', 'error');
             }
-
-            currentUser.phone = result.value.phone;
-            currentUser.shippingAddress = result.value.shippingAddress;
-            currentUser.gpsLocation = result.value.gpsLocation;
-            saveMemberSession(currentUser);
-            prefillCustomerForm(currentUser);
-            renderMemberProfileView();
-            Swal.fire("บันทึกเรียบร้อย", "บันทึกข้อมูลจัดส่งเรียบร้อยแล้ว", "success");
         }
     });
 }
@@ -1488,11 +1449,12 @@ async function loadMemberHistory() {
 
     listEl.innerHTML = '<div class="member-empty">กำลังโหลดประวัติ...</div>';
     try {
-        const res = await fetch(`/api/v1/rewards-member/my-history`, {
+        const res = await fetch(`/api/v1/shop-member/orders`, {
             headers: liffBearerHeaders()
         });
         const json = await res.json();
-        const history = Array.isArray(json) ? json : (json.history || []);
+        if (!res.ok) throw new Error(json.message || "โหลดประวัติไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่");
+        const history = Array.isArray(json) ? json : (json.data || []);
 
         if (!history.length) {
             listEl.innerHTML = '<div class="member-empty">ยังไม่มีประวัติการสั่งซื้อหรือการแลกรางวัล</div>';
@@ -1503,8 +1465,8 @@ async function loadMemberHistory() {
             return `
                 <div class="history-row" style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;">
                     <div>
-                        <strong style="font-size:14px;color:#0f172a;">${escapeHtml(item.title || item.reward_name || 'รายการ')}</strong>
-                        <small style="color:#64748b;display:block;margin-top:2px;">${escapeHtml(item.details || '')} · ${new Date(item.created_at || item.redeemed_at || Date.now()).toLocaleDateString('th-TH')}</small>
+                        <strong style="font-size:14px;color:#0f172a;">${escapeHtml(item.orderNumber || 'คำสั่งซื้อ')}</strong>
+                        <small style="color:#64748b;display:block;margin-top:2px;">${escapeHtml('ยอด ' + Number(item.grandTotal || 0).toLocaleString('th-TH') + ' บาท')} · ${new Date(item.createdAt || Date.now()).toLocaleDateString('th-TH')}</small>
                     </div>
                     <span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#f0fdf4;color:#047857;">
                         ${escapeHtml(item.status || 'สำเร็จ')}
@@ -1561,7 +1523,7 @@ function promptFirstTimePinSetup(phone = "") {
                 const targetPhone = phone || currentUser.phone;
                 const postRes = await fetch(`${API_BASE}/change-pin`, {
                     method: "POST",
-                    headers: liffBearerHeaders(true),
+                    headers: liffBearerHeaders(true, true),
                     body: JSON.stringify({
                         phone: targetPhone,
                         newPin: res.value
@@ -1569,6 +1531,7 @@ function promptFirstTimePinSetup(phone = "") {
                 });
                 const json = await postRes.json();
                 if (json.status === "success") {
+                    if (json.customer) acceptMemberResult(json);
                     if (currentMember) currentMember.requireSetPin = false;
                     Swal.fire("ตั้งรหัส PIN สำเร็จ!", "ท่านสามารถใช้รหัส PIN นี้ในการเข้าสู่ระบบครั้งถัดไปได้ทันทีครับ", "success");
                 } else {

@@ -19,7 +19,6 @@ class DatabaseMigrationService {
   static const claimableCouponVersion = '20260829_010_claimable_coupon';
   static const customerPinCodeVersion = '20260829_011_customer_pin_code';
 
-
   Future<void> run() async {
     final conn = await DbConfig().connection;
     await conn.execute('''
@@ -60,16 +59,36 @@ class DatabaseMigrationService {
       loyaltyProgramResetVersion,
       () => _loyaltyProgramResetAudit(conn),
     );
+    await _apply(conn, claimableCouponVersion, () => _claimableCoupon(conn));
+    await _apply(conn, customerPinCodeVersion, () => _customerPinCode(conn));
     await _apply(
       conn,
-      claimableCouponVersion,
-      () => _claimableCoupon(conn),
+      '20261009_012_member_sessions_point_usage',
+      () => _memberSessions(conn),
     );
-    await _apply(
-      conn,
-      customerPinCodeVersion,
-      () => _customerPinCode(conn),
+  }
+
+  Future<void> _memberSessions(dynamic conn) async {
+    await conn.execute(
+      '''CREATE TABLE IF NOT EXISTS member_registration_request (
+      request_uuid CHAR(36) PRIMARY KEY, customer_id INT NOT NULL,
+      phone VARCHAR(20) NOT NULL, name VARCHAR(255) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''',
     );
+    await conn.execute('''CREATE TABLE IF NOT EXISTS member_session (
+      token_hash CHAR(64) PRIMARY KEY, customer_id INT NOT NULL,
+      expires_at DATETIME NOT NULL, KEY idx_member_session_customer(customer_id),
+      KEY idx_member_session_expiry(expires_at)
+    ) ENGINE=InnoDB''');
+    await conn.execute('''CREATE TABLE IF NOT EXISTS member_pin_attempt (
+      phone VARCHAR(20) PRIMARY KEY, failures INT NOT NULL DEFAULT 0,
+      locked_until DATETIME NULL
+    ) ENGINE=InnoDB''');
+    await conn.execute('''CREATE TABLE IF NOT EXISTS order_point_usage (
+      order_id INT NOT NULL, ledger_id INT NOT NULL, customer_id INT NOT NULL,
+      points_used INT NOT NULL, refunded_at DATETIME NULL,
+      PRIMARY KEY(order_id, ledger_id), KEY idx_point_usage_customer(customer_id)
+    ) ENGINE=InnoDB''');
   }
 
   Future<void> _apply(
@@ -627,4 +646,3 @@ class DatabaseMigrationService {
     }
   }
 }
-

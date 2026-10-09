@@ -7,9 +7,13 @@ class LineIdentity {
     required this.subject,
     this.displayName,
     this.pictureUrl,
+    this.customerId,
   });
 
   final String subject;
+
+  /// Set only by server-verified first-party member sessions.
+  final int? customerId;
   final String? displayName;
   final String? pictureUrl;
 }

@@ -37,8 +37,19 @@ extension CustomerRepositoryPoints on CustomerRepository {
   /// Deducts points FIFO. When called from checkout, set [useTransaction] false
   /// so the debit stays in the same transaction as the order.
   Future<void> redeemPoints(int customerId, int amountToUse,
-      {bool useTransaction = true}) async {
+      {bool useTransaction = true, int? orderId}) async {
     if (amountToUse <= 0) return;
+    if (useTransaction) {
+      return _dbService.runExclusiveTransaction(() => _redeemPointsLocked(
+          customerId, amountToUse,
+          useTransaction: true, orderId: orderId));
+    }
+    return _redeemPointsLocked(customerId, amountToUse,
+        useTransaction: false, orderId: orderId);
+  }
+
+  Future<void> _redeemPointsLocked(int customerId, int amountToUse,
+      {required bool useTransaction, int? orderId}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
 
     if (useTransaction) await _dbService.execute('START TRANSACTION;');
@@ -49,11 +60,7 @@ extension CustomerRepositoryPoints on CustomerRepository {
           'SELECT id, currentPoints FROM customer WHERE id = :cid FOR UPDATE',
           {'cid': customerId});
       if (customer.isEmpty) throw StateError('ไม่พบข้อมูลลูกค้า');
-      final currentPoints =
-          int.tryParse(customer.first['currentPoints']?.toString() ?? '0') ?? 0;
-      if (currentPoints < amountToUse) {
-        throw StateError('แต้มคงเหลือไม่เพียงพอ กรุณาตรวจสอบและลองใหม่');
-      }
+      // Use the active ledger as the authority; cached currentPoints may be stale.
       // 1. Get available ledgers ordered by expires_at ASC (FIFO)
       final res = await _dbService.query('''
         SELECT id, (points_earned - points_used) as available
@@ -99,15 +106,24 @@ extension CustomerRepositoryPoints on CustomerRepository {
           SET points_used = points_used + :used
           WHERE id = :lid
         ''', {'used': usedNow, 'lid': ledgerId});
+        if (orderId != null) {
+          await _dbService.execute(
+              '''INSERT INTO order_point_usage
+            (order_id, ledger_id, customer_id, points_used) VALUES (:oid, :lid, :cid, :pts)''',
+              {
+                'oid': orderId,
+                'lid': ledgerId,
+                'cid': customerId,
+                'pts': usedNow
+              });
+        }
       }
 
       if (remainingToRedeem != 0) {
         throw StateError('ไม่สามารถตัดแต้มได้ครบตามจำนวนที่ขอ');
       }
+      await recalculateCustomerPoints(customerId, strict: true);
       if (useTransaction) await _dbService.execute('COMMIT;');
-
-      // Even if not enough points in ledger (e.g. legacy mismatch or over-deducted), just recalculate
-      await recalculateCustomerPoints(customerId);
     } catch (e) {
       if (useTransaction) await _dbService.execute('ROLLBACK;');
       debugPrint('Error redeeming points: $e');
@@ -115,7 +131,8 @@ extension CustomerRepositoryPoints on CustomerRepository {
     }
   }
 
-  Future<void> recalculateCustomerPoints(int customerId) async {
+  Future<void> recalculateCustomerPoints(int customerId,
+      {bool strict = false}) async {
     try {
       // Sum valid points
       final res = await _dbService.query('''
@@ -138,6 +155,7 @@ extension CustomerRepositoryPoints on CustomerRepository {
       ''', {'pts': newTotal, 'cid': customerId});
     } catch (e) {
       debugPrint('Error recalculating points: $e');
+      if (strict) rethrow;
     }
   }
 

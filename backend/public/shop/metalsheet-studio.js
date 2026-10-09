@@ -25,7 +25,7 @@ let nextCutRowId = 2;
 
 async function fetchMetalSheetOptions() {
     try {
-        const res = await fetch(`${API_BASE}/metal-sheet-options`);
+        const res = await fetch(`${API_BASE}/metal-sheet-options`, {headers:liffBearerHeaders()});
         const json = await res.json();
         if (json.status === 'success' && json.data) {
             metalSheetOptions = { ...metalSheetOptions, ...json.data };

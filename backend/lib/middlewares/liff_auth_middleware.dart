@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'package:shelf/shelf.dart';
 
 import '../env_config.dart';
+import '../services/member_session_service.dart';
 import '../services/line_identity_service.dart';
 
 const lineIdentityContextKey = 'lineIdentity';
 
-Middleware liffAuthMiddleware({LineIdentityService? verifier}) {
+Middleware liffAuthMiddleware({
+  LineIdentityService? verifier,
+  bool allowMemberSession = false,
+}) {
   final identityVerifier =
       verifier ??
       LineIdentityService(channelId: EnvConfig().lineLoginChannelId);
@@ -17,25 +21,23 @@ Middleware liffAuthMiddleware({LineIdentityService? verifier}) {
       final token = bearerToken(request.headers['authorization']);
       if (token == null) return _unauthorized('LIFF authentication required');
 
-      try {
-        final identity = await identityVerifier.verify(token);
-        return await innerHandler(
-          request.change(
-            context: {...request.context, lineIdentityContextKey: identity},
-          ),
-        );
-      } on LineIdentityVerificationException {
-        return _unauthorized('Invalid LIFF authentication');
-      } catch (_) {
-        return _unauthorized('Invalid LIFF authentication');
-      }
+      return _authenticated(
+        request,
+        innerHandler,
+        identityVerifier,
+        token,
+        allowMemberSession,
+      );
     };
   };
 }
 
 /// Guest requests continue without identity. If a Bearer value is present it
 /// must verify; an invalid token never silently downgrades to a guest.
-Middleware optionalLiffAuthMiddleware({LineIdentityService? verifier}) {
+Middleware optionalLiffAuthMiddleware({
+  LineIdentityService? verifier,
+  bool allowMemberSession = true,
+}) {
   final identityVerifier =
       verifier ??
       LineIdentityService(channelId: EnvConfig().lineLoginChannelId);
@@ -45,18 +47,42 @@ Middleware optionalLiffAuthMiddleware({LineIdentityService? verifier}) {
       if (header == null || header.trim().isEmpty) return innerHandler(request);
       final token = bearerToken(header);
       if (token == null) return _unauthorized('Invalid LIFF authentication');
-      try {
-        final identity = await identityVerifier.verify(token);
-        return await innerHandler(
-          request.change(
-            context: {...request.context, lineIdentityContextKey: identity},
-          ),
-        );
-      } catch (_) {
-        return _unauthorized('Invalid LIFF authentication');
-      }
+      return _authenticated(
+        request,
+        innerHandler,
+        identityVerifier,
+        token,
+        allowMemberSession,
+      );
     };
   };
+}
+
+Future<Response> _authenticated(
+  Request request,
+  Handler inner,
+  LineIdentityService verifier,
+  String token,
+  bool allowMemberSession,
+) async {
+  late final LineIdentity identity;
+  try {
+    if (token.startsWith('sm_')) {
+      if (!allowMemberSession)
+        return _unauthorized('LINE authentication required');
+      identity = await MemberSessionService().verify(token);
+    } else {
+      identity = await verifier.verify(token);
+    }
+  } catch (_) {
+    return _unauthorized('Invalid member authentication');
+  }
+  final response = await inner(
+    request.change(
+      context: {...request.context, lineIdentityContextKey: identity},
+    ),
+  );
+  return response.change(headers: {'cache-control': 'private, no-store'});
 }
 
 String? bearerToken(String? header) {

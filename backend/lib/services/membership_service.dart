@@ -6,6 +6,7 @@ import 'package:mysql_client_plus/exception.dart';
 
 import '../db_config.dart';
 import 'line_identity_service.dart';
+import 'member_session_service.dart';
 
 class MembershipException implements Exception {
   const MembershipException(this.statusCode, this.code, this.message);
@@ -185,6 +186,50 @@ class MembershipSecurity {
 }
 
 class MembershipService {
+  Future<void> linkVerifiedWithinTransaction(
+    dynamic conn, {
+    required LineIdentity identity,
+    required int customerId,
+  }) async {
+    if (identity.customerId != null)
+      throw const MembershipException(403, 'LINE_REQUIRED', 'กรุณายืนยัน LINE');
+    final legacy = await conn.execute(
+      'SELECT line_user_id FROM customer WHERE id = :id FOR UPDATE',
+      {'id': customerId},
+    );
+    final oldLine = legacy.rows.isEmpty
+        ? ''
+        : (legacy.rows.first.assoc()['line_user_id'] ?? '').trim();
+    if (oldLine.isNotEmpty && oldLine != identity.subject)
+      throw const MembershipException(
+        409,
+        'CUSTOMER_ALREADY_LINKED',
+        'สมาชิกนี้มี LINE อื่นผูกอยู่ กรุณาติดต่อร้าน',
+      );
+    final owner = await _owner(conn, identity.subject);
+    if (owner != null && owner != customerId)
+      throw const MembershipException(
+        409,
+        'LINE_CONFLICT',
+        'LINE นี้ผูกกับสมาชิกอื่นแล้ว กรุณาติดต่อร้าน',
+      );
+    if (owner == null) {
+      await _activateOwner(
+        conn,
+        identity: identity,
+        customerId: customerId,
+        method: 'PIN_VERIFIED',
+        actorType: 'CUSTOMER',
+        actorId: identity.subject,
+        requestUuid: MembershipSecurity.newRequestUuid(),
+      );
+    }
+    await conn.execute(
+      'UPDATE customer SET line_user_id = :subject WHERE id = :id',
+      {'subject': identity.subject, 'id': customerId},
+    );
+  }
+
   Future<MembershipResult> selfSignup({
     required LineIdentity identity,
     required String phone,
@@ -1311,11 +1356,10 @@ class MembershipService {
     final normalizedPhone = _normalizeStoredPhone(row['phone']);
     final debt = double.tryParse(row['current_debt'] ?? '0') ?? 0;
     final hasPurchased = row['has_purchased'] == '1';
-    final priceOverride = int.tryParse(row['price_access_override'] ?? '0') == 1;
+    final priceOverride =
+        int.tryParse(row['price_access_override'] ?? '0') == 1;
     final pinCode = (row['pin_code'] ?? '').toString().trim();
-    final cleanPhone = normalizedPhone.replaceAll(RegExp(r'[^0-9]'), '');
-    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : '1234';
-    final isPinConfigured = pinCode.isNotEmpty && pinCode != defaultPin;
+    final isPinConfigured = !MemberPin.requiresReset(pinCode, normalizedPhone);
 
     // คำนวณสิทธิ์ดูราคาตามกฎ 3 วัน
     bool canViewPrice = true;
@@ -1323,7 +1367,8 @@ class MembershipService {
       final rawCreated = row['createdAt'];
       if (rawCreated != null && rawCreated.isNotEmpty) {
         final created = DateTime.tryParse(rawCreated);
-        if (created != null && DateTime.now().difference(created).inHours >= 72) {
+        if (created != null &&
+            DateTime.now().difference(created).inHours >= 72) {
           canViewPrice = false;
         }
       }
@@ -1342,7 +1387,8 @@ class MembershipService {
       'priceAccessOverride': priceOverride,
       'canViewPrice': canViewPrice,
       'isPinConfigured': isPinConfigured,
-      'currentPin': pinCode.isNotEmpty ? pinCode : defaultPin,
+      'currentPin':
+          null, // PINs and password hashes are never returned to staff lists.
     };
   }
 
@@ -1438,25 +1484,36 @@ class MembershipService {
     return 'SM-${List.generate(10, (_) => chars[random.nextInt(chars.length)]).join()}';
   }
 
-  Future<Map<String, dynamic>> resetCustomerPin(int customerId, {String? newPin}) async {
+  Future<Map<String, dynamic>> resetCustomerPin(
+    int customerId, {
+    String? newPin,
+  }) async {
     final conn = await DbConfig().connection;
     final cust = await conn.execute(
       'SELECT id, phone, firstName FROM customer WHERE id = :id AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1',
       {'id': customerId},
     );
     if (cust.rows.isEmpty) {
-      throw const MembershipException(404, 'CUSTOMER_NOT_FOUND', 'ไม่พบข้อมูลสมาชิก');
+      throw const MembershipException(
+        404,
+        'CUSTOMER_NOT_FOUND',
+        'ไม่พบข้อมูลสมาชิก',
+      );
     }
-    final row = cust.rows.first.assoc();
-    final cleanPhone = (row['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-    final defaultPin = cleanPhone.length >= 4 ? cleanPhone.substring(cleanPhone.length - 4) : '1234';
-    final pinToSet = (newPin != null && newPin.trim().isNotEmpty) ? newPin.trim() : defaultPin;
+    final defaultPin = List.generate(
+      6,
+      (_) => Random.secure().nextInt(10),
+    ).join();
+    final pinToSet = (newPin != null && newPin.trim().isNotEmpty)
+        ? newPin.trim()
+        : defaultPin;
 
     await conn.execute(
       'UPDATE customer SET pin_code = :pin, updatedAt = NOW() WHERE id = :id',
-      {'pin': pinToSet, 'id': customerId},
+      {'pin': MemberPin.hash(pinToSet), 'id': customerId},
     );
 
+    await MemberSessionService().revokeCustomer(conn, customerId);
     return {
       'success': true,
       'customerId': customerId,
@@ -1472,9 +1529,17 @@ class MembershipService {
       {'id': customerId},
     );
     if (cust.rows.isEmpty) {
-      throw const MembershipException(404, 'CUSTOMER_NOT_FOUND', 'ไม่พบข้อมูลสมาชิก');
+      throw const MembershipException(
+        404,
+        'CUSTOMER_NOT_FOUND',
+        'ไม่พบข้อมูลสมาชิก',
+      );
     }
-    final currentOverride = int.tryParse(cust.rows.first.assoc()['price_access_override']?.toString() ?? '0') ?? 0;
+    final currentOverride =
+        int.tryParse(
+          cust.rows.first.assoc()['price_access_override']?.toString() ?? '0',
+        ) ??
+        0;
     final newOverride = currentOverride == 1 ? 0 : 1;
 
     await conn.execute(
@@ -1486,8 +1551,8 @@ class MembershipService {
       'success': true,
       'customerId': customerId,
       'priceAccessOverride': newOverride == 1,
-      'message': newOverride == 1 
-          ? 'เปิดสิทธิ์ดูราคาพิเศษให้ลูกค้ารายนี้เรียบร้อยแล้ว' 
+      'message': newOverride == 1
+          ? 'เปิดสิทธิ์ดูราคาพิเศษให้ลูกค้ารายนี้เรียบร้อยแล้ว'
           : 'ยกเลิกสิทธิ์พิเศษและกลับไปใช้กฎ 3 วันตามปกติแล้ว',
     };
   }

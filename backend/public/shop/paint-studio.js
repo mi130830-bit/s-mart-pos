@@ -71,7 +71,7 @@ function checkPaintCodeLookup() {
 
     paintLookupTimer = setTimeout(async () => {
         try {
-            const res = await fetch(`${API_BASE}/paint-lookup?code=${encodeURIComponent(rawCode)}&size=${encodeURIComponent(selectedPaintSizeKey)}`);
+            const res = await fetch(`${API_BASE}/paint-lookup?code=${encodeURIComponent(rawCode)}&size=${encodeURIComponent(selectedPaintSizeKey)}`, {headers:liffBearerHeaders()});
             const json = await res.json();
 
             if (json.status === "success" && json.found && json.product && json.product.price > 0) {
