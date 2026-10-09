@@ -21,3 +21,6 @@ Local directory: C:/pos_desktop/backup_archive/2026-10-09
 Server archives: /opt/pos_backups/20261009_chat_push on LXC 101 and /root/pos_backups/20261009_chat_push on LXC 100. Backups contain confidential configuration; retain restricted access.
 
 Deployed final binary SHA-256: 42d310e8262174cb81657c369d9614814651145c6214f65e67f11c19e27b11e1. For rollback stop smartpos-backend before restoring selected source/config and binary, then start and check /health. Do not restore old customer/user database rows over newer store transactions. The new relay can remain idle without disrupting existing functions. Removing relay configuration disables only chat push; saved chat/SSE remains available.
+
+## Required update activated: 5.1.7 (146)
+On 2026-10-09 at 16:49 Asia/Bangkok, the user confirmed Play publication and employee download availability, then corrected the target to build 146. Verified the local AAB manifest and activated global/all-role minimum 146, latest 5.1.7, keeping force_update_all false for old-client compatibility. Used a field mask and updateTime precondition; read-back verified intended fields and preserved unrelated fields. Backup: backup_archive/2026-10-09/mobile_app_pre146.bak.json. Receipt: C:/s_link/releases/5.1.7_146/activation.json. No handset enforcement test performed; clients recheck on home entry.

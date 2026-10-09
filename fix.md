@@ -3,6 +3,7 @@
 ## [2026-10-09]
 
 ### S-Link: แก้แจ้งเตือนห้องแชทพนักงาน
+- **เปิดบังคับอัปเดต 16:49 น. (2026-10-09)**: พี่ติยืนยันเผยแพร่และพนักงานดาวน์โหลดได้แล้ว พร้อมแก้รุ่นเป้าหมายเป็น S_Link_v5.1.7_146.aab; ตรวจ manifest จริงเป็น build 146 แล้ว PATCH Firestore config/mobile_app แบบ field mask + updateTime precondition ตั้ง latest_version 5.1.7 และ global/ทุก role minimum เป็น 146; คง force_update_all=false เพื่อไม่ให้ client รุ่นเก่าวนอัปเดต; อ่านกลับตรวจค่าทุก field และยืนยัน field ร้าน/พิกัดอื่นคงเดิม ผ่าน; updateTime 2026-10-09T09:49:46.957703Z. สำรองค่าก่อนเปลี่ยนผ่าน rotate_backups.ps1 ที่ backup_archive/2026-10-09/mobile_app_pre146.bak.json. ไม่มีการ build หรือ deploy backend รอบนี้; ตรวจรุ่นเมื่อเปิดหน้าหลัก ไม่ใช่ remote logout ทันที และยังไม่ได้ทดสอบบนมือถือจริงหลังเปิดค่า.
 
 1. **สาเหตุที่ยืนยัน**: Backend ไม่มี FCM_SERVER_KEY และใช้ Legacy endpoint; พบ log ข้าม push 3 ครั้งใน 24 ชั่วโมง แอปลงทะเบียนเฉพาะ login และข้าม listener เมื่อ token เดิม อีกทั้ง logout ส่ง token ว่างแต่ API เดิมปฏิเสธ
 2. **แนวทางดูแลง่าย**: เพิ่ม Cloud Function slinkChatPush ใน Firebase project เดิม fir-link-a8266 (codebase chat แยกจากงานเดิม) ใช้ Firebase Admin HTTP v1 และ managed identity ของ Google ไม่เพิ่ม service-account private key บน POS; เรียกจาก backend ด้วย HMAC + timestamp และ Secret Manager; จำกัดจำนวนผู้รับและห้อง; ไม่บันทึก token/ข้อความลง log
