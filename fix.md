@@ -2,6 +2,31 @@
 
 ## [2026-10-09]
 
+### 🛡️ ระบบแจ้งเตือน Telegram (GPS Fleet Tracking) — กำจัดสแปมรัสเซีย (@xhh63) ถาวร, Revoke กุญแจรั่ว, และอัปเดต Token ใหม่บน Server LXC 101 & n8n LXC 105
+
+1. **🔍 สืบหาต้นตอชื่อภาษารัสเซีย (`ССЫЛКА С ИНСТАГРАМ ТУТ ========= @xhh63`)**:
+   - ตรวจพบว่าข้อความรัสเซียไม่ได้เกิดจากโค้ดระบบ แต่เป็น Display Name และ Description ของตัวบอท Telegram `@pjposbot` (Bot ID: `8410912861`) ถูกสแปมเมอร์รัสเซียส่งคำสั่งผ่าน API (`setMyName`, `setMyDescription`) เปลี่ยนชื่อและใส่ลิงก์สแปม
+   - เหตุผลที่ก่อนหน้านี้เคยแก้ชื่อแล้วยังเด้งกลับมา: เนื่องจาก API Token เดิมหลุดอยู่ในฐานข้อมูลของบอทเน็ตรัสเซีย ทำให้สคริปต์อัตโนมัติของสแปมเมอร์ยิงผ่าน Token เดิมมาแก้วนซ้ำๆ
+2. **🔐 การตัดวงจรสแปมและยกระดับความปลอดภัย (Revoke Token)**:
+   - ผู้บริหาร (พี่ติ) ทำการ Revoke กุญแจเดิมใน `@BotFather` ส่งผลให้ Token เดิม (`8410912861:AAF...`) ถูกทำลายทันที (ทดสอบแล้วติด HTTP 401 Unauthorized 100%) สแปมเมอร์ไม่สามารถยิงเข้ามาได้อีกต่อไป
+   - ทำการล้างค่า `description` และ `short_description` ที่มีลิงก์ขยะออกผ่าน API ให้เกลี้ยง 100%
+   - ชื่อบอทเปลี่ยนเป็น `POS` สะอาดเรียบร้อย
+3. **🚀 อัปเดตและปรับใช้งาน Token ใหม่ (`8410912861:AAH...`) ทั่วทั้งระบบ**:
+   - **n8n Automation Hub (Proxmox LXC 105)**:
+     - สำรองฐานข้อมูล `/opt/n8n_data/database.sqlite.bak_20261009_token_update`
+     - อัปเดตไฟล์คอนฟิก JSON ทั้งหมด (`clean_events.json`, `clean_oil.json`, `wf_events_hub.json`, `wf_oil_price_alert.json`)
+     - ทำการ Export, แก้ไข Token, Import และ Publish Workflow `pos_events_hub_01` และ `pos_oil_price_alert_01` ผ่าน n8n CLI
+     - รีสตาร์ทคอนเทนเนอร์ n8n Docker และเปิด Active สถานะทำงานปกติ
+   - **Backend Server (Proxmox LXC 101)**:
+     - สำรองไฟล์ `/opt/pos_backend/lib/env_config.dart.bak_20261009`
+     - อัปเดตตัวแปร `TELEGRAM_GPS_TOKEN` ลงใน `/opt/pos_backend/.env` และ `bin/.env`
+     - อัปเดตโค้ด fallback ใน `lib/env_config.dart`
+     - สั่งรีสตาร์ทเซอร์วิส `smartpos-backend.service` (Active running)
+   - **POS Desktop Codebase**:
+     - อัปเดต fallback token ใน `backend/lib/env_config.dart` และสคริปต์ `scripts/*.py`
+4. **✅ ทดสอบการส่งข้อความจริง (Live End-to-End Test)**:
+   - ยิง Event ทดสอบผ่าน Webhook n8n (`gps_engine`) ผลลัพธ์: สถานะ **`success`** ข้อความเด้งเข้ากลุ่ม `POS-GPS` อย่างถูกต้อง ปลอดภัย ไร้ข้อความภาษารัสเซีย 100%
+
 ### ระบบสมาชิก ร้านออนไลน์ และบัญชีแต้ม — ตรวจและแก้ครบวงจร
 
 1. **สมัคร/ล็อกอิน/เชื่อม LINE**: เพิ่ม session สมาชิกจากเบอร์โทรที่ตรวจสอบบนเซิร์ฟเวอร์ เก็บเฉพาะ token hash หมดอายุใน 7 วัน; hash PIN ด้วย bcrypt; ปิด PIN เริ่มต้นจากท้ายเบอร์และให้ตั้งใหม่ผ่าน LINE ที่ยืนยันแล้วหรือเจ้าหน้าที่; ใช้ตัวนับลอง PIN ร่วมกันทั้ง login/change PIN และ revoke session เมื่อเปลี่ยน PIN; normalize เบอร์และปฏิเสธเบอร์ซ้ำกำกวม; signup มี UUID ป้องกันคำขอซ้ำ; ป้องกันการย้ายเจ้าของ LINE โดยไม่ผ่านขั้นตอน recovery

@@ -1,4 +1,4 @@
-import sqlite3
+﻿import sqlite3
 import json
 import shutil
 import datetime
@@ -22,7 +22,7 @@ if not row:
 
 nodes = json.loads(row[0])
 
-# Clean JS Code for แปลงฟอร์แมตข้อความ
+# Clean JS Code for à¹à¸›à¸¥à¸‡à¸Ÿà¸­à¸£à¹Œà¹à¸¡à¸•à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡
 clean_js_code = r'''const item = $input.item.json;
 const body = item.body || item;
 const event = body.event || 'general';
@@ -32,12 +32,12 @@ const data = body.data || {};
 const NOTIFY_BOT_TOKEN = '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8';
 const NOTIFY_CHAT_ID = '-5576020223';
 
-const GPS_BOT_TOKEN = '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8';
+const GPS_BOT_TOKEN = '8410912861:AAHbx46faZGY4_P__oz9j7CvS6YTCQP3FWg';
 const GPS_CHAT_ID = '-5507041706';
 
 const DEFAULT_LINE_TOKEN = 'AMfjNIIHGqjpGoDnwXvJpOICWRJwekvmHr/TD3eIdGjG5D/ti/de+1H7hG1CYa78JFUdgrHJMZCq0wznkxCosr3B6QUHIvKuPSIO/BFVzs61MewKv8Xxmn1RYFczOKSra6HwFDQ65cCrhIcIcmlPuwdB04t89/1O/w1cDnyilFU=';
 
-// 🛑 QUIET HOURS GUARD (17:01 - 07:00 น.)
+// ðŸ›‘ QUIET HOURS GUARD (17:01 - 07:00 à¸™.)
 const now = new Date();
 const bangkokHour = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', hour: 'numeric', hour12: false }).format(now), 10);
 const bangkokMinute = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', minute: 'numeric' }).format(now), 10);
@@ -65,12 +65,12 @@ function formatMarkdownToHtml(text) {
     .replace(/\*(.*?)\*/g, '<b>$1</b>')
     .replace(/`(.*?)`/g, '<code>$1</code>');
   if (!formatted.includes('n8n Hub')) {
-    formatted += '\n\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>';
+    formatted += '\n\nðŸ¤– <i>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸œà¹ˆà¸²à¸™ n8n Hub (LXC 105)</i>';
   }
   return formatted;
 }
 
-// 🟢 LINE OA Direct Events
+// ðŸŸ¢ LINE OA Direct Events
 if (event === 'line_push_message') {
   const to = body.to || body.userId || data.to || data.userId;
   const text = body.text || data.text || '';
@@ -104,7 +104,7 @@ if (event === 'line_push_message') {
   }
 } else if (event === 'line_push_flex') {
   const to = body.to || body.userId || data.to || data.userId;
-  const altText = body.altText || data.altText || 'ใบเสร็จ / รายการจากร้าน S-Mart';
+  const altText = body.altText || data.altText || 'à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ / à¸£à¸²à¸¢à¸à¸²à¸£à¸ˆà¸²à¸à¸£à¹‰à¸²à¸™ S-Mart';
   const contents = body.contents || data.contents;
   if (to && contents) {
     results.push({
@@ -121,17 +121,17 @@ if (event === 'line_push_message') {
     });
   }
 } else if (event === 'gps_engine' || event === 'gps_status') {
-  const vehicle = body.vehicle || data.vehicle || 'รถส่งของ';
+  const vehicle = body.vehicle || data.vehicle || 'à¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡';
   const status = body.status || data.status || '';
   let text = '';
   if (rawMessage) {
     text = formatMarkdownToHtml(rawMessage);
   } else if (status === 'online' || status === 'started') {
-    text = `🟢 <b>${escapeHtml(vehicle)} สตาร์ทรถแล้ว!</b>\n━━━━━━━━━━━━━━━━━━\n📡 ระบบ GPS ออนไลน์และกำลังส่งสัญญาณ\n⏰ <b>เวลา:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>ระบบติดตามกองรถ S-Mart Logistics</i>`;
+    text = `ðŸŸ¢ <b>${escapeHtml(vehicle)} à¸ªà¸•à¸²à¸£à¹Œà¸—à¸£à¸–à¹à¸¥à¹‰à¸§!</b>\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ“¡ à¸£à¸°à¸šà¸š GPS à¸­à¸­à¸™à¹„à¸¥à¸™à¹Œà¹à¸¥à¸°à¸à¸³à¸¥à¸±à¸‡à¸ªà¹ˆà¸‡à¸ªà¸±à¸à¸à¸²à¸“\nâ° <b>à¹€à¸§à¸¥à¸²:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¸£à¸°à¸šà¸šà¸•à¸´à¸”à¸•à¸²à¸¡à¸à¸­à¸‡à¸£à¸– S-Mart Logistics</i>`;
   } else {
-    text = `🛑 <b>${escapeHtml(vehicle)} ดับเครื่อง!</b>\n━━━━━━━━━━━━━━━━━━\n⚠️ สัญญาณ GPS ขาดหาย หรือดับเครื่องยนต์เกิน 2 นาที\n⏰ <b>เวลา:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>ระบบติดตามกองรถ S-Mart Logistics</i>`;
+    text = `ðŸ›‘ <b>${escapeHtml(vehicle)} à¸”à¸±à¸šà¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡!</b>\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nâš ï¸ à¸ªà¸±à¸à¸à¸²à¸“ GPS à¸‚à¸²à¸”à¸«à¸²à¸¢ à¸«à¸£à¸·à¸­à¸”à¸±à¸šà¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸¢à¸™à¸•à¹Œà¹€à¸à¸´à¸™ 2 à¸™à¸²à¸—à¸µ\nâ° <b>à¹€à¸§à¸¥à¸²:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¸£à¸°à¸šà¸šà¸•à¸´à¸”à¸•à¸²à¸¡à¸à¸­à¸‡à¸£à¸– S-Mart Logistics</i>`;
   }
-  // 🚚 GPS events go strictly to POS-GPS
+  // ðŸšš GPS events go strictly to POS-GPS
   results.push({
     json: {
       channel: 'telegram',
@@ -142,7 +142,7 @@ if (event === 'line_push_message') {
   });
 } else if (event === 'delivery_departure') {
   const oid = body.orderId || data.orderId || '-';
-  const vehicle = body.vehicle || data.vehicle || 'รถส่งของ';
+  const vehicle = body.vehicle || data.vehicle || 'à¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡';
   const cname = body.customerName || data.customerName || '-';
   const phone = body.customerPhone || data.customerPhone || '';
   const addr = body.customerAddress || data.customerAddress || '';
@@ -153,19 +153,19 @@ if (event === 'line_push_message') {
   
   let paymentText = '';
   if (isPaid) {
-    paymentText = '💰 <b>การชำระเงิน:</b> 🟢 <b>ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)</b>';
+    paymentText = 'ðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸŸ¢ <b>à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™à¹à¸¥à¹‰à¸§ (à¹„à¸¡à¹ˆà¸•à¹‰à¸­à¸‡à¹€à¸à¹‡à¸šà¹€à¸‡à¸´à¸™)</b>';
   } else if (isCod) {
-    paymentText = `💰 <b>การชำระเงิน:</b> 🔴 <b>เก็บเงินปลายทาง (COD) ฿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b>`;
+    paymentText = `ðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ”´ <b>à¹€à¸à¹‡à¸šà¹€à¸‡à¸´à¸™à¸›à¸¥à¸²à¸¢à¸—à¸²à¸‡ (COD) à¸¿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b>`;
   } else if (amt > 0) {
-    paymentText = `💰 <b>การชำระเงิน:</b> 📝 <b>ลูกค้าลงบัญชี (ยอดหนี้ ฿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})})</b>`;
+    paymentText = `ðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ“ <b>à¸¥à¸¹à¸à¸„à¹‰à¸²à¸¥à¸‡à¸šà¸±à¸à¸Šà¸µ (à¸¢à¸­à¸”à¸«à¸™à¸µà¹‰ à¸¿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})})</b>`;
   } else {
-    paymentText = '💰 <b>การชำระเงิน:</b> 🟢 <b>ชำระเงินแล้ว</b>';
+    paymentText = 'ðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸŸ¢ <b>à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™à¹à¸¥à¹‰à¸§</b>';
   }
 
-  const phoneStr = phone ? `\n📞 <b>เบอร์โทร:</b> <code>${escapeHtml(phone)}</code>` : '';
-  const addrStr = addr ? `\n🏠 <b>ไปส่งที่:</b> ${escapeHtml(addr)}` : '';
-  const destStr = body.destinationUrl ? `\n📍 <b>พิกัดปลายทาง:</b> <a href="${body.destinationUrl}">เปิด Google Maps</a>` : '';
-  const track = body.trackingUrl ? `\n🗺️ <b>ลิงก์ติดตามรถสด:</b> <a href="${body.trackingUrl}">เปิดดู GPS สด</a>` : '';
+  const phoneStr = phone ? `\nðŸ“ž <b>à¹€à¸šà¸­à¸£à¹Œà¹‚à¸—à¸£:</b> <code>${escapeHtml(phone)}</code>` : '';
+  const addrStr = addr ? `\nðŸ  <b>à¹„à¸›à¸ªà¹ˆà¸‡à¸—à¸µà¹ˆ:</b> ${escapeHtml(addr)}` : '';
+  const destStr = body.destinationUrl ? `\nðŸ“ <b>à¸žà¸´à¸à¸±à¸”à¸›à¸¥à¸²à¸¢à¸—à¸²à¸‡:</b> <a href="${body.destinationUrl}">à¹€à¸›à¸´à¸” Google Maps</a>` : '';
+  const track = body.trackingUrl ? `\nðŸ—ºï¸ <b>à¸¥à¸´à¸‡à¸à¹Œà¸•à¸´à¸”à¸•à¸²à¸¡à¸£à¸–à¸ªà¸”:</b> <a href="${body.trackingUrl}">à¹€à¸›à¸´à¸”à¸”à¸¹ GPS à¸ªà¸”</a>` : '';
 
   const timeStr = new Intl.DateTimeFormat('th-TH', {
     timeZone: 'Asia/Bangkok',
@@ -175,9 +175,9 @@ if (event === 'line_push_message') {
     month: 'short'
   }).format(now);
 
-  const text = `🚚 <b>ปล่อยรถจัดส่งสินค้า</b> (Out for Delivery)\n━━━━━━━━━━━━━━━━━━\n🚛 <b>รถ:</b> <code>${escapeHtml(vehicle)}</code>\n🔖 <b>บิล:</b> #${oid}\n⏰ <b>เวลา:</b> ${timeStr} น.\n👤 <b>ลูกค้า:</b> <b>${escapeHtml(cname)}</b>${phoneStr}${addrStr}\n👷 <b>พนักงานส่ง:</b> ${escapeHtml(driver)}\n━━━━━━━━━━━━━━━━━━\n${paymentText}${destStr}${track}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
+  const text = `ðŸšš <b>à¸›à¸¥à¹ˆà¸­à¸¢à¸£à¸–à¸ˆà¸±à¸”à¸ªà¹ˆà¸‡à¸ªà¸´à¸™à¸„à¹‰à¸²</b> (Out for Delivery)\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸš› <b>à¸£à¸–:</b> <code>${escapeHtml(vehicle)}</code>\nðŸ”– <b>à¸šà¸´à¸¥:</b> #${oid}\nâ° <b>à¹€à¸§à¸¥à¸²:</b> ${timeStr} à¸™.\nðŸ‘¤ <b>à¸¥à¸¹à¸à¸„à¹‰à¸²:</b> <b>${escapeHtml(cname)}</b>${phoneStr}${addrStr}\nðŸ‘· <b>à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸ªà¹ˆà¸‡:</b> ${escapeHtml(driver)}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n${paymentText}${destStr}${track}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸œà¹ˆà¸²à¸™ n8n Hub (LXC 105)</i>`;
 
-  // 🚚 Delivery Departure: Go EXCLUSIVELY to POS-GPS (NEVER send to POS notfy)
+  // ðŸšš Delivery Departure: Go EXCLUSIVELY to POS-GPS (NEVER send to POS notfy)
   results.push({
     json: {
       channel: 'telegram',
@@ -191,7 +191,7 @@ if (event === 'line_push_message') {
   const cname = body.customerName || data.customerName || '-';
   const phone = body.customerPhone || data.customerPhone || '';
   const addr = body.customerAddress || data.customerAddress || '';
-  const vehicle = body.vehicle || data.vehicle || 'รถส่งของ';
+  const vehicle = body.vehicle || data.vehicle || 'à¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡';
   const driver = body.driver || data.driver || '-';
   const amt = Number(body.price || data.price || 0);
   const isCod = body.isCod === true || data.isCod === true;
@@ -199,16 +199,16 @@ if (event === 'line_push_message') {
   
   let paymentText = '';
   if (isCod || payMethod === 'cod') {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 🔴 <b>เก็บเงินปลายทาง (COD) ฿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b>`;
-  } else if (payMethod.includes('credit') || payMethod.includes('เชื่อ') || payMethod.includes('ลงบัญชี')) {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 📝 <b>ลงบัญชี/ขายเชื่อ (เซ็นรับของ)</b>`;
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ”´ <b>à¹€à¸à¹‡à¸šà¹€à¸‡à¸´à¸™à¸›à¸¥à¸²à¸¢à¸—à¸²à¸‡ (COD) à¸¿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b>`;
+  } else if (payMethod.includes('credit') || payMethod.includes('à¹€à¸Šà¸·à¹ˆà¸­') || payMethod.includes('à¸¥à¸‡à¸šà¸±à¸à¸Šà¸µ')) {
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ“ <b>à¸¥à¸‡à¸šà¸±à¸à¸Šà¸µ/à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­ (à¹€à¸‹à¹‡à¸™à¸£à¸±à¸šà¸‚à¸­à¸‡)</b>`;
   } else {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 🟢 <b>ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)</b>`;
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸŸ¢ <b>à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™à¹à¸¥à¹‰à¸§ (à¹„à¸¡à¹ˆà¸•à¹‰à¸­à¸‡à¹€à¸à¹‡à¸šà¹€à¸‡à¸´à¸™)</b>`;
   }
 
-  const phoneStr = phone ? `\n📞 <b>เบอร์โทร:</b> <code>${escapeHtml(phone)}</code>` : '';
-  const addrStr = addr ? `\n🏠 <b>สถานที่ส่ง:</b> ${escapeHtml(addr)}` : '';
-  const locStr = body.locationUrl ? `\n📍 <a href="${body.locationUrl}">🗺️ ดูตำแหน่งที่จอดรถจริง</a>` : '';
+  const phoneStr = phone ? `\nðŸ“ž <b>à¹€à¸šà¸­à¸£à¹Œà¹‚à¸—à¸£:</b> <code>${escapeHtml(phone)}</code>` : '';
+  const addrStr = addr ? `\nðŸ  <b>à¸ªà¸–à¸²à¸™à¸—à¸µà¹ˆà¸ªà¹ˆà¸‡:</b> ${escapeHtml(addr)}` : '';
+  const locStr = body.locationUrl ? `\nðŸ“ <a href="${body.locationUrl}">ðŸ—ºï¸ à¸”à¸¹à¸•à¸³à¹à¸«à¸™à¹ˆà¸‡à¸—à¸µà¹ˆà¸ˆà¸­à¸”à¸£à¸–à¸ˆà¸£à¸´à¸‡</a>` : '';
 
   const timeStr = new Intl.DateTimeFormat('th-TH', {
     timeZone: 'Asia/Bangkok',
@@ -216,9 +216,9 @@ if (event === 'line_push_message') {
     minute: '2-digit'
   }).format(now);
 
-  const text = `📍 <b>[${escapeHtml(vehicle)}] ถึงจุดส่งของแล้ว!</b>\n━━━━━━━━━━━━━━━━━━\n🔖 <b>บิล:</b> <b>#${oid}</b>\n⏰ <b>เวลาถึง:</b> ${timeStr} น.\n👤 <b>ลูกค้า:</b> <b>${escapeHtml(cname)}</b>${phoneStr}${addrStr}\n👷 <b>พนักงานส่ง:</b> ${escapeHtml(driver)}${paymentText}${locStr}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>ระบบติดตามกองรถ S-Mart Logistics</i>`;
+  const text = `ðŸ“ <b>[${escapeHtml(vehicle)}] à¸–à¸¶à¸‡à¸ˆà¸¸à¸”à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¹à¸¥à¹‰à¸§!</b>\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ”– <b>à¸šà¸´à¸¥:</b> <b>#${oid}</b>\nâ° <b>à¹€à¸§à¸¥à¸²à¸–à¸¶à¸‡:</b> ${timeStr} à¸™.\nðŸ‘¤ <b>à¸¥à¸¹à¸à¸„à¹‰à¸²:</b> <b>${escapeHtml(cname)}</b>${phoneStr}${addrStr}\nðŸ‘· <b>à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸ªà¹ˆà¸‡:</b> ${escapeHtml(driver)}${paymentText}${locStr}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¸£à¸°à¸šà¸šà¸•à¸´à¸”à¸•à¸²à¸¡à¸à¸­à¸‡à¸£à¸– S-Mart Logistics</i>`;
 
-  // 🚚 Delivery Arrived: Go EXCLUSIVELY to POS-GPS
+  // ðŸšš Delivery Arrived: Go EXCLUSIVELY to POS-GPS
   results.push({
     json: {
       channel: 'telegram',
@@ -238,11 +238,11 @@ if (event === 'line_push_message') {
   
   let paymentText = '';
   if (isCodCollected) {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 💵 <b>เก็บเงิน COD สำเร็จ ฿${collectedCod.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b> (เงินอยู่ที่ ${escapeHtml(driver)})`;
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ’µ <b>à¹€à¸à¹‡à¸šà¹€à¸‡à¸´à¸™ COD à¸ªà¸³à¹€à¸£à¹‡à¸ˆ à¸¿${collectedCod.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b> (à¹€à¸‡à¸´à¸™à¸­à¸¢à¸¹à¹ˆà¸—à¸µà¹ˆ ${escapeHtml(driver)})`;
   } else if (amt > 0) {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 📝 <b>ลูกค้าลงบัญชี (ยอดหนี้ ฿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})})</b>`;
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸ“ <b>à¸¥à¸¹à¸à¸„à¹‰à¸²à¸¥à¸‡à¸šà¸±à¸à¸Šà¸µ (à¸¢à¸­à¸”à¸«à¸™à¸µà¹‰ à¸¿${amt.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2})})</b>`;
   } else {
-    paymentText = `\n💰 <b>การชำระเงิน:</b> 🟢 <b>ส่งมอบสินค้าเรียบร้อย (ชำระแล้ว)</b>`;
+    paymentText = `\nðŸ’° <b>à¸à¸²à¸£à¸Šà¸³à¸£à¸°à¹€à¸‡à¸´à¸™:</b> ðŸŸ¢ <b>à¸ªà¹ˆà¸‡à¸¡à¸­à¸šà¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸£à¸µà¸¢à¸šà¸£à¹‰à¸­à¸¢ (à¸Šà¸³à¸£à¸°à¹à¸¥à¹‰à¸§)</b>`;
   }
 
   const timeStr = new Intl.DateTimeFormat('th-TH', {
@@ -251,12 +251,12 @@ if (event === 'line_push_message') {
     minute: '2-digit'
   }).format(now);
 
-  const loc = body.locationUrl ? `\n📍 <b>พิกัดปิดงานจริง:</b> <a href="${body.locationUrl}">ดูตำแหน่งบน Maps</a>` : '';
-  const noteStr = body.note ? `\n📝 <b>หมายเหตุ:</b> ${escapeHtml(body.note)}` : '';
+  const loc = body.locationUrl ? `\nðŸ“ <b>à¸žà¸´à¸à¸±à¸”à¸›à¸´à¸”à¸‡à¸²à¸™à¸ˆà¸£à¸´à¸‡:</b> <a href="${body.locationUrl}">à¸”à¸¹à¸•à¸³à¹à¸«à¸™à¹ˆà¸‡à¸šà¸™ Maps</a>` : '';
+  const noteStr = body.note ? `\nðŸ“ <b>à¸«à¸¡à¸²à¸¢à¹€à¸«à¸•à¸¸:</b> ${escapeHtml(body.note)}` : '';
 
-  const gpsText = `🏁 <b>รถส่งสินค้าเสร็จสิ้น & กำลังกลับร้าน</b>\n━━━━━━━━━━━━━━━━━━\n🔖 <b>บิล:</b> #${oid}\n🚛 <b>รถ:</b> <code>${escapeHtml(vehicle)}</code>\n👨‍✈️ <b>คนขับ:</b> ${escapeHtml(driver)}\n👤 <b>ลูกค้า:</b> ${escapeHtml(cname)}\n⏰ <b>เวลาปิดงาน:</b> ${timeStr} น.${paymentText}${noteStr}${loc}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
+  const gpsText = `ðŸ <b>à¸£à¸–à¸ªà¹ˆà¸‡à¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸ªà¸£à¹‡à¸ˆà¸ªà¸´à¹‰à¸™ & à¸à¸³à¸¥à¸±à¸‡à¸à¸¥à¸±à¸šà¸£à¹‰à¸²à¸™</b>\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ”– <b>à¸šà¸´à¸¥:</b> #${oid}\nðŸš› <b>à¸£à¸–:</b> <code>${escapeHtml(vehicle)}</code>\nðŸ‘¨â€âœˆï¸ <b>à¸„à¸™à¸‚à¸±à¸š:</b> ${escapeHtml(driver)}\nðŸ‘¤ <b>à¸¥à¸¹à¸à¸„à¹‰à¸²:</b> ${escapeHtml(cname)}\nâ° <b>à¹€à¸§à¸¥à¸²à¸›à¸´à¸”à¸‡à¸²à¸™:</b> ${timeStr} à¸™.${paymentText}${noteStr}${loc}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸œà¹ˆà¸²à¸™ n8n Hub (LXC 105)</i>`;
 
-  // 🚚 Delivery Completed: Go EXCLUSIVELY to POS-GPS (NEVER send duplicate to POS notfy)
+  // ðŸšš Delivery Completed: Go EXCLUSIVELY to POS-GPS (NEVER send duplicate to POS notfy)
   results.push({
     json: {
       channel: 'telegram',
@@ -274,9 +274,9 @@ if (event === 'line_push_message') {
   const errorMsg = body.error || data.error || '';
   let text = '';
   if (isSuccess) {
-    text = `💾 <b>สำรองฐานข้อมูลสำเร็จ</b> (Database Backup)\n━━━━━━━━━━━━━━━━━━\n🗄️ <b>ฐานข้อมูล:</b> ${escapeHtml(dbName)}\n📦 <b>ไฟล์:</b> <code>${escapeHtml(fileName)}</code>\n📊 <b>ขนาด:</b> ${escapeHtml(fileSize)}${duration ? `\n⏱️ <b>เวลาที่ใช้:</b> ${escapeHtml(duration)}` : ''}\n⏰ <b>เวลา:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>ระบบอัตโนมัติ n8n บน Proxmox LXC 105</i>`;
+    text = `ðŸ’¾ <b>à¸ªà¸³à¸£à¸­à¸‡à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸ªà¸³à¹€à¸£à¹‡à¸ˆ</b> (Database Backup)\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ—„ï¸ <b>à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥:</b> ${escapeHtml(dbName)}\nðŸ“¦ <b>à¹„à¸Ÿà¸¥à¹Œ:</b> <code>${escapeHtml(fileName)}</code>\nðŸ“Š <b>à¸‚à¸™à¸²à¸”:</b> ${escapeHtml(fileSize)}${duration ? `\nâ±ï¸ <b>à¹€à¸§à¸¥à¸²à¸—à¸µà¹ˆà¹ƒà¸Šà¹‰:</b> ${escapeHtml(duration)}` : ''}\nâ° <b>à¹€à¸§à¸¥à¸²:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¸£à¸°à¸šà¸šà¸­à¸±à¸•à¹‚à¸™à¸¡à¸±à¸•à¸´ n8n à¸šà¸™ Proxmox LXC 105</i>`;
   } else {
-    text = `🚨 <b>สำรองฐานข้อมูลล้มเหลว!</b> (Backup Failed)\n━━━━━━━━━━━━━━━━━━\n🗄️ <b>ฐานข้อมูล:</b> ${escapeHtml(dbName)}\n❌ <b>ข้อผิดพลาด:</b> ${escapeHtml(errorMsg || 'เกิดข้อผิดพลาดในการ dump')}\n⏰ <b>เวลา:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\n⚠️ โปรดเข้าตรวจสอบเครื่องเซิร์ฟเวอร์ด่วน!\n━━━━━━━━━━━━━━━━━━\n🤖 <i>ระบบอัตโนมัติ n8n บน Proxmox LXC 105</i>`;
+    text = `ðŸš¨ <b>à¸ªà¸³à¸£à¸­à¸‡à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸¥à¹‰à¸¡à¹€à¸«à¸¥à¸§!</b> (Backup Failed)\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ—„ï¸ <b>à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥:</b> ${escapeHtml(dbName)}\nâŒ <b>à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”:</b> ${escapeHtml(errorMsg || 'à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¹ƒà¸™à¸à¸²à¸£ dump')}\nâ° <b>à¹€à¸§à¸¥à¸²:</b> ${new Date().toLocaleString('th-TH', {timeZone: 'Asia/Bangkok'})}\nâš ï¸ à¹‚à¸›à¸£à¸”à¹€à¸‚à¹‰à¸²à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¹€à¸‹à¸´à¸£à¹Œà¸Ÿà¹€à¸§à¸­à¸£à¹Œà¸”à¹ˆà¸§à¸™!\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¸£à¸°à¸šà¸šà¸­à¸±à¸•à¹‚à¸™à¸¡à¸±à¸•à¸´ n8n à¸šà¸™ Proxmox LXC 105</i>`;
   }
   results.push({
     json: {
@@ -297,7 +297,7 @@ if (event === 'line_push_message') {
     }
   });
 } else {
-  const text = `🔔 <b>แจ้งเตือนจากระบบ POS (${escapeHtml(event)})</b>\n━━━━━━━━━━━━━━━━━━\n${escapeHtml(JSON.stringify(data || body, null, 2))}\n━━━━━━━━━━━━━━━━━━\n🤖 <i>แจ้งเตือนผ่าน n8n Hub (LXC 105)</i>`;
+  const text = `ðŸ”” <b>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸ˆà¸²à¸à¸£à¸°à¸šà¸š POS (${escapeHtml(event)})</b>\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n${escapeHtml(JSON.stringify(data || body, null, 2))}\nâ”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\nðŸ¤– <i>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸œà¹ˆà¸²à¸™ n8n Hub (LXC 105)</i>`;
   results.push({
     json: {
       channel: 'telegram',
@@ -312,9 +312,9 @@ return results;''';
 
 # Update node in nodes list
 for n in nodes:
-    if n.get('name') == 'แปลงฟอร์แมตข้อความ':
+    if n.get('name') == 'à¹à¸›à¸¥à¸‡à¸Ÿà¸­à¸£à¹Œà¹à¸¡à¸•à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡':
         n['parameters']['jsCode'] = clean_js_code
-        print("Updated code in 'แปลงฟอร์แมตข้อความ' node")
+        print("Updated code in 'à¹à¸›à¸¥à¸‡à¸Ÿà¸­à¸£à¹Œà¹à¸¡à¸•à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡' node")
 
 cur.execute("UPDATE workflow_entity SET nodes=?, updatedAt=CURRENT_TIMESTAMP WHERE id='pos_events_hub_01'", (json.dumps(nodes),))
 print("Updated pos_events_hub_01 in database.sqlite")
@@ -339,7 +339,7 @@ if row:
                     ]
                 }
             }
-            n['name'] = "ตรวจเช็คเวลา 19:05 น. ทุกวัน"
+            n['name'] = "à¸•à¸£à¸§à¸ˆà¹€à¸Šà¹‡à¸„à¹€à¸§à¸¥à¸² 19:05 à¸™. à¸—à¸¸à¸à¸§à¸±à¸™"
             print("Updated schedule for pos_oil_price_alert_01 to 19:05 (5 19 * * *)")
     cur.execute("UPDATE workflow_entity SET nodes=?, updatedAt=CURRENT_TIMESTAMP WHERE id='pos_oil_price_alert_01'", (json.dumps(oil_nodes),))
     print("Updated pos_oil_price_alert_01 in database.sqlite")
@@ -347,3 +347,4 @@ if row:
 conn.commit()
 conn.close()
 print("All workflow updates committed successfully!")
+

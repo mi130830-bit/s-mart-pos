@@ -1,4 +1,4 @@
-import json
+﻿import json
 import subprocess
 
 # 1. Export oil price workflow
@@ -15,7 +15,7 @@ for node in w.get("nodes", []):
     if node.get("type") == "n8n-nodes-base.code" and "parameters" in node and "jsCode" in node["parameters"]:
         code = node["parameters"]["jsCode"]
         # Replace tokens
-        code = code.replace("const NOTIFY_BOT_TOKEN = '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8';", "const NOTIFY_BOT_TOKEN = '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8';")
+        code = code.replace("const NOTIFY_BOT_TOKEN = '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8';", "const NOTIFY_BOT_TOKEN = '8410912861:AAHbx46faZGY4_P__oz9j7CvS6YTCQP3FWg';")
         code = code.replace("const NOTIFY_CHAT_ID = '5637538985';", "const NOTIFY_CHAT_ID = '-5507041706';")
         node["parameters"]["jsCode"] = code
         print("Updated jsCode in node:", node.get("name"))
@@ -27,3 +27,4 @@ subprocess.check_output(["docker", "cp", "/tmp/oil_fixed.json", "n8n:/tmp/oil_fi
 subprocess.check_output(["docker", "exec", "-u", "node", "n8n", "n8n", "import:workflow", "--input=/tmp/oil_fixed.json"])
 subprocess.check_output(["docker", "exec", "-u", "node", "n8n", "n8n", "publish:workflow", "--id=pos_oil_price_alert_01"])
 print("Imported and published pos_oil_price_alert_01 successfully!")
+

@@ -38,7 +38,7 @@ class EnvConfig {
 
   /// Telegram GPS fleet tracking bot token
   String get telegramGpsToken =>
-      (_env['TELEGRAM_GPS_TOKEN'] ?? _env['TELEGRAM_BOT_TOKEN'] ?? '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8').trim();
+      (_env['TELEGRAM_GPS_TOKEN'] ?? _env['TELEGRAM_BOT_TOKEN'] ?? '8410912861:AAHbx46faZGY4_P__oz9j7CvS6YTCQP3FWg').trim();
 
   /// Telegram GPS fleet tracking chat ID
   String get telegramGpsChatId =>
