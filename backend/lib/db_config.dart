@@ -32,6 +32,30 @@ class DbConfig {
         }, zoneValues: {_scopeKey: scope});
       };
 
+  /// Background work gets its own connection lifetime, never the HTTP request's.
+  static Future<void> backgroundTask(
+    Future<void> Function() task, {
+    Future<MySQLConnection> Function()? connect,
+  }) {
+    final scope = _RequestConnection(connect);
+    return runZoned(() async {
+      try {
+        await task();
+      } catch (error) {
+        stderr.writeln(
+          'Background database task failed (${error.runtimeType})',
+        );
+      } finally {
+        scope.closed = true;
+        if (scope.pending != null) {
+          try {
+            await (await scope.pending!).close();
+          } catch (_) {}
+        }
+      }
+    }, zoneValues: {_scopeKey: scope});
+  }
+
   Future<MySQLConnection> get connection async {
     final scope = Zone.current[_scopeKey] as _RequestConnection?;
     if (scope != null) {

@@ -1,3 +1,4 @@
+import '../services/chat_push_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -5,7 +6,6 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
-import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import '../db_config.dart';
 import '../env_config.dart';
 
@@ -23,31 +23,14 @@ class ChatController {
     return router;
   }
 
-  // ── Helper: Extract & Verify User from Request ───────────────────────────
-  Map<String, dynamic>? _authenticate(Request req) {
-    try {
-      String? token;
-      final authHeader = req.headers['authorization'];
-      if (authHeader != null && authHeader.startsWith('Bearer ')) {
-        token = authHeader.substring(7);
-      } else {
-        token = req.url.queryParameters['token'];
-      }
-      if (token == null || token.isEmpty) return null;
-
-      final secret = EnvConfig()['JWT_ACCESS_SECRET'] ?? '';
-      if (secret.isEmpty) return null;
-
-      final jwt = JWT.verify(token, SecretKey(secret));
-      return jwt.payload as Map<String, dynamic>?;
-    } catch (_) {
-      return null;
-    }
-  }
-
   // ── 1. SSE Stream: GET /api/v1/chat/stream?channel=general&token=... ─────
   Future<Response> _streamChat(Request req) async {
     final channel = req.url.queryParameters['channel'] ?? 'all';
+    final user = req.context['user'] as Map<String, dynamic>?;
+    if (user == null) return Response.unauthorized('Authentication required');
+    final role = user['role']?.toString() ?? '';
+    if (channel != 'all' && !ChatPushService.permits(channel, role))
+      return Response.forbidden('Channel not permitted');
 
     req.hijack((streamChannel) {
       final sink = streamChannel.sink;
@@ -68,7 +51,10 @@ class ChatController {
       }
 
       // Initial connected event
-      sendEvent('connected', {'channel': channel, 'serverTime': DateTime.now().toIso8601String()});
+      sendEvent('connected', {
+        'channel': channel,
+        'serverTime': DateTime.now().toIso8601String(),
+      });
 
       // Keep-alive ping every 15 seconds
       final pingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -79,11 +65,12 @@ class ChatController {
         try {
           final data = jsonDecode(rawPayload) as Map<String, dynamic>;
           final msgChannel = data['channel_id'] ?? data['channel'] ?? 'general';
-          if (channel == 'all' || msgChannel == channel) {
+          if (ChatPushService.permits(msgChannel.toString(), role) &&
+              (channel == 'all' || msgChannel == channel)) {
             sink.add(utf8.encode('data: $rawPayload\n\n'));
           }
         } catch (_) {
-          sink.add(utf8.encode('data: $rawPayload\n\n'));
+          /* Invalid events must not bypass channel authorization. */
         }
       });
 
@@ -108,6 +95,10 @@ class ChatController {
     try {
       final params = req.url.queryParameters;
       final channel = params['channel'] ?? 'general';
+      final user = req.context['user'] as Map<String, dynamic>?;
+      if (user == null ||
+          !ChatPushService.permits(channel, user['role']?.toString() ?? ''))
+        return Response.forbidden('Channel not permitted');
       final limit = int.tryParse(params['limit'] ?? '50') ?? 50;
       final beforeId = int.tryParse(params['before_id'] ?? '');
 
@@ -182,22 +173,24 @@ class ChatController {
   // ── 3. Send Message: POST /api/v1/chat/messages ──────────────────────────
   Future<Response> _sendMessage(Request req) async {
     try {
-      final authUser = _authenticate(req);
+      final authUser = req.context['user'] as Map<String, dynamic>?;
+      if (authUser == null)
+        return Response.unauthorized('Authentication required');
       final bodyStr = await req.readAsString();
       final Map<String, dynamic> data = jsonDecode(bodyStr);
 
       final channel = (data['channel_id'] ?? 'general').toString();
-      String senderId = (data['sender_id'] ?? '').toString();
-      String senderName = (data['sender_name'] ?? '').toString();
-      String senderRole = (data['sender_role'] ?? '').toString();
-
-      if (authUser != null) {
-        if (senderId.isEmpty) senderId = authUser['sub']?.toString() ?? authUser['id']?.toString() ?? '';
-        if (senderName.isEmpty) senderName = authUser['name']?.toString() ?? 'พนักงาน';
-        if (senderRole.isEmpty) senderRole = authUser['role']?.toString() ?? 'employee';
+      final senderId = (authUser['id'] ?? authUser['sub'] ?? '').toString();
+      var senderName =
+          (authUser['employee_name'] ??
+                  authUser['displayName'] ??
+                  authUser['username'] ??
+                  'พนักงาน')
+              .toString();
+      final senderRole = (authUser['role'] ?? '').toString();
+      if (senderId.isEmpty || !ChatPushService.permits(channel, senderRole)) {
+        return Response.forbidden('Channel not permitted');
       }
-      if (senderName.isEmpty) senderName = 'พนักงาน';
-      if (senderRole.isEmpty) senderRole = 'employee';
       final messageType = (data['message_type'] ?? 'text').toString();
       final content = (data['content'] ?? '').toString();
       Map<String, dynamic>? metadata = data['metadata'] != null
@@ -206,7 +199,10 @@ class ChatController {
 
       if (content.trim().isEmpty && messageType == 'text') {
         return Response.badRequest(
-          body: jsonEncode({'success': false, 'message': 'Content cannot be empty'}),
+          body: jsonEncode({
+            'success': false,
+            'message': 'Content cannot be empty',
+          }),
           headers: {'Content-Type': 'application/json'},
         );
       }
@@ -240,14 +236,21 @@ class ChatController {
           }
 
           if (employeeId != null) {
-            final format = metadata['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+            final format =
+                metadata['leave_format']?.toString().toUpperCase() ??
+                'FULL_DAY';
             final startStr = metadata['start_date']?.toString();
             final endStr = metadata['end_date']?.toString();
             double days = (metadata['total_days'] as num?)?.toDouble() ?? 1.0;
 
-            if (format == 'HALF_DAY_MORNING' || format == 'HALF_DAY_AFTERNOON' || format == 'HALF_MORNING' || format == 'HALF_AFTERNOON') {
+            if (format == 'HALF_DAY_MORNING' ||
+                format == 'HALF_DAY_AFTERNOON' ||
+                format == 'HALF_MORNING' ||
+                format == 'HALF_AFTERNOON') {
               days = 0.5;
-            } else if (format == 'FULL_DAY' && startStr != null && endStr != null) {
+            } else if (format == 'FULL_DAY' &&
+                startStr != null &&
+                endStr != null) {
               try {
                 final s = DateTime.parse(startStr);
                 final e = DateTime.parse(endStr);
@@ -280,7 +283,9 @@ class ChatController {
             metadata['status'] = 'PENDING';
           }
         } catch (leaveErr) {
-          stderr.writeln('⚠️ [ChatController] Error syncing leave_request: $leaveErr');
+          stderr.writeln(
+            '⚠️ [ChatController] Error syncing leave_request: $leaveErr',
+          );
         }
       }
 
@@ -328,13 +333,18 @@ class ChatController {
         }),
       );
 
-      // Push FCM notification ไปยังพนักงานคนอื่น (fire-and-forget ไม่บล็อก response)
-      _sendFcmToChannel(
-        channel: channel,
-        senderName: senderName,
-        senderId: senderId,
-        messageType: messageType,
-        content: content,
+      // Push must not delay chat acknowledgement; isolate its DB connection.
+      unawaited(
+        DbConfig.backgroundTask(
+          () => ChatPushService().send(
+            channel: channel,
+            senderName: senderName,
+            senderId: senderId,
+            messageType: messageType,
+            content: content,
+            messageId: newId,
+          ),
+        ),
       );
 
       // ส่งแจ้งเตือน Telegram (POS notfy) ทันทีหากเป็นคำขอลางาน
@@ -364,18 +374,25 @@ class ChatController {
     try {
       final messageId = int.tryParse(idStr);
       if (messageId == null) {
-        return Response.badRequest(body: jsonEncode({'success': false, 'message': 'Invalid id'}));
+        return Response.badRequest(
+          body: jsonEncode({'success': false, 'message': 'Invalid id'}),
+        );
       }
 
       final bodyStr = await req.readAsString();
       final Map<String, dynamic> data = jsonDecode(bodyStr);
-      final action = (data['action'] ?? '').toString().toUpperCase(); // APPROVED or REJECTED
+      final action = (data['action'] ?? '')
+          .toString()
+          .toUpperCase(); // APPROVED or REJECTED
       final approverName = (data['approver_name'] ?? 'Admin').toString();
       final approverIdStr = data['approver_id']?.toString() ?? '';
 
       if (action != 'APPROVED' && action != 'REJECTED') {
         return Response.badRequest(
-          body: jsonEncode({'success': false, 'message': 'Action must be APPROVED or REJECTED'}),
+          body: jsonEncode({
+            'success': false,
+            'message': 'Action must be APPROVED or REJECTED',
+          }),
           headers: {'Content-Type': 'application/json'},
         );
       }
@@ -388,7 +405,9 @@ class ChatController {
         {'id': messageId},
       );
       if (msgRes.rows.isEmpty) {
-        return Response.notFound(jsonEncode({'success': false, 'message': 'Message not found'}));
+        return Response.notFound(
+          jsonEncode({'success': false, 'message': 'Message not found'}),
+        );
       }
 
       final row = msgRes.rows.first;
@@ -426,7 +445,9 @@ class ChatController {
             {'uid': approverIdStr, 'name': approverName},
           );
           if (userRes.rows.isNotEmpty) {
-            approverUserId = int.tryParse(userRes.rows.first.colByName('user_id') ?? '');
+            approverUserId = int.tryParse(
+              userRes.rows.first.colByName('user_id') ?? '',
+            );
           }
         }
 
@@ -438,11 +459,7 @@ class ChatController {
               approved_at = IF(:status = 'APPROVED', NOW(), approved_at)
           WHERE id = :leaveId
           ''',
-          {
-            'status': action,
-            'approver': approverUserId,
-            'leaveId': leaveId,
-          },
+          {'status': action, 'approver': approverUserId, 'leaveId': leaveId},
         );
       }
 
@@ -508,18 +525,15 @@ class ChatController {
         proofsDir.createSync(recursive: true);
       }
 
-      final fileName = 'chat_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}.jpg';
+      final fileName =
+          'chat_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}.jpg';
       final file = File('${proofsDir.path}/$fileName');
       await file.writeAsBytes(bytes);
 
       final relativeUrl = '/public/bills/proofs/$fileName';
 
       return Response.ok(
-        jsonEncode({
-          'success': true,
-          'url': relativeUrl,
-          'filename': fileName,
-        }),
+        jsonEncode({'success': true, 'url': relativeUrl, 'filename': fileName}),
         headers: {'Content-Type': 'application/json'},
       );
     } catch (e, st) {
@@ -532,122 +546,35 @@ class ChatController {
   }
 
   // ── 6. Send FCM Push Notification to Channel Members ────────────────────
-  Future<void> _sendFcmToChannel({
-    required String channel,
-    required String senderName,
-    required String senderId,
-    required String messageType,
-    required String content,
-  }) async {
-    try {
-      final fcmServerKey = EnvConfig()['FCM_SERVER_KEY'] ?? '';
-      if (fcmServerKey.isEmpty) {
-        stderr.writeln('⚠️ [ChatController/FCM] FCM_SERVER_KEY not set — skipping push');
-        return;
-      }
-
-      final conn = await DbConfig().connection;
-
-      // Query fcm_token ของ users ทุกคน (ยกเว้นผู้ส่งเอง)
-      final tokenRes = await conn.execute(
-        '''
-        SELECT id, fcm_token FROM user
-        WHERE fcm_token IS NOT NULL
-          AND fcm_token != ''
-          AND id != :senderId
-        ''',
-        {'senderId': senderId},
-      );
-
-      if (tokenRes.rows.isEmpty) return;
-
-      // สร้าง notification body จาก messageType
-      final String notifBody = switch (messageType) {
-        'image' => '📷 ส่งรูปภาพ',
-        'leave_request' => '📝 ขอลางาน',
-        _ => content.length > 80 ? '${content.substring(0, 80)}...' : content,
-      };
-
-      // ชื่อ channel ภาษาไทย
-      final String channelLabel = switch (channel) {
-        'logistics' => 'แชทหลังบ้าน',
-        'storefront' => 'แชทหน้าบ้าน',
-        _ => 'แชทรวม',
-      };
-
-      // ยิง FCM แบบ Legacy HTTP ไปหาแต่ละ token
-      for (final row in tokenRes.rows) {
-        final token = row.colByName('fcm_token') ?? '';
-        if (token.isEmpty) continue;
-
-        final body = jsonEncode({
-          'to': token,
-          'priority': 'high',
-          'data': {
-            'type': 'chat_message',
-            'channel': channel,
-            'title': '$senderName • $channelLabel',
-            'body': notifBody,
-          },
-          'notification': {
-            'title': '$senderName • $channelLabel',
-            'body': notifBody,
-            'sound': 'default',
-          },
-          'android': {
-            'priority': 'high',
-            'notification': {
-              'channel_id': 'slink_notify_default',
-              'sound': 'default',
-            },
-          },
-        });
-
-        try {
-          final response = await http.post(
-            Uri.parse('https://fcm.googleapis.com/fcm/send'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'key=$fcmServerKey',
-            },
-            body: body,
-          ).timeout(const Duration(seconds: 5));
-
-          if (response.statusCode != 200) {
-            stderr.writeln('⚠️ [ChatController/FCM] Push failed (${response.statusCode}): ${response.body}');
-          }
-        } catch (e) {
-          stderr.writeln('⚠️ [ChatController/FCM] Push error for token $token: $e');
-        }
-      }
-    } catch (e) {
-      stderr.writeln('⚠️ [ChatController/FCM] Outer error: $e');
-    }
-  }
-
   // ── 7. Send Telegram Notification (POS notfy) ───────────────────────────
   Future<void> _sendTelegramNotification(String message) async {
     try {
       final token = EnvConfig().telegramNotifyToken;
       final chatId = EnvConfig().telegramNotifyChatId;
       if (token.isEmpty || chatId.isEmpty) {
-        stderr.writeln('⚠️ [ChatController/Telegram] Token or Chat ID is empty');
+        stderr.writeln(
+          '⚠️ [ChatController/Telegram] Token or Chat ID is empty',
+        );
         return;
       }
 
       final url = Uri.parse('https://api.telegram.org/bot$token/sendMessage');
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'chat_id': chatId,
-          'text': message,
-          'parse_mode': 'HTML',
-        }),
-      ).timeout(const Duration(seconds: 5));
+      final response = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'chat_id': chatId,
+              'text': message,
+              'parse_mode': 'HTML',
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
 
       if (response.statusCode != 200) {
-        stderr.writeln('⚠️ [ChatController/Telegram] Send failed (${response.statusCode}): ${response.body}');
+        stderr.writeln(
+          '⚠️ [ChatController/Telegram] Send failed (${response.statusCode}): ${response.body}',
+        );
       }
     } catch (e) {
       stderr.writeln('⚠️ [ChatController/Telegram] Send error: $e');
@@ -659,14 +586,18 @@ class ChatController {
     required String senderRole,
     required Map<String, dynamic> metadata,
   }) {
-    final leaveType = switch (metadata['leave_type']?.toString().toUpperCase()) {
+    final leaveType = switch (metadata['leave_type']
+        ?.toString()
+        .toUpperCase()) {
       'SICK' => 'ลาป่วย 🤒',
       'BUSINESS' || 'PERSONAL' => 'ลากิจ 💼',
       'ANNUAL' || 'VACATION' => 'ลาพักร้อน 🌴',
       _ => metadata['leave_type']?.toString() ?? 'ลางาน',
     };
 
-    final leaveFormat = switch (metadata['leave_format']?.toString().toUpperCase()) {
+    final leaveFormat = switch (metadata['leave_format']
+        ?.toString()
+        .toUpperCase()) {
       'HALF_DAY_MORNING' => 'ครึ่งวันเช้า',
       'HALF_DAY_AFTERNOON' => 'ครึ่งวันบ่าย',
       _ => 'เต็มวัน',
@@ -678,7 +609,8 @@ class ChatController {
     final reason = metadata['reason']?.toString().trim();
     final cleanReason = (reason != null && reason.isNotEmpty) ? reason : '-';
 
-    final text = '📝 <b>มีคำขอลางานใหม่! (S-Link)</b>\n\n'
+    final text =
+        '📝 <b>มีคำขอลางานใหม่! (S-Link)</b>\n\n'
         '👤 <b>พนักงาน:</b> $senderName ($senderRole)\n'
         '🏷️ <b>ประเภท:</b> $leaveType ($leaveFormat)\n'
         '📅 <b>วันที่:</b> $start ถึง $end\n'
@@ -695,8 +627,12 @@ class ChatController {
     required String approverName,
     required Map<String, dynamic> metadata,
   }) {
-    final statusText = action == 'APPROVED' ? '✅ อนุมัติเรียบร้อย' : '❌ ปฏิเสธคำขอ';
-    final leaveType = switch (metadata['leave_type']?.toString().toUpperCase()) {
+    final statusText = action == 'APPROVED'
+        ? '✅ อนุมัติเรียบร้อย'
+        : '❌ ปฏิเสธคำขอ';
+    final leaveType = switch (metadata['leave_type']
+        ?.toString()
+        .toUpperCase()) {
       'SICK' => 'ลาป่วย',
       'BUSINESS' || 'PERSONAL' => 'ลากิจ',
       'ANNUAL' || 'VACATION' => 'ลาพักร้อน',
@@ -705,7 +641,8 @@ class ChatController {
     final start = metadata['start_date'] ?? '-';
     final end = metadata['end_date'] ?? start;
 
-    final text = '📋 <b>อัปเดตผลการพิจารณาคำขอลางาน</b>\n\n'
+    final text =
+        '📋 <b>อัปเดตผลการพิจารณาคำขอลางาน</b>\n\n'
         '👤 <b>พนักงาน:</b> $senderName\n'
         '🏷️ <b>ประเภท:</b> $leaveType ($start ถึง $end)\n'
         '📌 <b>ผลการพิจารณา:</b> <b>$statusText</b>\n'
@@ -715,4 +652,3 @@ class ChatController {
     _sendTelegramNotification(text);
   }
 }
-

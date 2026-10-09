@@ -2,6 +2,19 @@
 
 ## [2026-10-09]
 
+### S-Link: แก้แจ้งเตือนห้องแชทพนักงาน
+
+1. **สาเหตุที่ยืนยัน**: Backend ไม่มี FCM_SERVER_KEY และใช้ Legacy endpoint; พบ log ข้าม push 3 ครั้งใน 24 ชั่วโมง แอปลงทะเบียนเฉพาะ login และข้าม listener เมื่อ token เดิม อีกทั้ง logout ส่ง token ว่างแต่ API เดิมปฏิเสธ
+2. **แนวทางดูแลง่าย**: เพิ่ม Cloud Function slinkChatPush ใน Firebase project เดิม fir-link-a8266 (codebase chat แยกจากงานเดิม) ใช้ Firebase Admin HTTP v1 และ managed identity ของ Google ไม่เพิ่ม service-account private key บน POS; เรียกจาก backend ด้วย HMAC + timestamp และ Secret Manager; จำกัดจำนวนผู้รับและห้อง; ไม่บันทึก token/ข้อความลง log
+3. **Backend**: เปลี่ยน push เป็น relay ส่งเฉพาะผู้ใช้งาน active ที่มีสิทธิ์ห้อง ยึด sender จาก JWT; จำกัด history/SSE ตาม role; ล้าง token ที่ Google ยืนยันว่าถูกยกเลิกโดยเทียบ token เดิม; แยก connection อายุงาน push ออกจาก HTTP request เพื่อไม่บล็อกการส่งข้อความ; registration โอน token เครื่องเดียวออกจากบัญชีเก่า และ logout ลบแบบตรวจ token เพื่อไม่ลบเครื่องใหม่
+4. **S-Link source**: ลงทะเบียน token ตอน restore login/เปิดแอปและ resume, ตั้ง refresh listener เสมอและยกเลิกตอน logout, invalidate token เมื่อ logout; รวม foreground handler ไม่แจ้งซ้ำจาก FCM/SSE; เตรียมช่องเสียงแชทตั้งแต่ startup; แตะ notification เปิดห้อง; reconnect เมื่อกลับแอป และล้าง cache แชทตอนเปลี่ยนบัญชี
+5. **สำรองก่อนแก้**: source checkpoints pos_chat_before.bak.zip และ slink_chat_before.bak.zip; production chat_server.bak.tar.gz, chat_user_table.bak.sql และ chat_revision1.bak.tar.gz เก็บผ่าน rotate_backups.ps1 ใน backup_archive/2026-10-09; สำเนา server อยู่ /opt/pos_backups/20261009_chat_push และ /root/pos_backups/20261009_chat_push
+6. **ทดสอบ**: backend 15 เคส (token/สิทธิ์/connection background และ regression สมาชิก), relay Node 5 เคส, Flutter 5 เคส ผ่าน; analyzer backend และไฟล์ S-Link ที่แก้ผ่าน ไม่มี error/warning; Google dry-run 5 tokens รับได้ 4 และหมดอายุ 1 โดยไม่ได้ส่งแจ้งเตือนจริงหรือสร้างข้อความพนักงาน
+7. **Deploy**: Cloud Function ใหม่และ Dart backend ขึ้นจริง 2026-10-09; service active/running, public health 200, chat ไม่มี auth ตอบ 401; binary SHA-256 42d310e8262174cb81657c369d9614814651145c6214f65e67f11c19e27b11e1; ไม่มีการแก้ schema และไม่ได้ deploy Functions เดิม
+8. **สถานะมือถือ**: แก้ source แล้ว ยังไม่ได้ build APK/ติดตั้งมือถือ รอคำสั่ง build ชัดเจนตามกฎทีม; การยืนยันเสียง/หน้าจอล็อก/แตะเปิดห้องบนเครื่องจริงยังต้องทดสอบหลังติดตั้ง รุ่นเดิมที่ token ใช้ได้สามารถรับ push จาก backend ใหม่ได้ แต่พฤติกรรม lifecycle/dedup/tap ต้องใช้รุ่นอัปเดต
+
+
+
 ### 🛡️ ระบบแจ้งเตือน Telegram (GPS Fleet Tracking) — กำจัดสแปมรัสเซีย (@xhh63) ถาวร, Revoke กุญแจรั่ว, และอัปเดต Token ใหม่บน Server LXC 101 & n8n LXC 105
 
 1. **🔍 สืบหาต้นตอชื่อภาษารัสเซีย (`ССЫЛКА С ИНСТАГРАМ ТУТ ========= @xhh63`)**:
