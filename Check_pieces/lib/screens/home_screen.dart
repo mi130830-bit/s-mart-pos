@@ -9,6 +9,9 @@ import 'price_history_screen.dart';
 import 'cart_screen.dart';
 import 'scanner_screen.dart';
 import '../services/product_lookup_service.dart';
+import 'package:image_picker/image_picker.dart';
+import '../services/receipt_ai_service.dart';
+import 'receipt_review_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -172,6 +175,330 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  final ImagePicker _imagePicker = ImagePicker();
+
+  Future<void> _openReceiptScannerSheet() async {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.receipt_long_rounded, color: AppTheme.primaryColor),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'สแกนใบเสร็จด้วย AI',
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'ดึงรายการสินค้า ราคา และโปรโมชันท้ายบิลอัตโนมัติ',
+                            style: TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.camera_alt_rounded, color: Colors.blue),
+                  ),
+                  title: const Text('ถ่ายรูปใบเสร็จใหม่ (กล้อง)'),
+                  subtitle: const Text('ถ่ายสลิปชัดๆ แล้วให้ AI ช่วยแกะข้อมูล'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickReceiptImage(ImageSource.camera);
+                  },
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.photo_library_rounded, color: Colors.teal),
+                  ),
+                  title: const Text('เลือกรูปใบเสร็จจากคลังภาพ'),
+                  subtitle: const Text('เลือกภาพถ่ายสลิปที่มีอยู่ในเครื่อง'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickReceiptImage(ImageSource.gallery);
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.science_outlined, color: Colors.orange),
+                  ),
+                  title: const Text('ทดสอบด้วยใบเสร็จตัวอย่าง (Demo)'),
+                  subtitle: const Text("ทดลองดูผลลัพธ์บิล Lotus's + คูปองท้ายบิล"),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openDemoReceipt();
+                  },
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.vpn_key_outlined, color: Colors.purple),
+                  ),
+                  title: const Text('ตั้งค่า Gemini AI Key'),
+                  subtitle: const Text('ใส่ API Key สำหรับเชื่อมต่อ AI โดยตรง'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openApiKeyDialog();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickReceiptImage(ImageSource source) async {
+    try {
+      final XFile? file = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 2560,
+        imageQuality: 85,
+      );
+
+      if (file != null) {
+        await _processReceiptImage(file.path);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('เปิดกล้องหรือรูปภาพไม่สำเร็จ: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _processReceiptImage(String imagePath) async {
+    // แสดง Dialog Loading
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: AppTheme.primaryColor),
+                SizedBox(height: 20),
+                Text(
+                  '🤖 น้อง AI กำลังอ่านใบเสร็จ...',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'กำลังสกัดรายการสินค้า ราคา และโปรโมชันท้ายบิล...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final receiptData = await ReceiptAiService.parseReceiptImage(imagePath);
+
+      if (mounted) {
+        Navigator.pop(context); // ปิด Dialog Loading
+        final result = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ReceiptReviewScreen(receiptData: receiptData),
+          ),
+        );
+
+        if (result == true && mounted) {
+          await _loadInitialData();
+        }
+      }
+    } on MissingApiKeyException {
+      if (mounted) {
+        Navigator.pop(context); // ปิด Dialog Loading
+        _openApiKeyDialog(
+          initialMessage: 'กรุณาใส่ Gemini API Key ก่อนเริ่มอ่านใบเสร็จด้วย AI',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context); // ปิด Dialog Loading
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('อ่านใบเสร็จไม่สำเร็จ'),
+            content: Text('$e\n\nสามารถลองสแกนใหม่อีกครั้ง หรือทดสอบด้วยบิลตัวอย่าง (Demo) ได้ครับ'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ปิด'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _openDemoReceipt();
+                },
+                child: const Text('ลองบิลตัวอย่าง'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+  }
+
+  void _openDemoReceipt() async {
+    final mockData = ReceiptAiService.getMockReceiptData();
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReceiptReviewScreen(receiptData: mockData),
+      ),
+    );
+
+    if (result == true && mounted) {
+      await _loadInitialData();
+    }
+  }
+
+  Future<void> _openApiKeyDialog({String? initialMessage}) async {
+    final currentKey = await ReceiptAiService.getApiKey() ?? '';
+    final controller = TextEditingController(text: currentKey);
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.vpn_key_rounded, color: AppTheme.primaryColor),
+            SizedBox(width: 8),
+            Text('ตั้งค่า Gemini AI Key'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (initialMessage != null) ...[
+              Container(
+                padding: const EdgeInsets.all(8),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Text(
+                  initialMessage,
+                  style: TextStyle(fontSize: 12, color: Colors.brown.shade800),
+                ),
+              ),
+            ],
+            const Text(
+              'ใส่ Gemini API Key จาก Google AI Studio เพื่อใช้ความสามารถในการอ่านสลิปและคูปองท้ายบิล (สมัครและรับคีย์ฟรีได้ที่ aistudio.google.com)',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              decoration: const InputDecoration(
+                labelText: 'Gemini API Key',
+                hintText: 'AIzaSy...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('ยกเลิก'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final newKey = controller.text.trim();
+              await ReceiptAiService.saveApiKey(newKey);
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+              }
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('บันทึก Gemini API Key เรียบร้อยแล้ว!'),
+                    backgroundColor: AppTheme.successColor,
+                  ),
+                );
+              }
+            },
+            child: const Text('บันทึก'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -295,6 +622,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               },
                             ),
                           IconButton(
+                            icon: const Icon(Icons.receipt_long_rounded, color: AppTheme.primaryColor),
+                            tooltip: 'สแกนใบเสร็จด้วย AI',
+                            onPressed: _openReceiptScannerSheet,
+                          ),
+                          IconButton(
                             icon: const Icon(Icons.qr_code_scanner_rounded, color: AppTheme.primaryColor),
                             tooltip: 'ยิงบาร์โค้ดสินค้า',
                             onPressed: _scanBarcodeAndAutoSearch,
@@ -341,7 +673,41 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
 
-              const SizedBox(height: 28),
+              const SizedBox(height: 14),
+
+              // ปุ่มคำสั่งด่วน (สแกนใบเสร็จ AI / ยิงบาร์โค้ด / ตั้งค่า AI Key)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.receipt_long_rounded, size: 18, color: AppTheme.primaryColor),
+                      label: const Text('สแกนใบเสร็จ (AI)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.08),
+                      side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.3)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      onPressed: _openReceiptScannerSheet,
+                    ),
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(Icons.qr_code_scanner_rounded, size: 18, color: AppTheme.primaryColor),
+                      label: const Text('ยิงบาร์โค้ด', style: TextStyle(fontSize: 13)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      onPressed: _scanBarcodeAndAutoSearch,
+                    ),
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(Icons.vpn_key_outlined, size: 16, color: Colors.black54),
+                      label: const Text('ตั้งค่า AI Key', style: TextStyle(fontSize: 13)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      onPressed: _openApiKeyDialog,
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 20),
 
               // การ์ดคำแนะนำ (แสดงเฉพาะตอนกดค้นหา/เลือกสินค้า)
               if (_selectedProduct != null && _recommendation != null) ...[

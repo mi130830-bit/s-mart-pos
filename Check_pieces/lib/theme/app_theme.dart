@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 class AppTheme {
   static const primaryColor = Color(0xFF1B8755); // สีเขียวสดใส สบายตา บ่งบอกถึงความคุ้มค่า/ประหยัด
+  static const primaryDark = Color(0xFF0F5132);
   static const secondaryColor = Color(0xFF006644);
+  static const successColor = Color(0xFF198754);
   static const surfaceColor = Color(0xFFF8F9FA);
   static const cardColor = Colors.white;
 
