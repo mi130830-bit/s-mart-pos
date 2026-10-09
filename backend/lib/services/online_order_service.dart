@@ -408,6 +408,22 @@ class OnlineOrderService {
     required OnlineOrderInput input,
     required LineIdentity? identity,
   }) async {
+    // InnoDB can deadlock two first-time requests on the missing UUID gap.
+    // _createOnce rolls back before retry; the original UUID prevents duplicates.
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _createOnce(input: input, identity: identity);
+      } on MySQLServerException catch (error) {
+        if (error.errorCode != 1213 || attempt >= 2) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 40 * (attempt + 1)));
+      }
+    }
+  }
+
+  Future<OnlineOrderResult> _createOnce({
+    required OnlineOrderInput input,
+    required LineIdentity? identity,
+  }) async {
     final hash = input.payloadHash(lineSubject: identity?.subject);
     final conn = await DbConfig().connection;
     await conn.execute('START TRANSACTION');

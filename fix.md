@@ -36,6 +36,10 @@
 5. **Backup ก่อนแก้**: backup_archive/2026-10-09/membership_full_checkpoint.bak.zip เป็น source checkpoint จาก Git HEAD และจัดเก็บผ่าน scripts/rotate_backups.ps1; ไม่ใช่ backup ฐานข้อมูล production
 6. **การตรวจสอบ**: backend tests 56, JavaScript browser-logic tests 16, Flutter points/transfer tests 7 รวม 79 ผ่าน; backend analyzer และ Flutter analyzer เฉพาะ 7 ไฟล์ที่เกี่ยวข้องผ่านโดยไม่พบปัญหา; ตรวจ JavaScript syntax และ git diff --check ผ่าน; รายละเอียดและข้อจำกัดการนำขึ้นระบบอยู่ใน docs/membership-hardening-2026-10-09.md
 7. **ข้อจำกัดข้อมูลเก่า**: บิลเก่าที่ไม่มีประวัติล็อตแต้มที่ใช้ไม่สามารถคืนแต้มย้อนหลังอย่างถูกต้องอัตโนมัติได้; ไม่เดาหรือแก้ยอดประวัติจริง ต้องตรวจบัญชีรายบิลก่อนแก้ข้อมูล; การทดสอบนี้ใช้ mock/fake ไม่ได้ยืนยัน SQL integration หรือ LINE จริง
+8. **Deploy ตามคำสั่งพี่ติ (14:30 น.)**: สำรอง source/config/binary เซิร์ฟเวอร์ LXC 101 และ mysqldump --single-transaction ฐาน sorborikan (95 ตาราง InnoDB) ก่อนแก้; checksum สำเนาในเครื่องตรงกับเซิร์ฟเวอร์ เก็บ membership_server_3f5acba.bak.tar.gz และ membership_database_3f5acba.bak.sql.gz ใน backup_archive/2026-10-09 ผ่าน rotate_backups.ps1
+9. **ทดสอบก่อนขึ้นจริงและแก้ checkout เพิ่ม**: clone ฐานข้อมูลแยกพร้อม user จำกัดสิทธิ์ ทดสอบ migration ซ้ำ สมัครพร้อมกัน/PIN/session/lockout และแลกแต้มพร้อมกันผ่าน; พบ MySQL deadlock 1213 เมื่อ checkout UUID เดียวพร้อมกัน เพิ่ม retry สูงสุด 3 ครั้งหลัง rollback โดยคง UUID เดิม แล้วทดสอบได้ออเดอร์เดียว; analyzer ไฟล์แก้และ online-order tests 7 เคสผ่าน; ลบฐาน/user ทดสอบแล้ว
+10. **ผลขึ้นระบบ**: คอมไพล์ Linux AOT และสลับ backend/web สำเร็จ service active/running, migration 20261009_012_member_sessions_point_usage และตารางใหม่ 4 ตารางครบ; ตรวจ health/shop/LIFF/catalog ผ่านทั้ง LAN และโดเมนจริง รวมถึงไฟล์ JS ตรงรุ่น, guest ไม่เห็นราคา และ member endpoint ตอบ 401 เมื่อไม่ล็อกอิน; ยังไม่ได้ทดสอบ LINE จริงด้วยบัญชีลูกค้า และไม่ได้ build/ติดตั้ง POS Desktop รุ่นใหม่ จึงยังไม่ถือว่าส่วนคืนแต้มฝั่ง POS ถูกนำขึ้นหน้าร้านแล้ว
+
 
 
 
