@@ -25,6 +25,11 @@
    - เมนูเลือก ถ่ายรูปใบเสร็จใหม่ (กล้อง), เลือกรูปจากอัลบั้ม, ทดสอบด้วยบิลตัวอย่าง, หรือตั้งค่า Gemini AI Key
    - เพิ่มสี `primaryDark` และ `successColor` ใน `AppTheme`
 
+4. **📦 บิลด์และจัดส่งไฟล์ Release APK v1.2.0 (`Desktop\SmartPOS_Builds\CheckRakha_v1.2.0.apk`)**:
+   - อัปเกรดเวอร์ชันแอปเป็น `v1.2.0+3` ใน `pubspec.yaml`
+   - รันคำสั่งคอมไพล์ `flutter build apk --release` สำเร็จเรียบร้อย (ขนาด 71.9 MB)
+   - คัดลอกไฟล์ติดตั้งส่งมอบไปที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\CheckRakha_v1.2.0.apk` ตามกฎเหล็กความปลอดภัยเรียบร้อย 100%
+
 ---
 
 ## [2026-10-08]
