@@ -15,13 +15,14 @@ class MissingApiKeyException implements Exception {
 
 class ReceiptAiService {
   static const String _prefApiKey = 'gemini_api_key';
+  static const String defaultApiKey = 'AQ.Ab8RN6KabknsOIdsFV8h0uPK3Mcgbd4RO-aCAADSJHCkWthjJA';
 
-  /// ดึง API Key จาก SharedPreferences
+  /// ดึง API Key จาก SharedPreferences หรือใช้ Default Key
   static Future<String?> getApiKey() async {
     final prefs = await SharedPreferences.getInstance();
     final key = prefs.getString(_prefApiKey)?.trim();
     if (key != null && key.isNotEmpty) return key;
-    return null;
+    return defaultApiKey;
   }
 
   /// บันทึก API Key
@@ -104,9 +105,11 @@ class ReceiptAiService {
 
     // ลำดับโมเดลที่รองรับ
     final models = [
+      'gemini-3.8-flash',
+      'gemini-flash-latest',
+      'gemini-3.5-flash',
+      'gemini-3.6-flash',
       'gemini-2.5-flash',
-      'gemini-1.5-flash',
-      'gemini-2.0-flash',
     ];
 
     String? lastError;
@@ -118,7 +121,10 @@ class ReceiptAiService {
       try {
         final response = await http.post(
           endpoint,
-          headers: {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: jsonEncode(payload),
         ).timeout(const Duration(seconds: 45));
 
