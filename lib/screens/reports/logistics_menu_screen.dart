@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../services/integration/delivery_integration_service.dart';
 import 'delivery_dashboard_screen.dart';
 import 'delivery_report_screen.dart';
-import 'active_deliveries_screen.dart';
 
 class LogisticsMenuScreen extends StatelessWidget {
   final DeliveryIntegrationService? deliveryService;
@@ -38,13 +37,13 @@ class LogisticsMenuScreen extends StatelessWidget {
                   runSpacing: 24,
                   children: [
                     SizedBox(
-                      width: 260,
+                      width: 320,
                       height: 250,
                       child: _buildMenuCard(
                         context,
                         title: 'ติดตามงานส่ง',
-                        subtitle: 'ดูภาพรวมงานขนส่งรายวัน, ค่าน้ำมัน, และสถานะรถ',
-                        icon: Icons.dashboard_outlined,
+                        subtitle: 'ดูสถานะงานส่งเรียลไทม์ (รอส่ง/กำลังส่ง) และประวัติงานที่เสร็จสิ้น',
+                        icon: Icons.local_shipping_outlined,
                         color: Colors.blue,
                         onTap: () {
                           Navigator.push(
@@ -59,40 +58,19 @@ class LogisticsMenuScreen extends StatelessWidget {
                       ),
                     ),
                     SizedBox(
-                      width: 260,
+                      width: 320,
                       height: 250,
                       child: _buildMenuCard(
                         context,
                         title: 'รายงานขนส่ง',
-                        subtitle: 'ดูประวัติการขนส่งย้อนหลังพร้อมส่งออกเป็น Excel',
-                        icon: Icons.local_shipping_outlined,
+                        subtitle: 'ดูประวัติการขนส่งย้อนหลัง สถิติตามรถ พร้อมส่งออกเป็น Excel',
+                        icon: Icons.analytics_outlined,
                         color: Colors.green,
                         onTap: () {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => DeliveryReportScreen(
-                                deliveryService: deliveryService,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      width: 260,
-                      height: 250,
-                      child: _buildMenuCard(
-                        context,
-                        title: 'รายการรอส่งของ',
-                        subtitle: 'ดูรายการสินค้าที่รอจัดส่งหรือกำลังจัดส่งแบบ Real-time',
-                        icon: Icons.access_time_outlined,
-                        color: Colors.orange.shade700,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ActiveDeliveriesScreen(
                                 deliveryService: deliveryService,
                               ),
                             ),

@@ -2,492 +2,408 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../../../../services/alert_service.dart';
+import 'delivery_display_item.dart';
 
 class DeliveryRecordsTable extends StatelessWidget {
-  final List<Map<String, dynamic>> records;
+  final List<DeliveryDisplayItem> items;
   final bool isLoading;
   final VoidCallback onChangeDateRange;
-  final void Function(Map<String, dynamic>) onAssignVehicle;
+  final void Function(DeliveryDisplayItem) onAssignVehicle;
   final void Function(int) onViewOrderDetails;
-  final double Function(Map<String, dynamic>) onCalculateFuelCost;
-  final void Function(Map<String, dynamic>)? onDeleteJob;
+  final void Function(int) onEditOrderInPos;
+  final void Function(DeliveryDisplayItem) onDeleteJob;
 
   const DeliveryRecordsTable({
     super.key,
-    required this.records,
+    required this.items,
     required this.isLoading,
     required this.onChangeDateRange,
     required this.onAssignVehicle,
     required this.onViewOrderDetails,
-    required this.onCalculateFuelCost,
-    this.onDeleteJob,
+    required this.onEditOrderInPos,
+    required this.onDeleteJob,
   });
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
     if (isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (records.isEmpty) {
+    if (items.isEmpty) {
       return DeliveryEmptyState(onChangeDateRange: onChangeDateRange);
     }
 
     return ListView.builder(
       padding: const EdgeInsets.all(12),
-      itemCount: records.length,
+      itemCount: items.length,
       itemBuilder: (context, index) {
-        return _buildJobCard(context, records[index], cs);
+        return _buildJobCard(context, items[index]);
       },
     );
   }
 
-  Widget _buildJobCard(BuildContext context, Map<String, dynamic> r, ColorScheme cs) {
-    final dateFormat = DateFormat('dd/MM/yyyy');
-    final timeFormat = DateFormat('HH:mm');
+  Widget _buildJobCard(BuildContext context, DeliveryDisplayItem item) {
+    final dateFormat = DateFormat('dd/MM/yyyy HH:mm');
     final moneyFormat = NumberFormat('#,##0.00');
 
-    final rawDate = r['completedAt']?.toString() ?? '';
-    String dateStr = '-';
-    String timeStr = '';
-    try {
-      if (rawDate.isNotEmpty) {
-        final dt = DateTime.parse(rawDate);
-        dateStr = dateFormat.format(dt);
-        timeStr = timeFormat.format(dt);
-      }
-    } catch (_) {}
-
-    final amount = double.tryParse(r['totalAmount']?.toString() ?? '0') ?? 0.0;
-    final distKm = double.tryParse(r['distanceKm']?.toString() ?? '0') ?? 0.0;
-    final fuelCost = onCalculateFuelCost(r);
-    final orderId = int.tryParse(r['orderId']?.toString() ?? '0') ?? 0;
-
-    final driverName = r['driverName']?.toString() ?? '-';
-    final vehiclePlate = r['vehiclePlate']?.toString().trim() ?? '';
-    final customerName = r['customerName']?.toString() ?? '-';
-    final customerPhone = r['customerPhone']?.toString() ?? '';
-    final customerAddress = r['customerAddress']?.toString() ?? '';
-    final locationUrl = r['locationUrl']?.toString() ?? '';
-    final note = r['note']?.toString() ?? '';
-    final jobType = r['jobType']?.toString() ?? 'delivery';
-    final status = r['status']?.toString() ?? '';
-
-    final bool missingDistance = distKm == 0.0;
-    final bool isDelivery = jobType == 'delivery';
-    final statusColor = status == 'completed' ? Colors.green : Colors.orange;
+    final dateStr = item.dateTime != null ? dateFormat.format(item.dateTime!) : '-';
+    final isPickup = item.jobType == 'pickup' || item.jobType == 'customer_pickup';
+    final missingDistance = !item.isActive && item.distanceKm == 0.0;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: missingDistance
-            ? BorderSide(color: Colors.orange.shade300, width: 1.5)
-            : BorderSide.none,
+        side: BorderSide(
+          color: item.statusColor.withValues(alpha: 0.35),
+          width: 1.5,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header: Date + Status ─────────────────────────────
+            // ── Top Bar: Status + Order # + Type + Date + Amount ──
             Row(
               children: [
-                Icon(
-                  isDelivery
-                      ? Icons.local_shipping_outlined
-                      : Icons.store_mall_directory_outlined,
-                  color: isDelivery ? Colors.indigo : Colors.teal,
-                  size: 18,
+                // Status Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: item.statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: item.statusColor.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(item.statusIcon, size: 14, color: item.statusColor),
+                      const SizedBox(width: 5),
+                      Text(
+                        item.statusLabel,
+                        style: TextStyle(
+                          color: item.statusColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 8),
+
+                // Order Number Badge
+                if (item.orderId > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Text(
+                      '#บิล ${item.orderId}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+
+                // Job Type Chip
+                Icon(
+                  isPickup ? Icons.storefront : Icons.local_shipping_outlined,
+                  size: 16,
+                  color: Colors.grey.shade600,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  isPickup ? 'รับหน้าร้าน' : 'จัดส่งสินค้า',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+
+                const Spacer(),
+
+                // Date Time
+                Icon(Icons.schedule, size: 14, color: Colors.grey.shade500),
+                const SizedBox(width: 4),
                 Text(
                   dateStr,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 14),
+
+                // Amount
                 Text(
-                  timeStr,
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                ),
-                const Spacer(),
-                // Missing distance warning badge
-                if (missingDistance)
-                  Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.orange.shade300),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 12,
-                          color: Colors.orange.shade700,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'ยังไม่มีระยะทาง',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.orange.shade700,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border:
-                        Border.all(color: statusColor.withValues(alpha: 0.4)),
-                  ),
-                  child: Text(
-                    status == 'completed' ? '✅ เสร็จสิ้น' : status,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  '฿${moneyFormat.format(item.totalAmount)}',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.green.shade800,
                   ),
                 ),
-                if (onDeleteJob != null) ...[
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () => onDeleteJob!(r),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: Colors.red.withValues(alpha: 0.4)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.delete_outline,
-                              size: 14, color: Colors.red),
-                          SizedBox(width: 4),
-                          Text(
-                            'ลบ',
-                            style: TextStyle(
-                              color: Colors.red,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
-            const Divider(height: 14),
 
-            // ── Customer & Driver ─────────────────────────────────
+            const Divider(height: 16),
+
+            // ── Middle Section: Customer Info & Logistics Info ───
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Left Column: Customer & Delivery Details
                 Expanded(
+                  flex: 5,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _infoRow(
                         Icons.person_outline,
                         'ลูกค้า',
-                        customerName,
+                        item.customerName,
                         bold: true,
                       ),
-                      if (customerPhone.isNotEmpty)
+                      if (item.customerPhone.isNotEmpty)
                         _infoRow(
                           Icons.phone_outlined,
                           'เบอร์โทร',
-                          customerPhone,
+                          item.customerPhone,
                         ),
-                      if (customerAddress.isNotEmpty)
+                      if (item.customerAddress.isNotEmpty)
                         _infoRow(
                           Icons.location_on_outlined,
                           'ที่อยู่',
-                          customerAddress,
+                          item.customerAddress,
                         ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
+
+                const SizedBox(width: 16),
+
+                // Right Column: Driver, Vehicle, Distance & Fuel Cost
                 Expanded(
+                  flex: 5,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _infoRow(
                         Icons.person_search_outlined,
                         'คนขับ',
-                        driverName.isEmpty ? '-' : driverName,
+                        item.driverName.isEmpty ? 'ยังไม่ระบุคนขับ' : item.driverName,
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.directions_car_outlined,
-                              size: 14,
-                              color: Colors.grey.shade500,
-                            ),
+                            Icon(Icons.directions_car_outlined, size: 14, color: Colors.grey.shade600),
                             const SizedBox(width: 5),
+                            Text('รถ: ', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                             Text(
-                              'รถ: ',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
-                              ),
+                              item.vehiclePlate.isEmpty ? 'ไม่ระบุ' : item.vehiclePlate,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                             ),
-                            Expanded(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      vehiclePlate.isEmpty
-                                          ? 'ไม่ระบุ'
-                                          : vehiclePlate,
-                                      style: const TextStyle(fontSize: 12),
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  InkWell(
-                                    onTap: () => onAssignVehicle(r),
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(4),
-                                      child: Icon(
-                                        Icons.edit,
-                                        size: 14,
-                                        color: Colors.indigo,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                            const SizedBox(width: 4),
+                            InkWell(
+                              onTap: () => onAssignVehicle(item),
+                              borderRadius: BorderRadius.circular(12),
+                              child: const Padding(
+                                padding: EdgeInsets.all(2),
+                                child: Icon(Icons.edit, size: 14, color: Colors.indigo),
                               ),
                             ),
                           ],
                         ),
                       ),
+                      if (item.distanceKm > 0)
+                        _infoRow(
+                          Icons.route_outlined,
+                          'ระยะทาง',
+                          '${item.distanceKm.toStringAsFixed(2)} กม.',
+                        ),
+                      if (item.fuelCost > 0)
+                        _infoRow(
+                          Icons.local_gas_station_outlined,
+                          'ค่าน้ำมัน',
+                          '฿${moneyFormat.format(item.fuelCost)}',
+                        ),
                     ],
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 10),
+            // ── Items Detail Box (If available from Cloud) ────────
+            if (item.details.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.inventory_2_outlined, size: 15, color: Colors.grey.shade700),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'รายการสินค้า: ${item.details}',
+                        style: const TextStyle(fontSize: 12, color: Colors.black87),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
-            // ── Stats Row ─────────────────────────────────────────
+            // ── Note (If present) ─────────────────────────────────
+            if (item.note.isNotEmpty && item.note != '-') ...[
+              const SizedBox(height: 6),
+              _infoRow(Icons.notes_outlined, 'หมายเหตุ', item.note),
+            ],
+
+            // ── GPS Link & Actions Bar ────────────────────────────
+            const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(
-                  child: _statChip(
-                    icon: Icons.payments_outlined,
-                    label: 'ยอดเงิน',
-                    value: '฿${moneyFormat.format(amount)}',
-                    color: Colors.green.shade700,
+                // GPS Google Maps Box
+                if (item.locationUrl.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.blue.shade100),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.map_outlined, size: 16, color: Colors.blue.shade700),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () async {
+                            final url = Uri.parse(item.locationUrl);
+                            if (await canLaunchUrl(url)) {
+                              await launchUrl(url, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                          child: Text(
+                            'เปิด Google Maps',
+                            style: TextStyle(
+                              color: Colors.blue.shade700,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: item.locationUrl));
+                            AlertService.show(context: context, message: 'คัดลอกพิกัดแล้ว', type: 'success');
+                          },
+                          child: Row(
+                            children: [
+                              Icon(Icons.copy_outlined, size: 13, color: Colors.grey.shade600),
+                              const SizedBox(width: 2),
+                              Text('คัดลอก', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const Spacer(),
+
+                // Action 1: Edit in POS (Only for Active Pending/Preparing)
+                if (item.isActive && (item.rawStatus == 'pending' || item.rawStatus == 'preparing' || item.rawStatus == 'accepted')) ...[
+                  OutlinedButton.icon(
+                    onPressed: item.orderId > 0 ? () => onEditOrderInPos(item.orderId) : null,
+                    icon: const Icon(Icons.edit_note, size: 16),
+                    label: const Text('แก้ไขรายการใน POS', style: TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.orange.shade800,
+                      side: BorderSide(color: Colors.orange.shade400),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+
+                // Action 2: View Order Items Bill (for all completed or active with orderId)
+                if (item.orderId > 0) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => onViewOrderDetails(item.orderId),
+                    icon: const Icon(Icons.receipt_long, size: 16, color: Colors.teal),
+                    label: const Text('ดูบิลขาย', style: TextStyle(fontSize: 12, color: Colors.teal)),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: Colors.teal.shade300),
+                      backgroundColor: Colors.teal.shade50,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+
+                // Action 3: Assign Vehicle
+                OutlinedButton.icon(
+                  onPressed: () => onAssignVehicle(item),
+                  icon: const Icon(Icons.directions_car, size: 16, color: Colors.indigo),
+                  label: const Text('เลือกรถ', style: TextStyle(fontSize: 12, color: Colors.indigo)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Colors.indigo.shade200),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _statChip(
-                    icon: Icons.route_outlined,
-                    label: 'ระยะทาง (จากลูกค้า)',
-                    value: distKm > 0
-                        ? '${distKm.toStringAsFixed(2)} กม.'
-                        : '— ยังไม่กำหนด',
-                    color: distKm > 0
-                        ? Colors.blue.shade700
-                        : Colors.orange.shade700,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _statChip(
-                    icon: Icons.local_gas_station_outlined,
-                    label: 'ค่าน้ำมัน',
-                    value: fuelCost > 0
-                        ? '฿${moneyFormat.format(fuelCost)}'
-                        : '-',
-                    color: Colors.orange.shade700,
+                const SizedBox(width: 6),
+
+                // Action 4: Delete Job
+                IconButton(
+                  onPressed: () => onDeleteJob(item),
+                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                  tooltip: 'ลบงาน',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.red.shade50,
+                    padding: const EdgeInsets.all(6),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
               ],
             ),
 
-            // ── GPS Link & Bill ──────────────────────────────────────
-            if (locationUrl.isNotEmpty || orderId > 0) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (locationUrl.isNotEmpty)
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade100),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.map_outlined,
-                              size: 16,
-                              color: Colors.blue.shade700,
-                            ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'พิกัด GPS:',
-                              style:
-                                  TextStyle(fontSize: 13, color: Colors.grey),
-                            ),
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () async {
-                                final url = Uri.parse(locationUrl);
-                                if (await canLaunchUrl(url)) {
-                                  await launchUrl(
-                                    url,
-                                    mode: LaunchMode.externalApplication,
-                                  );
-                                }
-                              },
-                              child: Text(
-                                'เปิด Google Maps',
-                                style: TextStyle(
-                                  color: Colors.blue.shade700,
-                                  fontSize: 13,
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            InkWell(
-                              onTap: () {
-                                Clipboard.setData(
-                                  ClipboardData(text: locationUrl),
-                                );
-                                AlertService.show(
-                                  context: context,
-                                  message: 'คัดลอกลิงก์แล้ว',
-                                  type: 'success',
-                                );
-                              },
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.copy_outlined,
-                                    size: 14,
-                                    color: Colors.grey.shade500,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'คัดลอก',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (locationUrl.isNotEmpty && orderId > 0)
-                    const SizedBox(width: 8),
-                  if (orderId > 0)
-                    OutlinedButton.icon(
-                      onPressed: () => onViewOrderDetails(orderId),
-                      icon: const Icon(
-                        Icons.receipt_long,
-                        size: 16,
-                        color: Colors.teal,
-                      ),
-                      label: const Text(
-                        'ดูบิลขาย',
-                        style: TextStyle(color: Colors.teal),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: Colors.teal.shade200),
-                        backgroundColor: Colors.teal.shade50,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-
-            // ── Note ──────────────────────────────────────────────
-            if (note.isNotEmpty && note != '-') ...[
-              const SizedBox(height: 6),
-              _infoRow(Icons.notes_outlined, 'หมายเหตุ', note),
-            ],
-
-            // ── Hint for missing distance ─────────────────────────
+            // Warning Banner for Missing Distance
             if (missingDistance) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: Colors.orange.shade200),
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 14,
-                      color: Colors.orange.shade700,
-                    ),
+                    Icon(Icons.warning_amber_rounded, size: 14, color: Colors.orange.shade800),
                     const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'ยังไม่มีระยะทาง — กรุณากรอก "ระยะทางจัดส่ง" ในหน้าแก้ไขข้อมูลลูกค้า "$customerName"',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange.shade800,
-                        ),
-                      ),
+                    Text(
+                      'ยังไม่มีระยะทาง — กรุณากรอก "ระยะทางจัดส่ง" ในข้อมูลลูกค้า "${item.customerName}"',
+                      style: TextStyle(fontSize: 11, color: Colors.orange.shade900),
                     ),
                   ],
                 ),
@@ -517,51 +433,10 @@ class DeliveryRecordsTable extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                color: Colors.black87,
               ),
               overflow: TextOverflow.ellipsis,
               maxLines: 2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statChip({
-    required IconData icon,
-    required String label,
-    required String value,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-                ),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
             ),
           ),
         ],
@@ -592,13 +467,13 @@ class DeliveryEmptyState extends StatelessWidget {
             ),
             child: Icon(
               Icons.local_shipping_outlined,
-              size: 72,
+              size: 64,
               color: Colors.indigo.shade300,
             ),
           ),
           const SizedBox(height: 16),
           const Text(
-            'ไม่พบข้อมูลการจัดส่ง',
+            'ไม่พบรายการจัดส่งตามเงื่อนไขที่เลือก',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 16,
@@ -607,7 +482,7 @@ class DeliveryEmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'ไม่พบรายการจัดส่งตามช่วงเวลาหรือรถที่เลือก',
+            'ลองปรับเปลี่ยนคำค้นหา สถานะ หรือช่วงวันที่เลือก',
             style: TextStyle(
               color: Colors.grey,
               fontSize: 13,
