@@ -26,6 +26,12 @@
      - อัปเดต fallback token ใน `backend/lib/env_config.dart` และสคริปต์ `scripts/*.py`
 4. **✅ ทดสอบการส่งข้อความจริง (Live End-to-End Test)**:
    - ยิง Event ทดสอบผ่าน Webhook n8n (`gps_engine`) ผลลัพธ์: สถานะ **`success`** ข้อความเด้งเข้ากลุ่ม `POS-GPS` อย่างถูกต้อง ปลอดภัย ไร้ข้อความภาษารัสเซีย 100%
+5. **📦 บิลด์ตัวติดตั้งโปรแกรม Setup Installer ใหม่ (v2.0.0 เลขใหม่ตามคำสั่งพี่ติ)**:
+   - อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น **`2.0.0`** (ก้าวสู่เวอร์ชัน 2.0 หลัง 1.9.9)
+   - ผ่านการตรวจสอบความถูกต้องโค้ด `flutter analyze lib`: **No issues found! 100% (0 errors, 0 warnings)**
+   - คอมไพล์โปรแกรม Flutter Windows Release (`flutter build windows --release`) สำเร็จสมบูรณ์
+   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.47 MB)
+   - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยสูงสุดของทีมเรียบร้อย 100%
 
 ### ระบบสมาชิก ร้านออนไลน์ และบัญชีแต้ม — ตรวจและแก้ครบวงจร
 
