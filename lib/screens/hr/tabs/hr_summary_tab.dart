@@ -6,6 +6,7 @@ import '../../../state/hr/advance_provider.dart';
 import '../../../state/hr/dashboard_attendance_provider.dart';
 import '../widgets/summary/hr_stat_card.dart';
 import '../widgets/summary/hr_attendance_table.dart';
+import '../widgets/summary/hr_attendance_calendar.dart';
 
 class HrSummaryTab extends ConsumerStatefulWidget {
   const HrSummaryTab({super.key});
@@ -16,6 +17,7 @@ class HrSummaryTab extends ConsumerStatefulWidget {
 
 class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
   Timer? _attendanceRefreshTimer;
+  int? _selectedEmployeeId;
 
   @override
   void initState() {
@@ -45,7 +47,8 @@ class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
 
     return Padding(
       padding: const EdgeInsets.all(16.0),
-      child: Column(
+      child: SingleChildScrollView(
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
@@ -131,9 +134,15 @@ class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
           ),
           const SizedBox(height: 16),
           // ✅ Using extracted HrAttendanceTable widget
-          const Expanded(child: HrAttendanceTable()),
+          SizedBox(
+              height: 320,
+              child: HrAttendanceTable(
+                onEmployeeSelected: (id) =>
+                    setState(() => _selectedEmployeeId = id),
+              )),
+          HrAttendanceCalendar(employeeId: _selectedEmployeeId),
         ],
-      ),
+      )),
     );
   }
 }

@@ -1,0 +1,135 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:excel/excel.dart';
+import 'package:pos_desktop/models/hr/attendance_log.dart';
+import 'package:pos_desktop/models/hr/employee_profile.dart';
+import 'package:pos_desktop/models/hr/leave_request.dart';
+import 'package:pos_desktop/models/hr/special_holiday.dart';
+import 'package:pos_desktop/services/hr/attendance_report_service.dart';
+import 'package:pos_desktop/services/hr/attendance_report_export.dart';
+
+void main() {
+  final employee = EmployeeProfile(
+      id: 1,
+      displayName: 'Test',
+      roleType: 'DRIVER',
+      wageType: 'DAILY',
+      hireDate: DateTime(2026, 10, 2),
+      resignDate: DateTime(2026, 10, 9));
+  LeaveRequest leave(int day,
+          {String format = 'FULL_DAY',
+          String status = 'APPROVED',
+          double days = 1}) =>
+      LeaveRequest(
+          id: day,
+          employeeId: 1,
+          leaveType: 'SICK',
+          leaveFormat: format,
+          startDate: DateTime(2026, 10, day),
+          endDate: DateTime(2026, 10, day, 23),
+          totalDays: days,
+          status: status);
+  List<AttendanceReportDay> calculate(
+          {List<AttendanceLog> logs = const [],
+          List<LeaveRequest> leaves = const [],
+          List<SpecialHoliday> holidays = const []}) =>
+      AttendanceReportService.calculate(
+          employee: employee,
+          start: DateTime(2026, 10),
+          end: DateTime(2026, 10, 12),
+          now: DateTime(2026, 10, 8),
+          logs: logs,
+          leaves: leaves,
+          holidays: holidays);
+
+  test('Excludes Sundays, holidays, today, future and employment boundaries',
+      () {
+    final result = calculate(holidays: [
+      SpecialHoliday(
+          id: 1,
+          date: DateTime(2026, 10, 5),
+          name: 'Holiday',
+          createdAt: DateTime(2026))
+    ]);
+    expect(
+        result.where((d) => d.absent > 0).map((d) => d.date.day), [2, 3, 6, 7]);
+    expect(result[9].eligible, isFalse);
+  });
+  test('Approved full leave, partial leave and pending leave are separate', () {
+    final result = calculate(leaves: [
+      leave(2),
+      leave(3, format: 'HALF_MORNING', days: .5),
+      leave(6, status: 'PENDING')
+    ]);
+    expect(result[1].absent, 0);
+    expect(result[1].leaveDays, 1);
+    expect(result[2].absent, .5);
+    expect(result[2].leaveDays, .5);
+    expect(result[5].absent, 1);
+    expect(result[5].leaveDays, 0);
+  });
+  test('All clock-in methods count present; leave can coexist with presence',
+      () {
+    for (final method in [
+      'FINGERPRINT',
+      'PIN',
+      'MOBILE_GPS',
+      'ADMIN_OVERRIDE'
+    ]) {
+      final result = calculate(logs: [
+        AttendanceLog(
+            id: 1,
+            employeeId: 1,
+            date: DateTime(2026, 10, 3),
+            clockIn: DateTime(2026, 10, 3, 12),
+            method: method,
+            status: 'ON_TIME')
+      ], leaves: [
+        leave(3, format: 'HALF_MORNING', days: .5)
+      ]);
+      expect(result[2].present, isTrue);
+      expect(result[2].absent, 0);
+      expect(result[2].leaveDays, .5);
+      expect(result[2].status, contains('ลงเวลาไม่ครบ'));
+    }
+  });
+  test('Cross-month leave clips to period and ignores Sundays', () {
+    final result = calculate(leaves: [
+      LeaveRequest(
+          id: 1,
+          employeeId: 1,
+          leaveType: 'PERSONAL',
+          startDate: DateTime(2026, 9, 30),
+          endDate: DateTime(2026, 10, 5),
+          totalDays: 6,
+          status: 'APPROVED')
+    ]);
+    expect(result.fold(0.0, (a, d) => a + d.leaveDays), 3);
+  });
+  test('Hourly fractions and overlapping leave are capped at one day', () {
+    final result = calculate(
+        leaves: [leave(2, format: 'HOURLY', days: .25), leave(3), leave(3)]);
+    expect(result[1].leaveDays, .25);
+    expect(result[1].absent, .75);
+    expect(result[2].leaveDays, 1);
+  });
+  test('Future approved leave is visible but excluded from totals', () {
+    final result = calculate(leaves: [leave(9)]);
+    expect(result[8].hasLeave, isTrue);
+    expect(result[8].leaveDays, 0);
+    expect(result[8].absent, 0);
+  });
+  test('Annual workbook round trips with monthly totals and numeric cells', () {
+    final days = calculate(leaves: [leave(2)]);
+    final encoded = AttendanceReportExport.workbook({employee: days},
+            DateTime(2026), DateTime(2026, 12, 31), DateTime(2026, 10, 8))
+        .encode()!;
+    final book = Excel.decodeBytes(encoded);
+    expect(book.tables.keys, containsAll(['สรุป', 'รายละเอียดรายวัน']));
+    final summary = book['สรุป'];
+    expect(summary.maxRows, 16);
+    final total = summary.rows.last[5]!.value;
+    expect(total is IntCellValue || total is DoubleCellValue, isTrue);
+    expect(total.toString(), anyOf('1', '1.0'));
+    expect(book['รายละเอียดรายวัน'].maxRows, days.length + 3);
+  });
+}

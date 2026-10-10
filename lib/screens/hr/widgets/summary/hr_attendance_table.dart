@@ -8,7 +8,8 @@ import '../../../../models/hr/dashboard_attendance_summary.dart';
 /// Extracted from _HrSummaryTabState._buildAttendanceTable +
 /// _buildTempLeaveCell (combined ~155 lines).
 class HrAttendanceTable extends ConsumerWidget {
-  const HrAttendanceTable({super.key});
+  final ValueChanged<int>? onEmployeeSelected;
+  const HrAttendanceTable({super.key, this.onEmployeeSelected});
 
   Widget _buildTempLeaveCell(DashboardAttendanceSummary s) {
     final timeFormat = DateFormat('HH:mm');
@@ -19,7 +20,8 @@ class HrAttendanceTable extends ConsumerWidget {
       final elapsed = DateTime.now().difference(activeOut).inMinutes;
       final roundSuffix = activeRound > 1 ? ' รอบ $activeRound' : '';
       return Tooltip(
-        message: 'ออกเมื่อ ${timeFormat.format(activeOut)} (รอบ$activeRound) • ยังไม่กลับ',
+        message:
+            'ออกเมื่อ ${timeFormat.format(activeOut)} (รอบ$activeRound) • ยังไม่กลับ',
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
@@ -34,7 +36,10 @@ class HrAttendanceTable extends ConsumerWidget {
               const SizedBox(width: 4),
               Text(
                 '⏱$roundSuffix $elapsed นาที...',
-                style: const TextStyle(fontSize: 12, color: Colors.orange, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.orange,
+                    fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -45,13 +50,16 @@ class HrAttendanceTable extends ConsumerWidget {
     if (s.tempLeaveMinutes > 0) {
       final List<String> roundDetails = [];
       if (s.todayTempOut != null && s.todayBackToWork != null) {
-        roundDetails.add('รอบ1: ${timeFormat.format(s.todayTempOut!)} → ${timeFormat.format(s.todayBackToWork!)}');
+        roundDetails.add(
+            'รอบ1: ${timeFormat.format(s.todayTempOut!)} → ${timeFormat.format(s.todayBackToWork!)}');
       }
       if (s.todayTempOut2 != null && s.todayBackToWork2 != null) {
-        roundDetails.add('รอบ2: ${timeFormat.format(s.todayTempOut2!)} → ${timeFormat.format(s.todayBackToWork2!)}');
+        roundDetails.add(
+            'รอบ2: ${timeFormat.format(s.todayTempOut2!)} → ${timeFormat.format(s.todayBackToWork2!)}');
       }
       if (s.todayTempOut3 != null && s.todayBackToWork3 != null) {
-        roundDetails.add('รอบ3: ${timeFormat.format(s.todayTempOut3!)} → ${timeFormat.format(s.todayBackToWork3!)}');
+        roundDetails.add(
+            'รอบ3: ${timeFormat.format(s.todayTempOut3!)} → ${timeFormat.format(s.todayBackToWork3!)}');
       }
 
       return Tooltip(
@@ -70,7 +78,10 @@ class HrAttendanceTable extends ConsumerWidget {
               const SizedBox(width: 4),
               Text(
                 '${s.tempLeaveMinutes} นาที',
-                style: const TextStyle(fontSize: 12, color: Colors.orange, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.orange,
+                    fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -85,7 +96,9 @@ class HrAttendanceTable extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final summaryAsync = ref.watch(dashboardAttendanceProvider);
     final filter = ref.watch(dashboardAttendanceFilterProvider);
-    final columnLabel = filter == 'DAY' ? 'วันนี้' : (filter == 'WEEK' ? 'สัปดาห์นี้' : 'เดือนนี้');
+    final columnLabel = filter == 'DAY'
+        ? 'วันนี้'
+        : (filter == 'WEEK' ? 'สัปดาห์นี้' : 'เดือนนี้');
 
     return summaryAsync.when(
       data: (summaries) {
@@ -94,25 +107,42 @@ class HrAttendanceTable extends ConsumerWidget {
         }
         return Card(
           elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           child: SingleChildScrollView(
             child: ConstrainedBox(
               constraints: const BoxConstraints(minWidth: double.infinity),
               child: DataTable(
                 headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
                 columns: [
-                  const DataColumn(label: Text('ชื่อพนักงาน', style: TextStyle(fontWeight: FontWeight.bold))),
-                  const DataColumn(label: Text('เข้างานวันนี้', style: TextStyle(fontWeight: FontWeight.bold))),
-                  const DataColumn(label: Text('ออกงานวันนี้', style: TextStyle(fontWeight: FontWeight.bold))),
-                  const DataColumn(label: Text('ออกชั่วคราว', style: TextStyle(fontWeight: FontWeight.bold))),
-                  const DataColumn(label: Text('สถานะวันนี้', style: TextStyle(fontWeight: FontWeight.bold))),
-                  DataColumn(label: Text('มาทำงาน ($columnLabel)', style: const TextStyle(fontWeight: FontWeight.bold))),
-                  DataColumn(label: Text('ลางาน ($columnLabel)', style: const TextStyle(fontWeight: FontWeight.bold))),
+                  const DataColumn(
+                      label: Text('ชื่อพนักงาน',
+                          style: TextStyle(fontWeight: FontWeight.bold))),
+                  const DataColumn(
+                      label: Text('เข้างานวันนี้',
+                          style: TextStyle(fontWeight: FontWeight.bold))),
+                  const DataColumn(
+                      label: Text('ออกงานวันนี้',
+                          style: TextStyle(fontWeight: FontWeight.bold))),
+                  const DataColumn(
+                      label: Text('ออกชั่วคราว',
+                          style: TextStyle(fontWeight: FontWeight.bold))),
+                  const DataColumn(
+                      label: Text('สถานะวันนี้',
+                          style: TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      label: Text('มาทำงาน ($columnLabel)',
+                          style: const TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      label: Text('ลางาน ($columnLabel)',
+                          style: const TextStyle(fontWeight: FontWeight.bold))),
                 ],
                 rows: summaries.map((s) {
                   final timeFormat = DateFormat('HH:mm');
-                  final inTime = s.todayIn != null ? timeFormat.format(s.todayIn!) : '-';
-                  final outTime = s.todayOut != null ? timeFormat.format(s.todayOut!) : '-';
+                  final inTime =
+                      s.todayIn != null ? timeFormat.format(s.todayIn!) : '-';
+                  final outTime =
+                      s.todayOut != null ? timeFormat.format(s.todayOut!) : '-';
 
                   String status = 'ขาด / ยังไม่เข้า';
                   Color statusColor = Colors.grey;
@@ -130,24 +160,43 @@ class HrAttendanceTable extends ConsumerWidget {
 
                   return DataRow(
                     cells: [
-                      DataCell(Text(s.employeeName)),
-                      DataCell(Text(inTime, style: TextStyle(color: s.todayIn != null ? Colors.black : Colors.grey))),
-                      DataCell(Text(outTime, style: TextStyle(color: s.todayOut != null ? Colors.black : Colors.grey))),
+                      DataCell(Text(s.employeeName),
+                          onTap: onEmployeeSelected == null
+                              ? null
+                              : () => onEmployeeSelected!(s.employeeId)),
+                      DataCell(Text(inTime,
+                          style: TextStyle(
+                              color: s.todayIn != null
+                                  ? Colors.black
+                                  : Colors.grey))),
+                      DataCell(Text(outTime,
+                          style: TextStyle(
+                              color: s.todayOut != null
+                                  ? Colors.black
+                                  : Colors.grey))),
                       DataCell(_buildTempLeaveCell(s)),
                       DataCell(
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
                             color: statusColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: statusColor.withValues(alpha: 0.5)),
+                            border: Border.all(
+                                color: statusColor.withValues(alpha: 0.5)),
                           ),
-                          child: Text(status, style: TextStyle(color: statusColor, fontSize: 12)),
+                          child: Text(status,
+                              style:
+                                  TextStyle(color: statusColor, fontSize: 12)),
                         ),
                       ),
-                      DataCell(Text('${s.totalPresent.toStringAsFixed(1)} วัน')),
+                      DataCell(
+                          Text('${s.totalPresent.toStringAsFixed(1)} วัน')),
                       DataCell(Text('${s.totalLeave} วัน',
-                          style: TextStyle(color: s.totalLeave > 0 ? Colors.orange : Colors.black))),
+                          style: TextStyle(
+                              color: s.totalLeave > 0
+                                  ? Colors.orange
+                                  : Colors.black))),
                     ],
                   );
                 }).toList(),
