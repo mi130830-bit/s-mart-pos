@@ -38,8 +38,11 @@
    - ลบบันทึกผลงานหน้าร้านเก่า (`shop_work_logs`)
    - คงข้อมูลโครงสร้างหลัก (`users` บัญชีพนักงาน, `cars` ทะเบียนรถ, `customers` ลูกค้า, `config` เวอร์ชันแอป) ไว้ปลอดภัย 100%
 5. **✅ ตรวจสอบความถูกต้องของโค้ด**:
-   - รัน `flutter analyze lib/screens/reports/`: **No issues found! 100% (0 errors, 0 warnings)**
-   - ไม่มีการสั่งคอมไพล์หรือบิลด์โปรแกรมล่วงหน้าตามกฎเหล็กของทีม
+   - รัน `flutter analyze lib`: **No issues found! 100% (0 errors, 0 warnings)**
+6. **📦 บิลด์ตัวติดตั้ง Setup Installer POS (v2.0.0 เลขเดิมตามคำสั่งพี่ติ)**:
+   - คอมไพล์โปรแกรม `flutter build windows --release` รวม UI หน้าติดตามงานส่งแบบใหม่ (ตัดแผนที่ออก, รวมงานค้างและงานเสร็จสิ้น, การ์ดสรุปยอด 5 ใบ) สำเร็จสมบูรณ์
+   - แพ็กเกจผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้งสำเร็จ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.47 MB)
+   - จัดเก็บไฟล์ไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** เรียบร้อยสมบูรณ์ 100%
 
 
 
