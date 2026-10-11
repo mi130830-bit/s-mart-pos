@@ -9,6 +9,7 @@ import 'product_import_screen.dart';
 import 'barcode_printing_screen.dart';
 import '../stock/stock_alert_screen.dart'; // ✅ Added import
 import 'dead_stock_screen.dart'; // ✅ Dead Stock Report Screen
+import 'stock_write_off_claims_screen.dart'; // ✅ ตัดสต็อกพิเศษ & ของรอเคลม
 
 class ProductManagementScreen extends ConsumerStatefulWidget {
   const ProductManagementScreen({super.key});
@@ -43,6 +44,8 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
         return 'พิมพ์บาร์โค้ด (Print Barcode)';
       case 'ALERT':
         return 'แจ้งของหมด / แจ้งซ่อม';
+      case 'WRITE_OFF_CLAIMS':
+        return 'ตัดสต็อกพิเศษ / ของรอเคลม (Write-off & Claims)';
       default:
         return 'เมนูคลังสินค้า';
     }
@@ -104,6 +107,8 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
         return const BarcodePrintingScreen();
       case 'ALERT':
         return const StockAlertScreen();
+      case 'WRITE_OFF_CLAIMS':
+        return const StockWriteOffClaimsScreen();
       default:
         return _buildMenu();
     }
@@ -148,6 +153,13 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
           icon: Icons.inventory,
           color: Colors.purple,
           onTap: () => _navigateTo('ADJUST'),
+        ),
+      if (auth.hasPermission('adjust_stock') || auth.hasPermission('manage_product'))
+        _buildMenuCard(
+          label: 'ตัดใช้เอง/ชำรุด/รอเคลม\n(Write-Off & Claims)',
+          icon: Icons.fact_check_rounded,
+          color: Colors.indigo,
+          onTap: () => _navigateTo('WRITE_OFF_CLAIMS'),
         ),
       if (auth.hasPermission('view_stock_card'))
         _buildMenuCard(

@@ -226,6 +226,42 @@ class DatabaseInitializer {
         }
       });
 
+      // 📦 Stock Claims & Write-Off Ledger Types
+      await _safeInit('Stock Claims Table', () async {
+        await _db.execute('''
+          CREATE TABLE IF NOT EXISTS stock_claims (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            claim_no VARCHAR(50) NOT NULL UNIQUE,
+            branch_id INT NOT NULL DEFAULT 1,
+            product_id INT NOT NULL,
+            product_name VARCHAR(255) NOT NULL,
+            quantity DECIMAL(15, 4) NOT NULL DEFAULT 1.0000,
+            unit VARCHAR(50) NULL,
+            supplier_id INT NULL,
+            supplier_name VARCHAR(200) NULL,
+            serial_number VARCHAR(100) NULL,
+            reason VARCHAR(255) NOT NULL,
+            status ENUM('PENDING', 'SENT_SUPPLIER', 'RESOLVED_REPLACED', 'RESOLVED_REFUNDED', 'REJECTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+            image_url VARCHAR(500) NULL,
+            created_by INT NULL,
+            created_by_name VARCHAR(100) NULL,
+            resolved_by INT NULL,
+            resolved_by_name VARCHAR(100) NULL,
+            resolved_at DATETIME NULL,
+            resolved_note TEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_stock_claims_status (status),
+            INDEX idx_stock_claims_product (product_id),
+            INDEX idx_stock_claims_sn (serial_number),
+            INDEX idx_stock_claims_created (created_at)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ''');
+        try {
+          await _db.execute('ALTER TABLE stockledger MODIFY COLUMN transactionType VARCHAR(50) NOT NULL');
+        } catch (_) {}
+      });
+
       await _safeInit('Promotions (Schema Upgrade)', () async {
         await _ensureColumn(
             'promotion', 'type', "VARCHAR(50) DEFAULT 'simple'");

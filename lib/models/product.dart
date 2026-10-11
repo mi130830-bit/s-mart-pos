@@ -37,6 +37,7 @@ class Product {
   final bool hasExtraUnits; // ✅ Feature: Extra units indicator
 
   bool get isComposite => components != null && components!.isNotEmpty || hasComponents;
+  String get unit => 'ชิ้น';
 
   // ✅ Decimal Helpers for Precise Calculation
   Decimal get costPriceDecimal => Decimal.parse(costPrice.toString());

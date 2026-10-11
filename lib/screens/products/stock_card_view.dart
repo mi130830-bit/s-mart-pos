@@ -82,9 +82,39 @@ class _StockCardViewState extends State<StockCardView> {
   }
 
   Color _getTypeColor(String type) {
+    if (type == 'USE_INTERNAL') return const Color(0xFF00897B);
+    if (type == 'DAMAGE_LOSS') return const Color(0xFFE65100);
+    if (type == 'CLAIM_PENDING') return const Color(0xFF3F51B5);
+    if (type == 'CLAIM_RESOLVED') return Colors.green.shade700;
     if (type.contains('IN') || type.contains('ADD')) return Colors.green;
     if (type.contains('OUT') || type.contains('SUB')) return Colors.red;
     return Colors.blue;
+  }
+
+  String _getTypeLabel(String type) {
+    switch (type) {
+      case 'USE_INTERNAL':
+        return 'เบิกใช้เองในร้าน';
+      case 'DAMAGE_LOSS':
+        return 'ชำรุดเสียหาย';
+      case 'CLAIM_PENDING':
+        return 'ของรอส่งเคลม';
+      case 'CLAIM_RESOLVED':
+        return 'เคลมสำเร็จรับคืน';
+      case 'SALE':
+        return 'ขายหน้าร้าน';
+      case 'RETURN_IN':
+        return 'รับคืนสินค้า';
+      case 'PURCHASE_IN':
+        return 'รับเข้าจากใบ PO';
+      case 'STOCK_IN':
+        return 'รับเข้าสินค้า';
+      case 'ADJUST_FIX':
+      case 'ADJUST_FIX_APP':
+        return 'ปรับปรุงสต็อก';
+      default:
+        return type;
+    }
   }
 
   @override
@@ -204,7 +234,7 @@ class _StockCardViewState extends State<StockCardView> {
                     ),
                     title: Row(
                       children: [
-                        Text(type,
+                        Text(_getTypeLabel(type),
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         const SizedBox(width: 8),

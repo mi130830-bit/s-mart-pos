@@ -14,6 +14,7 @@ part 'stock/stock_ledger_extension.dart';
 part 'stock/purchase_order_query_extension.dart';
 part 'stock/purchase_order_command_extension.dart';
 part 'stock/purchase_order_receiving_extension.dart';
+part 'stock/special_stock_write_off_extension.dart';
 
 class StockRepository {
   final MySQLService _dbService = MySQLService();

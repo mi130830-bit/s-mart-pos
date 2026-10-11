@@ -2,6 +2,36 @@
 
 ## [2026-10-11]
 
+### 📦 ระบบตัดสต็อกพิเศษ (ใช้เองในร้าน / ชำรุดเสียหาย / ของรอเคลมโรงงาน) & กระดานติดตามของรอเคลม (Phase 1)
+- **วัตถุประสงค์**: เพิ่มฟังก์ชันการตัดสต็อกพิเศษ 3 หมวด (เบิกใช้เองในร้าน `USE_INTERNAL`, ของชำรุดเสียหาย `DAMAGE_LOSS`, ของรอเคลมโรงงาน `CLAIM_PENDING`) พร้อมระบบบันทึกรูปภาพหลักฐานและกระดานติดตามของรอเคลมซัพพลายเออร์ (Claim Pipeline)
+- **ทีมงาน AI Subagents ผู้ร่วมพัฒนา**:
+  - 🛡️ **"สารวัตรโค้ด" (`code_auditor`)**: Senior Code Auditor & Safety QA — วางมาตรการความปลอดภัย กำกับ All-or-Nothing Transactions, Pessimistic Row Lock (`FOR UPDATE`), สต็อกแม่-ลูก (Recursive component reduction), และกลไกคืนสต็อกเมื่อเคลมสำเร็จ (`RESOLVED_REPLACED`)
+  - 🎨 **"ช่างอาร์ต" (`creative_designer`)**: Creative UX & Feature Designer — ออกแบบ Dual-Pane Split Layout, ระบบแปะรูปจากคลิปบอร์ด `Ctrl + V` (Pasteboard), Quick Reason Chips, SLA Overdue Intelligence, และคีย์ลัดหน้าร้าน (F2, F3, F10)
+- **การปรับปรุงฐานข้อมูล MySQL Master (LXC 100: `192.168.1.201`)**:
+  - สำรองโครงสร้างเดิมไว้ที่ `/tmp/schema_backup_phase1.sql` บนเซิร์ฟเวอร์
+  - สร้างตารางใหม่ **`stock_claims`**: `id`, `claim_no` (Unique เช่น `CLM-20261011-0001`), `branch_id`, `product_id`, `product_name`, `quantity` (Decimal 15,4), `unit`, `supplier_id`, `supplier_name`, `serial_number`, `reason`, `status` (`PENDING`, `SENT_SUPPLIER`, `RESOLVED_REPLACED`, `RESOLVED_REFUNDED`, `REJECTED`, `CANCELLED`), `image_url`, `created_by`, `created_by_name`, `resolved_by`, `resolved_by_name`, `resolved_at`, `resolved_note`, `created_at`, `updated_at`
+  - ปรับปรุงตารางเดิม `stockledger`: ขยาย `transactionType` เป็น `VARCHAR(50) NOT NULL` รองรับ `USE_INTERNAL`, `DAMAGE_LOSS`, `CLAIM_PENDING`, `CLAIM_RESOLVED`
+  - เพิ่ม Auto-Migration ใน `c:\pos_desktop\lib\services\database_initializer.dart` เพื่อให้แอปทุกเครื่องซิงค์โครงสร้างตารางอัตโนมัติ
+- **การพัฒนาระบบฝั่งโค้ด (Architecture & Repositories)**:
+  - สร้างโมเดล `c:\pos_desktop\lib\models\stock_claim_model.dart`: นิยาม `StockClaim`, `SpecialStockType`, `StockClaimStatus`, และตัวคำนวณอายุการรอเคลม (SLA Days & Overdue Badge)
+  - เพิ่ม getter `String get unit => 'ชิ้น';` ใน `Product` model เพื่อความเข้ากันได้
+  - สร้าง Extension `c:\pos_desktop\lib\repositories\stock\special_stock_write_off_extension.dart` บน `StockRepository`:
+    - เมธอด `recordSpecialStockOut`: รัน Single Atomic Transaction ครอบคลุม Row Lock, ลดสต็อกผ่าน `_adjustRecursive` ป้องกันสินค้าชุดหลุดซิงค์, สร้างเลขที่เคลม และบันทึก `stock_claims`
+    - เมธอด `resolveClaim`: ปิดงานเคลม โดยกรณี `RESOLVED_REPLACED` (ได้ของใหม่มาเปลี่ยน) ระบบจะปรับเพิ่มสต็อกกลับเข้าคลังอัตโนมัติ (+quantity) ส่วน `RESOLVED_REFUNDED` และ `REJECTED` จะไม่ขยับสต็อก
+    - เมธอด `updateClaimStatus`, `getStockClaims`, และ `getSpecialStockHistory`
+    - การแจ้งเตือน Telegram / n8n อัตโนมัติเมื่อมีการตัดสต็อกพิเศษ
+- **ระบบพิมพ์เอกสารความร้อน (Claim Slip & Sticker PDF)**:
+  - สร้าง `c:\pos_desktop\lib\services\pdf\claim_slip_pdf.dart`: สร้าง PDF ภาษาไทยมาตรฐาน (80mm/58mm) พร้อมบาร์โค้ด Code128 เลขที่เคลม และใบตัดสต็อกพิเศษ โดยแยกอิสระจาก Database Transaction ไม่ทำให้ระบบสต็อกค้างหากเครื่องพิมพ์มีปัญหา
+- **หน้าจอ UI หน้าร้าน (Dual-Pane Split View)**:
+  - สร้าง `c:\pos_desktop\lib\screens\products\stock_write_off_claims_screen.dart`:
+    - ฝั่งซ้าย: ฟอร์มตัดสต็อกด่วน ค้นหาด้วยบาร์โค้ด [F2], สลับ 3 หมวด [F3], แปะรูป `Ctrl+V`, ป้อน S/N และ Supplier, บันทึก [F10]
+    - ฝั่งขวา: กระดานติดตามของรอเคลม (Claim Pipeline), กรองสถานะ, ค้นหาด่วน, แสดงป้าย SLA (ปกติ $\le 7$ วัน, เตือนส้ม $8-14$ วัน, วิกฤตแดง $>14$ วัน), ปุ่มส่งโรงงาน, และปุ่มปิดงานเคลม
+  - เชื่อมการ์ดเมนู "ตัดใช้เอง/ชำรุด/รอเคลม (Write-Off & Claims)" ใน `c:\pos_desktop\lib\screens\products\product_management_screen.dart`
+  - ปรับปรุง `c:\pos_desktop\lib\screens\products\stock_card_view.dart` ให้อ่านและแสดงสี/ชื่อภาษาไทยสำหรับหมวดตัดสต็อกพิเศษ
+- **การทดสอบความถูกต้อง**:
+  - `flutter analyze lib`: **0 issues found! (No issues found in 3.8s)**
+
+
 ### 🧠 อัปเกรดระบบ AI วิศวกรคู่หู (Bob 2.0): ฝัง 4 กฎเหล็ก Andrej Karpathy & สร้างระบบความจำ Active Context
 - **วัตถุประสงค์**: ยกระดับขีดความสามารถ ความแม่นยำ และความจำข้ามเซสชันของ "บ๊อบ (Bob)" โดยต่อยอดจากแนวทาง Repositories ยอดนิยมระดับโลก (Andrej Karpathy Skills, Claude-Mem, ECC)
 - **ฝัง 4 กฎเหล็กของ Andrej Karpathy (Coding Principles & Hygiene)**:
