@@ -7,6 +7,10 @@ import '../mysql_service.dart';
 DateTime attendanceDate(DateTime value) =>
     DateTime(value.year, value.month, value.day);
 
+// Verified owner employee IDs; do not exempt other ADMIN/HR staff by role.
+bool attendanceAbsenceExempt(EmployeeProfile employee) =>
+    const {22, 23}.contains(employee.id);
+
 const attendanceLeaveTypes = {
   'SICK': 'ลาป่วย',
   'PERSONAL': 'ลากิจ',
@@ -35,6 +39,7 @@ class AttendanceReportDay {
   final bool future;
   final bool today;
   final double absent;
+  final bool absenceExempt;
 
   AttendanceReportDay(
       {required this.date,
@@ -45,7 +50,8 @@ class AttendanceReportDay {
       required this.eligible,
       required this.future,
       required this.today,
-      required this.absent});
+      required this.absent,
+      this.absenceExempt = false});
 
   bool get present => eligible && !future && log?.clockIn != null;
   double get leaveDays => leaveByType.values.fold(0.0, (a, b) => a + b);
@@ -57,7 +63,14 @@ class AttendanceReportDay {
         if (holiday != null) holiday!,
         if (!eligible) 'นอกช่วงการจ้างงาน',
         if (eligible && future && !hasLeave) 'ยังไม่ถึงวัน',
-        if (eligible && today && !present && !hasLeave && holiday == null)
+        if (eligible && absenceExempt && !present && !hasLeave)
+          'ยกเว้นลงเวลา (เจ้าของร้าน)',
+        if (eligible &&
+            !absenceExempt &&
+            today &&
+            !present &&
+            !hasLeave &&
+            holiday == null)
           'ยังไม่ลงเวลา',
         if (present && log?.clockOut == null && !today) 'ลงเวลาไม่ครบ',
         if (leaves.any((l) => l.status == 'PENDING')) 'ใบลารออนุมัติ',
@@ -160,7 +173,8 @@ class AttendanceReportService {
       }
       final leaveDays = byType.values.fold(0.0, (a, b) => a + b);
       final log = logMap[date];
-      final absent = eligible &&
+      final absent = !attendanceAbsenceExempt(employee) &&
+              eligible &&
               holiday == null &&
               date.isBefore(today) &&
               log?.clockIn == null
@@ -175,7 +189,8 @@ class AttendanceReportService {
           eligible: eligible,
           future: date.isAfter(today),
           today: date == today,
-          absent: absent));
+          absent: absent,
+          absenceExempt: attendanceAbsenceExempt(employee)));
     }
     return result;
   }

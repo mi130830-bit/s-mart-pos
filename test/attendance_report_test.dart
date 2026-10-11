@@ -8,6 +8,57 @@ import 'package:pos_desktop/services/hr/attendance_report_service.dart';
 import 'package:pos_desktop/services/hr/attendance_report_export.dart';
 
 void main() {
+  test('Only verified owners are absence exempt; leave and presence remain',
+      () {
+    for (final id in [22, 23, 24]) {
+      final person = EmployeeProfile(
+          id: id,
+          displayName: 'Renamed owner',
+          roleType: 'ADMIN',
+          wageType: 'MONTHLY');
+      final days = AttendanceReportService.calculate(
+          employee: person,
+          start: DateTime(2026, 10, 1),
+          end: DateTime(2026, 10, 3),
+          now: DateTime(2026, 10, 5),
+          holidays: [],
+          logs: [
+            AttendanceLog(
+                id: 1,
+                employeeId: id,
+                date: DateTime(2026, 10, 3),
+                clockIn: DateTime(2026, 10, 3, 8),
+                method: 'PIN',
+                status: 'ON_TIME')
+          ],
+          leaves: [
+            LeaveRequest(
+                id: 1,
+                employeeId: id,
+                leaveType: 'PERSONAL',
+                leaveFormat: 'HALF_MORNING',
+                startDate: DateTime(2026, 10, 2),
+                endDate: DateTime(2026, 10, 2),
+                totalDays: .5,
+                status: 'APPROVED')
+          ]);
+      expect(days[0].absent, id == 24 ? 1 : 0);
+      expect(days[1].absent, id == 24 ? .5 : 0);
+      expect(days[1].leaveDays, .5);
+      expect(days[2].present, isTrue);
+      if (id != 24) {
+        expect(days[0].status, contains('เจ้าของร้าน'));
+        final book = AttendanceReportExport.workbook(
+            {person: days},
+            DateTime(2026, 10, 1),
+            DateTime(2026, 10, 3),
+            DateTime(2026, 10, 5));
+        expect(book['สรุป'].rows[3][4]!.value, DoubleCellValue(0));
+        expect(book['สรุป'].rows[3].last!.value.toString(),
+            contains('เจ้าของร้าน'));
+      }
+    }
+  });
   final employee = EmployeeProfile(
       id: 1,
       displayName: 'Test',

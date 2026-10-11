@@ -57,9 +57,11 @@ class AttendanceReportExport {
           DoubleCellValue(days.fold(0.0, (a, d) => a + d.leaveDays)),
           ...attendanceLeaveTypes.keys.map((type) => DoubleCellValue(
               days.fold(0.0, (a, d) => a + (d.leaveByType[type] ?? 0)))),
-          TextCellValue(emp.hireDate == null
-              ? 'ไม่ระบุวันเริ่มงาน: ตรวจสอบยอดขาดย้อนหลัง'
-              : ''),
+          TextCellValue(attendanceAbsenceExempt(emp)
+              ? 'เจ้าของร้าน: ยกเว้นการนับขาดจากการไม่ลงเวลา'
+              : emp.hireDate == null
+                  ? 'ไม่ระบุวันเริ่มงาน: ตรวจสอบยอดขาดย้อนหลัง'
+                  : ''),
         ]);
       }
 

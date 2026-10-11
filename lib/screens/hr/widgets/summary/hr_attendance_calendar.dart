@@ -317,12 +317,16 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
       else ...[
         Text(
             'มาทำงาน $present ${_employee == null ? 'คน-วัน' : 'วัน'}    ขาด ${absent.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}    ลา ${leave.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}'),
-        if (_employee != null && _employee!.hireDate == null)
+        if (_employee != null &&
+            !attendanceAbsenceExempt(_employee!) &&
+            _employee!.hireDate == null)
           const Text('ไม่ระบุวันเริ่มงาน: โปรดตรวจสอบยอดขาดย้อนหลัง',
               style: TextStyle(color: Colors.deepOrange)),
-        if (_employee == null && _employees.any((e) => e.hireDate == null))
+        if (_employee == null &&
+            _employees
+                .any((e) => !attendanceAbsenceExempt(e) && e.hireDate == null))
           Text(
-              '${_employees.where((e) => e.hireDate == null).length} คนไม่ระบุวันเริ่มงาน: โปรดตรวจสอบยอดขาดย้อนหลัง',
+              '${_employees.where((e) => !attendanceAbsenceExempt(e) && e.hireDate == null).length} คนไม่ระบุวันเริ่มงาน: โปรดตรวจสอบยอดขาดย้อนหลัง',
               style: const TextStyle(color: Colors.deepOrange)),
         const SizedBox(height: 12),
         if (_employee == null)
