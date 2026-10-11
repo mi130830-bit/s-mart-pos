@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:decimal/decimal.dart'; // ✅ Added Decimal import
 import '../../models/order_item.dart';
+import '../../models/product.dart';
+import '../../repositories/product/product_relation_repository.dart';
 import 'widgets/cart_item_tile.dart';
 import 'widgets/pos_cart_constants.dart';
+import 'widgets/smart_upsell_bar.dart';
+
 class PosCartList extends StatefulWidget {
   final List<OrderItem> items;
   final Function(int) onEdit;
@@ -10,6 +14,7 @@ class PosCartList extends StatefulWidget {
   final Function(int index, Decimal newQty) onUpdateQuantity;
   final Function(int index, Decimal newPrice) onUpdatePrice;
   final Function(int index, Decimal newDiscount)? onUpdateDiscount; // ✅ Added
+  final Function(Product)? onAddProduct; // ✅ รองรับคลิกสินค้าแนะนำ Smart Upsell
   final int? customerId; // ✅ รองรับการเช็คราคาเดิมของลูกค้า
 
   const PosCartList({
@@ -20,6 +25,7 @@ class PosCartList extends StatefulWidget {
     required this.onUpdateQuantity,
     required this.onUpdatePrice,
     this.onUpdateDiscount, // ✅ Added
+    this.onAddProduct,
     this.customerId,
   });
 
@@ -29,10 +35,47 @@ class PosCartList extends StatefulWidget {
 
 class _PosCartListState extends State<PosCartList> {
   final ScrollController _scrollController = ScrollController();
+  List<Product> _suggestions = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    if (!mounted) return;
+    if (widget.items.isEmpty) {
+      if (_suggestions.isNotEmpty) {
+        setState(() => _suggestions = []);
+      }
+      return;
+    }
+
+    final cartProductIds = widget.items.map((i) => i.productId).toList();
+    final excludeIds = widget.items.map((i) => i.productId).toSet();
+
+    try {
+      final list = await ProductRelationRepository().getSuggestionsForCart(
+        cartProductIds: cartProductIds,
+        excludeProductIds: excludeIds,
+        limit: 6,
+      );
+      if (mounted) {
+        setState(() => _suggestions = list);
+      }
+    } catch (_) {}
+  }
 
   @override
   void didUpdateWidget(covariant PosCartList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // If cart items changed, update suggestions
+    if (widget.items.length != oldWidget.items.length ||
+        !_listEquals(widget.items, oldWidget.items)) {
+      _loadSuggestions();
+    }
+
     // If a new item is added, scroll to the bottom.
     if (widget.items.length > oldWidget.items.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -45,6 +88,14 @@ class _PosCartListState extends State<PosCartList> {
         }
       });
     }
+  }
+
+  bool _listEquals(List<OrderItem> a, List<OrderItem> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i].productId != b[i].productId) return false;
+    }
+    return true;
   }
 
   @override
@@ -130,6 +181,11 @@ class _PosCartListState extends State<PosCartList> {
                   },
                 ),
         ),
+        if (_suggestions.isNotEmpty && widget.onAddProduct != null)
+          SmartUpsellBar(
+            suggestions: _suggestions,
+            onAddProduct: widget.onAddProduct!,
+          ),
       ],
     );
   }

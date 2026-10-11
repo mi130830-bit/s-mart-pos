@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../models/customer.dart';
 import '../../../repositories/debtor_repository.dart';
+import '../../../repositories/pallet/pallet_repository.dart';
+import '../dialogs/return_pallet_dialog.dart';
 
 class CustomerCard extends StatelessWidget {
   final Customer? customer;
@@ -202,12 +204,54 @@ class CustomerCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (cust != null && cust.id > 0)
+                  FutureBuilder<int>(
+                    future: PalletRepository().getTotalPendingPallets(cust.id),
+                    builder: (context, snapshot) {
+                      final pendingPallets = snapshot.data ?? 0;
+                      if (pendingPallets <= 0) return const SizedBox.shrink();
+                      return InkWell(
+                        onTap: () => ReturnPalletDialog.show(context, customer: cust),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            border: Border.all(color: const Color(0xFFD97706), width: 1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.layers_rounded, color: Color(0xFFD97706), size: 12),
+                              const SizedBox(width: 4),
+                              Text(
+                                '🪵 ค้าง $pendingPallets อัน',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFFD97706),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
               ],
             ),
             subtitle: Text(cust?.phone ?? 'แตะเพื่อค้นหาลูกค้า/สมาชิก'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (cust != null && cust.id > 0)
+                  IconButton(
+                    icon: const Icon(Icons.layers_rounded, color: Color(0xFFD97706)),
+                    tooltip: 'รับคืนพาเลท/ถังมัดจำ',
+                    onPressed: () => ReturnPalletDialog.show(context, customer: cust),
+                  ),
                 if (cust != null)
                   IconButton(
                     icon: const Icon(Icons.cancel, color: Colors.red),

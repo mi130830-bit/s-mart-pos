@@ -107,6 +107,8 @@ class DeliveryIntegrationService {
     Uint8List? billPdfData,
     String jobType = 'delivery',
     String paymentMethod = 'cash',
+    int? palletOutQty,
+    String? palletType,
   }) async {
     final authSuccess = await _cleanupService.ensureAuth();
     if (!authSuccess) {
@@ -137,6 +139,8 @@ class DeliveryIntegrationService {
         vatAmount: vatAmount,
         status: initialStatus,
         paymentMethod: paymentMethod,
+        palletOutQty: palletOutQty,
+        palletType: palletType,
       );
 
       if (jobId == null) return;

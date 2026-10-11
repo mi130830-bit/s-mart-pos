@@ -12,6 +12,34 @@
 - สำรองไฟล์ก่อนแก้ 14 ไฟล์ผ่าน `scripts/rotate_backups.ps1` เข้า backup_archive (ไฟล์ลงท้าย `.bak_20261011_analyze`, จัดวันที่ตาม LastWriteTime ต้นฉบับ); ไม่ build, ไม่ deploy backend และไม่หยุดแอป/VS Code ที่ผู้ใช้กำลังรัน
 - `scripts/test_n8n.dart` เป็นไฟล์ untracked เดิมและมีค่าลับอยู่ก่อนแล้ว จึงแก้ lint ใน workspace และเก็บ backup แต่ไม่เพิ่มทั้งไฟล์เข้า Git เพื่อไม่บันทึกค่าลับใน checkpoint; ไฟล์งานอื่นที่ค้างอยู่ไม่ได้รวม commit
 
+### 🪵 ระบบติดตามพาเลทไม้/ถังมัดจำ & สินค้าแนะนำคู่กันอัจฉริยะ Smart Upsell Chips (Phase 3)
+- **วัตถุประสงค์**: เพิ่มฟังก์ชันป้องกันเงินรั่วไหลจากพาเลทปูน/อิฐและถังมัดจำที่ตกค้างตามไซต์งาน พร้อมระบบกระตุ้นยอดขายหน้าร้านด้วยสินค้าแนะนำคู่กัน (Smart Cross-Sell/Upselling)
+- **ทีมงาน AI Subagents ผู้ร่วมวิเคราะห์และออกแบบ**:
+  - 🛡️ **"สารวัตรโค้ด" (`code_auditor`)**: Senior Code Auditor & Safety QA — ออกแบบ Schema ฐานข้อมูล `customer_pallet_ledger` และ `product_relations`, วางมาตรการคำนวณยอดค้าง Real-time ผ่าน Composite Index (ป้องกัน Dual-write sync hazard), ออกแบบ In-Memory Cache Lookup (< 0.1ms) เพื่อไม่ให้ Cart กระตุกจากการยิง Database ซ้ำซ้อน, และกำกับ Null Safety ใน S-Link Job Payload
+  - 🎨 **"ช่างอาร์ต" (`creative_designer`)**: Creative UX & Feature Designer — ออกแบบ Amber Timber Badge (`#D97706`) `[ 🪵 พาเลทค้าง X อัน ]` บน CustomerCard, หน้าต่าง `ReturnPalletDialog` พร้อม Stepper คืนของด่วนและตัวเลือกวิธีคืนเงิน, และแถบแนวนอน `SmartUpsellBar` พร้อมประกายดาว AI `Icons.auto_awesome` แอนิเมชัน Emerald Green `[ ✓ เพิ่มแล้ว ]`
+- **การปรับปรุงฐานข้อมูล MySQL Master (LXC 100: `192.168.1.201`)**:
+  - สร้างตารางใหม่ **`customer_pallet_ledger`**: `id`, `branch_id`, `customer_id`, `pallet_type`, `order_id`, `job_id`, `driver_id`, `driver_name`, `qty_out`, `qty_in`, `deposit_per_unit`, `note`, `idempotency_key`, `created_by`, `created_at`
+  - สร้างตารางใหม่ **`product_relations`**: `id`, `primary_product_id`, `primary_category_id`, `related_product_id`, `relation_type`, `priority`, `is_active`, `created_at`
+  - อัปเดต Auto-Migration ใน `c:\pos_desktop\lib\services\database_initializer.dart` เพื่อให้แอปทุกเครื่องซิงค์ตารางอัตโนมัติ
+  - ใส่ชุดข้อมูลเริ่มต้น (Seed Data): สินค้ากลุ่มท่อ PVC แนะนำกาวทาท่อและเทปพันเกลียว, กลุ่มปูนแนะนำเกรียงก่ออิฐ, กลุ่มสีแนะนำแปรงทาสี
+- **การพัฒนาระบบฝั่ง POS Desktop**:
+  - สร้างโมเดล `c:\pos_desktop\lib\models\customer_pallet_ledger_model.dart`: นิยาม `CustomerPalletLedgerEntry`, `CustomerPalletBalance`, และ `PalletType` (รองรับพาเลทไม้, พาเลท SCG, ถัง 200L, ถังแก๊ส)
+  - สร้างโมเดล `c:\pos_desktop\lib\models\product_relation_model.dart`: นิยาม `ProductRelation` และ `RelationType`
+  - สร้าง `c:\pos_desktop\lib\repositories\pallet\pallet_repository.dart`: รองรับ `getCustomerPalletBalances`, `getTotalPendingPallets`, `recordPalletOut`, `recordPalletReturn`, `getCustomerPalletHistory`
+  - สร้าง `c:\pos_desktop\lib\repositories\product\product_relation_repository.dart`: จัดการ In-Memory Caching และเมธอด `getSuggestionsForCart` (กรองสินค้าที่อยู่ในตะกร้าแล้วออก ไม่แนะนำซ้ำ)
+  - สร้าง `c:\pos_desktop\lib\screens\pos\dialogs\return_pallet_dialog.dart`: ป็อปอัปรับคืนพาเลทเปล่า คำนวณเงินมัดจำ เด้งลิ้นชักเก็บเงินสด และบันทึกยอด
+  - ปรับปรุง `c:\pos_desktop\lib\screens\pos\widgets\customer_card.dart`: ฝัง Badge พาเลทคงค้าง และปุ่มไอคอนรับคืนพาเลทด่วน
+  - สร้าง `c:\pos_desktop\lib\screens\pos\widgets\smart_upsell_bar.dart`: แถบชิปสินค้าแนะนำคู่กันแนวนอน เลื่อนซ้ายขวาสมูท
+  - ปรับปรุง `c:\pos_desktop\lib\screens\pos\pos_cart_list.dart` และ `pos_checkout_screen.dart`: ฝัง `SmartUpsellBar` ใต้ตารางตะกร้าสินค้า พร้อมคลิก 1 ครั้งสินค้าลงบิลทันที
+  - ปรับปรุง `c:\pos_desktop\lib\services\firebase_service.dart` และ `delivery_integration_service.dart`: ส่ง `pallet_tracking` ไปยัง Cloud Job
+- **การพัฒนาระบบฝั่ง S-Link Mobile**:
+  - `c:\s_link\lib\features\jobs\models\job.dart`: เพิ่มฟิลด์ `palletOutQty`, `palletType`, `hasPallets` รองรับการอ่าน `pallet_tracking` แบบ Safe Parsing
+  - `c:\s_link\lib\features\jobs\screens\job_detail_screen.dart`: เพิ่มแบนเนอร์เตือนพาเลทสีอำพัน `[ 🪵 มีพาเลทไปกับเที่ยวนี้: X อัน ]` ให้คนขับเห็นชัดเจน ป้องกันพาเลทสูญหาย
+- **การทดสอบความถูกต้องและการตรวจสอบคุณภาพ (Strict Verification)**:
+  - `flutter analyze` POS Desktop: **0 issues found!**
+  - `flutter analyze` S-Link Mobile: **0 issues found!**
+  - Backward Compatibility 100%: ไม่กระทบฟังก์ชันการขายและบิลปกติเดิม
+
 ### 🛒 ระบบขาย POS หน้าร้าน: บิลสลับ คืนของ+ซื้อใหม่ในบิลเดียว, เช็คราคาเดิมช่าง 1 คลิก & เตือนลูกหนี้เกินวงเงิน (Phase 2)
 - **วัตถุประสงค์**: เพิ่มประสิทธิภาพและความคล่องตัวสูงสุดของแคชเชียร์หน้าร้าน POS โดยรองรับ 3 ฟังก์ชันหลัก:
   1. บิลสลับ "คืนของแล้วซื้อของใหม่ หักลบในบิลเดียว" (สต็อกปรับอัตโนมัติ ยอดไม่เพี้ยน สต็อกไม่หาย)

@@ -188,6 +188,10 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
         posState.updateItemDiscount(index, newDiscount.toDouble());
         barcodeFocusNode.requestFocus();
       },
+      onAddProduct: (product) async {
+        await posState.addProductToCart(product);
+        barcodeFocusNode.requestFocus();
+      },
     ),
         ), // close Expanded
       ],    // close Column children

@@ -73,6 +73,8 @@ class FirebaseService {
     double vatAmount = 0.0, // ✅ Added VAT Amount
     String status = 'pending', // ✅ Added status (default pending)
     String paymentMethod = 'cash', // ✅ Added paymentMethod to differentiate COD
+    int? palletOutQty, // ✅ Added pallet out quantity
+    String? palletType, // ✅ Added pallet type
   }) async {
     try {
       // 2.1 Sync Customer First (ประหยัด Read/Write ด้วยการเช็ค local ก่อน)
@@ -186,6 +188,12 @@ class FirebaseService {
         'delivery_team': [], // ✅ ส่ง delivery_team ว่าง
         'is_departure_approved': false,
         'bill_image_urls': billImageUrls ?? [], // ✅ แนบรูปบิล
+        if (palletOutQty != null && palletOutQty > 0)
+          'pallet_tracking': {
+            'pallet_type': palletType ?? 'WOODEN_PALLET',
+            'pallet_out_qty': palletOutQty,
+            'expected_return': palletOutQty,
+          },
       };
 
       String? docId;

@@ -262,6 +262,54 @@ class DatabaseInitializer {
         } catch (_) {}
       });
 
+      // 🪵 Customer Pallet Ledger & Container Tracking
+      await _safeInit('Customer Pallet Ledger Table', () async {
+        await _db.execute('''
+          CREATE TABLE IF NOT EXISTS customer_pallet_ledger (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            branch_id INT NOT NULL DEFAULT 1,
+            customer_id INT NOT NULL,
+            pallet_type VARCHAR(50) NOT NULL DEFAULT 'WOODEN_PALLET',
+            order_id INT NULL,
+            job_id VARCHAR(100) NULL,
+            driver_id INT NULL,
+            driver_name VARCHAR(100) NULL,
+            qty_out INT NOT NULL DEFAULT 0,
+            qty_in INT NOT NULL DEFAULT 0,
+            deposit_per_unit DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            note VARCHAR(255) NULL,
+            idempotency_key VARCHAR(100) NULL UNIQUE,
+            created_by INT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_pallet_cust_type (customer_id, pallet_type),
+            INDEX idx_pallet_order (order_id),
+            INDEX idx_pallet_job (job_id),
+            INDEX idx_pallet_created (created_at)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ''');
+      });
+
+      // ✨ Product Relations & Smart Upsell Table
+      await _safeInit('Product Relations Table', () async {
+        await _db.execute('''
+          CREATE TABLE IF NOT EXISTS product_relations (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            primary_product_id INT NULL,
+            primary_category_id INT NULL,
+            related_product_id INT NOT NULL,
+            relation_type ENUM('ACCESSORY', 'UP_SELL', 'CROSS_SELL') NOT NULL DEFAULT 'ACCESSORY',
+            priority INT NOT NULL DEFAULT 0,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_prod_rel (primary_product_id, related_product_id),
+            UNIQUE KEY uq_cat_rel (primary_category_id, related_product_id),
+            INDEX idx_rel_primary_prod (primary_product_id, is_active),
+            INDEX idx_rel_primary_cat (primary_category_id, is_active),
+            INDEX idx_rel_related_prod (related_product_id)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ''');
+      });
+
       await _safeInit('Promotions (Schema Upgrade)', () async {
         await _ensureColumn(
             'promotion', 'type', "VARCHAR(50) DEFAULT 'simple'");
