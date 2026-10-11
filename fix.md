@@ -12,6 +12,56 @@
 - สำรองไฟล์ก่อนแก้ 14 ไฟล์ผ่าน `scripts/rotate_backups.ps1` เข้า backup_archive (ไฟล์ลงท้าย `.bak_20261011_analyze`, จัดวันที่ตาม LastWriteTime ต้นฉบับ); ไม่ build, ไม่ deploy backend และไม่หยุดแอป/VS Code ที่ผู้ใช้กำลังรัน
 - `scripts/test_n8n.dart` เป็นไฟล์ untracked เดิมและมีค่าลับอยู่ก่อนแล้ว จึงแก้ lint ใน workspace และเก็บ backup แต่ไม่เพิ่มทั้งไฟล์เข้า Git เพื่อไม่บันทึกค่าลับใน checkpoint; ไฟล์งานอื่นที่ค้างอยู่ไม่ได้รวม commit
 
+### 🛒 ระบบขาย POS หน้าร้าน: บิลสลับ คืนของ+ซื้อใหม่ในบิลเดียว, เช็คราคาเดิมช่าง 1 คลิก & เตือนลูกหนี้เกินวงเงิน (Phase 2)
+- **วัตถุประสงค์**: เพิ่มประสิทธิภาพและความคล่องตัวสูงสุดของแคชเชียร์หน้าร้าน POS โดยรองรับ 3 ฟังก์ชันหลัก:
+  1. บิลสลับ "คืนของแล้วซื้อของใหม่ หักลบในบิลเดียว" (สต็อกปรับอัตโนมัติ ยอดไม่เพี้ยน สต็อกไม่หาย)
+  2. เช็คราคาเดิมที่เคยขายลูกค้า/ช่างใน 1 คลิก (Quick Customer Last Price)
+  3. ระบบเตือนลูกหนี้เกินวงเงิน & ค้างชำระนาน ใน CustomerCard (Traffic Light Status System)
+- **ทีมงาน AI Subagents ผู้ร่วมวิเคราะห์และออกแบบ**:
+  - 🛡️ **"สารวัตรโค้ด" (`code_auditor`)**: ตรวจจับและอุด 3 จุดตายอันตราย: (1) ป้องกัน `filteredCart` drop รายการคืนของติดลบ, (2) ป้องกัน Discount/Points Clamp รวนจนบิลติดลบกลายเป็น 0, (3) ตรวจสอบ Conversion Factor และป้องกันการขายต่ำกว่าทุน
+  - 🎨 **"ช่างอาร์ต" (`creative_designer`)**: ออกแบบ One-Click Toggle `[±]`, แถบสี Soft Coral (`#FFF1F0`) + Badge `[ คืนสินค้า ]` สีแดง, ปุ่มไอคอน 🕒 พร้อมจุดเขียว (Smart Dot), และระบบไฟจราจรเตือนลูกหนี้ 3 สี
+- **การพัฒนาระบบฝั่ง Model & Services**:
+  - `lib/models/order_item.dart`: เพิ่ม getter `bool get isReturn => quantity < Decimal.zero;` และ `Decimal get absQuantity => quantity.abs();`
+  - `lib/services/sales/price_calculation_service.dart`:
+    - ใน `recalculateItemTotal`: ยกเว้นการ clamp ส่วนลดสำหรับรายการคืนสินค้า ให้คิดราคาเต็มติดลบโดยตรง
+    - ใน `calculateTotals`: แยกคำนวณส่วนลด Tier/Member เฉพาะยอดสินค้าฝั่งซื้อ (`quantity > 0`), จัดการ `pointDiscount` และ `couponDiscount` ให้ไม่ทำให้ยอดบิลติดลบกลายเป็น 0
+  - `lib/services/sales/order_processing_service.dart`:
+    - กรองเฉพาะรายการที่ `quantity != Decimal.zero` ไม่ drop รายการคืนของ
+    - ในลูปตัดสต็อก: รายการคืน (`item.quantity < Decimal.zero`) สต็อกถูกปรับเพิ่มกลับเข้าคลังอัตโนมัติ บันทึก `stockledger` เป็น `type: 'RETURN_IN'`, `quantityChange: -(item.quantity * factor)` (ลบซ้อนลบกลายเป็นบวก สต็อกบวกคืนถูกต้อง 100%)
+    - แจกแต้มสะสมเฉพาะเมื่อมียอดบิลสุทธิเป็นบวก (`grandTotal > 0`) ไม่แจกแต้มติดลบ
+  - `lib/repositories/sales/sales_command_extension.dart`: ปรับปรุงให้บันทึก `RETURN_IN` สำหรับรายการคืนใน `saveOrder`
+- **ระบบเช็คราคาเดิมที่เคยขายช่างใน 1 คลิก (Quick Customer Last Price)**:
+  - `lib/repositories/sales/sales_query_extension.dart`: เพิ่มเมธอด `getCustomerLastPrices` ดึงประวัติ 3 บิลล่าสุดของลูกค้ารายนี้ (ราคา, จำนวน, ส่วนลด, วันที่, เลขที่บิล)
+  - `lib/screens/pos/widgets/cart_item_tile.dart`:
+    - เพิ่มปุ่มไอคอน 🕒 ข้างช่องราคา (แสดงเฉพาะเมื่อเลือกลูกค้าสมาชิก/ช่าง)
+    - คลิกแล้วเปิด Popover แสดงประวัติราคาเดิม พร้อม Badge เตือนสีแดงหากราคาเดิมต่ำกว่าต้นทุนปัจจุบัน
+    - ปุ่ม **[ ⚡ ใช้ราคานี้ ]** จิ้ม 1 คลิก ปรับราคาในบิลทันทีและล็อคราคาไม่ให้เด้งกลับ
+- **ระบบเตือนลูกหนี้เกินวงเงิน & ค้างชำระนาน ใน CustomerCard**:
+  - `lib/screens/pos/widgets/customer_card.dart`:
+    - แสดงยอดหนี้คงค้างและวงเงินเครดิต พร้อมระบบไฟจราจร 3 ระดับ:
+      * 🟢 ปกติ: หนี้ไม่เกินวงเงิน
+      * 🟡 เฝ้าระวัง: หนี้เกิน 80% ของวงเงิน
+      * 🔴 วิกฤต: เกินวงเงินเครดิต (Over Limit)
+    - ปุ่ม **[ ดูบิลค้าง ]**: แตะแล้วเปิด Dialog ดูรายละเอียดบิลค้างชำระทั้งหมด พร้อมแสดงจำนวนวันที่ค้างชำระ (Days Overdue) และ Badge เตือนค้างเกิน 30 วัน หรือ 60 วัน
+- **การแสดงผลและการชำระเงินหน้าร้าน (UI & Payments)**:
+  - `lib/screens/pos/widgets/cart_item_tile.dart`:
+    - เพิ่มปุ่มสลับ `[±]` โหมดซื้อปกติ ⇄ คืนของ ที่หัวแถว
+    - แถวของที่คืนเปลี่ยนพื้นหลังเป็น Soft Coral พร้อม Badge `[ คืนสินค้า ]` สีแดงเด่นชัด
+    - ช่องจำนวนแสดงตัวเลขสัมบูรณ์ สะดวกต่อการคีย์ พร้อม stepper คืนของที่ปรับเพิ่ม/ลดได้แม่นยำ
+  - `lib/screens/pos/pos_cart_list.dart` & `pos_checkout_screen.dart`: ส่ง `customerId` ลงมายัง CartItemTile อย่างถูกต้อง
+  - `lib/screens/pos/pos_payment_panel.dart`:
+    - แสดง DisplayBox ยอดซื้อ และ DisplayBox หักยอดคืนสินค้า (สีส้ม) อย่างชัดเจน
+    - ปรับปุ่มชำระเงินเป็นสีส้ม **`[ คืนเงินลูกค้า ]`** เมื่อยอดสุทธิติดลบ
+  - `lib/screens/pos/payment_modal.dart` & `payment_modal_controller.dart`:
+    - รองรับบิลติดลบ (`grandTotal < 0`): กำหนด `isFullyPaid = true`, บันทึกคืนเงินสด, และสั่งเด้งลิ้นชักเก็บเงินสด (`HardwareService.openDrawer`) อัตโนมัติ
+- **ระบบพิมพ์สลิปใบเสร็จรับเงิน (Thermal Receipt PDF)**:
+  - `lib/services/pdf/thermal_receipt_pdf.dart`:
+    - พิมพ์แท็ก `[คืน]` นำหน้าชื่อสินค้าสำหรับรายการคืน
+    - แยกแสดง `รวมยอดซื้อ` และ `หักยอดคืน (-XX.XX)` ชัดเจนในส่วนท้ายสลิป
+    - กรณีบิลติดลบ: แสดงหัวข้อยอดสุทธิเป็น `คืนเงินลูกค้า: ฿XX.XX`
+- **การทดสอบความถูกต้องและการตรวจสอบคุณภาพ**:
+  - `flutter analyze lib`: **0 issues found! (No issues found in 4.1s)**
+
 ### 📦 ระบบตัดสต็อกพิเศษ (ใช้เองในร้าน / ชำรุดเสียหาย / ของรอเคลมโรงงาน) & กระดานติดตามของรอเคลม (Phase 1)
 - **วัตถุประสงค์**: เพิ่มฟังก์ชันการตัดสต็อกพิเศษ 3 หมวด (เบิกใช้เองในร้าน `USE_INTERNAL`, ของชำรุดเสียหาย `DAMAGE_LOSS`, ของรอเคลมโรงงาน `CLAIM_PENDING`) พร้อมระบบบันทึกรูปภาพหลักฐานและกระดานติดตามของรอเคลมซัพพลายเออร์ (Claim Pipeline)
 - **ทีมงาน AI Subagents ผู้ร่วมพัฒนา**:

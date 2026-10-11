@@ -293,4 +293,41 @@ extension SalesQueryExtension on SalesRepository {
     }
   }
 
+  // --- 11. ดึงประวัติราคาเดิมที่เคยขายลูกค้า (Quick Customer Last Price) ---
+  Future<List<Map<String, dynamic>>> getCustomerLastPrices({
+    required int customerId,
+    required int productId,
+    int limit = 3,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final sql = '''
+        SELECT 
+          oi.price, 
+          oi.discount, 
+          oi.total, 
+          oi.quantity, 
+          oi.conversionFactor,
+          ROUND((oi.total / oi.quantity), 2) AS netUnitPrice,
+          o.id AS orderId, 
+          o.createdAt
+        FROM orderitem oi
+        JOIN `order` o ON oi.orderId = o.id
+        WHERE o.customerId = :customerId
+          AND oi.productId = :productId
+          AND o.status NOT IN ('VOID', 'CANCELLED')
+          AND oi.quantity > 0
+        ORDER BY o.createdAt DESC
+        LIMIT $limit;
+      ''';
+      return await _dbService.query(sql, {
+        'customerId': customerId,
+        'productId': productId,
+      });
+    } catch (e) {
+      LoggerService.error('SalesRepository', 'Error getting customer last prices', e);
+      return [];
+    }
+  }
+
 }

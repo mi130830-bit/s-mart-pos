@@ -106,11 +106,14 @@ extension SalesCommandExtension on SalesRepository {
         );
 
         // ✅ ตัดสต๊อกผ่าน StockRepository เพื่อตัด/เพิ่มส่วนประกอบ (Components)
+        final bool isReturn = item.quantity < Decimal.zero;
         await stockRepo.adjustStock(
           productId: item.productId,
-          quantityChange: -item.quantity.toDouble(), // หักออก
-          type: 'SALE_OUT',
-          note: 'ขายหน้าร้านบิล #$orderId',
+          quantityChange: -item.quantity.toDouble(), // หักออก (ลบซ้อนลบเป็นบวก)
+          type: isReturn ? 'RETURN_IN' : 'SALE_OUT',
+          note: isReturn
+              ? 'รับคืนในบิลขาย #$orderId (${item.productName})'
+              : 'ขายหน้าร้านบิล #$orderId',
           orderId: orderId,
           useTransaction:
               false, // ⚠️ สำคัญมาก: เราอยู่ใน Transaction ของ saveOrder แล้ว

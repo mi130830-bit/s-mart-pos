@@ -71,12 +71,12 @@ class OrderProcessingService {
     // Legacy non-POS callers may omit a key; the desktop checkout always
     // supplies its persistent dialog key. Do not use this fallback for retry.
     final operationKey = idempotencyKey ?? const Uuid().v4();
-    // ✅ Filter out items with 0 or negative quantity
+    // ✅ Filter out items with 0 quantity (อนุญาต quantity ติดลบสำหรับรายการคืนของ)
     final filteredCart =
-        cart.where((item) => item.quantity > Decimal.zero).toList();
+        cart.where((item) => item.quantity != Decimal.zero).toList();
 
     if (filteredCart.isEmpty) {
-      throw Exception('ตะกร้าว่างเปล่า (ไม่มีรายการที่มีจำนวนมากกว่า 0)');
+      throw Exception('ตะกร้าว่างเปล่า (ไม่มีรายการสินค้า)');
     }
     if (pointsUsed > 0 && couponCode != null) {
       throw ArgumentError('ไม่สามารถใช้แต้มและคูปองในบิลเดียวกันได้');
@@ -447,12 +447,16 @@ class OrderProcessingService {
             });
 
             if (item.productId != 0 && item.productId != -999) {
+              final isReturn = item.quantity < Decimal.zero;
               await _stockRepo.adjustStock(
                 productId: item.productId,
                 quantityChange:
                     -(item.quantity.toDouble() * item.conversionFactor),
-                note: 'Sale #$orderId',
-                type: 'SALE',
+                note: isReturn
+                    ? 'รับคืนในบิลขาย #$orderId (${item.productName})'
+                    : 'Sale #$orderId',
+                type: isReturn ? 'RETURN_IN' : 'SALE',
+                orderId: orderId,
                 useTransaction: false, // ✅ Critical Fix: External transaction
               );
             }
@@ -516,10 +520,12 @@ class OrderProcessingService {
             double rate = _settings.pointPriceRate;
             if (rate <= 0) rate = 100.0; // Prevent division by zero
 
-            // ✅ Check if Point System is Enabled
+            // ✅ Check if Point System is Enabled (คำนวณแต้มเฉพาะเมื่อมียอดบิลบวก)
             final bool isPointEnabled = _settings.pointEnabled;
             int pointsEarned =
-                isPointEnabled && fullyPaid ? (grandTotal / rate).floor() : 0;
+                isPointEnabled && fullyPaid && grandTotal > 0
+                    ? (grandTotal / rate).floor()
+                    : 0;
 
             double monthlyThreshold = 0;
             double monthlyMultiplier = 1;

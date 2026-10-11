@@ -42,6 +42,10 @@ class OrderItem {
         discount = discount ?? Decimal.zero,
         costPrice = costPrice ?? Decimal.zero;
 
+  // ✅ Getter ตรวจสอบรายการคืนสินค้า (quantity ติดลบ)
+  bool get isReturn => quantity < Decimal.zero;
+  Decimal get absQuantity => quantity.abs();
+
   // [Method] copyWith method
   OrderItem copyWith({
     int? id,

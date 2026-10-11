@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../../models/order_item.dart';
+import '../../../repositories/sales_repository.dart';
 import '../../../services/settings_service.dart';
 import 'pos_cart_constants.dart';
 
@@ -13,6 +14,7 @@ class CartItemTile extends StatefulWidget {
   final Function(int, Decimal) onUpdateQuantity;
   final Function(int, Decimal) onUpdatePrice;
   final Function(int, Decimal)? onUpdateDiscount;
+  final int? customerId; // ✅ รองรับการเช็คราคาเดิมของลูกค้า
 
   const CartItemTile({
     super.key,
@@ -23,6 +25,7 @@ class CartItemTile extends StatefulWidget {
     required this.onUpdateQuantity,
     required this.onUpdatePrice,
     this.onUpdateDiscount,
+    this.customerId,
   });
 
   @override
@@ -50,7 +53,7 @@ class _CartItemTileState extends State<CartItemTile> {
   void initState() {
     super.initState();
     _qtyCtrl = TextEditingController(
-        text: NumberFormat('#.##').format(widget.item.quantity.toDouble()));
+        text: NumberFormat('#.##').format(widget.item.quantity.abs().toDouble()));
     _priceCtrl = TextEditingController(
         text: NumberFormat('#.##').format(widget.item.price.toDouble()));
     _discountCtrl = TextEditingController(
@@ -85,7 +88,7 @@ class _CartItemTileState extends State<CartItemTile> {
     if (!_qtyFocus.hasFocus &&
         widget.item.quantity != oldWidget.item.quantity) {
       _qtyCtrl.text =
-          NumberFormat('#.##').format(widget.item.quantity.toDouble());
+          NumberFormat('#.##').format(widget.item.quantity.abs().toDouble());
     }
     if (!_priceFocus.hasFocus && widget.item.price != oldWidget.item.price) {
       _priceCtrl.text =
@@ -114,13 +117,14 @@ class _CartItemTileState extends State<CartItemTile> {
   void _submitQty() {
     final val = Decimal.tryParse(_qtyCtrl.text.trim());
     if (val != null && val > Decimal.zero) {
-      if (val != widget.item.quantity) {
-        widget.onUpdateQuantity(widget.index, val);
+      final targetQty = widget.item.isReturn ? -val : val;
+      if (targetQty != widget.item.quantity) {
+        widget.onUpdateQuantity(widget.index, targetQty);
       }
     } else {
       // Revert if invalid or <= 0
       _qtyCtrl.text =
-          NumberFormat('#.##').format(widget.item.quantity.toDouble());
+          NumberFormat('#.##').format(widget.item.quantity.abs().toDouble());
     }
   }
 
@@ -151,230 +155,453 @@ class _CartItemTileState extends State<CartItemTile> {
   }
 
   void _incrementQty() {
-    final current = Decimal.tryParse(_qtyCtrl.text.trim()) ?? widget.item.quantity;
-    widget.onUpdateQuantity(widget.index, current + Decimal.fromInt(1));
+    final currentAbs = (Decimal.tryParse(_qtyCtrl.text.trim()) ?? widget.item.quantity.abs()).abs();
+    final newAbs = currentAbs + Decimal.fromInt(1);
+    widget.onUpdateQuantity(widget.index, widget.item.isReturn ? -newAbs : newAbs);
   }
 
   void _decrementQty() {
-    final current = Decimal.tryParse(_qtyCtrl.text.trim()) ?? widget.item.quantity;
-    final newQty = current - Decimal.fromInt(1);
-    if (newQty > Decimal.zero) {
-      widget.onUpdateQuantity(widget.index, newQty);
+    final currentAbs = (Decimal.tryParse(_qtyCtrl.text.trim()) ?? widget.item.quantity.abs()).abs();
+    final newAbs = currentAbs - Decimal.fromInt(1);
+    if (newAbs > Decimal.zero) {
+      widget.onUpdateQuantity(widget.index, widget.item.isReturn ? -newAbs : newAbs);
     }
+  }
+
+  void _toggleReturnMode() {
+    // สลับเครื่องหมาย quantity (+ <-> -)
+    widget.onUpdateQuantity(widget.index, -widget.item.quantity);
+  }
+
+  Future<void> _showCustomerLastPriceDialog() async {
+    if (widget.customerId == null || widget.customerId! <= 0) return;
+    final salesRepo = SalesRepository();
+    final history = await salesRepo.getCustomerLastPrices(
+      customerId: widget.customerId!,
+      productId: widget.item.productId,
+      limit: 3,
+    );
+
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.history_rounded, color: Colors.blueAccent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'ประวัติราคาเดิม: ${widget.item.productName}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: history.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24.0),
+                    child: Center(
+                      child: Text(
+                        'ไม่พบประวัติการซื้อสินค้านี้ของลูกค้ารายนี้',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'ราคาที่ลูกค้ารายนี้เคยซื้อล่าสุด (คลิกเพื่อใช้ราคานี้ทันที):',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 12),
+                      ...history.map((record) {
+                        final price = double.tryParse(record['price'].toString()) ?? 0.0;
+                        final qty = double.tryParse(record['quantity'].toString()) ?? 0.0;
+                        final dateStr = record['createdAt']?.toString() ?? '';
+                        final orderId = record['orderId']?.toString() ?? '';
+                        final double currentCost = widget.item.costPrice.toDouble();
+                        final bool isBelowCost = currentCost > 0 && price < currentCost;
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey.shade300),
+                            borderRadius: BorderRadius.circular(10),
+                            color: isBelowCost ? Colors.red.shade50 : Colors.grey.shade50,
+                          ),
+                          child: ListTile(
+                            dense: true,
+                            title: Row(
+                              children: [
+                                Text(
+                                  '฿${NumberFormat('#,##0.00').format(price)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: isBelowCost ? Colors.red.shade800 : Colors.green.shade800,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '(ซื้อ ${NumberFormat('#.##').format(qty)} ชิ้น)',
+                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                                if (isBelowCost) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.shade100,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text(
+                                      'ต่ำกว่าทุนปัจจุบัน',
+                                      style: TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            subtitle: Text('บิล #$orderId  •  $dateStr', style: const TextStyle(fontSize: 11)),
+                            trailing: ElevatedButton.icon(
+                              icon: const Icon(Icons.check, size: 16),
+                              label: const Text('ใช้ราคานี้'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isBelowCost ? Colors.orange.shade800 : Colors.blueAccent,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: () {
+                                widget.onUpdatePrice(widget.index, Decimal.parse(price.toString()));
+                                Navigator.of(ctx).pop();
+                              },
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('ปิด'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => widget.onEdit(widget.index),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // 1. Sequence
-            SizedBox(
-              width: PosCartConstants.colSequence,
-              child: Text(
-                '${widget.index + 1}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, color: Colors.grey),
-              ),
-            ),
-            // 1.5 Product Code (Barcode)
-            Expanded(
-              flex: PosCartConstants.flexCode,
-              child: Text(
-                widget.item.product?.barcode ?? widget.item.productId.toString(),
-                style: const TextStyle(fontSize: 14, color: Colors.grey),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            // 2. Item Name
-            Expanded(
-              flex: PosCartConstants.flexItem,
-              child: Text.rich(
-                TextSpan(
-                  text: widget.item.productName,
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: Theme.of(context).textTheme.bodyLarge?.color),
+    final bool isReturnItem = widget.item.isReturn;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isReturnItem
+            ? (isDark ? const Color(0xFF3E1B1D) : const Color(0xFFFFF1F0))
+            : Colors.transparent,
+        border: isReturnItem
+            ? Border.all(color: Colors.red.shade300, width: 1)
+            : null,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: InkWell(
+        onTap: () => widget.onEdit(widget.index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // 1. Sequence & Return Toggle
+              SizedBox(
+                width: PosCartConstants.colSequence,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (widget.item.comment.isNotEmpty)
-                      TextSpan(
-                        text: ' (${widget.item.comment})',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.normal,
-                            color: Colors.blueAccent,
-                            fontSize: 14),
+                    InkWell(
+                      onTap: _toggleReturnMode,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
+                        child: Tooltip(
+                          message: isReturnItem
+                              ? 'สลับเป็นซื้อปกติ'
+                              : 'สลับเป็นคืนสินค้า (หักลบในบิลเดียว)',
+                          child: Icon(
+                            isReturnItem
+                                ? Icons.remove_circle
+                                : Icons.swap_horiz,
+                            size: 16,
+                            color: isReturnItem
+                                ? Colors.red.shade700
+                                : Colors.grey.shade500,
+                          ),
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      '${widget.index + 1}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: isReturnItem ? Colors.red.shade700 : Colors.grey,
+                      ),
+                    ),
                   ],
                 ),
-                softWrap: true,
               ),
-            ),
-            // 3. Quantity (Editable with +/-)
-            Expanded(
-              flex: PosCartConstants.flexQty,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Decrement Button
-                  SizedBox(
-                    width: 30, // Small button width
-                    child: IconButton(
-                      icon: const Icon(Icons.remove_circle_outline,
-                          color: Colors.red),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: _decrementQty,
-                      tooltip: 'ลดจำนวน',
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  // Quantity Field
-                  Padding(
-                    padding: const EdgeInsets.only(
-                        top:
-                            3.0), // 👈 ปรับตำแหน่งกล่องขึ้น-ลง ตรงนี้ได้เลยครับ (Adjust Y position)
-                    child: SizedBox(
-                      width: 50, // Slightly reduced width for input to fit
-                      height: 35,
-                      child: TextField(
-                        controller: _qtyCtrl,
-                        focusNode: _qtyFocus,
-                        textAlign: TextAlign.center,
-                        textAlignVertical:
-                            TextAlignVertical.center, // ✅ Fix floating text
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: const InputDecoration(
-                          contentPadding: EdgeInsets
-                              .zero, // ✅ Reset to zero for perfect center
-                          border: OutlineInputBorder(),
-                          isDense: true,
+              // 1.5 Product Code (Barcode)
+              Expanded(
+                flex: PosCartConstants.flexCode,
+                child: Text(
+                  widget.item.product?.barcode ?? widget.item.productId.toString(),
+                  style: const TextStyle(fontSize: 14, color: Colors.grey),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              // 2. Item Name
+              Expanded(
+                flex: PosCartConstants.flexItem,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (isReturnItem)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade700,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'คืนสินค้า',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold),
+                            ),
+                          ),
                         ),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                        onTap: () {
-                          // ✅ Auto-select text on click
-                          _qtyCtrl.selection = TextSelection(
-                              baseOffset: 0,
-                              extentOffset: _qtyCtrl.text.length);
-                        },
-                        onSubmitted: (_) => _submitQty(),
-                        onTapOutside: (_) => _qtyFocus.unfocus(),
+                      TextSpan(
+                        text: widget.item.productName,
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: isReturnItem
+                                ? Colors.red.shade900
+                                : Theme.of(context).textTheme.bodyLarge?.color),
+                      ),
+                      if (widget.item.comment.isNotEmpty)
+                        TextSpan(
+                          text: ' (${widget.item.comment})',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.normal,
+                              color: Colors.blueAccent,
+                              fontSize: 14),
+                        ),
+                    ],
+                  ),
+                  softWrap: true,
+                ),
+              ),
+              // 3. Quantity (Editable with +/-)
+              Expanded(
+                flex: PosCartConstants.flexQty,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Decrement Button
+                    SizedBox(
+                      width: 30, // Small button width
+                      child: IconButton(
+                        icon: const Icon(Icons.remove_circle_outline,
+                            color: Colors.red),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: _decrementQty,
+                        tooltip: isReturnItem ? 'ลดจำนวนคืน' : 'ลดจำนวน',
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  // Increment Button
-                  SizedBox(
-                    width: 30, // Small button width
-                    child: IconButton(
-                      icon: const Icon(Icons.add_circle_outline,
-                          color: Colors.green),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: _incrementQty,
-                      tooltip: 'เพิ่มจำนวน',
+                    const SizedBox(width: 4),
+                    // Quantity Field
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          top:
+                              3.0), // 👈 ปรับตำแหน่งกล่องขึ้น-ลง ตรงนี้ได้เลยครับ (Adjust Y position)
+                      child: SizedBox(
+                        width: 50, // Slightly reduced width for input to fit
+                        height: 35,
+                        child: TextField(
+                          controller: _qtyCtrl,
+                          focusNode: _qtyFocus,
+                          textAlign: TextAlign.center,
+                          textAlignVertical:
+                              TextAlignVertical.center, // ✅ Fix floating text
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                            contentPadding: EdgeInsets.zero,
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            fillColor: isReturnItem ? Colors.red.shade50 : null,
+                            filled: isReturnItem,
+                          ),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isReturnItem ? Colors.red.shade900 : null,
+                          ),
+                          onTap: () {
+                            // ✅ Auto-select text on click
+                            _qtyCtrl.selection = TextSelection(
+                                baseOffset: 0,
+                                extentOffset: _qtyCtrl.text.length);
+                          },
+                          onSubmitted: (_) => _submitQty(),
+                          onTapOutside: (_) => _qtyFocus.unfocus(),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    // Increment Button
+                    SizedBox(
+                      width: 30, // Small button width
+                      child: IconButton(
+                        icon: const Icon(Icons.add_circle_outline,
+                            color: Colors.green),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: _incrementQty,
+                        tooltip: isReturnItem ? 'เพิ่มจำนวนคืน' : 'เพิ่มจำนวน',
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            // 4. Price (Editable)
-            Expanded(
-              flex: PosCartConstants.flexPrice,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  width: 70,
-                  height: 35,
-                  child: TextField(
-                    controller: _priceCtrl,
-                    focusNode: _priceFocus,
-                    textAlign: TextAlign.right,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      contentPadding: EdgeInsets.symmetric(horizontal: 4),
-                      border:
-                          OutlineInputBorder(), // Or InputBorder.none for cleaner look? User asked for "typing slot"
-                      isDense: true,
-                    ),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                    onTap: () {
-                      // ✅ Auto-select text on click
-                      _priceCtrl.selection = TextSelection(
-                          baseOffset: 0, extentOffset: _priceCtrl.text.length);
-                    },
-                    onSubmitted: (_) => _submitPrice(),
-                    onTapOutside: (_) => _priceFocus.unfocus(),
+              // 4. Price (Editable) + Quick Customer Last Price
+              Expanded(
+                flex: PosCartConstants.flexPrice,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.customerId != null && widget.customerId! > 0)
+                        IconButton(
+                          icon: const Icon(Icons.history_rounded,
+                              size: 18, color: Colors.blueAccent),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          tooltip: 'เช็คราคาเดิมที่เคยขายลูกค้ารายนี้',
+                          onPressed: _showCustomerLastPriceDialog,
+                        ),
+                      if (widget.customerId != null && widget.customerId! > 0)
+                        const SizedBox(width: 4),
+                      SizedBox(
+                        width: 70,
+                        height: 35,
+                        child: TextField(
+                          controller: _priceCtrl,
+                          focusNode: _priceFocus,
+                          textAlign: TextAlign.right,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          onTap: () {
+                            // ✅ Auto-select text on click
+                            _priceCtrl.selection = TextSelection(
+                                baseOffset: 0, extentOffset: _priceCtrl.text.length);
+                          },
+                          onSubmitted: (_) => _submitPrice(),
+                          onTapOutside: (_) => _priceFocus.unfocus(),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-            // 4.5 Discount (Editable)
-            Expanded(
-              flex: PosCartConstants.flexDiscount,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  width: 55,
-                  height: 35,
-                  child: TextField(
-                    controller: _discountCtrl,
-                    focusNode: _discountFocus,
-                    textAlign: TextAlign.right,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      contentPadding: EdgeInsets.symmetric(horizontal: 4),
-                      border: OutlineInputBorder(),
-                      isDense: true,
+              // 4.5 Discount (Editable)
+              Expanded(
+                flex: PosCartConstants.flexDiscount,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    width: 55,
+                    height: 35,
+                    child: TextField(
+                      controller: _discountCtrl,
+                      focusNode: _discountFocus,
+                      textAlign: TextAlign.right,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
+                      onTap: () {
+                        _discountCtrl.selection = TextSelection(
+                            baseOffset: 0, extentOffset: _discountCtrl.text.length);
+                      },
+                      onSubmitted: (_) => _submitDiscount(),
+                      onTapOutside: (_) => _discountFocus.unfocus(),
                     ),
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
-                    onTap: () {
-                      _discountCtrl.selection = TextSelection(
-                          baseOffset: 0, extentOffset: _discountCtrl.text.length);
-                    },
-                    onSubmitted: (_) => _submitDiscount(),
-                    onTapOutside: (_) => _discountFocus.unfocus(),
                   ),
                 ),
               ),
-            ),
-            // 5. Total
-            Expanded(
-              flex: PosCartConstants.flexTotal,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    NumberFormat('#,##0.00')
-                        .format(widget.item.total.toDouble()),
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  // Removed the small discount text because we now have a dedicated column
-                ],
+              // 5. Total
+              Expanded(
+                flex: PosCartConstants.flexTotal,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      NumberFormat('#,##0.00')
+                          .format(widget.item.total.toDouble()),
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: isReturnItem ? Colors.red.shade700 : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            // 6. Delete
-            SizedBox(
-              width: PosCartConstants.colAction,
-              child: IconButton(
-                icon: const Icon(Icons.close, size: 18, color: Colors.red),
-                onPressed: () => widget.onDelete(widget.index),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-            )
-          ],
+              // 6. Delete
+              SizedBox(
+                width: PosCartConstants.colAction,
+                child: IconButton(
+                  icon: const Icon(Icons.close, size: 18, color: Colors.red),
+                  onPressed: () => widget.onDelete(widget.index),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              )
+            ],
+          ),
         ),
       ),
     );

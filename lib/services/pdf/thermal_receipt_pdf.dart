@@ -65,6 +65,14 @@ class ThermalReceiptPdf {
     }
 
     // Prepare totals and discounts
+    final double totalPurchases = items
+        .where((i) => i.quantity > Decimal.zero)
+        .fold<Decimal>(Decimal.zero, (sum, i) => sum + (i.price * i.quantity))
+        .toDouble();
+    final double totalReturns = items
+        .where((i) => i.quantity < Decimal.zero)
+        .fold<Decimal>(Decimal.zero, (sum, i) => sum + (i.price * i.quantity.abs()))
+        .toDouble();
     final double calculatedTotal = items
         .fold<Decimal>(Decimal.zero, (sum, i) => sum + (i.price * i.quantity))
         .toDouble();
@@ -292,7 +300,10 @@ class ThermalReceiptPdf {
                                   crossAxisAlignment:
                                       pw.CrossAxisAlignment.start,
                                   children: [
-                                    pw.Text(e.productName,
+                                    pw.Text(
+                                        e.quantity < Decimal.zero
+                                            ? '[คืน] ${e.productName}'
+                                            : e.productName,
                                         style: pw.TextStyle(
                                             font: fontBold,
                                             fontSize: bodySize)),
@@ -332,17 +343,28 @@ class ThermalReceiptPdf {
                     width: double.infinity,
                     child: pw.Column(
                       children: [
-                        if (totalDiscount > 0) ...[
+                        if (totalReturns > 0) ...[
+                          _buildTotalRow('รวมยอดซื้อ', moneyFmt.format(totalPurchases),
+                              fontBold, bodySize),
+                          _buildTotalRow(
+                              'หักยอดคืน',
+                              '-${moneyFmt.format(totalReturns)}',
+                              fontBold,
+                              bodySize),
+                        ] else if (totalDiscount > 0) ...[
                           _buildTotalRow('รวมเป็นเงิน', moneyFmt.format(calculatedTotal),
                               fontBold, bodySize),
+                        ],
+                        if (totalDiscount > 0)
                           _buildTotalRow(
                               'ส่วนลด',
                               '-${moneyFmt.format(totalDiscount)}',
                               fontBold,
                               bodySize),
-                        ],
                         pw.SizedBox(height: 2),
-                        _buildTotalRow('ยอดสุทธิ', moneyFmt.format(grandTotal),
+                        _buildTotalRow(
+                            grandTotal < 0 ? 'คืนเงินลูกค้า' : 'ยอดสุทธิ',
+                            moneyFmt.format(grandTotal < 0 ? grandTotal.abs() : grandTotal),
                             fontBold, bodySize + 4),
                         pw.SizedBox(height: 2),
                       ],

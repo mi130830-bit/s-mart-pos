@@ -221,8 +221,8 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
 
     final existing = currentCart[index];
 
-    // 1. Stock Check
-    if (existing.product != null && existing.product!.trackStock) {
+    // 1. Stock Check (เฉพาะกรณีขายของ newQty > 0 ไม่เช็คกรณีคืนของ)
+    if (newQty > Decimal.zero && existing.product != null && existing.product!.trackStock) {
       final current = Decimal.parse(existing.product!.stockQuantity.toString());
       final needed =
           newQty * Decimal.parse(existing.conversionFactor.toString());
@@ -242,22 +242,36 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
       }
     }
 
-    // 2. Recalc Price — ห้าม recalc ถ้าราคาถูก override โดย user
+    // 2. Recalc Price — ห้าม recalc ถ้าราคาถูก override โดย user หรือเป็นรายการคืนของ
     Decimal newPrice = existing.price;
     if (!existing.isPriceOverridden && existing.product != null) {
-      // ราคาปกติ (ไม่ถูกแก้ไข) → คำนวณจาก tier/customer
-      newPrice = _priceService.calculateUnitPrice(
-          product: existing.product!,
-          quantity: newQty,
-          customer: customer,
-          customerTier: tier);
+      if (newQty > Decimal.zero) {
+        // ราคาปกติ (ไม่ถูกแก้ไข) → คำนวณจาก tier/customer
+        newPrice = _priceService.calculateUnitPrice(
+            product: existing.product!,
+            quantity: newQty,
+            customer: customer,
+            customerTier: tier);
+      } else {
+        // รายการคืนสินค้า → ใช้ราคาต่อหน่วยปกติ หรือราคาเดิม
+        newPrice = existing.price != Decimal.zero
+            ? existing.price
+            : _priceService.calculateUnitPrice(
+                product: existing.product!,
+                quantity: Decimal.one,
+                customer: customer,
+                customerTier: tier);
+      }
     }
     // ถ้า isPriceOverridden=true → ใช้ existing.price เดิมต่อไป (ไม่ recalc)
 
     // 3. Recalc Discount if per_piece mode
     final String mode = SettingsService().itemDiscountMode;
     Decimal newDiscount = existing.discount;
-    if (mode == 'per_piece' && existing.quantity > Decimal.zero) {
+    if (newQty < Decimal.zero) {
+      // รายการคืนของ ไม่คิดส่วนลด
+      newDiscount = Decimal.zero;
+    } else if (mode == 'per_piece' && existing.quantity > Decimal.zero) {
       newDiscount = ((existing.discount * newQty) / existing.quantity)
           .toDecimal(scaleOnInfinitePrecision: 10);
     }

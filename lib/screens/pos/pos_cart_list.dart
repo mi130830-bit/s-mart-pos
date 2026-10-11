@@ -10,6 +10,7 @@ class PosCartList extends StatefulWidget {
   final Function(int index, Decimal newQty) onUpdateQuantity;
   final Function(int index, Decimal newPrice) onUpdatePrice;
   final Function(int index, Decimal newDiscount)? onUpdateDiscount; // ✅ Added
+  final int? customerId; // ✅ รองรับการเช็คราคาเดิมของลูกค้า
 
   const PosCartList({
     super.key,
@@ -19,6 +20,7 @@ class PosCartList extends StatefulWidget {
     required this.onUpdateQuantity,
     required this.onUpdatePrice,
     this.onUpdateDiscount, // ✅ Added
+    this.customerId,
   });
 
   @override
@@ -123,6 +125,7 @@ class _PosCartListState extends State<PosCartList> {
                       onUpdateQuantity: widget.onUpdateQuantity,
                       onUpdatePrice: widget.onUpdatePrice,
                       onUpdateDiscount: widget.onUpdateDiscount,
+                      customerId: widget.customerId,
                     );
                   },
                 ),

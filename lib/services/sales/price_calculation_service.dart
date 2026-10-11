@@ -132,8 +132,12 @@ class PriceCalculationService {
     // Recalculate Total
     // total = (price * quantity) - discount
     final rawTotal = item.price * item.quantity;
-    final effectiveDiscount =
-        item.discount > rawTotal ? rawTotal : (item.discount < Decimal.zero ? Decimal.zero : item.discount);
+    Decimal effectiveDiscount = Decimal.zero;
+    if (item.quantity > Decimal.zero) {
+      effectiveDiscount = item.discount > rawTotal
+          ? rawTotal
+          : (item.discount < Decimal.zero ? Decimal.zero : item.discount);
+    }
     final netTotal = rawTotal - effectiveDiscount;
 
     return item.copyWith(
@@ -299,21 +303,27 @@ class PriceCalculationService {
     String? roundingMode,
     double vatRate = 7.0, // ✅ รับ VAT Rate จาก Settings แทน Hardcode
   }) {
-    // 1. Sum Item Totals
+    // 1. Sum Item Totals (แยกยอดซื้อและยอดรวม)
     Decimal sumTotal = Decimal.zero;
+    Decimal sumPurchases = Decimal.zero;
     for (var item in cart) {
       sumTotal += item.total;
+      if (item.quantity > Decimal.zero) {
+        sumPurchases += item.total;
+      }
     }
 
     Decimal tierDiscountAmount = Decimal.zero;
-    if (tier != null && tier.discountPercentage > 0) {
-      final percent = (toDecimal(tier.discountPercentage) / toDecimal(100))
-          .toDecimal(scaleOnInfinitePrecision: 10);
-      tierDiscountAmount = sumTotal * percent;
-    } else if (customer != null && _globalMemberDiscountRate > 0) {
-      final percent = (toDecimal(_globalMemberDiscountRate) / toDecimal(100))
-          .toDecimal(scaleOnInfinitePrecision: 10);
-      tierDiscountAmount = sumTotal * percent;
+    if (sumPurchases > Decimal.zero) {
+      if (tier != null && tier.discountPercentage > 0) {
+        final percent = (toDecimal(tier.discountPercentage) / toDecimal(100))
+            .toDecimal(scaleOnInfinitePrecision: 10);
+        tierDiscountAmount = sumPurchases * percent;
+      } else if (customer != null && _globalMemberDiscountRate > 0) {
+        final percent = (toDecimal(_globalMemberDiscountRate) / toDecimal(100))
+            .toDecimal(scaleOnInfinitePrecision: 10);
+        tierDiscountAmount = sumPurchases * percent;
+      }
     }
 
     Decimal subtotalAfterTier = sumTotal - tierDiscountAmount;
@@ -351,23 +361,36 @@ class PriceCalculationService {
 
     // 4. Promo Discount
     Decimal promoDiscount = toDecimal(promoDiscountVal);
-    if (promoDiscount > subtotalAfterBill) {
+    if (subtotalAfterBill > Decimal.zero && promoDiscount > subtotalAfterBill) {
       promoDiscount = subtotalAfterBill;
+    } else if (subtotalAfterBill <= Decimal.zero) {
+      promoDiscount = Decimal.zero;
     }
 
     Decimal subtotalAfterPromo = subtotalAfterBill - promoDiscount;
 
     // 5. Point / coupon discount (ก่อน VAT). UI and checkout enforce either-or.
     Decimal pointDiscount = toDecimal(pointDiscountAmount);
-    if (pointDiscount > subtotalAfterPromo) {
-      pointDiscount = subtotalAfterPromo; // ไม่ให้ยอดติดลบ
-    }
-    Decimal subtotalAfterPts = subtotalAfterPromo - pointDiscount;
     Decimal couponDiscount = toDecimal(couponDiscountAmount);
-    if (couponDiscount > subtotalAfterPts) {
-      couponDiscount = subtotalAfterPts;
+    Decimal subtotalAfterPts = subtotalAfterPromo;
+    Decimal subtotalAfterDiscounts = subtotalAfterPromo;
+
+    if (subtotalAfterPromo > Decimal.zero) {
+      if (pointDiscount > subtotalAfterPromo) {
+        pointDiscount = subtotalAfterPromo; // ไม่ให้ยอดติดลบ
+      }
+      subtotalAfterPts = subtotalAfterPromo - pointDiscount;
+      if (couponDiscount > subtotalAfterPts) {
+        couponDiscount = subtotalAfterPts;
+      }
+      subtotalAfterDiscounts = subtotalAfterPts - couponDiscount;
+    } else {
+      // ✅ บิลติดลบ (คืนของมากกว่าซื้อ) ไม่หักส่วนลดแต้ม/คูปอง และไม่ทำให้ยอดบิลกลายเป็น 0
+      pointDiscount = Decimal.zero;
+      couponDiscount = Decimal.zero;
+      subtotalAfterPts = subtotalAfterPromo;
+      subtotalAfterDiscounts = subtotalAfterPromo;
     }
-    final subtotalAfterDiscounts = subtotalAfterPts - couponDiscount;
 
     // 6. VAT Calculation
     Decimal vat = Decimal.zero;

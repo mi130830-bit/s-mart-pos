@@ -407,7 +407,19 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       }
     }
 
-    if (remaining > Decimal.parse('0.01')) {
+    if (grandTotal < Decimal.zero) {
+      // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่ → จ่ายเงินสดคืนลูกค้า)
+      if (finalPayments.isEmpty) {
+        finalPayments.add(PaymentRecord(
+          method: 'CASH',
+          amount: grandTotalDouble,
+        ));
+      }
+      amountCtrl.clear();
+      sessionNotifier.setReceivedAmount(Decimal.zero);
+      // สั่งเปิดลิ้นชักเพื่อหยิบเงินคืนลูกค้า
+      HardwareService().openDrawer();
+    } else if (remaining > Decimal.parse('0.01')) {
       bool? confirmDebt = await ConfirmDialog.show(
         context,
         title: '⚠️ ยอดเงินไม่ครบ',
@@ -447,7 +459,9 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     Decimal totalReceived = finalPayments.fold(
         Decimal.zero, (sum, p) => sum + Decimal.parse(p.amount.toString()));
     Decimal change = Decimal.zero;
-    if (totalReceived > grandTotal) {
+    if (grandTotal < Decimal.zero) {
+      change = Decimal.zero;
+    } else if (totalReceived > grandTotal) {
       change = totalReceived - grandTotal;
     }
 

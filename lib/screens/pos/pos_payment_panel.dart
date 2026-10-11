@@ -1,6 +1,7 @@
 //import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:decimal/decimal.dart';
 import 'pos_state_manager.dart';
 import 'payment_modal.dart';
 import 'widgets/held_bills_dialog.dart';
@@ -112,6 +113,17 @@ class PosPaymentPanel extends ConsumerWidget {
                     color: Colors.blue,
                   ),
                   const SizedBox(height: 4),
+                  if (posState.cart.any((i) => i.quantity < Decimal.zero)) ...[
+                    DisplayBox(
+                      label: 'หักยอดคืนสินค้า',
+                      val: -posState.cart
+                          .where((i) => i.quantity < Decimal.zero)
+                          .fold(0.0, (sum, i) => sum + (i.price.toDouble() * i.quantity.toDouble().abs())),
+                      color: Colors.deepOrange,
+                      icon: Icons.remove_circle_outline,
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   DisplayBox(
                     label: 'ส่วนลดรวมสินค้า',
                     val: posState.cart.fold(0.0, (sum, item) => sum + item.discount.toDouble()) +
@@ -150,9 +162,9 @@ class PosPaymentPanel extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   DisplayBox(
-                    label: 'ยอดสุทธิ',
+                    label: finalTotal < 0 ? 'ยอดคืนเงินลูกค้า' : 'ยอดสุทธิ',
                     val: finalTotal,
-                    color: Colors.green,
+                    color: finalTotal < 0 ? Colors.deepOrange : Colors.green,
                     isHighlight: true,
                     fontSize: 36,
                   ),
@@ -203,9 +215,13 @@ class PosPaymentPanel extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: ActionButton(
-                      label: 'คิดเงิน',
-                      icon: Icons.account_balance_wallet_outlined,
-                      colors: const [Color(0xFF27AE60), Color(0xFF2ECC71)],
+                      label: finalTotal < 0 ? 'คืนเงินลูกค้า' : 'คิดเงิน',
+                      icon: finalTotal < 0
+                          ? Icons.replay_circle_filled_rounded
+                          : Icons.account_balance_wallet_outlined,
+                      colors: finalTotal < 0
+                          ? const [Color(0xFFE67E22), Color(0xFFD35400)]
+                          : const [Color(0xFF27AE60), Color(0xFF2ECC71)],
                       onPressed: posState.cart.isNotEmpty
                           ? () => _openPaymentModal(context)
                           : null,

@@ -145,6 +145,7 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
         Expanded(
           child: PosCartList(
       items: posState.cart,
+      customerId: posState.currentCustomer?.id,
       onEdit: (index) => PosEditItemDialog.show(context,
           posState: posState,
           index: index,

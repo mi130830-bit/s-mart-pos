@@ -145,14 +145,18 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
     Decimal remaining = Decimal.zero;
     Decimal change = Decimal.zero;
 
-    if (totalCaptured < grandTotal) {
+    if (grandTotal < Decimal.zero) {
+      // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่ → คืนเงินลูกค้า)
+      remaining = Decimal.zero;
+      change = grandTotal.abs();
+    } else if (totalCaptured < grandTotal) {
       remaining = grandTotal - totalCaptured;
     } else {
       change = totalCaptured - grandTotal;
     }
 
     // Tolerance check for "Fully Paid"
-    final bool isFullyPaid = remaining <= Decimal.parse('0.01');
+    final bool isFullyPaid = grandTotal < Decimal.zero || remaining <= Decimal.parse('0.01');
 
     final auth = ref.watch(authProvider);
     final bool canIssueTaxInvoiceDirectly =
