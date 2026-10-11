@@ -4,14 +4,20 @@ import '../../../../models/hr/employee_profile.dart';
 import '../../../../repositories/hr/employee_repository.dart';
 import '../../../../services/hr/attendance_report_service.dart';
 import '../../../../services/hr/attendance_report_export.dart';
+import 'hr_attendance_overview_calendar.dart';
 
 class HrAttendanceCalendar extends StatefulWidget {
   final int? employeeId;
+  final ValueChanged<int?>? onEmployeeChanged;
   final Future<List<EmployeeProfile>> Function()? loadEmployees;
   final Future<List<AttendanceReportDay>> Function(
       EmployeeProfile, DateTime, DateTime)? loadReport;
   const HrAttendanceCalendar(
-      {super.key, this.employeeId, this.loadEmployees, this.loadReport});
+      {super.key,
+      this.employeeId,
+      this.onEmployeeChanged,
+      this.loadEmployees,
+      this.loadReport});
 
   @override
   State<HrAttendanceCalendar> createState() => _HrAttendanceCalendarState();
@@ -22,6 +28,7 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
   List<EmployeeProfile> _employees = [];
   int? _selectedId;
   List<AttendanceReportDay>? _days;
+  Map<EmployeeProfile, List<AttendanceReportDay>> _reports = {};
   String? _error;
   String _filter = 'ขาดและลา';
   bool _loading = true;
@@ -45,7 +52,7 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
   void didUpdateWidget(covariant HrAttendanceCalendar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.employeeId != oldWidget.employeeId &&
-        widget.employeeId != null) {
+        widget.employeeId != _selectedId) {
       _selectedId = widget.employeeId;
       _load();
     }
@@ -58,8 +65,7 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
       if (!mounted) return;
       setState(() {
         _employees = employees;
-        _selectedId = widget.employeeId ??
-            (employees.isEmpty ? null : employees.first.id);
+        _selectedId = widget.employeeId;
       });
       await _load();
     } catch (e) {
@@ -75,19 +81,27 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
   Future<void> _load() async {
     final request = ++_request;
     final employee = _employee;
+    final month = _month;
+    final employees =
+        employee == null ? List<EmployeeProfile>.of(_employees) : [employee];
     setState(() {
       _loading = true;
       _error = null;
       _days = null;
+      _reports = {};
     });
     try {
-      final days = employee == null
-          ? <AttendanceReportDay>[]
-          : await (widget.loadReport ?? AttendanceReportService().load)(
-              employee, _month, DateTime(_month.year, _month.month + 1, 0));
+      final reports = <EmployeeProfile, List<AttendanceReportDay>>{};
+      for (final person in employees) {
+        if (!mounted || request != _request) return;
+        reports[person] =
+            await (widget.loadReport ?? AttendanceReportService().load)(
+                person, month, DateTime(month.year, month.month + 1, 0));
+      }
       if (mounted && request == _request) {
         setState(() {
-          _days = days;
+          _reports = reports;
+          _days = reports.values.expand((days) => days).toList();
           _loading = false;
         });
       }
@@ -147,14 +161,14 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
         _ => true,
       };
 
-  void _detail(AttendanceReportDay day) {
+  void _detail(AttendanceReportDay day, [EmployeeProfile? person]) {
     String time(DateTime? value) =>
         value == null ? '-' : DateFormat('HH:mm').format(value);
     showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
               title: Text(
-                  '${_employee?.displayName ?? ''} ${DateFormat('dd/MM/yyyy').format(day.date)}'),
+                  '${(person ?? _employee)?.displayName ?? ''} ${DateFormat('dd/MM/yyyy').format(day.date)}'),
               content: SizedBox(
                   width: 480,
                   child: SingleChildScrollView(
@@ -204,19 +218,22 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
             SizedBox(
                 width: 240,
                 child: DropdownButtonFormField<int>(
-                  initialValue: _employee?.id,
+                  initialValue: _employee?.id ?? 0,
                   key: ValueKey(_selectedId),
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'พนักงาน'),
-                  items: _employees
-                      .map((e) => DropdownMenuItem(
-                          value: e.id,
-                          child: Text(
-                              '${e.displayName ?? e.id}${e.isActive ? '' : ' (พ้นสภาพ)'}',
-                              overflow: TextOverflow.ellipsis)))
-                      .toList(),
+                  decoration: const InputDecoration(labelText: 'ดูเฉพาะบุคคล'),
+                  items: [
+                    const DropdownMenuItem(
+                        value: 0, child: Text('ทุกคน (ภาพรวม)')),
+                    ..._employees.map((e) => DropdownMenuItem(
+                        value: e.id,
+                        child: Text(
+                            '${e.displayName ?? e.id}${e.isActive ? '' : ' (พ้นสภาพ)'}',
+                            overflow: TextOverflow.ellipsis)))
+                  ],
                   onChanged: (id) {
-                    setState(() => _selectedId = id);
+                    setState(() => _selectedId = id == 0 ? null : id);
+                    widget.onEmployeeChanged?.call(_selectedId);
                     _load();
                   },
                 )),
@@ -256,17 +273,19 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
                   enabled: !_loading && _error == null && _employees.isNotEmpty,
                   tooltip: 'ส่งออก Excel',
                   onSelected: _export,
-                  itemBuilder: (_) => const [
-                        PopupMenuItem(
-                            value: 'month_one',
-                            child: Text('เดือนที่เลือก - คนที่เลือก')),
-                        PopupMenuItem(
+                  itemBuilder: (_) => [
+                        if (_employee != null)
+                          const PopupMenuItem(
+                              value: 'month_one',
+                              child: Text('เดือนที่เลือก - คนที่เลือก')),
+                        const PopupMenuItem(
                             value: 'month_all',
                             child: Text('เดือนที่เลือก - ทุกคน')),
-                        PopupMenuItem(
-                            value: 'year_one',
-                            child: Text('ปีที่เลือก - คนที่เลือก')),
-                        PopupMenuItem(
+                        if (_employee != null)
+                          const PopupMenuItem(
+                              value: 'year_one',
+                              child: Text('ปีที่เลือก - คนที่เลือก')),
+                        const PopupMenuItem(
                             value: 'year_all',
                             child: Text('ปีที่เลือก - ทุกคน')),
                       ],
@@ -293,117 +312,130 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
       else if (_error != null)
         Text('โหลดข้อมูลไม่สำเร็จ: $_error',
             style: const TextStyle(color: Colors.red))
-      else if (_employee == null)
+      else if (_employees.isEmpty)
         const Text('ไม่มีข้อมูลพนักงาน')
       else ...[
         Text(
-            'มาทำงาน $present วัน    ขาด ${absent.toStringAsFixed(2)} วัน    ลา ${leave.toStringAsFixed(2)} วัน'),
-        if (_employee!.hireDate == null)
+            'มาทำงาน $present ${_employee == null ? 'คน-วัน' : 'วัน'}    ขาด ${absent.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}    ลา ${leave.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}'),
+        if (_employee != null && _employee!.hireDate == null)
           const Text('ไม่ระบุวันเริ่มงาน: โปรดตรวจสอบยอดขาดย้อนหลัง',
               style: TextStyle(color: Colors.deepOrange)),
+        if (_employee == null && _employees.any((e) => e.hireDate == null))
+          Text(
+              '${_employees.where((e) => e.hireDate == null).length} คนไม่ระบุวันเริ่มงาน: โปรดตรวจสอบยอดขาดย้อนหลัง',
+              style: const TextStyle(color: Colors.deepOrange)),
         const SizedBox(height: 12),
-        LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                      width: constraints.maxWidth < 700
-                          ? 700
-                          : constraints.maxWidth,
-                      child: Column(children: [
-                        Row(
-                            children: [
-                          'จ.',
-                          'อ.',
-                          'พ.',
-                          'พฤ.',
-                          'ศ.',
-                          'ส.',
-                          'อา.'
-                        ]
-                                .map((d) =>
-                                    Expanded(child: Center(child: Text(d))))
-                                .toList()),
-                        const SizedBox(height: 8),
-                        GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 7,
-                                    mainAxisExtent: 100,
-                                    crossAxisSpacing: 4,
-                                    mainAxisSpacing: 4),
-                            itemCount:
-                                ((_month.weekday - 1 + days.length + 6) ~/ 7) *
-                                    7,
-                            itemBuilder: (context, index) {
-                              final number = index - (_month.weekday - 1);
-                              if (number < 0 || number >= days.length) {
-                                return const SizedBox.shrink();
-                              }
-                              final day = days[number];
-                              final highlight = _matches(day);
-                              final color = day.absent > 0
-                                  ? Colors.red
-                                  : day.hasLeave
-                                      ? Colors.blue
-                                      : day.present
-                                          ? Colors.green
-                                          : Colors.grey;
-                              return Material(
-                                color: highlight
-                                    ? color.withValues(alpha: 0.08)
-                                    : Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(4),
-                                    side: BorderSide(
-                                        color: Colors.grey.shade300)),
-                                child: InkWell(
-                                    onTap: () => _detail(day),
-                                    child: Padding(
-                                        padding: const EdgeInsets.all(6),
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text('${day.date.day}',
-                                                  style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: day.today
-                                                          ? Colors.teal
-                                                          : null)),
-                                              if (highlight) ...[
-                                                if (day.absent > 0)
-                                                  Text('ขาด ${day.absent}',
-                                                      style: const TextStyle(
-                                                          color: Colors.red,
-                                                          fontSize: 12)),
-                                                if (day.hasLeave)
-                                                  const Text('ลา',
-                                                      style: TextStyle(
-                                                          color: Colors.blue,
-                                                          fontSize: 12)),
-                                                if (day.present)
-                                                  const Text('มาทำงาน',
-                                                      style: TextStyle(
-                                                          color: Colors.green,
-                                                          fontSize: 12)),
-                                                if (!day.present &&
-                                                    !day.hasLeave &&
-                                                    day.absent == 0)
-                                                  Text(day.status,
-                                                      maxLines: 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                          fontSize: 11)),
-                                              ],
-                                            ]))),
-                              );
-                            }),
-                      ])),
-                )),
+        if (_employee == null)
+          HrAttendanceOverviewCalendar(
+            month: _month,
+            reports: _reports,
+            matches: _matches,
+            onDetail: (employee, day) => _detail(day, employee),
+          )
+        else
+          LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                        width: constraints.maxWidth < 700
+                            ? 700
+                            : constraints.maxWidth,
+                        child: Column(children: [
+                          Row(
+                              children: [
+                            'จ.',
+                            'อ.',
+                            'พ.',
+                            'พฤ.',
+                            'ศ.',
+                            'ส.',
+                            'อา.'
+                          ]
+                                  .map((d) =>
+                                      Expanded(child: Center(child: Text(d))))
+                                  .toList()),
+                          const SizedBox(height: 8),
+                          GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 7,
+                                      mainAxisExtent: 100,
+                                      crossAxisSpacing: 4,
+                                      mainAxisSpacing: 4),
+                              itemCount:
+                                  ((_month.weekday - 1 + days.length + 6) ~/
+                                          7) *
+                                      7,
+                              itemBuilder: (context, index) {
+                                final number = index - (_month.weekday - 1);
+                                if (number < 0 || number >= days.length) {
+                                  return const SizedBox.shrink();
+                                }
+                                final day = days[number];
+                                final highlight = _matches(day);
+                                final color = day.absent > 0
+                                    ? Colors.red
+                                    : day.hasLeave
+                                        ? Colors.blue
+                                        : day.present
+                                            ? Colors.green
+                                            : Colors.grey;
+                                return Material(
+                                  color: highlight
+                                      ? color.withValues(alpha: 0.08)
+                                      : Colors.transparent,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(4),
+                                      side: BorderSide(
+                                          color: Colors.grey.shade300)),
+                                  child: InkWell(
+                                      onTap: () => _detail(day),
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(6),
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text('${day.date.day}',
+                                                    style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: day.today
+                                                            ? Colors.teal
+                                                            : null)),
+                                                if (highlight) ...[
+                                                  if (day.absent > 0)
+                                                    Text('ขาด ${day.absent}',
+                                                        style: const TextStyle(
+                                                            color: Colors.red,
+                                                            fontSize: 12)),
+                                                  if (day.hasLeave)
+                                                    const Text('ลา',
+                                                        style: TextStyle(
+                                                            color: Colors.blue,
+                                                            fontSize: 12)),
+                                                  if (day.present)
+                                                    const Text('มาทำงาน',
+                                                        style: TextStyle(
+                                                            color: Colors.green,
+                                                            fontSize: 12)),
+                                                  if (!day.present &&
+                                                      !day.hasLeave &&
+                                                      day.absent == 0)
+                                                    Text(day.status,
+                                                        maxLines: 2,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                            fontSize: 11)),
+                                                ],
+                                              ]))),
+                                );
+                              }),
+                        ])),
+                  )),
       ],
       const SizedBox(height: 24),
     ]);

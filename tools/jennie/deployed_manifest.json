@@ -1,0 +1,19 @@
+{
+  "ai_engine/conversation.py": "4e9c72c3a987694af21e7f71a8486bafbd8a14c987d29c4bd8d3b749eb10be19",
+  "ai_engine/intent_router.py": "f5655ccc62ff1b2e77cfad593ebb1291df5ae47fac6cfb29bc5fa21509ee392d",
+  "ai_engine/live_context.py": "06958a8233bc86b0ad66aeb30f9ac7bb40a14315bb7447177e10c57e9ad22682",
+  "ai_engine/llm_client.py": "e823b6d2bfd5245d8f3e71835d18be506228bf68748ab1aceec6d71b00ddafa6",
+  "ai_engine/privacy.py": "b3a59f245722c922dd29e54a9653ec7942c59bde746ba9745f7d5512f1366ea2",
+  "ai_engine/sql_cloud.py": "c479545f4f75d6a467ed93737d16864baad17fc5c4c97b6997434eaa7471f957",
+  "sql_engine/answer_templates.py": "c869daa8b6fd42c45b3ceeb705c635f40ebb26956090322d62a3e9eded2092c6",
+  "sql_engine/answers_finance.py": "47021cc4d052c1eb2fde94ea170bae2b259f4f238cff66c6ecde6203ac6679f4",
+  "sql_engine/answers_inventory.py": "8f1617a8d3b63cf35715e1dbb9fbb54bbae31188266369a50e1479a5921e1ba9",
+  "sql_engine/answers_people_delivery.py": "02741189336270c6198a871582384955cff6e651d611cd8d1d44fa440706b910",
+  "sql_engine/commands.py": "c005d04fa32b9b38770069046fe21adb0357b4294bfde18a9989d75f97bdd930",
+  "sql_engine/heuristic_sql.py": "f631cedbae904b1aff2522eaea2e8442dc02abf0bbe95e473f9ebdf92ce73dd4",
+  "sql_engine/query_guard.py": "128a7bf624a23cf6a00035636e189bad3701b338b27fb19499af96f9612929ff",
+  "sql_engine/report_planner.py": "fc0cee2b020e0e46b76bc6c9f0b5152e15cedcecaf81ff46a17913ebee890068",
+  "sql_engine/schema_context.py": "0519975fdecad4f8485ea8a21792229f88c1c2f5bdb815b82c6a24fc93f76d32",
+  "sql_engine/sql_formatter.py": "fd1d66ff1530c24ed0f8dded22fe7800e33a55112435e6ab598fac72bd276eb1",
+  "telegram_ai_bot.py": "419875cf163554fcc07cabc00d85a65acb69e5bcf4c144f915affb1f498da625"
+}

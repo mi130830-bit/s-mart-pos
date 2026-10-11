@@ -140,7 +140,10 @@ class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
                 onEmployeeSelected: (id) =>
                     setState(() => _selectedEmployeeId = id),
               )),
-          HrAttendanceCalendar(employeeId: _selectedEmployeeId),
+          HrAttendanceCalendar(
+            employeeId: _selectedEmployeeId,
+            onEmployeeChanged: (id) => setState(() => _selectedEmployeeId = id),
+          ),
         ],
       )),
     );
