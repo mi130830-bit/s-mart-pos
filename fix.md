@@ -2,6 +2,14 @@
 
 ## [2026-10-11]
 
+### 🖥️ บิลด์ตัวติดตั้ง Setup POS Desktop (v2.0.0): รวมระบบคืนของหักลบในบิลเดียว/ตัดลดหนี้สะสม & แก้ไข Index HR
+- **วัตถุประสงค์**: คอมไพล์โปรแกรมและแพ็กเกจไฟล์ตัวติดตั้ง Setup Installer ใหม่ (`v2.0.0`) ตามคำสั่งพี่ติหลังอัปเกรดระบบคืนของ/ซื้อของหักลบในบิลเดียว, ตัดลดยอดหนี้สะสมอัตโนมัติเมื่อคืนของ, และแก้ไข Error 1061 Duplicate Key ใน HR Advance
+- **การตรวจสอบและการบิลด์**:
+  - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (100% Pass)**
+  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 27.23 MB / 28,550,998 bytes)
+  - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย พร้อมนำไปติดตั้งอัปเดตเครื่องหน้าร้านได้ทันที
+
 ### เก็บรายการ Flutter Analyze ทั้งโปรเจกต์
 - ต่อเนื่องฝั่ง S-Link: diagnostics 6 จุดที่ผู้ใช้ส่งมาอยู่ใน Firebase CLI template `scratch/chat_tools/cli/node_modules/firebase-tools/templates/init/functions/dart/server.dart` ไม่ใช่ source แอป; เพิ่ม `**/node_modules/**` ใน `C:/s_link/analysis_options.yaml` และ `dart.analysisExcludedFolders` ชี้เฉพาะ CLI node_modules ใน `.vscode/settings.json` โดยไม่แก้ vendor template หรือเพิ่ม dependency firebase_functions; สำรองทั้งสอง config และ fix.md ผ่าน rotate_backups แล้ว ตรวจ `flutter analyze --no-pub` ทั้ง S-Link ได้ **No issues found!** ไม่ build และไม่ได้ยืนยัน UI Problems ของ VS Code แบบสด หากค้างให้ Restart Analysis Server
 - ก่อนแก้ `flutter analyze --no-pub` พบ 70 รายการ: 5 errors และ 65 info (ไม่มี warning); error ทั้งหมดมาจากสำเนา deployment validator ใน `backup_staging_chat/validate_push.dart` ซึ่ง import package backend จากนอก package
