@@ -12,6 +12,12 @@
     4. `Strict Verification`: ทดสอบก่อนจบงานเสมอ (Static Analysis, DB Query, Syntax Validation) ก่อนแจ้งเสร็จงาน
 - **ระบบความจำ Active Context Memory (แรงบันดาลใจจาก `claude-mem`)**:
   - สร้าง `c:\pos_desktop\ACTIVE_CONTEXT.md` สรุปสถานะภารกิจปัจจุบัน (งานคลีนสินค้าดอกสกัด/สแกนสินค้าซ้ำ), กฎเหล็กสถาปัตยกรรม (ห้าม DELETE สินค้า ให้ย้ายบาร์โค้ดแล้วปิด isActive, ผังเซิร์ฟเวอร์ Proxmox LXC), และแนวคิดต่อยอด (Paperclip, PPT-Master, VoiceStudio) ป้องกันปัญหา Context Truncation เมื่อคุยกันยาว
+- **อัปเดตแผนผังโครงสร้างไดเรกทอรีครบวงจรลงใน AGENTS.md และ GEMINI.md**:
+  - บรรจุหัวข้อที่ 5 ใน `c:\pos_desktop\AGENTS.md` และอัปเดต `c:\s_link\GEMINI.md`:
+    1. **POS Desktop (`lib/`)**: controllers, models, repositories (แยก modular parts), screens, services (hardware, printing, ai, excel, pdf), state, theme, widgets
+    2. **Backend API Shelf (`backend/`)**: bin (server/gen_token), controllers (28 endpoints), middlewares (5 ตัว), services (18 ตัว), public (liff, shop, bills, rewards)
+    3. **S-Link Mobile (`lib/`)**: core (database SQLite, Isar cache, managers), features (13 modular domains รวม admin, alerts, chat, hr, jobs, pos, settings, shop_log)
+
 
 
 ### เจนนี่ LXC 104: จัดโมดูล SQL, บริบทสนทนา และ Cloud เป็นหลัก
