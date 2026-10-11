@@ -202,9 +202,6 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
   @override
   Widget build(BuildContext context) {
     final days = _days ?? [];
-    final present = days.where((d) => d.present).length;
-    final absent = days.fold(0.0, (a, d) => a + d.absent);
-    final leave = days.fold(0.0, (a, d) => a + d.leaveDays);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Divider(height: 32),
       const Text('ปฏิทินวันขาดและวันลา',
@@ -315,8 +312,6 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
       else if (_employees.isEmpty)
         const Text('ไม่มีข้อมูลพนักงาน')
       else ...[
-        Text(
-            'มาทำงาน $present ${_employee == null ? 'คน-วัน' : 'วัน'}    ขาด ${absent.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}    ลา ${leave.toStringAsFixed(2)} ${_employee == null ? 'คน-วัน' : 'วัน'}'),
         if (_employee != null &&
             !attendanceAbsenceExempt(_employee!) &&
             _employee!.hireDate == null)

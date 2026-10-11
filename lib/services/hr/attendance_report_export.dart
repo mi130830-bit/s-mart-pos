@@ -18,17 +18,17 @@ class AttendanceReportExport {
       sheet.appendRow([TextCellValue('รายงานลงเวลา $period')]);
       sheet.appendRow([
         TextCellValue(
-            'ข้อมูล ณ ${DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)}; ยอดถึงวันนี้; วันมา = วันที่มีเวลาเข้า; วันลาเป็นสัดส่วน; ไม่รวมวันหยุดในยอดขาดและลา')
+            'ข้อมูล ณ ${DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)}; ยอดถึงวันนี้; วันมาทำงานนับวันที่มีเวลาเข้า; 0.5 วัน = ครึ่งวัน; วันลาและวันขาดนับตามสัดส่วน ไม่รวมวันหยุด')
       ]);
     }
     summary.appendRow([
       'รหัส',
       'ชื่อพนักงาน',
       'ช่วงเวลา',
-      'มาทำงาน (วัน)',
-      'ขาด (วัน)',
-      'ลา (วัน)',
-      ...attendanceLeaveTypes.values,
+      'จำนวนวันที่มาทำงาน',
+      'จำนวนวันที่ขาดงาน',
+      'จำนวนวันลา',
+      ...attendanceLeaveTypes.values.map((type) => '$type (วัน)'),
       'หมายเหตุ'
     ].map(TextCellValue.new).toList());
     detail.appendRow([
@@ -39,8 +39,8 @@ class AttendanceReportExport {
       'เข้า',
       'ออก',
       'วิธีลงเวลา',
-      'ขาด (วัน)',
-      'ลา (วัน)',
+      'จำนวนวันที่ขาดงาน',
+      'จำนวนวันลา',
       'รายละเอียดใบลา',
       'หมายเหตุ'
     ].map(TextCellValue.new).toList());

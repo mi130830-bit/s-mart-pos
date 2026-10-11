@@ -63,6 +63,8 @@ void main() {
     expect(loaded, [1, 2, 3, 4, 5, 6]);
     expect(find.byType(HrAttendanceOverviewCalendar), findsOneWidget);
     expect(find.text('+2 คน'), findsOneWidget);
+    expect(find.textContaining('คน-วัน'), findsNothing);
+    expect(find.textContaining(RegExp(r'^มาทำงาน \d')), findsNothing);
     expect(find.text('ลา'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('overview-day-1')));
     await tester.pumpAndSettle();
@@ -77,6 +79,7 @@ void main() {
     await tester.tap(find.text('Employee 2').last);
     await tester.pumpAndSettle();
     expect(find.byType(HrAttendanceOverviewCalendar), findsNothing);
+    expect(find.textContaining(RegExp(r'^มาทำงาน \d')), findsNothing);
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ทุกคน (ภาพรวม)').last);

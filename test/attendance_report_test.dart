@@ -177,6 +177,12 @@ void main() {
     final book = Excel.decodeBytes(encoded);
     expect(book.tables.keys, containsAll(['สรุป', 'รายละเอียดรายวัน']));
     final summary = book['สรุป'];
+    expect(summary.rows[2].skip(3).take(3).map((cell) => cell!.value.toString()),
+        ['จำนวนวันที่มาทำงาน', 'จำนวนวันที่ขาดงาน', 'จำนวนวันลา']);
+    expect(summary.rows[2][6]!.value.toString(), 'ลาป่วย (วัน)');
+    expect(summary.rows[1][0]!.value.toString(), contains('0.5 วัน = ครึ่งวัน'));
+    expect(book['รายละเอียดรายวัน'].rows[2][7]!.value.toString(),
+        'จำนวนวันที่ขาดงาน');
     expect(summary.maxRows, 16);
     final total = summary.rows.last[5]!.value;
     expect(total is IntCellValue || total is DoubleCellValue, isTrue);
