@@ -30,7 +30,7 @@ extension SpecialStockWriteOffExtension on StockRepository {
     try {
       // 1. Pessimistic Row Lock เพื่อตรวจเช็คสินค้าและความถูกต้อง
       final productRows = await _dbService.query(
-        'SELECT id, name, unit, stockQuantity FROM product WHERE id = :id FOR UPDATE;',
+        'SELECT id, name, stockQuantity FROM product WHERE id = :id FOR UPDATE;',
         {'id': productId},
       );
 
@@ -41,7 +41,7 @@ extension SpecialStockWriteOffExtension on StockRepository {
 
       final product = productRows.first;
       final String productName = product['name']?.toString() ?? 'ไม่ระบุชื่อ';
-      final String unit = product['unit']?.toString() ?? '';
+      final String unit = 'ชิ้น';
 
       // 2. ตัดสต็อกโดยใช้ _adjustRecursive เพื่อให้สินค้าชุด/แม่ลูก (Components) ปรับยอดอย่างถูกต้อง
       // ค่าเป็นลบ (-quantity) เพื่อตัดสต็อกออกจากคลัง
