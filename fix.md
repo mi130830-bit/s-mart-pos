@@ -3,6 +3,7 @@
 ## [2026-10-11]
 
 ### เก็บรายการ Flutter Analyze ทั้งโปรเจกต์
+- ต่อเนื่องฝั่ง S-Link: diagnostics 6 จุดที่ผู้ใช้ส่งมาอยู่ใน Firebase CLI template `scratch/chat_tools/cli/node_modules/firebase-tools/templates/init/functions/dart/server.dart` ไม่ใช่ source แอป; เพิ่ม `**/node_modules/**` ใน `C:/s_link/analysis_options.yaml` และ `dart.analysisExcludedFolders` ชี้เฉพาะ CLI node_modules ใน `.vscode/settings.json` โดยไม่แก้ vendor template หรือเพิ่ม dependency firebase_functions; สำรองทั้งสอง config และ fix.md ผ่าน rotate_backups แล้ว ตรวจ `flutter analyze --no-pub` ทั้ง S-Link ได้ **No issues found!** ไม่ build และไม่ได้ยืนยัน UI Problems ของ VS Code แบบสด หากค้างให้ Restart Analysis Server
 - ก่อนแก้ `flutter analyze --no-pub` พบ 70 รายการ: 5 errors และ 65 info (ไม่มี warning); error ทั้งหมดมาจากสำเนา deployment validator ใน `backup_staging_chat/validate_push.dart` ซึ่ง import package backend จากนอก package
 - เพิ่ม exclude เฉพาะ `backup_staging_chat/**` เช่นเดียวกับ backup_archive เพื่อไม่วิเคราะห์สำเนาสำหรับ deployment เป็นส่วนของแอป ไม่ปิด diagnostic ของ source จริง และไม่เพิ่ม dependency backend ให้แอป Flutter
 - เติม braces ให้ if หลายบรรทัด และใช้ string interpolation รวม 33 จุดใน backend 10 ไฟล์ (chat/reward/shop, LIFF middleware, member phone/session/membership และ tests) โดยไม่เปลี่ยนเงื่อนไข SQL หรือขั้นตอนธุรกิจ
