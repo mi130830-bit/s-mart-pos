@@ -18,6 +18,15 @@
     2. **Backend API Shelf (`backend/`)**: bin (server/gen_token), controllers (28 endpoints), middlewares (5 ตัว), services (18 ตัว), public (liff, shop, bills, rewards)
     3. **S-Link Mobile (`lib/`)**: core (database SQLite, Isar cache, managers), features (13 modular domains รวม admin, alerts, chat, hr, jobs, pos, settings, shop_log)
 
+### 🖥️ บิลด์ตัวติดตั้ง Setup POS Desktop (v2.0.0): อัปเดตปรับปรุงหน้าปฏิทิน HR Attendance Calendar
+- **วัตถุประสงค์**: คอมไพล์โปรแกรมและสร้างไฟล์ตัวติดตั้ง Inno Setup Installer ใหม่ ตามคำสั่งพี่ติหลังปรับแต่งโค้ดปฏิทินฝ่ายบุคคล (`hr_summary_tab.dart`, `hr_attendance_calendar.dart`, `hr_attendance_overview_calendar.dart`)
+- **การตรวจสอบและการบิลด์**:
+  - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (100% Pass)**
+  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.49 MB)
+  - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย
+
+
 
 
 ### เจนนี่ LXC 104: จัดโมดูล SQL, บริบทสนทนา และ Cloud เป็นหลัก
