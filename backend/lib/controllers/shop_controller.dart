@@ -74,12 +74,13 @@ class ShopController {
           )
         : null;
     final response = await handler(request);
-    if (profile != null && profile['canViewPrice'] == true)
+    if (profile != null && profile['canViewPrice'] == true) {
       return response.change(headers: {'cache-control': 'private, no-store'});
+    }
     if (response.statusCode != 200) return response;
     dynamic redact(dynamic value) {
       if (value is List) return value.map(redact).toList();
-      if (value is Map)
+      if (value is Map) {
         return {
           for (final entry in value.entries)
             if (!RegExp(
@@ -88,6 +89,7 @@ class ShopController {
             ).hasMatch(entry.key.toString()))
               entry.key: redact(entry.value),
         };
+      }
       return value;
     }
 
@@ -1040,8 +1042,9 @@ class ShopController {
       _phoneAction(request, 'change');
   Future<Response> _logout(Request request) async {
     final token = bearerToken(request.headers['authorization']);
-    if (token != null && token.startsWith('sm_'))
+    if (token != null && token.startsWith('sm_')) {
       await MemberSessionService().revoke(token);
+    }
     return Response.ok(
       '{"status":"success"}',
       headers: {'content-type': 'application/json'},

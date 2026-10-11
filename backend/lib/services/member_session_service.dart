@@ -28,8 +28,9 @@ class MemberPin {
   }
 
   static bool verify(String pin, String stored, String phone) {
-    if (!RegExp(r'^\d{4,6}$').hasMatch(pin) || requiresReset(stored, phone))
+    if (!RegExp(r'^\d{4,6}$').hasMatch(pin) || requiresReset(stored, phone)) {
       return false;
+    }
     if (isHash(stored)) {
       try {
         return DBCrypt().checkpw(pin, stored);
@@ -51,10 +52,9 @@ class MemberSessionService {
   Future<String> issue(dynamic conn, int customerId) async {
     final random = Random.secure();
     final token =
-        'sm_' +
-        base64UrlEncode(
+        'sm_${base64UrlEncode(
           List.generate(32, (_) => random.nextInt(256)),
-        ).replaceAll('=', '');
+        ).replaceAll('=', '')}';
     await conn.execute(
       '''INSERT INTO member_session (token_hash, customer_id, expires_at)
       VALUES (:hash, :cid, DATE_ADD(NOW(), INTERVAL 7 DAY))''',
@@ -75,8 +75,9 @@ class MemberSessionService {
       AND (c.isDeleted = 0 OR c.isDeleted IS NULL) LIMIT 1''',
       {'hash': digest(token)},
     );
-    if (result.rows.isEmpty)
+    if (result.rows.isEmpty) {
       throw const LineIdentityVerificationException('Expired member session');
+    }
     final id = int.parse(result.rows.first.assoc()['customer_id']!);
     return LineIdentity(subject: 'member:$id', customerId: id);
   }

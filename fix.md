@@ -2,6 +2,15 @@
 
 ## [2026-10-11]
 
+### เก็บรายการ Flutter Analyze ทั้งโปรเจกต์
+- ก่อนแก้ `flutter analyze --no-pub` พบ 70 รายการ: 5 errors และ 65 info (ไม่มี warning); error ทั้งหมดมาจากสำเนา deployment validator ใน `backup_staging_chat/validate_push.dart` ซึ่ง import package backend จากนอก package
+- เพิ่ม exclude เฉพาะ `backup_staging_chat/**` เช่นเดียวกับ backup_archive เพื่อไม่วิเคราะห์สำเนาสำหรับ deployment เป็นส่วนของแอป ไม่ปิด diagnostic ของ source จริง และไม่เพิ่ม dependency backend ให้แอป Flutter
+- เติม braces ให้ if หลายบรรทัด และใช้ string interpolation รวม 33 จุดใน backend 10 ไฟล์ (chat/reward/shop, LIFF middleware, member phone/session/membership และ tests) โดยไม่เปลี่ยนเงื่อนไข SQL หรือขั้นตอนธุรกิจ
+- เปลี่ยน print เป็น stdout.writeln ในสคริปต์ CLI `scripts/test_all_11_notifications.dart` และ `scripts/test_n8n.dart` พร้อมแก้ string interpolation; ไม่ได้รันสคริปต์เหล่านี้เพราะส่งแจ้งเตือนและเปลี่ยนค่า MySQL จริง
+- ผลตรวจหลังแก้: `flutter analyze --no-pub` ทั้งโปรเจกต์ **No issues found!**; `dart test --reporter expanded` ใน backend ผ่าน **73 tests** โดยใช้ mock ไม่เชื่อม production
+- สำรองไฟล์ก่อนแก้ 14 ไฟล์ผ่าน `scripts/rotate_backups.ps1` เข้า backup_archive (ไฟล์ลงท้าย `.bak_20261011_analyze`, จัดวันที่ตาม LastWriteTime ต้นฉบับ); ไม่ build, ไม่ deploy backend และไม่หยุดแอป/VS Code ที่ผู้ใช้กำลังรัน
+- `scripts/test_n8n.dart` เป็นไฟล์ untracked เดิมและมีค่าลับอยู่ก่อนแล้ว จึงแก้ lint ใน workspace และเก็บ backup แต่ไม่เพิ่มทั้งไฟล์เข้า Git เพื่อไม่บันทึกค่าลับใน checkpoint; ไฟล์งานอื่นที่ค้างอยู่ไม่ได้รวม commit
+
 ### 📦 ระบบตัดสต็อกพิเศษ (ใช้เองในร้าน / ชำรุดเสียหาย / ของรอเคลมโรงงาน) & กระดานติดตามของรอเคลม (Phase 1)
 - **วัตถุประสงค์**: เพิ่มฟังก์ชันการตัดสต็อกพิเศษ 3 หมวด (เบิกใช้เองในร้าน `USE_INTERNAL`, ของชำรุดเสียหาย `DAMAGE_LOSS`, ของรอเคลมโรงงาน `CLAIM_PENDING`) พร้อมระบบบันทึกรูปภาพหลักฐานและกระดานติดตามของรอเคลมซัพพลายเออร์ (Claim Pipeline)
 - **ทีมงาน AI Subagents ผู้ร่วมพัฒนา**:

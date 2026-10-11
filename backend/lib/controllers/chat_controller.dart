@@ -29,8 +29,9 @@ class ChatController {
     final user = req.context['user'] as Map<String, dynamic>?;
     if (user == null) return Response.unauthorized('Authentication required');
     final role = user['role']?.toString() ?? '';
-    if (channel != 'all' && !ChatPushService.permits(channel, role))
+    if (channel != 'all' && !ChatPushService.permits(channel, role)) {
       return Response.forbidden('Channel not permitted');
+    }
 
     req.hijack((streamChannel) {
       final sink = streamChannel.sink;
@@ -97,8 +98,9 @@ class ChatController {
       final channel = params['channel'] ?? 'general';
       final user = req.context['user'] as Map<String, dynamic>?;
       if (user == null ||
-          !ChatPushService.permits(channel, user['role']?.toString() ?? ''))
+          !ChatPushService.permits(channel, user['role']?.toString() ?? '')) {
         return Response.forbidden('Channel not permitted');
+      }
       final limit = int.tryParse(params['limit'] ?? '50') ?? 50;
       final beforeId = int.tryParse(params['before_id'] ?? '');
 
@@ -174,8 +176,9 @@ class ChatController {
   Future<Response> _sendMessage(Request req) async {
     try {
       final authUser = req.context['user'] as Map<String, dynamic>?;
-      if (authUser == null)
+      if (authUser == null) {
         return Response.unauthorized('Authentication required');
+      }
       final bodyStr = await req.readAsString();
       final Map<String, dynamic> data = jsonDecode(bodyStr);
 

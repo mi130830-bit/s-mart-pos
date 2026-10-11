@@ -10,3 +10,5 @@ analyzer:
     - build/**
     - windows/**
     - "backup_archive/**"
+    # Temporary deployment/validation copies, not an application package.
+    - "backup_staging_chat/**"

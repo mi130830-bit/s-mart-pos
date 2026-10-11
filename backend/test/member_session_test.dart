@@ -17,8 +17,9 @@ class SessionDb {
   final tokens = <String, String>{};
   bool expired = false;
   Future<Rows> execute(String sql, [Map<String, dynamic>? p]) async {
-    if (sql.startsWith('INSERT INTO member_session'))
+    if (sql.startsWith('INSERT INTO member_session')) {
       tokens[p!['hash']] = p['cid'].toString();
+    }
     if (sql.startsWith('SELECT s.customer_id')) {
       final id = tokens[p!['hash']];
       return Rows(
@@ -29,10 +30,12 @@ class SessionDb {
               ],
       );
     }
-    if (sql.startsWith('DELETE FROM member_session WHERE token_hash'))
+    if (sql.startsWith('DELETE FROM member_session WHERE token_hash')) {
       tokens.remove(p!['hash']);
-    if (sql.startsWith('DELETE FROM member_session WHERE customer_id'))
+    }
+    if (sql.startsWith('DELETE FROM member_session WHERE customer_id')) {
       tokens.removeWhere((_, id) => id == p!['id'].toString());
+    }
     return Rows([]);
   }
 }

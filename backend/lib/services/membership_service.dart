@@ -191,8 +191,9 @@ class MembershipService {
     required LineIdentity identity,
     required int customerId,
   }) async {
-    if (identity.customerId != null)
+    if (identity.customerId != null) {
       throw const MembershipException(403, 'LINE_REQUIRED', 'กรุณายืนยัน LINE');
+    }
     final legacy = await conn.execute(
       'SELECT line_user_id FROM customer WHERE id = :id FOR UPDATE',
       {'id': customerId},
@@ -200,19 +201,21 @@ class MembershipService {
     final oldLine = legacy.rows.isEmpty
         ? ''
         : (legacy.rows.first.assoc()['line_user_id'] ?? '').trim();
-    if (oldLine.isNotEmpty && oldLine != identity.subject)
+    if (oldLine.isNotEmpty && oldLine != identity.subject) {
       throw const MembershipException(
         409,
         'CUSTOMER_ALREADY_LINKED',
         'สมาชิกนี้มี LINE อื่นผูกอยู่ กรุณาติดต่อร้าน',
       );
+    }
     final owner = await _owner(conn, identity.subject);
-    if (owner != null && owner != customerId)
+    if (owner != null && owner != customerId) {
       throw const MembershipException(
         409,
         'LINE_CONFLICT',
         'LINE นี้ผูกกับสมาชิกอื่นแล้ว กรุณาติดต่อร้าน',
       );
+    }
     if (owner == null) {
       await _activateOwner(
         conn,

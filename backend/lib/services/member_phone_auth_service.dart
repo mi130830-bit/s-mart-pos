@@ -21,7 +21,7 @@ class MemberPhoneAuthService {
       ORDER BY id LIMIT 2 FOR UPDATE''',
       {'phone': phone},
     );
-    if (rows.rows.length != 1)
+    if (rows.rows.length != 1) {
       throw MembershipException(
         rows.rows.isEmpty ? 404 : 409,
         rows.rows.isEmpty ? 'MEMBER_NOT_FOUND' : 'PHONE_CONFLICT',
@@ -29,6 +29,7 @@ class MemberPhoneAuthService {
             ? 'ไม่พบสมาชิก กรุณาสมัครใหม่หรือติดต่อร้าน'
             : 'เบอร์นี้มีหลายบัญชี กรุณาติดต่อร้านตรวจสอบ',
       );
+    }
     return Map<String, String?>.from(rows.rows.first.assoc());
   }
 
@@ -46,23 +47,25 @@ class MemberPhoneAuthService {
       'SELECT failures, locked_until > NOW() AS locked FROM member_pin_attempt WHERE phone = :phone FOR UPDATE',
       {'phone': phone},
     );
-    if (attempts.rows.first.assoc()['locked'] == '1')
+    if (attempts.rows.first.assoc()['locked'] == '1') {
       throw const MembershipException(
         429,
         'ACCOUNT_LOCKED',
         'บัญชีถูกล็อกชั่วคราว กรุณารอ 10 นาที',
       );
+    }
     await conn.execute(
       'UPDATE member_pin_attempt SET failures = 0, locked_until = NULL WHERE phone = :phone AND locked_until <= NOW()',
       {'phone': phone},
     );
     final stored = customer['pin_code'] ?? '';
-    if (MemberPin.requiresReset(stored, phone))
+    if (MemberPin.requiresReset(stored, phone)) {
       throw const MembershipException(
         403,
         'PIN_SETUP_REQUIRED',
         'กรุณาเข้า LINE ที่ผูกกับสมาชิก หรือให้พนักงานตั้ง PIN ใหม่',
       );
+    }
     if (!MemberPin.verify(pin, stored, phone)) {
       await conn.execute(
         '''UPDATE member_pin_attempt SET failures = failures + 1,
@@ -80,11 +83,12 @@ class MemberPhoneAuthService {
     await conn.execute('DELETE FROM member_pin_attempt WHERE phone = :phone', {
       'phone': phone,
     });
-    if (!MemberPin.isHash(stored))
+    if (!MemberPin.isHash(stored)) {
       await conn.execute('UPDATE customer SET pin_code = :pin WHERE id = :id', {
         'pin': MemberPin.hash(pin),
         'id': customer['id'],
       });
+    }
   }
 
   Future<Map<String, dynamic>> _result(
@@ -120,12 +124,13 @@ class MemberPhoneAuthService {
       await _checkPin(conn, phone, '${data['pin'] ?? ''}', row);
       final id = int.parse(row['id']!);
       final linked = identity != null && identity.customerId == null;
-      if (linked)
+      if (linked) {
         await MembershipService().linkVerifiedWithinTransaction(
           conn,
           identity: identity,
           customerId: id,
         );
+      }
       final result = await _result(conn, id, linked: linked);
       await conn.execute('COMMIT');
       return result;
@@ -165,19 +170,21 @@ class MemberPhoneAuthService {
       );
       if (replay.rows.isNotEmpty) {
         final row = replay.rows.first.assoc();
-        if (row['phone'] != phone || row['name'] != name)
+        if (row['phone'] != phone || row['name'] != name) {
           throw const MembershipException(
             409,
             'IDEMPOTENCY_CONFLICT',
             'ข้อมูลคำขอไม่ตรงกับครั้งก่อน',
           );
+        }
         final customer = await _customer(conn, phone);
-        if (customer['id'] != row['customer_id'])
+        if (customer['id'] != row['customer_id']) {
           throw const MembershipException(
             409,
             'PHONE_CONFLICT',
             'กรุณาติดต่อร้าน',
           );
+        }
         await _checkPin(conn, phone, pin, customer);
         final result = await _result(conn, int.parse(row['customer_id']!));
         await conn.execute('COMMIT');
@@ -188,19 +195,19 @@ class MemberPhoneAuthService {
         AND (isDeleted = 0 OR isDeleted IS NULL) LIMIT 1 FOR UPDATE''',
         {'phone': phone},
       );
-      if (existing.rows.isNotEmpty)
+      if (existing.rows.isNotEmpty) {
         throw const MembershipException(
           409,
           'PHONE_EXISTS',
           'เบอร์นี้ลงทะเบียนแล้ว กรุณาเข้าสู่ระบบ',
         );
+      }
       final random = Random.secure();
       final code =
-          'SM-' +
-          List.generate(
+          'SM-${List.generate(
             16,
             (_) => random.nextInt(16).toRadixString(16),
-          ).join().toUpperCase();
+          ).join().toUpperCase()}';
       final inserted = await conn.execute(
         '''INSERT INTO customer
         (memberCode, firstName, lastName, phone, address, tierId, pin_code, createdAt, updatedAt, isDeleted)
@@ -220,12 +227,13 @@ class MemberPhoneAuthService {
       );
       final id = inserted.lastInsertID.toInt();
       final linked = identity != null && identity.customerId == null;
-      if (linked)
+      if (linked) {
         await MembershipService().linkVerifiedWithinTransaction(
           conn,
           identity: identity,
           customerId: id,
         );
+      }
       await conn.execute(
         'INSERT INTO member_registration_request(request_uuid, customer_id, phone, name) VALUES (:uuid, :id, :phone, :name)',
         {'uuid': uuid, 'id': id, 'phone': phone, 'name': name},
@@ -255,8 +263,9 @@ class MemberPhoneAuthService {
       final lineOwner = identity != null && identity.customerId == null
           ? await MemberTierService().resolveCustomerId(conn, identity.subject)
           : null;
-      if (lineOwner != id)
+      if (lineOwner != id) {
         await _checkPin(conn, phone, '${data['currentPin'] ?? ''}', row);
+      }
       await conn.execute(
         'UPDATE customer SET pin_code = :pin, updatedAt = NOW() WHERE id = :id',
         {'pin': hashed, 'id': id},

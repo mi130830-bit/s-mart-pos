@@ -25,14 +25,16 @@ class PinDb {
       failures = before!;
       before = null;
     }
-    if (sql.contains('SELECT id, phone, pin_code'))
+    if (sql.contains('SELECT id, phone, pin_code')) {
       return Rows([
         {'id': '4', 'phone': '0812345678', 'pin_code': stored},
       ]);
-    if (sql.contains('SELECT failures'))
+    }
+    if (sql.contains('SELECT failures')) {
       return Rows([
         {'failures': '$failures', 'locked': locked ? '1' : '0'},
       ]);
+    }
     if (sql.contains('failures = failures + 1')) {
       failures++;
       locked = failures >= 5;

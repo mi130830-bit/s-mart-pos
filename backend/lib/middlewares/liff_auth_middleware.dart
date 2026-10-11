@@ -68,8 +68,9 @@ Future<Response> _authenticated(
   late final LineIdentity identity;
   try {
     if (token.startsWith('sm_')) {
-      if (!allowMemberSession)
+      if (!allowMemberSession) {
         return _unauthorized('LINE authentication required');
+      }
       identity = await MemberSessionService().verify(token);
     } else {
       identity = await verifier.verify(token);

@@ -135,8 +135,9 @@ class RewardController {
         'SELECT id, memberCode, firstName, lastName, line_display_name FROM customer WHERE id = :id',
         {'id': id},
       );
-      if (result.rows.isEmpty)
+      if (result.rows.isEmpty) {
         return _codedError(404, 'MEMBER_NOT_FOUND', 'Member not found');
+      }
       var customerMap = result.rows.first.assoc();
       String fName = customerMap['firstName']?.toString() ?? '';
       String lName = customerMap['lastName']?.toString() ?? '';
@@ -174,8 +175,9 @@ class RewardController {
   // POST /api/v1/rewards/link-phone
   Future<Response> _linkCustomer(Request request) async {
     final identity = request.context[lineIdentityContextKey];
-    if (identity is! LineIdentity || identity.customerId != null)
+    if (identity is! LineIdentity || identity.customerId != null) {
       return Response.unauthorized('LINE authentication required');
+    }
     try {
       final data = jsonDecode(await request.readAsString());
       final requestUuid = data['requestUuid']?.toString().trim();
@@ -296,8 +298,9 @@ class RewardController {
         identity.subject,
         authenticatedCustomerId: identity.customerId,
       );
-      if (customerId == null)
+      if (customerId == null) {
         return _codedError(404, 'MEMBER_NOT_FOUND', 'Member not found');
+      }
       final result = await conn.execute(
         '''
         SELECT rr.id, rr.points_used, rr.redeemed_at,

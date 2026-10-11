@@ -30,7 +30,7 @@ class TokenDb {
         ..addAll(snapshot!);
       snapshot = null;
     }
-    if (sql.startsWith('SELECT id'))
+    if (sql.startsWith('SELECT id')) {
       return Rows(
         active.contains(uid)
             ? [
@@ -38,6 +38,7 @@ class TokenDb {
               ]
             : [],
       );
+    }
     if (sql.contains('AND id != :uid')) {
       for (final key in tokens.keys.toList()) {
         if (key != uid && tokens[key] == token) tokens[key] = null;

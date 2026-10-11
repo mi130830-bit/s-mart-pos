@@ -1,12 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 
 Future<void> main() async {
   final hubUrl = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
   
-  print('===============================================================');
-  print('🚀 เริ่มต้นยิงทดสอบระบบแจ้งเตือน Telegram ผ่าน n8n Hub (LXC 105)');
-  print('===============================================================');
+  stdout.writeln('===============================================================');
+  stdout.writeln('🚀 เริ่มต้นยิงทดสอบระบบแจ้งเตือน Telegram ผ่าน n8n Hub (LXC 105)');
+  stdout.writeln('===============================================================');
 
   final testCases = <Map<String, dynamic>>[
     {
@@ -180,8 +181,8 @@ Future<void> main() async {
     final room = tc['room'] as String;
     final payload = tc['payload'] as Map<String, dynamic>;
 
-    print('\n---------------------------------------------------------------');
-    print('[$title] -> ส่งเข้าห้อง [$room]');
+    stdout.writeln('\n---------------------------------------------------------------');
+    stdout.writeln('[$title] -> ส่งเข้าห้อง [$room]');
     
     try {
       final res = await http.post(
@@ -189,9 +190,9 @@ Future<void> main() async {
         headers: {'Content-Type': 'application/json; charset=utf-8'},
         body: jsonEncode(payload),
       );
-      print('ผลลัพธ์: HTTP ${res.statusCode} | ข้อความ: ${res.body}');
+      stdout.writeln('ผลลัพธ์: HTTP ${res.statusCode} | ข้อความ: ${res.body}');
     } catch (e) {
-      print('เกิดข้อผิดพลาด: $e');
+      stdout.writeln('เกิดข้อผิดพลาด: $e');
     }
 
     // เว้นระยะห่าง 1.2 วินาทีเพื่อให้ Telegram ไม่ติด rate limit และดูสบายตา
@@ -199,17 +200,17 @@ Future<void> main() async {
   }
 
   // ทดสอบการเรียก Webhook ราคาน้ำมัน (PosGPS)
-  print('\n---------------------------------------------------------------');
-  print('[13. ทดสอบแจ้งเตือนราคาน้ำมันบางจาก (force=true)] -> ส่งเข้าห้อง [PosGPS]');
+  stdout.writeln('\n---------------------------------------------------------------');
+  stdout.writeln('[13. ทดสอบแจ้งเตือนราคาน้ำมันบางจาก (force=true)] -> ส่งเข้าห้อง [PosGPS]');
   try {
     final oilUrl = Uri.parse('http://192.168.1.205:5678/webhook/check-oil-price?force=true');
     final res = await http.get(oilUrl);
-    print('ผลลัพธ์: HTTP ${res.statusCode}');
+    stdout.writeln('ผลลัพธ์: HTTP ${res.statusCode}');
   } catch (e) {
-    print('เกิดข้อผิดพลาดราคาน้ำมัน: $e');
+    stdout.writeln('เกิดข้อผิดพลาดราคาน้ำมัน: $e');
   }
 
-  print('\n===============================================================');
-  print('✅ ยิงทดสอบครบทั้ง 12+1 รายการเสร็จสิ้นเรียบร้อยแล้ว!');
-  print('===============================================================');
+  stdout.writeln('\n===============================================================');
+  stdout.writeln('✅ ยิงทดสอบครบทั้ง 12+1 รายการเสร็จสิ้นเรียบร้อยแล้ว!');
+  stdout.writeln('===============================================================');
 }
