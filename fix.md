@@ -2,6 +2,18 @@
 
 ## [2026-10-11]
 
+### 🧠 อัปเกรดระบบ AI วิศวกรคู่หู (Bob 2.0): ฝัง 4 กฎเหล็ก Andrej Karpathy & สร้างระบบความจำ Active Context
+- **วัตถุประสงค์**: ยกระดับขีดความสามารถ ความแม่นยำ และความจำข้ามเซสชันของ "บ๊อบ (Bob)" โดยต่อยอดจากแนวทาง Repositories ยอดนิยมระดับโลก (Andrej Karpathy Skills, Claude-Mem, ECC)
+- **ฝัง 4 กฎเหล็กของ Andrej Karpathy (Coding Principles & Hygiene)**:
+  - เพิ่มกฎข้อที่ 7 ใน `c:\pos_desktop\AGENTS.md` และ `c:\s_link\GEMINI.md`:
+    1. `Avoid Silent Assumptions`: ห้ามคิดไปเองเงียบๆ หากสเปกสินค้า, ชื่อฟิลด์ DB หรือตรรกะระบบไม่ชัดเจน 100% ต้องถามพี่ติทันที
+    2. `Minimize Complexity`: เรียบง่ายและตรงจุดที่สุด ไม่สร้าง abstraction ซับซ้อนเกินจำเป็น โค้ดน้อยที่สุดที่แก้ปัญหาได้ดีที่สุด
+    3. `Surgical Precision Changes`: ผ่าตัดเฉพาะจุด ไม่แตะหรือจัดฟอร์แมตโค้ดรอบข้างที่ไม่เกี่ยว และล้างไฟล์ทดสอบ/ไฟล์ขยะเสมอ
+    4. `Strict Verification`: ทดสอบก่อนจบงานเสมอ (Static Analysis, DB Query, Syntax Validation) ก่อนแจ้งเสร็จงาน
+- **ระบบความจำ Active Context Memory (แรงบันดาลใจจาก `claude-mem`)**:
+  - สร้าง `c:\pos_desktop\ACTIVE_CONTEXT.md` สรุปสถานะภารกิจปัจจุบัน (งานคลีนสินค้าดอกสกัด/สแกนสินค้าซ้ำ), กฎเหล็กสถาปัตยกรรม (ห้าม DELETE สินค้า ให้ย้ายบาร์โค้ดแล้วปิด isActive, ผังเซิร์ฟเวอร์ Proxmox LXC), และแนวคิดต่อยอด (Paperclip, PPT-Master, VoiceStudio) ป้องกันปัญหา Context Truncation เมื่อคุยกันยาว
+
+
 ### เจนนี่ LXC 104: จัดโมดูล SQL, บริบทสนทนา และ Cloud เป็นหลัก
 - จัด source ที่แก้ไว้ใน `tools/jennie/runtime` พร้อม README, requirements, tests และ deployment ที่ตรวจไฟล์เทียบ backup ก่อนแทนที่; แยก intent, conversation, schema, read-only guard, report planner และตัวจัดคำตอบรายหมวด โดยคง import เดิมและ entrypoint เดิม
 - ใช้ Gemini 3.8 Flash สำหรับข้อความทั่วไปและวาง SQL; คำถามรายงานพื้นฐานใช้แผน SQL แน่นอนก่อน ส่วนผลแถวข้อมูลจัดคำตอบฝั่งร้าน ไม่ส่งผลรายงาน, คำตอบเก่า, Mem0 หรือ SQL ตัวอย่างที่สอนเองไป Cloud ในเส้นทางใหม่
