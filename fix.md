@@ -83,13 +83,17 @@
   - `lib/screens/pos/pos_payment_panel.dart`:
     - แสดง DisplayBox ยอดซื้อ และ DisplayBox หักยอดคืนสินค้า (สีส้ม) อย่างชัดเจน
     - ปรับปุ่มชำระเงินเป็นสีส้ม **`[ คืนเงินลูกค้า ]`** เมื่อยอดสุทธิติดลบ
-  - `lib/screens/pos/payment_modal.dart` & `payment_modal_controller.dart`:
-    - รองรับบิลติดลบ (`grandTotal < 0`): กำหนด `isFullyPaid = true`, บันทึกคืนเงินสด, และสั่งเด้งลิ้นชักเก็บเงินสด (`HardwareService.openDrawer`) อัตโนมัติ
+    - `lib/screens/pos/payment_modal.dart` & `payment_modal_controller.dart`:
+      - รองรับบิลติดลบ (`grandTotal < 0`): กำหนด `isFullyPaid = true`
+      - สลับตามตัวเลือกการชำระเงิน: หากเป็นเงินสดจะบันทึกคืนเงินสดและสั่งเด้งลิ้นชัก (`HardwareService.openDrawer`) อัตโนมัติ หากเลือก `credit` (ลงบัญชี) จะไม่เด้งลิ้นชัก และส่งยอดติดลบไปตัดลดยอดหนี้สะสมของลูกค้าในบัญชีทันที
+  - `lib/services/sales/order_processing_service.dart`:
+    - ปรับปรุง `hasCreditPayment` ให้รองรับยอดเงินติดลบ (`payment.amount.abs() > 0`)
+    - เพิ่มการตัดลดหนี้อัตโนมัติเมื่อบิลมียอดติดลบ (`grandTotal < -0.01` และ `hasCreditPayment`): เรียก `_debtorRepo.transactDebt` เพื่อลดยอดหนี้ (`amountChange: -refundCreditAmt`, `transactionType: 'RETURN_CREDIT'`) โดยไม่ต้องแตะต้องหรือแก้ไขบิลเก่า
 - **ระบบพิมพ์สลิปใบเสร็จรับเงิน (Thermal Receipt PDF)**:
   - `lib/services/pdf/thermal_receipt_pdf.dart`:
     - พิมพ์แท็ก `[คืน]` นำหน้าชื่อสินค้าสำหรับรายการคืน
     - แยกแสดง `รวมยอดซื้อ` และ `หักยอดคืน (-XX.XX)` ชัดเจนในส่วนท้ายสลิป
-    - กรณีบิลติดลบ: แสดงหัวข้อยอดสุทธิเป็น `คืนเงินลูกค้า: ฿XX.XX`
+    - กรณีบิลติดลบ: แสดงหัวข้อยอดสุทธิเป็น `คืนเงินลูกค้า: ฿XX.XX` หรือหักหนี้ตามวิธีชำระเงิน
 - **การทดสอบความถูกต้องและการตรวจสอบคุณภาพ (Strict E2E Verification)**:
   - **การทดสอบจริง E2E Test บน MySQL Master (192.168.1.201)**:
     - ทดสอบคำนวณราคาบิลสลับ: ซื้อ 200 หักคืน 70 = ยอดสุทธิ 130 บาท ถูกต้อง
@@ -98,7 +102,17 @@
       - สินค้าที่ซื้อใหม่ (สต็อกเริ่มต้น 10, ซื้อ 3 ชิ้น) ➔ สต็อกลดลงเหลือ **7 ชิ้น** ทันที และบันทึก `stockledger` เป็น `SALE` (-3)
       - สินค้าที่รับคืน (สต็อกเริ่มต้น 10, รับคืน 2 ชิ้น) ➔ สต็อกเพิ่มขึ้นเป็น **12 ชิ้น** ทันที และบันทึก `stockledger` เป็น `RETURN_IN` (+2)
       - ยอดเงิน ยอดสต็อก และประวัติการทำธุรกรรมตรงกัน 100% สต็อกไม่เพี้ยน ไม่สูญหาย
+    - **ทดสอบบิลสลับ ซื้อ+คืน ลงบัญชีลูกค้า (Credit Sale)**:
+      - ลูกค้าหนี้เดิม 1,000 บาท ซื้อ 150 บาท คืน 40 บาท (ยอดสุทธิ 110 บาท) ➔ ยอดหนี้ในบัญชีเพิ่มขึ้นเป็น **1,110 บาท** ถูกต้องเป๊ะ ไม่ต้องแตะต้องบิลเก่า
+    - **ทดสอบบิลคืนของ นำไปตัดลดหนี้ในบัญชีลูกค้า (Return Credit Deduction)**:
+      - ลูกค้าหนี้เดิม 1,110 บาท คืนของ 120 บาท (ยอดสุทธิ -120 บาท) ➔ ยอดหนี้ในบัญชีลดลงเหลือ **990 บาท** ทันที และบันทึก `debtor_transaction` เป็น `RETURN_CREDIT` (-120.0) โดยไม่ต้องแตะต้องบิลเก่า
   - `flutter analyze lib`: **0 issues found!**
+
+### 🔧 แก้ไขข้อผิดพลาด Index ใน Advance Deduction (HR)
+- **ปัญหา**: คอนโซลแจ้งเตือน `[ERROR] [MySQLQuery] Error executing statement: MySQLServerException [1061]: Duplicate key name 'uq_advance_deduction_payroll'` ใน `c:\pos_desktop\lib\repositories\hr\advance_repository.dart`
+- **สาเหตุ**: มีการรัน `ALTER TABLE advance_deduction ADD UNIQUE KEY uq_advance_deduction_payroll` โดยไม่ตรวจสอบว่ามี Index นี้อยู่แล้วหรือไม่ใน MySQL
+- **การแก้ไข**: เพิ่มการตรวจสอบผ่าน `information_schema.statistics` ก่อนทำการเพิ่ม Index หากมีอยู่แล้วจะไม่รันคำสั่ง ALTER TABLE ซ้ำ
+- **การทดสอบ**: ทดสอบรัน `initTable()` ซ้ำหลายรอบ ไม่พบข้อผิดพลาดหรือ error log ในระบบอีกต่อไป
 
 ### 📦 ระบบตัดสต็อกพิเศษ (ใช้เองในร้าน / ชำรุดเสียหาย / ของรอเคลมโรงงาน) & กระดานติดตามของรอเคลม (Phase 1)
 - **วัตถุประสงค์**: เพิ่มฟังก์ชันการตัดสต็อกพิเศษ 3 หมวด (เบิกใช้เองในร้าน `USE_INTERNAL`, ของชำรุดเสียหาย `DAMAGE_LOSS`, ของรอเคลมโรงงาน `CLAIM_PENDING`) พร้อมระบบบันทึกรูปภาพหลักฐานและกระดานติดตามของรอเคลมซัพพลายเออร์ (Claim Pipeline)

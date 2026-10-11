@@ -46,7 +46,15 @@ class AdvanceRepository {
       SELECT advance_id, payroll_id FROM advance_deduction
       GROUP BY advance_id, payroll_id HAVING COUNT(*) > 1 LIMIT 1
     ''');
-    if (duplicatePairs.isEmpty) {
+    final existingIndex = await _db.query('''
+      SELECT 1 FROM information_schema.statistics 
+      WHERE table_schema = DATABASE() 
+        AND table_name = 'advance_deduction' 
+        AND index_name = 'uq_advance_deduction_payroll'
+      LIMIT 1
+    ''');
+
+    if (existingIndex.isEmpty && duplicatePairs.isEmpty) {
       try {
         await _db.execute(
             'ALTER TABLE advance_deduction ADD UNIQUE KEY uq_advance_deduction_payroll (advance_id, payroll_id)');

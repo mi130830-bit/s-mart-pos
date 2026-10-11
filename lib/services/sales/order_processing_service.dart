@@ -151,7 +151,7 @@ class OrderProcessingService {
     String paymentMethodStr = methods.join(',');
 
     final hasCreditPayment = payments.any((payment) =>
-        payment.amount > 0 &&
+        payment.amount.abs() > 0 &&
         (payment.method.toUpperCase().contains('CREDIT') ||
             payment.method.contains('เงินเชื่อ')));
     if (couponCode != null &&
@@ -499,6 +499,20 @@ class OrderProcessingService {
             //   debtAmount: debtAmt,
             //   totalDebt: balanceAfterDecimal.toDouble(),
             // );
+          } else if (grandTotal < -0.01 &&
+              hasCreditPayment &&
+              currentCustomer != null &&
+              currentCustomer.id != 0) {
+            final Decimal refundCreditAmt =
+                Decimal.parse(grandTotal.abs().toString());
+            final Decimal balanceAfterDecimal = await _debtorRepo.transactDebt(
+              customerId: currentCustomer.id,
+              amountChange: -refundCreditAmt,
+              transactionType: 'RETURN_CREDIT',
+              note: 'ลดยอดหนี้จากบิลคืนสินค้า #$orderId',
+              orderId: orderId,
+            );
+            updatedDebtBalance = balanceAfterDecimal.toDouble();
           }
 
           int finalEarnedPoints = 0;

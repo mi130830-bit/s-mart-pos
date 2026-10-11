@@ -408,17 +408,20 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     }
 
     if (grandTotal < Decimal.zero) {
-      // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่ → จ่ายเงินสดคืนลูกค้า)
+      // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่)
+      final isCreditRefund = session.selectedPaymentType == PaymentType.credit;
       if (finalPayments.isEmpty) {
         finalPayments.add(PaymentRecord(
-          method: 'CASH',
+          method: isCreditRefund ? 'credit' : 'CASH',
           amount: grandTotalDouble,
         ));
       }
       amountCtrl.clear();
       sessionNotifier.setReceivedAmount(Decimal.zero);
-      // สั่งเปิดลิ้นชักเพื่อหยิบเงินคืนลูกค้า
-      HardwareService().openDrawer();
+      if (!isCreditRefund) {
+        // สั่งเปิดลิ้นชักเพื่อหยิบเงินคืนลูกค้าเฉพาะกรณีคืนเงินสด
+        HardwareService().openDrawer();
+      }
     } else if (remaining > Decimal.parse('0.01')) {
       bool? confirmDebt = await ConfirmDialog.show(
         context,
