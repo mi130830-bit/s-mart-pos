@@ -442,10 +442,17 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่)
       final isCreditRefund = session.selectedPaymentType == PaymentType.credit;
       if (isCreditRefund) {
-        returnReferenceOrderId = await showDialog<int>(context: context,
-          builder: (_) => ReturnCreditDialog(customerId: snapshotCustomer!.id,
-            refund: grandTotalDouble.abs()));
-        if (!mounted || returnReferenceOrderId == null) return;
+        final linkedId = posState.cart
+            .where((i) => i.originalOrderId != null)
+            .map((i) => i.originalOrderId)
+            .firstOrNull;
+        returnReferenceOrderId = linkedId;
+        if (returnReferenceOrderId == null) {
+          returnReferenceOrderId = await showDialog<int>(context: context,
+            builder: (_) => ReturnCreditDialog(customerId: snapshotCustomer!.id,
+              refund: grandTotalDouble.abs()));
+          if (!mounted || returnReferenceOrderId == null) return;
+        }
       } else if (session.selectedPaymentType != PaymentType.cash) {
         final confirmed = await ConfirmDialog.show(context,
           title: 'ยืนยันคืนเงิน', content: 'คืนผ่าน ${session.selectedPaymentType.label} จำนวน ${grandTotal.abs()} บาทแล้วใช่หรือไม่?',

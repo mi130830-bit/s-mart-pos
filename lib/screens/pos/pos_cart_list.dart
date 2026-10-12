@@ -14,6 +14,7 @@ class PosCartList extends StatefulWidget {
   final Function(int index, Decimal newQty) onUpdateQuantity;
   final Function(int index, Decimal newPrice) onUpdatePrice;
   final Function(int index, Decimal newDiscount)? onUpdateDiscount; // ✅ Added
+  final Function(int index)? onReturnTap; // ✅ รองรับการเปิด Dialog รับคืนสินค้า (F6)
   final Function(Product)? onAddProduct; // ✅ รองรับคลิกสินค้าแนะนำ Smart Upsell
   final int? customerId; // ✅ รองรับการเช็คราคาเดิมของลูกค้า
 
@@ -25,9 +26,11 @@ class PosCartList extends StatefulWidget {
     required this.onUpdateQuantity,
     required this.onUpdatePrice,
     this.onUpdateDiscount, // ✅ Added
+    this.onReturnTap,
     this.onAddProduct,
     this.customerId,
   });
+
 
   @override
   State<PosCartList> createState() => _PosCartListState();
@@ -176,8 +179,10 @@ class _PosCartListState extends State<PosCartList> {
                       onUpdateQuantity: widget.onUpdateQuantity,
                       onUpdatePrice: widget.onUpdatePrice,
                       onUpdateDiscount: widget.onUpdateDiscount,
+                      onReturnTap: widget.onReturnTap,
                       customerId: widget.customerId,
                     );
+
                   },
                 ),
         ),

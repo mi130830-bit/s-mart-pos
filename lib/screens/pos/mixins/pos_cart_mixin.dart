@@ -31,6 +31,14 @@ extension PosCartExtension on PosStateNotifier {
 
   Future<void> removeItem(int index) async => _cartService.removeItem(index);
 
+  void addReturnItem(OrderItem returnItem) => _cartService.addReturnItem(returnItem);
+
+  void addReturnItems(List<OrderItem> returnItems) =>
+      _cartService.addReturnItems(returnItems);
+
+  void replaceWithReturnItem(int index, OrderItem returnItem) =>
+      _cartService.replaceWithReturnItem(index, returnItem);
+
   Future<void> updateItemPrice(int index, Decimal newPrice) async =>
       _cartService.updateItemPrice(index, newPrice);
 

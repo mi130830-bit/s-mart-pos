@@ -89,6 +89,13 @@ class OrderProcessingService {
     if (couponCode != null && couponDiscountAmount > pointRedemptionBase) {
       throw ArgumentError('มูลค่าคูปองเกินยอดสินค้าหลังส่วนลด');
     }
+
+    final effectiveReturnReferenceOrderId = returnReferenceOrderId ??
+        filteredCart
+            .where((item) => item.originalOrderId != null)
+            .map((item) => item.originalOrderId)
+            .firstOrNull;
+
     final payloadHash = canonicalPayloadHash({
       'customerId': currentCustomer?.id ?? 0,
       'payments': payments
@@ -107,7 +114,8 @@ class OrderProcessingService {
       'couponCode': couponCode?.toUpperCase() ?? '',
       'couponDiscountAmount': couponDiscountAmount.toStringAsFixed(4),
       'sourceOnlineOrderId': sourceOnlineOrderId ?? 0,
-      if (returnReferenceOrderId != null) 'returnReferenceOrderId': returnReferenceOrderId,
+      if (effectiveReturnReferenceOrderId != null)
+        'returnReferenceOrderId': effectiveReturnReferenceOrderId,
       'items': filteredCart
           .map((item) => {
                 'productId': item.productId,
@@ -117,6 +125,14 @@ class OrderProcessingService {
                 'discount': item.discount.toString(),
                 'total': item.total.toString(),
                 'conversionFactor': item.conversionFactor.toString(),
+                if (item.originalOrderItemId != null)
+                  'originalOrderItemId': item.originalOrderItemId,
+                if (item.originalOrderId != null)
+                  'originalOrderId': item.originalOrderId,
+                if (item.returnReason != null)
+                  'returnReason': item.returnReason,
+                if (item.returnApprovedBy != null)
+                  'returnApprovedBy': item.returnApprovedBy,
               })
           .toList(),
     });
@@ -182,7 +198,7 @@ class OrderProcessingService {
         try {
           if (grandTotal < 0 && hasCreditPayment) {
             if (currentCustomer == null || currentCustomer.id <= 0 ||
-                returnReferenceOrderId == null) {
+                effectiveReturnReferenceOrderId == null) {
               throw StateError('กรุณาเลือกลูกค้าและบิลอ้างอิงก่อนลดหนี้');
             }
             final customerRows = await _dbService.query(
@@ -197,8 +213,79 @@ class OrderProcessingService {
               SELECT id FROM `order` WHERE id = :id AND customerId = :cid
                 AND status IN ('COMPLETED', 'UNPAID', 'PAID') AND grandTotal > 0
               FOR UPDATE
-            ''', {'id': returnReferenceOrderId, 'cid': currentCustomer.id});
+            ''', {'id': effectiveReturnReferenceOrderId, 'cid': currentCustomer.id});
             if (reference.isEmpty) throw StateError('บิลอ้างอิงใช้ไม่ได้หรือไม่ใช่ของลูกค้านี้');
+          }
+
+          // ✅ Phase 3 Concurrency Lock & Quota Guard for Return Items
+          for (var item in filteredCart) {
+            if (item.quantity < Decimal.zero) {
+              if (item.originalOrderItemId != null && item.originalOrderItemId! > 0) {
+                // (A) Row-Level Lock on Original Order Item
+                final origItemRows = await _dbService.query('''
+                  SELECT id, orderId, productId, quantity, total
+                  FROM orderitem
+                  WHERE id = :origId
+                  FOR UPDATE
+                ''', {'origId': item.originalOrderItemId});
+
+                if (origItemRows.isEmpty) {
+                  throw StateError('ไม่พบรายการสินค้าต้นทาง #${item.originalOrderItemId}');
+                }
+
+                final origRow = origItemRows.first;
+                final origOrderId = int.tryParse(origRow['orderId']?.toString() ?? '') ?? 0;
+                final origQty = double.tryParse(origRow['quantity']?.toString() ?? '') ?? 0.0;
+                final origTotal = double.tryParse(origRow['total']?.toString() ?? '') ?? 0.0;
+
+                // Lock original order header
+                final origOrderRows = await _dbService.query('''
+                  SELECT id, status FROM `order` WHERE id = :origOrderId FOR UPDATE
+                ''', {'origOrderId': origOrderId});
+
+                if (origOrderRows.isNotEmpty) {
+                  final origStatus = origOrderRows.first['status']?.toString().toUpperCase() ?? '';
+                  if (origStatus == 'VOID' || origStatus == 'CANCELLED') {
+                    throw StateError('บิลต้นทาง #$origOrderId ถูกยกเลิกแล้ว ไม่สามารถทำรายการคืนได้');
+                  }
+                }
+
+                // Sum previously returned quantity and refund amount across all non-void orders
+                final prevReturnsRows = await _dbService.query('''
+                  SELECT 
+                    COALESCE(SUM(ABS(oi.quantity)), 0) as returnedQty,
+                    COALESCE(SUM(ABS(oi.total)), 0) as refundedTotal
+                  FROM orderitem oi
+                  JOIN `order` o ON o.id = oi.orderId
+                  WHERE oi.original_order_item_id = :origId
+                    AND oi.quantity < 0
+                    AND o.status NOT IN ('VOID', 'CANCELLED')
+                ''', {'origId': item.originalOrderItemId});
+
+                double alreadyReturned = 0.0;
+                double alreadyRefunded = 0.0;
+                if (prevReturnsRows.isNotEmpty) {
+                  alreadyReturned = double.tryParse(prevReturnsRows.first['returnedQty']?.toString() ?? '') ?? 0.0;
+                  alreadyRefunded = double.tryParse(prevReturnsRows.first['refundedTotal']?.toString() ?? '') ?? 0.0;
+                }
+
+                final returnQtyThisTime = item.quantity.abs().toDouble();
+                if (alreadyReturned + returnQtyThisTime > origQty + 0.0001) {
+                  final remaining = (origQty - alreadyReturned).clamp(0.0, origQty);
+                  throw StateError(
+                    'รายการ "${item.productName}" คืนเกินจำนวนคงเหลือ (ซื้อ $origQty, เคยคืน $alreadyReturned, คืนได้สูงสุด $remaining ชิ้น)',
+                  );
+                }
+
+                final refundAmtThisTime = item.total.abs().toDouble();
+                if (alreadyRefunded + refundAmtThisTime > origTotal + 0.05) {
+                  final remainingAmt = (origTotal - alreadyRefunded).clamp(0.0, origTotal);
+                  throw StateError(
+                    'ยอดเงินคืนรายการ "${item.productName}" เกินมูลค่าที่เหลือ (ซื้อ $origTotal, เคยคืน $alreadyRefunded, คืนได้สูงสุด $remainingAmt บาท)',
+                  );
+                }
+              }
+            }
           }
           Map<String, dynamic>? sourceOrder;
           if (sourceOnlineOrderId != null) {
@@ -299,6 +386,17 @@ class OrderProcessingService {
             debugPrint('Failed to ensure sales_channel column: $e');
           }
 
+          try {
+            final checkRetCol = "SHOW COLUMNS FROM `order` LIKE 'return_reference_order_id'";
+            final res = await _dbService.query(checkRetCol);
+            if (res.isEmpty) {
+              await _dbService.execute(
+                  "ALTER TABLE `order` ADD COLUMN return_reference_order_id INT NULL");
+            }
+          } catch (e) {
+            debugPrint('Failed to ensure return_reference_order_id column: $e');
+          }
+
           final isOnline = sourceOnlineOrderId != null;
           final channel = isOnline ? 'ONLINE' : 'POS';
           final formattedNote = isOnline
@@ -312,12 +410,12 @@ class OrderProcessingService {
           customerId, total, discount, grandTotal, 
           paymentMethod, received, changeAmount, 
           userId, branchId, status, deliveryType, note,
-          idempotencyKey, idempotencyPayloadHash, sales_channel, createdAt
+          idempotencyKey, idempotencyPayloadHash, sales_channel, return_reference_order_id, createdAt
         )
         VALUES (
           :cid, :total, :disc, :grand, 
           :pm, :rcv, :chg, 
-          :uid, :bid, :status, :dtype, :note, :idempotencyKey, :payloadHash, :channel, NOW()
+          :uid, :bid, :status, :dtype, :note, :idempotencyKey, :payloadHash, :channel, :retRefId, NOW()
         )
       ''';
 
@@ -346,14 +444,15 @@ class OrderProcessingService {
             'bid': 1,
             'status': status,
             'dtype': deliveryType.name,
-            'note': returnReferenceOrderId != null
-                ? 'คืนสินค้า อ้างอิงบิล #$returnReferenceOrderId${formattedNote?.isNotEmpty == true ? '\n$formattedNote' : ''}'
+            'note': effectiveReturnReferenceOrderId != null
+                ? 'คืนสินค้า อ้างอิงบิล #$effectiveReturnReferenceOrderId${formattedNote?.isNotEmpty == true ? '\n$formattedNote' : ''}'
                 : (formattedNote != null && formattedNote.isNotEmpty)
                 ? formattedNote
                 : null,
             'idempotencyKey': operationKey,
             'payloadHash': payloadHash,
             'channel': channel,
+            'retRefId': effectiveReturnReferenceOrderId,
           });
 
           final orderId = resOrder.lastInsertID.toInt();
@@ -458,12 +557,39 @@ class OrderProcessingService {
           }
 
           // 4. Insert Items & Cut Stock
+          try {
+            final checkOrigItemCol = "SHOW COLUMNS FROM orderitem LIKE 'original_order_item_id'";
+            final res = await _dbService.query(checkOrigItemCol);
+            if (res.isEmpty) {
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_item_id INT NULL");
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_id INT NULL");
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_number VARCHAR(50) NULL");
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN return_reason TEXT NULL");
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN return_approved_by INT NULL");
+              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN allocated_bill_discount DECIMAL(15,4) DEFAULT 0.0000");
+            }
+          } catch (e) {
+            debugPrint('Failed to ensure orderitem return columns: $e');
+          }
+
           final sqlItem = '''
-        INSERT INTO orderitem (orderId, productId, productName, quantity, price, discount, total, conversionFactor)
-        VALUES (:oid, :pid, :pname, :qty, :price, :disc, :total, :factor)
+        INSERT INTO orderitem (
+          orderId, productId, productName, quantity, price, discount, total, conversionFactor,
+          original_order_item_id, original_order_id, original_order_number,
+          return_reason, return_approved_by, allocated_bill_discount
+        )
+        VALUES (
+          :oid, :pid, :pname, :qty, :price, :disc, :total, :factor,
+          :origItemId, :origOrderId, :origOrderNum,
+          :retReason, :retApprovedBy, :allocatedDisc
+        )
       ''';
 
           for (var item in filteredCart) {
+            final isReturn = item.quantity < Decimal.zero;
+            final approver = item.returnApprovedBy ?? (isReturn ? (userId ?? 1) : null);
+            final reason = item.returnReason ?? (isReturn ? (note?.isNotEmpty == true ? note : 'รับคืนสินค้า') : null);
+
             await _dbService.execute(sqlItem, {
               'oid': orderId,
               'pid': item.productId,
@@ -473,16 +599,21 @@ class OrderProcessingService {
               'disc': item.discount.toDouble(),
               'total': item.total.toDouble(),
               'factor': item.conversionFactor,
+              'origItemId': item.originalOrderItemId,
+              'origOrderId': item.originalOrderId,
+              'origOrderNum': item.originalOrderNumber,
+              'retReason': reason,
+              'retApprovedBy': approver,
+              'allocatedDisc': item.allocatedBillDiscount?.toDouble() ?? 0.0,
             });
 
             if (item.productId != 0 && item.productId != -999) {
-              final isReturn = item.quantity < Decimal.zero;
               await _stockRepo.adjustStock(
                 productId: item.productId,
                 quantityChange:
                     -(item.quantity.toDouble() * item.conversionFactor),
                 note: isReturn
-                    ? 'รับคืนในบิลขาย #$orderId (${item.productName})'
+                    ? 'รับคืนในบิลขาย #$orderId${item.originalOrderNumber != null ? ' (อ้างอิง #${item.originalOrderNumber})' : ''} (${item.productName})'
                     : 'Sale #$orderId',
                 type: isReturn ? 'RETURN_IN' : 'SALE',
                 orderId: orderId,

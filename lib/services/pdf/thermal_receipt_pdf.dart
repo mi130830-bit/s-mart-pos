@@ -73,7 +73,7 @@ class ThermalReceiptPdf {
         .toDouble();
     final double totalReturns = items
         .where((i) => i.quantity < Decimal.zero)
-        .fold<Decimal>(Decimal.zero, (sum, i) => sum + (i.price * i.quantity.abs()))
+        .fold<Decimal>(Decimal.zero, (sum, i) => sum + i.total.abs())
         .toDouble();
     final double calculatedTotal = items
         .fold<Decimal>(Decimal.zero, (sum, i) => sum + (i.price * i.quantity))
@@ -309,6 +309,20 @@ class ThermalReceiptPdf {
                                         style: pw.TextStyle(
                                             font: fontBold,
                                             fontSize: bodySize)),
+                                    if (e.originalOrderNumber != null || e.originalOrderId != null)
+                                      pw.Text(
+                                          '(อ้างอิง #${e.originalOrderNumber ?? e.originalOrderId})',
+                                          style: pw.TextStyle(
+                                              font: font,
+                                              fontSize: bodySize - 2,
+                                              color: PdfColors.grey700)),
+                                    if (e.returnReason != null && e.returnReason!.isNotEmpty)
+                                      pw.Text(
+                                          'เหตุผล: ${e.returnReason}',
+                                          style: pw.TextStyle(
+                                              font: font,
+                                              fontSize: bodySize - 2,
+                                              color: PdfColors.grey700)),
                                     if (e.comment.isNotEmpty)
                                       pw.Text('(${e.comment})',
                                           style: pw.TextStyle(
@@ -329,7 +343,7 @@ class ThermalReceiptPdf {
                               _buildCell(moneyFmt.format(e.price.toDouble()),
                                   fontBold, bodySize,
                                   align: pw.TextAlign.right),
-                              _buildCell(moneyFmt.format((e.price * e.quantity).toDouble()),
+                              _buildCell(moneyFmt.format(e.total.toDouble()),
                                   fontBold, bodySize,
                                   align: pw.TextAlign.right),
                             ],

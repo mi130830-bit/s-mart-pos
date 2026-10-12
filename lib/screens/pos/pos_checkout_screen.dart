@@ -13,6 +13,8 @@ import 'widgets/pos_shortcut_bar.dart';
 import 'widgets/pos_layout_selector.dart';
 import 'dialogs/pos_quantity_dialog.dart';
 import 'dialogs/pos_edit_item_dialog.dart';
+import 'dialogs/pos_return_selection_dialog.dart';
+import '../../models/product.dart';
 import 'mixins/pos_barcode_handler_mixin.dart';
 
 class PosCheckoutScreen extends ConsumerStatefulWidget {
@@ -37,6 +39,16 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
     super.dispose();
   }
 
+  void _openReturnDialog({Product? preselectedProduct}) {
+    final posState = ref.read(posProvider.notifier);
+    PosReturnSelectionDialog.show(
+      context,
+      posState: posState,
+      preselectedProduct: preselectedProduct,
+      preselectedCustomerId: posState.currentCustomer?.id,
+    ).then((_) => barcodeFocusNode.requestFocus());
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────────
 
   @override
@@ -56,8 +68,11 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
             showQuickMenuDialog(posState),
         const SingleActivator(LogicalKeyboardKey.f5): () =>
             resetTransaction(),
+        const SingleActivator(LogicalKeyboardKey.f6): () =>
+            _openReturnDialog(),
         const SingleActivator(LogicalKeyboardKey.f9): () =>
             openPaymentModal(),
+
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (barcodeCtrl.text.isNotEmpty) {
             setState(() => barcodeCtrl.clear());
@@ -146,6 +161,10 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
           child: PosCartList(
       items: posState.cart,
       customerId: posState.currentCustomer?.id,
+      onReturnTap: (index) {
+        final item = posState.cart[index];
+        _openReturnDialog(preselectedProduct: item.product);
+      },
       onEdit: (index) => PosEditItemDialog.show(context,
           posState: posState,
           index: index,

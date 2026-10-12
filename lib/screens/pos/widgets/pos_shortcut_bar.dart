@@ -10,8 +10,10 @@ class PosShortcutBar extends StatelessWidget {
     {'key': 'F3', 'label': 'ค้นหา'},
     {'key': 'F4', 'label': 'สินค้าด่วน'},
     {'key': 'F5', 'label': 'ยกเลิกบิล'},
+    {'key': 'F6', 'label': 'รับคืน'},
     {'key': 'F9', 'label': 'คิดเงิน'},
   ];
+
 
   @override
   Widget build(BuildContext context) {

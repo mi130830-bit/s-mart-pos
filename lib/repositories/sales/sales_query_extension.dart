@@ -330,4 +330,215 @@ extension SalesQueryExtension on SalesRepository {
     }
   }
 
+  // --- 12. ค้นหาบิลสำหรับคืนสินค้า (Phase 2 Safe Linked Returns) ---
+  Future<List<Map<String, dynamic>>> findEligibleOrdersForReturn({
+    int? customerId,
+    int? productId,
+    String? query,
+    int limit = 30,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final whereClauses = <String>[
+        "o.status IN ('COMPLETED', 'UNPAID', 'PAID')",
+        "o.status != 'VOID'",
+        "(o.grandTotal > 0 OR o.total > 0)",
+      ];
+      final params = <String, dynamic>{};
+
+      if (customerId != null && customerId > 0) {
+        whereClauses.add("o.customerId = :customerId");
+        params['customerId'] = customerId;
+      }
+
+      if (productId != null && productId > 0) {
+        whereClauses.add(
+            "EXISTS (SELECT 1 FROM orderitem oi_m WHERE oi_m.orderId = o.id AND oi_m.productId = :productId AND oi_m.quantity > 0)");
+        params['productId'] = productId;
+      }
+
+      if (query != null && query.trim().isNotEmpty) {
+        final q = query.trim();
+        final exactId = int.tryParse(q);
+        if (exactId != null) {
+          whereClauses.add("(o.id = :exactId OR o.orderNumber LIKE :likeQ OR c.phone LIKE :likeQ)");
+          params['exactId'] = exactId;
+          params['likeQ'] = '%$q%';
+        } else {
+          whereClauses.add("(o.orderNumber LIKE :likeQ OR c.firstName LIKE :likeQ OR c.lastName LIKE :likeQ OR c.phone LIKE :likeQ)");
+          params['likeQ'] = '%$q%';
+        }
+      }
+
+      final whereSql = whereClauses.join(' AND ');
+      final sql = '''
+        SELECT 
+          o.id, 
+          o.orderNumber, 
+          o.customerId, 
+          o.total, 
+          o.discount, 
+          o.grandTotal, 
+          o.paymentMethod, 
+          o.status, 
+          o.createdAt, 
+          c.firstName, 
+          c.lastName, 
+          c.phone,
+          (SELECT COUNT(*) FROM reward_coupon rc WHERE rc.order_id = o.id) AS couponCount,
+          (SELECT COUNT(*) FROM order_point_usage opu WHERE opu.order_id = o.id) AS pointUsageCount,
+          (SELECT COUNT(*) FROM orderitem oi_ret WHERE oi_ret.orderId = o.id AND oi_ret.quantity < 0) AS legacyReturnCount
+        FROM `order` o
+        LEFT JOIN customer c ON o.customerId = c.id
+        WHERE $whereSql
+        ORDER BY o.createdAt DESC
+        LIMIT $limit;
+      ''';
+
+      return await _dbService.query(sql, params);
+    } catch (e) {
+      LoggerService.error('SalesRepository', 'Error in findEligibleOrdersForReturn', e);
+      return [];
+    }
+  }
+
+  // --- 13. ดึงรายการสินค้าและโควตาคืนของบิล (Phase 2 Safe Linked Returns) ---
+  Future<Map<String, dynamic>?> getOrderReturnQuotaDetails(int orderId) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final orderRes = await _dbService.query('''
+        SELECT 
+          o.id, 
+          o.orderNumber, 
+          o.customerId, 
+          o.total, 
+          o.discount, 
+          o.grandTotal, 
+          o.paymentMethod, 
+          o.status, 
+          o.createdAt, 
+          c.firstName, 
+          c.lastName, 
+          c.phone,
+          (SELECT COUNT(*) FROM reward_coupon rc WHERE rc.order_id = o.id) AS couponCount,
+          (SELECT COUNT(*) FROM order_point_usage opu WHERE opu.order_id = o.id) AS pointUsageCount,
+          (SELECT COUNT(*) FROM orderitem oi_ret WHERE oi_ret.orderId = o.id AND oi_ret.quantity < 0) AS legacyReturnCount
+        FROM `order` o
+        LEFT JOIN customer c ON o.customerId = c.id
+        WHERE o.id = :id
+      ''', {'id': orderId});
+
+      if (orderRes.isEmpty) return null;
+      final orderData = orderRes.first;
+
+      final itemsRes = await _dbService.query('''
+        SELECT 
+          oi.id,
+          oi.orderId,
+          oi.productId,
+          oi.productName,
+          oi.quantity,
+          oi.price,
+          oi.discount,
+          oi.total,
+          oi.conversionFactor,
+          oi.comment,
+          COALESCE(p.costPrice, oi.costPrice) as costPrice,
+          p.barcode
+        FROM orderitem oi
+        LEFT JOIN product p ON oi.productId = p.id
+        WHERE oi.orderId = :id AND oi.quantity > 0
+        ORDER BY oi.id ASC
+      ''', {'id': orderId});
+
+      // 1. ดึงประวัติการคืนแบบเชื่อมโยง (External Linked Returns จากบิลอื่น)
+      final externalReturnsRes = await _dbService.query('''
+        SELECT 
+          oi.original_order_item_id,
+          oi.productId,
+          SUM(ABS(oi.quantity)) as returnedQty,
+          SUM(ABS(oi.total)) as refundedTotal
+        FROM orderitem oi
+        JOIN `order` o ON o.id = oi.orderId
+        WHERE (oi.original_order_id = :id OR oi.original_order_item_id IN (SELECT id FROM orderitem WHERE orderId = :id))
+          AND oi.quantity < 0
+          AND o.status NOT IN ('VOID', 'CANCELLED')
+        GROUP BY oi.original_order_item_id, oi.productId
+      ''', {'id': orderId});
+
+      // 2. ดึงประวัติการคืนแบบเดิมในบิลเดียวกัน (Legacy Internal Returns)
+      final internalReturnsRes = await _dbService.query('''
+        SELECT productId, SUM(ABS(quantity)) as returnedQty, SUM(ABS(total)) as refundedTotal
+        FROM orderitem
+        WHERE orderId = :id AND quantity < 0 AND (original_order_item_id IS NULL OR original_order_item_id = 0)
+        GROUP BY productId
+      ''', {'id': orderId});
+
+      final Map<int, double> combinedReturnedQtyMap = {};
+      final Map<int, double> combinedRefundedTotalMap = {};
+
+      for (var row in externalReturnsRes) {
+        final origItemId = int.tryParse(row['original_order_item_id']?.toString() ?? '') ?? 0;
+        final pid = int.tryParse(row['productId']?.toString() ?? '') ?? 0;
+        final q = double.tryParse(row['returnedQty']?.toString() ?? '') ?? 0.0;
+        final t = double.tryParse(row['refundedTotal']?.toString() ?? '') ?? 0.0;
+
+        if (origItemId > 0) {
+          combinedReturnedQtyMap[origItemId] = (combinedReturnedQtyMap[origItemId] ?? 0.0) + q;
+          combinedRefundedTotalMap[origItemId] = (combinedRefundedTotalMap[origItemId] ?? 0.0) + t;
+        } else if (pid > 0) {
+          combinedReturnedQtyMap[pid] = (combinedReturnedQtyMap[pid] ?? 0.0) + q;
+          combinedRefundedTotalMap[pid] = (combinedRefundedTotalMap[pid] ?? 0.0) + t;
+        }
+      }
+
+      for (var row in internalReturnsRes) {
+        final pid = int.tryParse(row['productId']?.toString() ?? '') ?? 0;
+        final q = double.tryParse(row['returnedQty']?.toString() ?? '') ?? 0.0;
+        final t = double.tryParse(row['refundedTotal']?.toString() ?? '') ?? 0.0;
+        if (pid > 0) {
+          combinedReturnedQtyMap[pid] = (combinedReturnedQtyMap[pid] ?? 0.0) + q;
+          combinedRefundedTotalMap[pid] = (combinedRefundedTotalMap[pid] ?? 0.0) + t;
+        }
+      }
+
+      return {
+        'order': orderData,
+        'items': itemsRes,
+        'returnedQtyMap': combinedReturnedQtyMap,
+        'refundedTotalMap': combinedRefundedTotalMap,
+      };
+    } catch (e) {
+      LoggerService.error('SalesRepository', 'Error in getOrderReturnQuotaDetails', e);
+      return null;
+    }
+  }
+
+  // --- 14. ตรวจสอบว่าเคยมีประวัติคืนสินค้านี้แบบไม่ผูกบิลหรือไม่ ---
+  Future<bool> checkCustomerUnlinkedReturnHistory({
+    required int customerId,
+    required int productId,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final res = await _dbService.query('''
+        SELECT oi.id
+        FROM orderitem oi
+        JOIN `order` o ON oi.orderId = o.id
+        WHERE o.customerId = :customerId
+          AND oi.productId = :productId
+          AND oi.quantity < 0
+          AND (o.note NOT LIKE '%อ้างอิงบิล%' OR o.note IS NULL)
+        LIMIT 1;
+      ''', {
+        'customerId': customerId,
+        'productId': productId,
+      });
+      return res.isNotEmpty;
+    } catch (e) {
+      LoggerService.error('SalesRepository', 'Error checking unlinked return history', e);
+      return false;
+    }
+  }
 }
+

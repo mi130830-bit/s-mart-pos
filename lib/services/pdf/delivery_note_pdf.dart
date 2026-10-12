@@ -270,13 +270,18 @@ class DeliveryNotePdf {
           return pw.TableRow(children: [
             _cell('${startIndex + entry.key}', font, fontSize,
                 align: pw.TextAlign.center, paddingVertical: paddingVertical),
-            _cell(item.productName, font, fontSize,
+            _cell(
+                item.quantity < Decimal.zero
+                    ? '[คืน] ${item.productName}'
+                    : item.productName,
+                font,
+                fontSize,
                 paddingVertical: paddingVertical),
             _cell('${item.quantity}', font, fontSize,
                 align: pw.TextAlign.center, paddingVertical: paddingVertical),
             _cell(moneyFmt.format(item.price.toDouble()), font, fontSize,
                 align: pw.TextAlign.right, paddingVertical: paddingVertical),
-            _cell(moneyFmt.format((item.price * item.quantity).toDouble()),
+            _cell(moneyFmt.format(item.total.toDouble()),
                 font, fontSize,
                 align: pw.TextAlign.right, paddingVertical: paddingVertical),
           ]);

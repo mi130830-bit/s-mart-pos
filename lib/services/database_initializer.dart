@@ -83,6 +83,28 @@ class DatabaseInitializer {
             'orderitem', 'conversionFactor', 'DECIMAL(15,4) DEFAULT 1.000');
       });
 
+      // ✅ [Phase 3 Safe Returns] ตรวจสอบและเพิ่มคอลัมน์เชื่อมโยงการคืนสินค้าใน orderitem และ order
+      await _safeInit('Return Linkage Schema in orderitem and order', () async {
+        await _ensureColumn(
+            'orderitem', 'original_order_item_id', 'INT NULL');
+        await _ensureColumn(
+            'orderitem', 'original_order_id', 'INT NULL');
+        await _ensureColumn(
+            'orderitem', 'original_order_number', 'VARCHAR(50) NULL');
+        await _ensureColumn(
+            'orderitem', 'return_reason', 'TEXT NULL');
+        await _ensureColumn(
+            'orderitem', 'return_approved_by', 'INT NULL');
+        await _ensureColumn(
+            'orderitem', 'allocated_bill_discount', 'DECIMAL(15,4) DEFAULT 0.0000');
+        await _ensureColumn(
+            '`order`', 'return_reference_order_id', 'INT NULL');
+        await _ensureIndex(
+            'orderitem', 'idx_orderitem_orig_item', 'original_order_item_id');
+        await _ensureIndex(
+            'orderitem', 'idx_orderitem_orig_order', 'original_order_id');
+      });
+
       // ✅ [AUTO-FIX] เพิ่มคอลัมน์ Sale ในตาราง Supplier
       await _safeInit('Fix Supplier Columns', () async {
         await _ensureColumn('supplier', 'saleName', 'VARCHAR(200) NULL');

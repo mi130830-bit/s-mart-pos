@@ -14,6 +14,7 @@ class CartItemTile extends StatefulWidget {
   final Function(int, Decimal) onUpdateQuantity;
   final Function(int, Decimal) onUpdatePrice;
   final Function(int, Decimal)? onUpdateDiscount;
+  final Function(int)? onReturnTap; // ✅ รองรับการเปิด Dialog รับคืนสินค้า (F6)
   final int? customerId; // ✅ รองรับการเช็คราคาเดิมของลูกค้า
 
   const CartItemTile({
@@ -25,8 +26,10 @@ class CartItemTile extends StatefulWidget {
     required this.onUpdateQuantity,
     required this.onUpdatePrice,
     this.onUpdateDiscount,
+    this.onReturnTap,
     this.customerId,
   });
+
 
   @override
   State<CartItemTile> createState() => _CartItemTileState();
@@ -331,17 +334,23 @@ class _CartItemTileState extends State<CartItemTile> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     InkWell(
-                      onTap: _toggleReturnMode,
+                      onTap: () {
+                        if (widget.onReturnTap != null) {
+                          widget.onReturnTap!(widget.index);
+                        } else {
+                          _toggleReturnMode();
+                        }
+                      },
                       borderRadius: BorderRadius.circular(4),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
                         child: Tooltip(
                           message: isReturnItem
-                              ? 'สลับเป็นซื้อปกติ'
-                              : 'สลับเป็นคืนสินค้า (หักลบในบิลเดียว)',
+                              ? 'จัดการรายการคืนสินค้า'
+                              : 'ค้นหาบิลเพื่อรับคืนสินค้า (F6)',
                           child: Icon(
                             isReturnItem
-                                ? Icons.remove_circle
+                                ? Icons.assignment_return
                                 : Icons.swap_horiz,
                             size: 16,
                             color: isReturnItem
@@ -389,15 +398,43 @@ class _CartItemTileState extends State<CartItemTile> {
                               color: Colors.red.shade700,
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: const Text(
-                              'คืนสินค้า',
-                              style: TextStyle(
+                            child: Text(
+                              (widget.item.originalOrderNumber != null &&
+                                      widget.item.originalOrderNumber!.isNotEmpty)
+                                  ? 'คืน #${widget.item.originalOrderNumber}'
+                                  : (widget.item.originalOrderId != null
+                                      ? 'คืน #${widget.item.originalOrderId}'
+                                      : 'คืนไม่มีบิล'),
+                              style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 11,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.bold),
                             ),
                           ),
                         ),
+                      if (isReturnItem &&
+                          widget.item.returnReason != null &&
+                          widget.item.returnReason!.isNotEmpty)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: Colors.orange.shade100,
+                              border: Border.all(color: Colors.orange.shade400, width: 0.5),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                            child: Text(
+                              widget.item.returnReason!,
+                              style: TextStyle(
+                                color: Colors.orange.shade900,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+
                       TextSpan(
                         text: widget.item.productName,
                         style: TextStyle(

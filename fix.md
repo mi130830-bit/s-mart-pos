@@ -1,4 +1,4 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-10-12]
 
@@ -30,6 +30,55 @@
   - flutter test test/debt_logic_test.dart: 3/3 Tests Passed!
   - flutter test test/services/pos_returns_test.dart: 20/20 Tests Passed!
   - Zero Regression: ไม่กระทบฟังก์ชันการขายหน้าร้านเดิม
+
+### 🔄 ระบบรับคืนสินค้าเชื่อมโยงบิลเดิม & กฎความปลอดภัยหน้าร้าน (Phase 2: Safe Linked Returns UI & Cumulative Calculation)
+- **วัตถุประสงค์**: ปฏิรูประบบการรับคืนสินค้าหน้าร้านให้สามารถเชื่อมโยงอ้างอิงบิลเดิมได้ ป้องกันการคืนสินค้าเกินโควตาที่ซื้อจริง และรองรับทั้งการคืนมีบิลและการคืนไม่มีบิลอย่างโปร่งใส ปลอดภัย 100%:
+  1. บิลขายเดิมกับบิลคืนเป็นคนละเอกสาร เชื่อมโยงกันเพื่ออ้างอิงและตรวจสิทธิ์คืน ไม่ย้อนแก้ยอดบิลขายเดิม
+  2. รายการคืน (ติดลบ) และซื้อใหม่ (บวก) อยู่ในตะกร้าเดียวกันได้ แต่แยกแถวกันชัดเจน ไม่รวมแถวเข้าด้วยกัน
+  3. คืนไม่มีบิลต้องได้รับการอนุมัติจาก Admin (Authenticated Admin) และระบุเหตุผลการคืน
+  4. เครดิตคืนลดหนี้รวมเป็นรายการลบแยก ไม่จัดสรร FIFO ไปหักบิลเก่า
+- **การปรับปรุงโมเดลและบริการตะกร้า (Model & Cart Service)**:
+  - เพิ่มฟิลด์เชื่อมโยงใน `OrderItem`: `originalOrderItemId`, `originalOrderId`, `originalOrderNumber`, `returnReason`, `returnApprovedBy`, `maxReturnableQty`, `allocatedBillDiscount`, `originalPurchasedQty`, `previouslyReturnedQty`, `previouslyRefundedTotal`, `netItemTotal`
+  - เพิ่มฟังก์ชัน `calculateCumulativeRefund` คำนวณเงินคืนแบบทยอยคืนสะสม (Cumulative refund) ปัดเศษ 2 ตำแหน่งทศนิยมเงิน (cents):
+    $$\text{RefundThis} = \text{TargetCumulative}(q_{\text{cum}}) - A_{\text{prev}}$$
+    ทำให้การทยอยคืนทีละชิ้นของสินค้า 3 ชิ้น ยอดสุทธิ 100 บาท ได้เงินคืน 33.33 / 33.34 / 33.33 รวมครบ 100.00 บาท พอดี ไม่มีเศษสตางค์หลุด
+  - ปรับปรุง `CartService`: บล็อคไม่ให้รวมแถวสินค้าซื้อและสินค้าคืนเข้าด้วยกัน (`addReturnItem`, `addReturnItems`), ล็อคจำนวนคืนไม่เกิน `maxReturnableQty`
+- **การออกแบบ UI หน้าร้าน (POS Dialog & Cart)**:
+  - หน้าต่างรับคืน 2 ขั้นตอน (`PosReturnSelectionDialog`): ขั้น 1 ค้นหาบิลและตรวจสอบข้อสังเกต (`[คูปอง]`, `[แลกแต้ม]`, `[เคยคืนแล้ว]`), ขั้น 2 เลือกรายการและระบุจำนวนที่ต้องการคืน พร้อมแสดงยอดเงินคืนสะสมสด
+  - ตัวหารเฉลี่ยส่วนลดระดับบิล (`eligibleItemsSubtotal`) รวมเฉพาะรายการสินค้าที่เป็นบวก ป้องกันรายการคืนติดลบในบิลผสมทำให้ตัวหารผิดเพี้ยน
+  - จัดสรรส่วนลดระดับบิลด้วยวิธี Largest Remainder (Hamilton method) พร้อม Tie-breaker `orderitem.id ASC`
+  - เพิ่มปุ่มลัด `[F6] รับคืน` บน Shortcut Bar หน้าร้าน และคีย์ลัด F6
+  - ป้ายสีแดงกะทัดรัด `[ คืน #... ]` หรือ `[ คืนไม่มีบิล ]` บนการ์ดสินค้าในตะกร้า
+
+### 🔒 ระบบบันทึกการรับคืนจริง & ล็อคป้องกันการคืนชนกัน (Phase 3: Checkout Persistence & Concurrency Guard)
+- **วัตถุประสงค์**: เชื่อมโยงข้อมูลการคืนสินค้าลงสู่ฐานข้อมูล MySQL Master จริงในขณะกดชำระเงิน (Checkout) พร้อมกลไกความปลอดภัยป้องกัน Concurrency และการจัดรูปแบบสลิปใบเสร็จรับเงินความร้อน (Thermal Slip):
+  1. บันทึกข้อมูลเชื่อมโยงการคืนสินค้าลงในตาราง `orderitem`: `original_order_item_id`, `original_order_id`, `original_order_number`, `return_reason`, `return_approved_by`, `allocated_bill_discount`
+  2. บันทึกเลขอ้างอิงบิลคืนลงในตาราง `order`: `return_reference_order_id` และระบุในหมายเหตุ `note`
+  3. กลไก Row-Level Locking (`FOR UPDATE`): ล็อคแถว `orderitem` และ `order` ต้นทางใน Transaction เพื่อตรวจสอบโควตาคงเหลือแบบ Real-time ป้องกันกรณีแคชเชียร์ 2 เครื่องกดยืนยันคืนสินค้าชิ้นเดียวกันพร้อมกัน
+  4. Quota Guard: ตรวจสอบโควตาคงเหลือจากผลรวมประวัติการคืนที่เกิดขึ้นจริงในระบบ หากคืนเกินโควตาจะปฏิเสธการทำรายการและ Rollback ทันที
+  5. Void Protection: ปฏิเสธการคืนสินค้าหากบิลต้นทางอยู่ในสถานะ `VOID` หรือ `CANCELLED`
+  6. ปรับแต่งการพิมพ์สลิปใบเสร็จความร้อน (`ThermalReceiptPdf`) และบิลเงินสด A4/A5 (`DeliveryNotePdf`): แสดงป้าย `[คืน]`, เลขอ้างอิงบิลต้นทาง, เหตุผลการคืน และยอดสุทธิเงินคืนติดลบชัดเจน
+- **การทดสอบความถูกต้อง (Test Verification)**:
+  - ผ่านการตรวจเช็ค `dart analyze`: **0 issues found! (No issues found!)**
+  - ชุดทดสอบระบบคืนสินค้าและหนี้สินผ่าน 100% (36/36 tests):
+    - `test/services/pos_phase3_checkout_persistence_test.dart`: 6/6 tests passed!
+    - `test/services/pos_safe_linked_returns_test.dart`: 7/7 tests passed!
+    - `test/services/pos_returns_test.dart`: 20/20 tests passed!
+    - `test/debt_logic_test.dart`: 3/3 tests passed!
+  - Zero Regression: รักษาความเข้ากันได้ย้อนหลัง 100% ไม่กระทบการเปิดบิลขายปกติหน้าร้าน
+
+### 🖥️ บิลด์ตัวติดตั้ง Setup POS Desktop (v2.1.0): รวมระบบ Safe Linked Returns, Concurrency Lock & รับชำระหนี้
+- **วัตถุประสงค์**: ปรับเวอร์ชันโปรแกรมเป็น `v2.1.0` และคอมไพล์แพ็กเกจไฟล์ตัวติดตั้ง Setup Installer ตัวใหม่ล่าสุดตามคำสั่งพี่ติ เพื่อนำไปติดตั้งใช้งานจริงหน้าร้าน
+- **ฟังก์ชันสำคัญในเวอร์ชันนี้**:
+  1. ระบบรับชำระหนี้ลูกหนี้ (Debt Settlement Revamp) พร้อมพิมพ์ใบเสร็จหนี้เฉพาะ และคำนวณเงินสดเข้ากะถูกต้อง (Phase 1)
+  2. หน้าต่างรับคืนสินค้าเชื่อมโยงบิลเดิม 2 ขั้นตอน (F6), ล็อคโควตาบิล, สิทธิ์ Admin คืนไม่มีบิล, สูตรทยอยคืนสะสมเศษสตางค์ไม่หลุด (33.33/33.34/33.33) และรองรับ VAT Inclusive/Exclusive (Phase 2)
+  3. บันทึกข้อมูลเชื่อมโยงการคืนสินค้าลง MySQL (`orderitem` & `order`) ตอนคิดเงินจริง พร้อม Row-Level Lock (`FOR UPDATE`) กันแคชเชียร์ 2 เครื่องคืนชนกัน และปรับรูปแบบสลิปใบเสร็จความร้อน (Phase 3)
+- **การตรวจสอบและการบิลด์**:
+  - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (No issues found!)**
+  - ผ่านชุดทดสอบทั้งหมด 36/36 tests: **100% Pass**
+  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.1.0.exe`** (ขนาด 27.28 MB / 28,607,453 bytes)
+  - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.1.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย พร้อมนำไปติดตั้งอัปเดตเครื่องหน้าร้านได้ทันที
 
 ## [2026-10-11]
 
@@ -92,6 +141,28 @@
   - เพิ่ม PaymentTotalsService ร่วมสำหรับรายงานวิธีชำระและปิดกะ: รวมรายการรับในบิลก่อนหักเงินทอนครั้งเดียว แยกสด/โอน/เครดิต รวมเงินคืนเป็นยอดลบ รองรับบิลเก่าที่มีช่องทางเดียว; บิลเก่าช่องทางผสมที่ไม่มีรายละเอียดขึ้น UNKNOWN และปิดกะหยุดให้ตรวจแทนเดาว่าเป็นโอน
   - ขอบเขต: บิลอ้างอิงยังไม่ตรวจสิทธิ์คืนรายสินค้า/ราคาหลังส่วนลด/จำนวนเคยคืนตามที่ตกลง; ไม่มี migration/deploy/แก้ข้อมูล production. รายการรับชำระหนี้เก่ายังไม่มีช่องทางใน schema ที่ใช้อยู่ จึงคงการจัดเข้ายอดสดเดิมของส่วนรับชำระหนี้ไว้ ไม่อ้างว่าคืนประวัติช่องทางที่ไม่ได้บันทึกได้
   - สำรองไฟล์ก่อนแก้ผ่าน scripts/rotate_backups.ps1 ชุด .bak_20261012_pos_returns ใน backup_archive/2026-10-12; ชุดทดสอบถาวร test/services/pos_returns_test.dart ใช้ DB/stock/notification mocks และปิด HTTP จริง ครอบคลุม 4 รูปแบบบิล, ยอดหนี้/บิลลบ, reference validation, rollback command, idempotent retry, void/unvoid, conversion, split/change, รายงานเทียบปิดกะ และ dialog หน้าจอ 400/1000px
+- **อัปเดต 2026-10-12 (ต่อยอด Phase 2): ระบบรับคืนสินค้าแบบเชื่อมโยงบิลปลอดภัย (Safe Linked Returns - Cumulative Formula & Strict Verification)**
+  - **การจัดการความปลอดภัยและสิทธิ์ (Auth & Security)**:
+    - ผู้อนุมัติคืนสินค้าต้องเป็น Authenticated ADMIN ผ่าน Session ปัจจุบัน หรือกรอกยืนยันตัวตน Admin (`AdminAuthDialog`) บันทึก `adminUserId` จริงลงใน `returnApprovedBy` ไม่ใช้ PIN กลางลอยๆ
+    - บิลที่มีการใช้คูปอง (`couponCount > 0`) หรือแลกแต้ม (`pointUsageCount > 0`) เป็น Hard Stop บังคับให้ Admin ยืนยันก่อนจึงจะอนุญาตให้รับคืนได้
+  - **การจัดสรรส่วนลดเฉลี่ยและสูตรเงินคืนสะสม (Quota & Cumulative Formula)**:
+    - ตัวหารส่วนลดเฉลี่ยท้ายบิล (`order.discount`) ใช้ `eligibleItemsSubtotal` จากผลรวมเฉพาะรายการซื้อบวกที่มีมูลค่า (`quantity > 0` และ `total > 0`) ไม่รวมรายการคืนติดลบในบิลผสม และไม่นำส่วนลดระดับรายการ (Line Discount) มาหักซ้ำ
+    - กระจายส่วนลดท้ายบิลแบบ Pro-rata ด้วยกฎ Hamilton / Largest Remainder พร้อม Tie-breaker ตาม `orderitem.id ASC`
+    - นำสูตรคำนวณเงินคืนสะสม (Cumulative Method) มาใช้ทั้งในไดอะล็อกและในตะกร้า:
+      `เงินคืนครั้งนี้ = มูลค่าที่ควรคืนตามจำนวนคืนสะสม - เงินที่คืนไปแล้วก่อนหน้า`
+      (ทดสอบซื้อ 3 ชิ้น รวม 100 บาท ทยอยคืนทีละชิ้นได้ 33.33 / 33.34 / 33.33 บาท รวมครบ 100.00 บาทพอดีเป๊ะ)
+    - พิสูจน์การคำนวณ VAT ทั้งแบบรวมใน (Inclusive 7%) และแยกนอก (Exclusive 7%) ว่าตัดทอนฐานภาษีและภาษีขายตรงกับบิลต้นทางครบ 100% ไม่เบิ้ล ไม่ขาด
+  - **การจัดระเบียบในตะกร้าและการนำทาง (Cart & UI Hygiene)**:
+    - แยกแถวสินค้าซื้อปกติและรายการคืนของสินค้าตัวเดียวกัน ไม่ให้ยุบรวมหรือหักล้างกันในตะกร้า
+    - ป้ายสถานะกะทัดรัดสีแดง `[ คืน #05-004 ]` หรือ `[ คืนไม่มีบิล ]` แสดงยอดเงินและจำนวนติดลบชัดเจน
+    - ปุ่มลัด `[F6] รับคืน` บน POS Shortcut Bar และคีย์บอร์ดลัด F6 เปิดไดอะล็อก 2 จังหวะ (State Swap)
+  - **ผลการทดสอบ (Strict Verification)**:
+    - `dart analyze lib\screens\pos lib\repositories\sales lib\services\sales lib\models test\services`: **0 issues found! (No issues found!)**
+    - `flutter test`: ผ่าน **30/30 ข้อ (100% Pass)**
+      - `test/services/pos_safe_linked_returns_test.dart` (7/7 ผ่าน): ครอบคลุมการแยกแถว, clamp โควตา, ทยอยคืน 3 ชิ้น 100 บาท, บิลผสมตัวหารไม่เพี้ยน, และการคำนวณ VAT ทั้ง 2 แบบ
+      - `test/services/pos_returns_test.dart` (20/20 ผ่าน)
+      - `test/debt_logic_test.dart` (3/3 ผ่าน)
+    - สำรองไฟล์เดิมไว้ที่ `backup_archive/2026-10-12/phase2_pre/` เรียบร้อย ไม่รัน build และไม่แตะต้องข้อมูลการเงินบน Production DB
 - **วัตถุประสงค์**: เพิ่มประสิทธิภาพและความคล่องตัวสูงสุดของแคชเชียร์หน้าร้าน POS โดยรองรับ 3 ฟังก์ชันหลัก:
   1. บิลสลับ "คืนของแล้วซื้อของใหม่ หักลบในบิลเดียว" (สต็อกปรับอัตโนมัติ ยอดไม่เพี้ยน สต็อกไม่หาย)
   2. เช็คราคาเดิมที่เคยขายลูกค้า/ช่างใน 1 คลิก (Quick Customer Last Price)

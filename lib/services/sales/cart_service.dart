@@ -49,6 +49,9 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
     return CartState();
   }
 
+  @visibleForTesting
+  set tierRepo(ProductPriceTierRepository repo) => _tierRepo = repo;
+
   List<OrderItem> get cart => state.items;
 
   void setAllowNegativeStock(bool allow) {
@@ -161,9 +164,9 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
             customer: customer,
             customerTier: tier);
 
-    // 4. Update or Add
+    // 4. Update or Add (แยกแถวสินค้าซื้อปกติกับรายการคืน ไม่รวมกัน)
     final index = currentCart.indexWhere((item) =>
-        item.productId == product.id && item.productName == targetName);
+        !item.isReturn && item.productId == product.id && item.productName == targetName);
 
     if (index >= 0) {
       final existing = currentCart[index];
@@ -220,6 +223,45 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
     // and prevent accidental removal. User should use explicit delete button.
 
     final existing = currentCart[index];
+
+    // ✅ จัดการรายการคืนสินค้า (Phase 2 Safe Linked Returns)
+    if (existing.isReturn) {
+      final absQty = newQty.abs();
+      if (existing.maxReturnableQty != null && absQty > existing.maxReturnableQty!) {
+        throw Exception(
+            'จำนวนคืน ($absQty) เกินโควตาที่คืนได้สูงสุด (${existing.maxReturnableQty})');
+      }
+      final targetNegativeQty = -absQty;
+      Decimal newItemTotal;
+      if (existing.originalPurchasedQty != null && existing.netItemTotal != null) {
+        // ✅ ใช้สูตรสะสม: เงินคืนครั้งนี้ = มูลค่าที่ควรคืนตามจำนวนคืนสะสม - เงินที่คืนไปแล้ว
+        final refundThis = OrderItem.calculateCumulativeRefund(
+          originalPurchasedQty: existing.originalPurchasedQty!,
+          netItemTotal: existing.netItemTotal!,
+          previouslyReturnedQty: existing.previouslyReturnedQty ?? Decimal.zero,
+          previouslyRefundedTotal: existing.previouslyRefundedTotal ?? Decimal.zero,
+          returnQtyThisTime: absQty,
+        );
+        newItemTotal = -refundThis;
+      } else if (existing.maxReturnableQty != null && absQty == existing.maxReturnableQty!) {
+        // คืนชิ้นสุดท้าย (Fallback): คืนยอดคงเหลือสุทธิ
+        newItemTotal = -(existing.price * absQty - (existing.allocatedBillDiscount ?? Decimal.zero));
+      } else {
+        final unitDiscount = existing.maxReturnableQty != null && existing.maxReturnableQty! > Decimal.zero
+            ? ((existing.allocatedBillDiscount ?? Decimal.zero) / existing.maxReturnableQty!)
+                .toDecimal(scaleOnInfinitePrecision: 10)
+            : Decimal.zero;
+        final netUnitPrice = existing.price - unitDiscount;
+        newItemTotal = -(netUnitPrice * absQty);
+      }
+      currentCart[index] = existing.copyWith(
+        quantity: targetNegativeQty,
+        total: newItemTotal,
+        discount: Decimal.zero,
+      );
+      state = state.copyWith(items: currentCart);
+      return;
+    }
 
     // 1. Stock Check (เฉพาะกรณีขายของ newQty > 0 ไม่เช็คกรณีคืนของ)
     if (newQty > Decimal.zero && existing.product != null && existing.product!.trackStock) {
@@ -356,11 +398,55 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
     state = state.copyWith(items: List.from(items));
   }
 
-  // เรียกเมื่อ customer/tier เปลี่ยน — ข้าม item ที่ override ราคาไว้แล้ว
+  // ✅ เพิ่มรายการคืนสินค้าลงตะกร้า (Phase 2 Safe Linked Returns)
+  void addReturnItem(OrderItem returnItem) {
+    final currentCart = List<OrderItem>.from(state.items);
+    final index = currentCart.indexWhere((item) =>
+        item.isReturn &&
+        item.productId == returnItem.productId &&
+        item.originalOrderItemId != null &&
+        item.originalOrderItemId == returnItem.originalOrderItemId);
+
+    if (index >= 0) {
+      currentCart[index] = returnItem;
+    } else {
+      currentCart.add(returnItem);
+    }
+    state = state.copyWith(items: currentCart);
+  }
+
+  void addReturnItems(List<OrderItem> returnItems) {
+    final currentCart = List<OrderItem>.from(state.items);
+    for (final returnItem in returnItems) {
+      final index = currentCart.indexWhere((item) =>
+          item.isReturn &&
+          item.productId == returnItem.productId &&
+          item.originalOrderItemId != null &&
+          item.originalOrderItemId == returnItem.originalOrderItemId);
+
+      if (index >= 0) {
+        currentCart[index] = returnItem;
+      } else {
+        currentCart.add(returnItem);
+      }
+    }
+    state = state.copyWith(items: currentCart);
+  }
+
+  void replaceWithReturnItem(int index, OrderItem returnItem) {
+    final currentCart = List<OrderItem>.from(state.items);
+    if (index >= 0 && index < currentCart.length) {
+      currentCart[index] = returnItem;
+      state = state.copyWith(items: currentCart);
+    }
+  }
+
+  // เรียกเมื่อ customer/tier เปลี่ยน — ข้าม item ที่ override ราคาไว้แล้ว หรือเป็นรายการคืนสินค้า
   void recalculateAllPrices(Customer? customer, MemberTier? tier) {
     final currentCart = List<OrderItem>.from(state.items);
     for (int i = 0; i < currentCart.length; i++) {
       final item = currentCart[i];
+      if (item.isReturn) continue; // ✅ ข้ามรายการคืนสินค้า ไม่คิด tier/ส่วนลดใหม่
       if (item.product == null) continue;
       // ห้าม recalc ถ้าราคาถูก override โดย user
       if (item.isPriceOverridden) continue;
@@ -377,3 +463,4 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
     state = state.copyWith(items: currentCart);
   }
 }
+
