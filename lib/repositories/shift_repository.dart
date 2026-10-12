@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../services/mysql_service.dart';
+import '../services/sales/payment_totals_service.dart';
 
 class ShiftSummary {
   final int? id;
@@ -36,7 +37,8 @@ class ShiftSummary {
 }
 
 class ShiftRepository {
-  final MySQLService _db = MySQLService();
+  final MySQLService _db;
+  ShiftRepository({MySQLService? db}) : _db = db ?? MySQLService();
 
   /// ดึงข้อมูลการปิดกะล่าสุด (ถ้าไม่มีให้คืนค่าเป็นต้นวันหรือ null)
   Future<DateTime?> getLastShiftClosingTime() async {
@@ -67,34 +69,21 @@ class ShiftRepository {
     
     // 1. ดึงข้อมูลจากตาราง order
     try {
-      final orderRes = await _db.query(
-        '''
-        SELECT grandTotal, paymentMethod 
-        FROM `order` 
-        WHERE createdAt >= :start AND status IN ('COMPLETED', 'UNPAID')
-        ''',
-        {'start': start.toIso8601String()}
-      );
+      final orderRes = await PaymentTotalsService(_db).byOrder(start, DateTime.now());
       
       for (var row in orderRes) {
-        double amount = double.tryParse(row['grandTotal'].toString()) ?? 0.0;
-        String method = row['paymentMethod'].toString().toUpperCase();
-        
-        // UNPAID หรือ 'CREDIT' คือขายเชื่อ
-        if (method == 'CREDIT' || method == 'UNPAID') {
-          totalCredit += amount;
-          totalSales += amount; // รวมเป็นยอดขาย
-        } else if (method == 'CASH') {
-          totalCash += amount;
-          totalSales += amount;
-        } else {
-          // หากเป็น QR, TRANSFER, CARD ให้ปัดเป็น Transfer หมด
-          totalTransfer += amount;
-          totalSales += amount;
+        final totals = row['totals'] as Map<String, double>;
+        if (totals.containsKey('UNKNOWN')) {
+          throw StateError('บิล #${row['id']} มีช่องทางชำระไม่ชัดเจน กรุณาตรวจสอบก่อนปิดกะ');
         }
+        totalSales += row['grandTotal'] as double;
+        totalCash += totals['CASH'] ?? 0;
+        totalTransfer += totals['TRANSFER'] ?? 0;
+        totalCredit += totals['CREDIT'] ?? 0;
       }
     } catch (e) {
       debugPrint('Error calculating shift order totals: $e');
+      rethrow;
     }
 
     // 2. ดึงข้อมูลจากตารางชำระหนี้ (debtor_transaction)

@@ -46,6 +46,21 @@ class DebtorRepository {
 
     final Decimal balanceBefore = currentDebt;
     final Decimal balanceAfter = currentDebt + amountChange;
+    if (transactionType == 'RETURN_CREDIT' &&
+        (amountChange >= Decimal.zero || balanceAfter < Decimal.zero)) {
+      throw StateError('ยอดคืนเกินหนี้คงเหลือ กรุณาตรวจบิลก่อนลดหนี้');
+    }
+    if ((transactionType == 'DEBT_PAYMENT' || transactionType == 'PAYMENT') &&
+        balanceAfter < Decimal.zero) {
+      final returns = await _dbService.query('''
+        SELECT id FROM debtor_transaction WHERE customerId = :cid
+          AND transactionType = 'RETURN_CREDIT' AND COALESCE(isDeleted, 0) = 0
+        LIMIT 1
+      ''', {'cid': customerId});
+      if (returns.isNotEmpty) {
+        throw StateError('ยอดชำระเกินหนี้สุทธิหลังหักเครดิตคืนสินค้า');
+      }
+    }
 
     // 2. อัปเดตหนี้ลูกค้า
     await _dbService.execute(

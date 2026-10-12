@@ -90,6 +90,11 @@ class PaymentSessionNotifier extends AutoDisposeNotifier<PaymentSessionState> {
     }
   }
 
+  void retainCheckoutPayments(List<PaymentRecord> payments) {
+    state = state.copyWith(payments: List.unmodifiable(payments),
+        receivedAmount: Decimal.zero);
+  }
+
   void fillRemainingAmount(Decimal grandTotal) {
     if (state.selectedPaymentType == PaymentType.credit) {
       return;

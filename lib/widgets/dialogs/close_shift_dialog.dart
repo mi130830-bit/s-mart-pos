@@ -83,7 +83,7 @@ class _CloseShiftDialogState extends ConsumerState<CloseShiftDialog> {
     } catch (e) {
       debugPrint('Error loading shift data: $e');
       if (mounted) {
-        AlertService.show(context: context, message: 'เกิดข้อผิดพลาดในการโหลดข้อมูลหน้าปิดกะ', type: 'error');
+        AlertService.show(context: context, message: 'โหลดข้อมูลปิดกะไม่สำเร็จ: $e', type: 'error');
         Navigator.pop(context);
       }
     }

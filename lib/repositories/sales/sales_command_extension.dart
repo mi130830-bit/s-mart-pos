@@ -375,15 +375,16 @@ extension SalesCommandExtension on SalesRepository {
       if (returnToStock) {
         final items = await _dbService.query(
             'SELECT * FROM orderitem WHERE orderId = :id', {'id': orderId});
-        final stockRepo = StockRepository();
+        final stockRepo = _stockRepo;
         for (var item in items) {
           int pid = int.tryParse(item['productId'].toString()) ?? 0;
           double qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
-          if (pid > 0 && qty > 0) {
+          final factor = double.tryParse('${item['conversionFactor'] ?? 1}') ?? 1;
+          if (pid > 0 && qty != 0) {
             // ✅ คืนสต๊อกผ่าน StockRepository เพื่อให้จัดการตัวประกอบแบบ Recursive ด้วย
             await stockRepo.adjustStock(
               productId: pid,
-              quantityChange: qty, // คืนกลับคือการบวก
+              quantityChange: qty * factor,
               type: 'VOID_RETURN',
               note: 'คืนสินค้าจากการยกเลิกบิล #$orderId',
               orderId: orderId,
@@ -474,7 +475,7 @@ extension SalesCommandExtension on SalesRepository {
   }
 
   // 10. กู้คืนบิล (Un-Void)
-  // Warning: This only restores Sales Amount & Debt. It DOES NOT re-deduct stock.
+  // Restore only stock movements actually reversed by the latest void cycle.
   Future<void> unvoidOrder(int orderId, String reason) async {
     await OrderPointUsageService(_dbService).ensureSchema();
     return _dbService
@@ -502,7 +503,25 @@ extension SalesCommandExtension on SalesRepository {
             orderRows.first['grandTotal']?.toString() ?? '0',
           ) ??
           0;
-      final fullyPaid = grandTotal > 0 && received + 0.01 >= grandTotal;
+      final fullyPaid = received + 0.01 >= grandTotal;
+
+      if (grandTotal < 0 && orderRows.first['customerId'] != null) {
+        final customers = await _dbService.query(
+          'SELECT currentDebt FROM customer WHERE id = :id FOR UPDATE',
+          {'id': orderRows.first['customerId']});
+        final credits = await _dbService.query('''
+          SELECT amount FROM debtor_transaction WHERE orderId = :id
+            AND transactionType = 'RETURN_CREDIT' AND isDeleted = 1
+            AND deleteReason = :reason
+        ''', {'id': orderId, 'reason': 'Void Order #$orderId'});
+        final amount = credits.fold<double>(0, (sum, r) => sum +
+            (double.tryParse('${r['amount']}') ?? 0).abs());
+        final debt = customers.isEmpty ? 0.0 :
+            double.tryParse('${customers.first['currentDebt']}') ?? 0.0;
+        if (amount > debt + 0.001) {
+          throw StateError('กู้คืนไม่ได้: เครดิตคืนสินค้าเกินหนี้คงเหลือ กรุณาตรวจบิล');
+        }
+      }
 
       await OrderPointUsageService(_dbService)
           .restoreWithinTransaction(orderId);
@@ -516,8 +535,8 @@ extension SalesCommandExtension on SalesRepository {
       // 2. Restore Debt Transaction (if any)
       // Reverse the soft-delete done in voidOrder
       await _dbService.query(
-        "UPDATE debtor_transaction SET isDeleted = 0, deletedAt = NULL, deleteReason = NULL WHERE transactionType = 'CREDIT_SALE' AND orderId = :id",
-        {'id': orderId},
+        "UPDATE debtor_transaction SET isDeleted = 0, deletedAt = NULL, deleteReason = NULL WHERE transactionType IN ('CREDIT_SALE', 'RETURN_CREDIT', 'RETURN_REFUND', 'CREDIT_ADJUSTMENT') AND orderId = :id AND deleteReason = :reason",
+        {'id': orderId, 'reason': 'Void Order #$orderId'},
       );
 
       // Recalculate debt for customer
@@ -545,25 +564,25 @@ extension SalesCommandExtension on SalesRepository {
 
       // ✅ ตัดสต๊อกออกอีกครั้งเมื่อมีการกู้คืนบิล
       final items = await _dbService.query(
-          'SELECT productId, quantity FROM orderitem WHERE orderId = :id',
+          '''SELECT productId, SUM(quantityChange) AS quantity FROM stockledger
+             WHERE orderId = :id AND transactionType IN ('VOID_RETURN', 'UNVOID_OUT')
+             GROUP BY productId HAVING ABS(SUM(quantityChange)) > 0.000001''',
           {'id': orderId});
-      final stockRepo = StockRepository();
       for (var item in items) {
         int pid = int.tryParse(item['productId'].toString()) ?? 0;
         double qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
-        if (pid > 0 && qty > 0) {
-          await stockRepo.adjustStock(
-            productId: pid,
-            quantityChange: -qty, // ตัดออก
-            type: 'UNVOID_OUT',
-            note: 'ตัดสต๊อกจากการกู้คืนบิล #$orderId',
-            orderId: orderId,
-            useTransaction: false,
-          );
+        if (pid > 0 && qty != 0) {
+          // Ledger already includes component movements; do not recurse twice.
+          await _dbService.execute('UPDATE product SET stockQuantity = stockQuantity + :qty WHERE id = :id',
+            {'qty': -qty, 'id': pid});
+          await _dbService.execute('''INSERT INTO stockledger
+            (productId, transactionType, quantityChange, orderId, note, createdAt)
+            VALUES (:pid, 'UNVOID_OUT', :qty, :oid, :note, NOW())''',
+            {'pid': pid, 'qty': -qty, 'oid': orderId, 'note': 'กู้คืนบิล #$orderId'});
         }
       }
 
-      if (fullyPaid) {
+      if (fullyPaid && grandTotal > 0) {
         await _loyaltyAwardService.awardClosedOrderWithinTransaction(
           orderId: orderId,
           source: 'UNVOID_ORDER',
@@ -571,7 +590,7 @@ extension SalesCommandExtension on SalesRepository {
       }
 
       // 3. Log Activity
-      await ActivityRepository().log(
+      await _activityRepo.log(
         action: 'UNVOID_ORDER',
         details: 'กู้คืนบิล #$orderId',
       );

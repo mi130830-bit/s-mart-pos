@@ -62,10 +62,14 @@ extension DebtorRepositoryQueries on DebtorRepository {
           IFNULL(c.phone, '-') as phone,
           c.line_user_id as lineUserId,
           IFNULL(c.currentDebt, 0) as currentDebt,
-          'CREDIT' as status
+          CASE WHEN o.grandTotal < 0 THEN 'RETURN_CREDIT' ELSE 'CREDIT' END as status
         FROM `order` o
         LEFT JOIN customer c ON o.customerId = c.id
-        WHERE (o.grandTotal - o.received) > 0.5 
+        WHERE ((o.grandTotal - o.received) > 0.5 OR
+          (o.grandTotal < 0 AND EXISTS (
+            SELECT 1 FROM debtor_transaction dt WHERE dt.orderId = o.id
+              AND dt.transactionType = 'RETURN_CREDIT'
+              AND COALESCE(dt.isDeleted, 0) = 0)))
           AND o.status != 'VOID' 
           AND o.customerId > 0
         ORDER BY o.createdAt DESC;
@@ -94,12 +98,14 @@ extension DebtorRepositoryQueries on DebtorRepository {
           dt.orderId,
           dt.amount,
           dt.createdAt,
+          dt.transactionType,
           o.grandTotal,
           o.received
         FROM debtor_transaction dt
         LEFT JOIN `order` o ON dt.orderId = o.id
         WHERE dt.customerId = :cid
-          AND dt.transactionType = 'CREDIT_SALE'
+          AND dt.transactionType IN ('CREDIT_SALE', 'RETURN_CREDIT')
+          AND o.status != 'VOID'
           AND (dt.isDeleted = 0 OR dt.isDeleted IS NULL)
         ORDER BY dt.createdAt ASC;
       ''';
@@ -147,7 +153,7 @@ extension DebtorRepositoryQueries on DebtorRepository {
 
         final double remaining = grandTotal - orderReceived;
 
-        if (remaining > 0.01) {
+        if (remaining > 0.01 || (row['transactionType'] == 'RETURN_CREDIT' && remaining < -0.01)) {
           final Map<String, dynamic> map = {
             'orderId': oId,
             'customerId': customerId,
@@ -155,7 +161,7 @@ extension DebtorRepositoryQueries on DebtorRepository {
             'remaining': remaining,
             'received': orderReceived,
             'createdAt': row['createdAt'],
-            'status': 'CREDIT',
+            'status': row['transactionType'] == 'RETURN_CREDIT' ? 'RETURN_CREDIT' : 'CREDIT',
             'firstName': '', // Dummy
             'lastName': '', // Dummy
           };

@@ -139,6 +139,7 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
         final dt = item.createdAt;
 
         final isPayment = type == 'DEBT_PAYMENT';
+        final isReturn = type == 'RETURN_CREDIT' || type == 'RETURN_REFUND';
         final isCreditSale = type == 'CREDIT_SALE';
         final isSelected = selectedIds.contains(id);
         final bool isFullyPaid = isCreditSale &&
@@ -163,6 +164,7 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
                 ),
           title: Text(isPayment
               ? 'ชำระหนี้'
+              : isReturn ? 'คืนสินค้าลดหนี้ (บิล #${item.orderId ?? "-"})'
               : 'ซื้อเชื่อ (บิล #${item.orderId ?? "-"})'),
           subtitle: Text(dateFormat.format(dt)),
           trailing: Row(

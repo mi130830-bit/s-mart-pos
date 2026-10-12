@@ -35,6 +35,8 @@ class ThermalReceiptPdf {
     final fontBold = await PdfHelper.getFontBold();
     final logo = shopLogoBytes != null ? pw.MemoryImage(shopLogoBytes) : null;
     final moneyFmt = NumberFormat('#,##0.00');
+    final isCreditReturn = grandTotal < 0 && (payments?.any((p) =>
+        p.method.toUpperCase() == 'CREDIT' || p.method == 'เงินเชื่อ') ?? false);
 
     // 2. ตรวจสอบขนาดกระดาษ
     final is80mm = pageFormat.width < 270;
@@ -363,7 +365,7 @@ class ThermalReceiptPdf {
                               bodySize),
                         pw.SizedBox(height: 2),
                         _buildTotalRow(
-                            grandTotal < 0 ? 'คืนเงินลูกค้า' : 'ยอดสุทธิ',
+                            grandTotal < 0 ? (isCreditReturn ? 'คืนสินค้าลดหนี้' : 'คืนเงินลูกค้า') : 'ยอดสุทธิ',
                             moneyFmt.format(grandTotal < 0 ? grandTotal.abs() : grandTotal),
                             fontBold, bodySize + 4),
                         pw.SizedBox(height: 2),
@@ -375,10 +377,13 @@ class ThermalReceiptPdf {
 
                   // --- PAYMENTS ---
                   // ✅ User Request: Show only Total Received, no breakdown
-                  _buildTotalRow(
-                      'รับเงิน', moneyFmt.format(received), fontBold, bodySize),
-                  _buildTotalRow(
-                      'เงินทอน', moneyFmt.format(change), fontBold, bodySize),
+                  if (grandTotal < 0)
+                    _buildTotalRow(isCreditReturn ? 'ลดหนี้' : 'จ่ายคืน',
+                        moneyFmt.format(grandTotal.abs()), fontBold, bodySize)
+                  else ...[
+                    _buildTotalRow('รับเงิน', moneyFmt.format(received), fontBold, bodySize),
+                    _buildTotalRow('เงินทอน', moneyFmt.format(change), fontBold, bodySize),
+                  ],
 
                   // --- REMARK / หมายเหตุ (กรองแท็กระบบ [ESP32 Confirmed] ออกเสมอตามคำสั่งพี่ติ) ---
                   if (cleanPdfRemark != null && cleanPdfRemark.isNotEmpty) ...[

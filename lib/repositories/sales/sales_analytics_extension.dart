@@ -158,14 +158,19 @@ extension SalesAnalyticsExtension on SalesRepository {
       DateTime start, DateTime end) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     try {
-      const sql = '''
-        SELECT op.paymentMethod as method, SUM(op.amount) as total, COUNT(DISTINCT o.id) as count
-        FROM order_payment op JOIN `order` o ON op.orderId = o.id
-        WHERE o.createdAt BETWEEN :start AND :end AND o.status IN ('COMPLETED', 'UNPAID')
-        GROUP BY op.paymentMethod ORDER BY total DESC;
-      ''';
-      return await _dbService.query(sql,
-          {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      final orders = await PaymentTotalsService(_dbService).byOrder(start, end);
+      final stats = <String, Map<String, dynamic>>{};
+      for (final order in orders) {
+        final totals = order['totals'] as Map<String, double>;
+        for (final entry in totals.entries) {
+          final row = stats.putIfAbsent(entry.key,
+              () => {'method': entry.key, 'total': 0.0, 'count': 0});
+          row['total'] = (row['total'] as double) + entry.value;
+          row['count'] = (row['count'] as int) + 1;
+        }
+      }
+      return stats.values.toList()
+        ..sort((a, b) => (b['total'] as double).compareTo(a['total'] as double));
     } catch (e) {
       LoggerService.error('SalesRepository', 'Error in getPaymentMethodStats', e);
       return [];

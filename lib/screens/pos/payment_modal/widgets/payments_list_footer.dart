@@ -20,6 +20,7 @@ class PaymentsListFooter extends StatelessWidget {
   final VoidCallback onAddPayment;
   final bool isTaxInvoiceRequested;
   final bool canIssueTaxInvoiceDirectly;
+  final bool isRefund;
 
   const PaymentsListFooter({
     super.key,
@@ -37,6 +38,7 @@ class PaymentsListFooter extends StatelessWidget {
     required this.onAddPayment,
     this.isTaxInvoiceRequested = false,
     this.canIssueTaxInvoiceDirectly = false,
+    this.isRefund = false,
   });
 
   String _getLabelForMethod(String method) {
@@ -52,7 +54,10 @@ class PaymentsListFooter extends StatelessWidget {
     String finishBtnLabel = 'เสร็จสิ้น';
     Color finishBtnColor = Colors.green;
 
-    if (selectedPaymentType == PaymentType.credit) {
+    if (isRefund) {
+      finishBtnLabel = selectedPaymentType == PaymentType.credit ? 'ตรวจบิลและลดหนี้' : 'ยืนยันคืนเงิน';
+      finishBtnColor = Colors.orange;
+    } else if (selectedPaymentType == PaymentType.credit) {
       finishBtnLabel = 'บันทึกหนี้';
       finishBtnColor = Colors.orange;
     } else if (isTaxInvoiceRequested) {

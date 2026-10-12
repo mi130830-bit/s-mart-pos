@@ -16,7 +16,9 @@ class DebtPaymentController {
         selectedTotal += item.amount.toDouble();
       }
     }
-    return selectedIds.isNotEmpty ? selectedTotal : customer.currentDebt;
+    return selectedIds.isNotEmpty
+        ? selectedTotal.clamp(0.0, customer.currentDebt.clamp(0.0, double.infinity))
+        : customer.currentDebt;
   }
 
   /// ประมวลผลการรับชำระหนี้
@@ -26,6 +28,10 @@ class DebtPaymentController {
     required List<DebtorTransaction> ledger,
     required Set<int> selectedIds,
   }) async {
+    if (payAmount <= 0 || payAmount > customer.currentDebt + 0.001) {
+      throw StateError('ยอดชำระเกินหนี้สุทธิ กรุณาตรวจรายการเครดิตคืนสินค้า');
+    }
+    final bool succeeded;
     if (selectedIds.isNotEmpty) {
       final selectedOrderIds = ledger
           .where((item) =>
@@ -33,7 +39,7 @@ class DebtPaymentController {
           .map((item) => item.orderId!)
           .toList();
 
-      await debtRepo.processBatchPayment(
+      succeeded = await debtRepo.processBatchPayment(
           customerId: customer.id,
           payAmount: payAmount,
           orderIds: selectedOrderIds);
@@ -42,14 +48,15 @@ class DebtPaymentController {
       final pendingOrderIds = pendingBills.map((b) => b.orderId).toList();
 
       if (pendingOrderIds.isNotEmpty) {
-        await debtRepo.processBatchPayment(
+        succeeded = await debtRepo.processBatchPayment(
             customerId: customer.id,
             payAmount: payAmount,
             orderIds: pendingOrderIds);
       } else {
-        await debtRepo.payDebt(
+        succeeded = await debtRepo.payDebt(
             customerId: customer.id, amount: payAmount);
       }
     }
+    if (!succeeded) throw StateError('บันทึกชำระหนี้ไม่สำเร็จ กรุณาโหลดหนี้ล่าสุดและตรวจยอดสุทธิ');
   }
 }

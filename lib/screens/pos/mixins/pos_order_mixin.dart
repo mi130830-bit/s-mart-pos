@@ -57,6 +57,7 @@ extension PosOrderExtension on PosStateNotifier {
     required String idempotencyKey,
     DeliveryType deliveryType = DeliveryType.none,
     String? note,
+    int? returnReferenceOrderId,
   }) async {
     try {
       final orderId = await _orderService.processOrder(
@@ -69,6 +70,7 @@ extension PosOrderExtension on PosStateNotifier {
         grandTotal: grandTotal,
         deliveryType: deliveryType,
         note: note,
+        returnReferenceOrderId: returnReferenceOrderId,
         pointsUsed: _pointsToRedeem,
         pointRedemptionBase: pointRedemptionBase,
         couponCode: _appliedCouponCode,
@@ -82,7 +84,7 @@ extension PosOrderExtension on PosStateNotifier {
       final currentCust = _currentCustomer;
       final currentTotal = grandTotal;
       final received = payments.fold(0.0, (sum, p) => sum + p.amount);
-      final currentChange = (received - grandTotal).clamp(0.0, double.infinity);
+      final currentChange = grandTotal < 0 ? 0.0 : (received - grandTotal).clamp(0.0, double.infinity);
       final paymentMethodStr = payments.map((p) => p.method).join(',');
 
       _lastOrder = LastOrderInfo(

@@ -56,6 +56,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
       final double amount = (event['amount'] as num?)?.toDouble() ?? 0.0;
       if (amount > 0) {
         final posState = ref.read(posProvider.notifier);
+        if (posState.paymentDue <= 0) return;
         final sessionNotifier = ref.read(paymentSessionProvider.notifier);
         sessionNotifier.setReceivedAmount(Decimal.parse(amount.toString()));
         amountCtrl.text = (amount == amount.truncateToDouble())
@@ -277,6 +278,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                         const SizedBox(height: 12),
 
                         PaymentMethodInputSection(
+                          isRefund: grandTotal < Decimal.zero,
                           amountCtrl: amountCtrl,
                           amountFocusNode: amountFocusNode,
                           selectedPaymentType: session.selectedPaymentType,
@@ -341,6 +343,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                   ),
                 ),
                 PaymentsListFooter(
+                  isRefund: grandTotal < Decimal.zero,
                   payments: session.payments,
                   deliveryType: session.deliveryType,
                   shouldPrint: session.shouldPrint,

@@ -33,6 +33,7 @@ import '../widgets/reprint_dialog.dart';
 import '../../../../services/tax_invoice_service.dart';
 import '../dialogs/customer_tax_info_dialog.dart';
 import 'package:pdf/pdf.dart';
+import '../dialogs/return_credit_dialog.dart';
 
 mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     on ConsumerState<T>, SlipVerificationControllerMixin<T> {
@@ -45,6 +46,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   final String _orderIdempotencyKey = const Uuid().v4();
   Timer? _paymentApprovalTimer;
   bool _isEsp32Approved = false;
+  bool _isFinishing = false;
 
   void disposePaymentController() {
     _paymentApprovalTimer?.cancel();
@@ -54,6 +56,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   }
 
   Future<void> handlePaste(PosStateNotifier posState) async {
+    if (posState.paymentDue <= 0) return;
     if (isVerifyingSlip) return;
     final sessionNotifier = ref.read(paymentSessionProvider.notifier);
     if (ref.read(paymentSessionProvider).selectedPaymentType !=
@@ -90,6 +93,11 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     final Decimal totalCaptured = totalPaidInList + currentInput;
 
     final Decimal grandTotal = Decimal.parse(posState.grandTotal.toString());
+    if (posState.paymentDue <= 0) {
+      _paymentApprovalTimer?.cancel();
+      posState.updateCustomerDisplay();
+      return;
+    }
     Decimal change = Decimal.zero;
     if (totalCaptured > grandTotal) {
       change = totalCaptured - grandTotal;
@@ -133,6 +141,10 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         return;
       }
       final approved = await CashierFeedService().checkPaymentApproved();
+      if (!mounted || posState.paymentDue <= 0) {
+        timer.cancel();
+        return;
+      }
       if (approved) {
         timer.cancel();
         _isEsp32Approved = true;
@@ -210,7 +222,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           p.method == 'เงินสด' ||
           p.method.contains('โอน'));
 
-      bool isCreditOnly = !hasCash &&
+      bool isCreditOnly = grandTotal >= 0 && !hasCash &&
           payments.any((p) =>
               p.method.toUpperCase().contains('CREDIT') ||
               p.method == 'เงินเชื่อ' ||
@@ -267,12 +279,12 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       if (!db.isConnected()) await db.connect();
 
       // ✅ ถ้ามีรายการเงินเชื่อ หรือมียอดค้างชำระ (รวมถึงกรณีจ่ายผสม) ให้ออกเป็นใบส่งของชั่วคราว
-      final bool hasCredit = (payments?.any((p) =>
+      final bool hasCredit = grandTotal >= 0 && ((payments?.any((p) =>
               p.method.toUpperCase().contains('CREDIT') ||
               p.method == 'เงินเชื่อ' ||
               p.method == 'Credit') ??
           false) ||
-          ((grandTotal - received) > 0.01);
+          ((grandTotal - received) > 0.01));
 
       LoggerService.info('PaymentModal',
           '📤 [Line] Capturing receipt/delivery image for #$orderId (hasCredit=$hasCredit)');
@@ -343,6 +355,24 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     String taxInvoicePaperFormat = 'a4',
     bool canIssueTaxInvoiceDirectly = false,
   }) async {
+    if (_isFinishing) return;
+    _isFinishing = true;
+    try {
+      await _processFinishLocked(posState,
+        isTaxInvoiceRequested: isTaxInvoiceRequested,
+        taxInvoicePaperFormat: taxInvoicePaperFormat,
+        canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly);
+    } finally {
+      _isFinishing = false;
+    }
+  }
+
+  Future<void> _processFinishLocked(
+    PosStateNotifier posState, {
+    bool isTaxInvoiceRequested = false,
+    String taxInvoicePaperFormat = 'a4',
+    bool canIssueTaxInvoiceDirectly = false,
+  }) async {
     final session = ref.read(paymentSessionProvider);
     final sessionNotifier = ref.read(paymentSessionProvider.notifier);
 
@@ -387,6 +417,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     Decimal remaining = (grandTotal - totalPaidSoFar);
 
     List<PaymentRecord> finalPayments = List.from(session.payments);
+    int? returnReferenceOrderId;
 
     if (session.selectedPaymentType == PaymentType.credit || remaining > Decimal.parse('0.01')) {
       if (posState.currentCustomer == null ||
@@ -410,18 +441,21 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     if (grandTotal < Decimal.zero) {
       // ✅ กรณีบิลติดลบ (คืนของมากกว่าซื้อใหม่)
       final isCreditRefund = session.selectedPaymentType == PaymentType.credit;
-      if (finalPayments.isEmpty) {
-        finalPayments.add(PaymentRecord(
-          method: isCreditRefund ? 'credit' : 'CASH',
-          amount: grandTotalDouble,
-        ));
+      if (isCreditRefund) {
+        returnReferenceOrderId = await showDialog<int>(context: context,
+          builder: (_) => ReturnCreditDialog(customerId: snapshotCustomer!.id,
+            refund: grandTotalDouble.abs()));
+        if (!mounted || returnReferenceOrderId == null) return;
+      } else if (session.selectedPaymentType != PaymentType.cash) {
+        final confirmed = await ConfirmDialog.show(context,
+          title: 'ยืนยันคืนเงิน', content: 'คืนผ่าน ${session.selectedPaymentType.label} จำนวน ${grandTotal.abs()} บาทแล้วใช่หรือไม่?',
+          confirmText: 'คืนเงินแล้ว', cancelText: 'ยกเลิก');
+        if (!mounted || confirmed != true) return;
       }
+      finalPayments = [PaymentRecord(method: session.selectedPaymentType.name,
+        amount: grandTotalDouble)];
       amountCtrl.clear();
       sessionNotifier.setReceivedAmount(Decimal.zero);
-      if (!isCreditRefund) {
-        // สั่งเปิดลิ้นชักเพื่อหยิบเงินคืนลูกค้าเฉพาะกรณีคืนเงินสด
-        HardwareService().openDrawer();
-      }
     } else if (remaining > Decimal.parse('0.01')) {
       bool? confirmDebt = await ConfirmDialog.show(
         context,
@@ -459,7 +493,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       }
     }
 
-    Decimal totalReceived = finalPayments.fold(
+    Decimal totalReceived = finalPayments.where((p) => p.method.toUpperCase() != 'CREDIT').fold(
         Decimal.zero, (sum, p) => sum + Decimal.parse(p.amount.toString()));
     Decimal change = Decimal.zero;
     if (grandTotal < Decimal.zero) {
@@ -468,7 +502,12 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       change = totalReceived - grandTotal;
     }
 
-    if (mounted) sessionNotifier.setLoading(true);
+    if (mounted) {
+      sessionNotifier.retainCheckoutPayments(finalPayments);
+      sessionNotifier.setLoading(true);
+    }
+    final receiptNote = returnReferenceOrderId == null ? noteCtrl.text.trim()
+        : 'คืนสินค้า อ้างอิงบิล #$returnReferenceOrderId\n${noteCtrl.text.trim()}'.trim();
 
     try {
       // ✅ [NEW] โหมดแก้ไขบิล UNPAID — Flow แยกต่างหาก ไม่แตะ Flow เดิม
@@ -498,7 +537,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
             change: change.toDouble(),
             payments: finalPayments,
             cashierName: cashierName,
-            remark: noteCtrl.text.trim(),
+            remark: receiptNote,
           );
         }
         return;
@@ -515,7 +554,12 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         idempotencyKey: _orderIdempotencyKey,
         deliveryType: session.deliveryType,
         note: finalDbNote,
+        returnReferenceOrderId: returnReferenceOrderId,
       );
+
+      if (grandTotal < Decimal.zero && session.selectedPaymentType == PaymentType.cash) {
+        HardwareService().openDrawer();
+      }
 
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -540,7 +584,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           change: change.toDouble(),
           payments: finalPayments,
           cashierName: cashierName,
-          remark: noteCtrl.text.trim(),
+          remark: receiptNote,
         );
       }
 
@@ -601,7 +645,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               vatRate: vatRate,
               paperFormat: taxInvoicePaperFormat,
               cashierName: cashierNameStr,
-              remark: noteCtrl.text.trim(),
+              remark: receiptNote,
               status: 'COMPLETED',
             );
 
@@ -618,7 +662,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
                   ? PdfPageFormat.a5
                   : PdfPageFormat.a4,
               cashierName: cashierNameStr,
-              remark: noteCtrl.text.trim(),
+              remark: receiptNote,
               isCopy: false,
               invoiceNumberOverride: officialInvoiceNum,
             );
@@ -648,7 +692,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               vatRate: vatRate,
               paperFormat: taxInvoicePaperFormat,
               cashierName: cashierNameStr,
-              remark: noteCtrl.text.trim(),
+              remark: receiptNote,
             );
             final rootCtx = AlertService.navigatorKey.currentContext;
             if (rootCtx != null && rootCtx.mounted) {
@@ -735,7 +779,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               payments: paymentsSnapshot,
               cashierName: cashierNameStr,
               receiptService: receiptService,
-              remark: noteCtrl.text.trim(),
+              remark: receiptNote,
               onBarcodeScanned: (barcode, _) {
                 Future.delayed(const Duration(milliseconds: 150), () {
                   LoggerService.info('PaymentModal',

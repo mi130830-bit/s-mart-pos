@@ -1,4 +1,5 @@
 import 'order_point_usage_service.dart';
+import 'payment_totals_service.dart';
 import 'package:flutter/foundation.dart';
 
 // Services
@@ -65,6 +66,7 @@ class OrderProcessingService {
     String? couponCode,
     double couponDiscountAmount = 0.0,
     int? sourceOnlineOrderId,
+    int? returnReferenceOrderId,
     List<Promotion>? activePromotions, // ✅ โปรโมชั่นที่กำลัง active
     MemberTier? currentTier, // ✅ ระดับสมาชิก สำหรับคูณแต้ม
   }) async {
@@ -105,6 +107,7 @@ class OrderProcessingService {
       'couponCode': couponCode?.toUpperCase() ?? '',
       'couponDiscountAmount': couponDiscountAmount.toStringAsFixed(4),
       'sourceOnlineOrderId': sourceOnlineOrderId ?? 0,
+      if (returnReferenceOrderId != null) 'returnReferenceOrderId': returnReferenceOrderId,
       'items': filteredCart
           .map((item) => {
                 'productId': item.productId,
@@ -164,7 +167,11 @@ class OrderProcessingService {
     }
 
     // คำนวณเงินทอน (ถ้าจ่ายด้วยเครดิต received จะน้อยกว่ายอดรวม เงินทอนจะเป็น 0)
-    final currentChange = (received - grandTotal).clamp(0.0, double.infinity);
+    final currentChange = PaymentTotalsService.change(grandTotal, received);
+    if (grandTotal < 0 && (payments.length != 1 ||
+        (payments.single.amount - grandTotal).abs() > 0.01)) {
+      throw StateError('ยอดคืนต้องตรงกับยอดสุทธิและเลือกช่องทางคืนเพียงช่องทางเดียว');
+    }
 
     await OrderPointUsageService(_dbService).ensureSchema();
     try {
@@ -173,6 +180,26 @@ class OrderProcessingService {
         if (previous != null) return previous;
         await _dbService.execute('START TRANSACTION;');
         try {
+          if (grandTotal < 0 && hasCreditPayment) {
+            if (currentCustomer == null || currentCustomer.id <= 0 ||
+                returnReferenceOrderId == null) {
+              throw StateError('กรุณาเลือกลูกค้าและบิลอ้างอิงก่อนลดหนี้');
+            }
+            final customerRows = await _dbService.query(
+              'SELECT currentDebt FROM customer WHERE id = :id FOR UPDATE',
+              {'id': currentCustomer.id});
+            final debt = customerRows.isEmpty ? 0.0 :
+                double.tryParse('${customerRows.first['currentDebt']}') ?? 0.0;
+            if (grandTotal.abs() > debt + 0.001) {
+              throw StateError('ยอดคืนเกินหนี้คงเหลือ กรุณาตรวจบิลและยอดที่เคยชำระ');
+            }
+            final reference = await _dbService.query('''
+              SELECT id FROM `order` WHERE id = :id AND customerId = :cid
+                AND status IN ('COMPLETED', 'UNPAID', 'PAID') AND grandTotal > 0
+              FOR UPDATE
+            ''', {'id': returnReferenceOrderId, 'cid': currentCustomer.id});
+            if (reference.isEmpty) throw StateError('บิลอ้างอิงใช้ไม่ได้หรือไม่ใช่ของลูกค้านี้');
+          }
           Map<String, dynamic>? sourceOrder;
           if (sourceOnlineOrderId != null) {
             sourceOrder = await _lockSourceOnlineOrder(sourceOnlineOrderId);
@@ -319,7 +346,9 @@ class OrderProcessingService {
             'bid': 1,
             'status': status,
             'dtype': deliveryType.name,
-            'note': (formattedNote != null && formattedNote.isNotEmpty)
+            'note': returnReferenceOrderId != null
+                ? 'คืนสินค้า อ้างอิงบิล #$returnReferenceOrderId${formattedNote?.isNotEmpty == true ? '\n$formattedNote' : ''}'
+                : (formattedNote != null && formattedNote.isNotEmpty)
                 ? formattedNote
                 : null,
             'idempotencyKey': operationKey,

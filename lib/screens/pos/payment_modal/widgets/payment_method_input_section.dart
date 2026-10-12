@@ -15,6 +15,7 @@ class PaymentMethodInputSection extends StatelessWidget {
   final ValueChanged<String> onAmountSubmitted;
   final ValueChanged<PaymentType> onPaymentTypeChanged;
   final VoidCallback onVerifySlip;
+  final bool isRefund;
 
   const PaymentMethodInputSection({
     super.key,
@@ -29,6 +30,7 @@ class PaymentMethodInputSection extends StatelessWidget {
     required this.onAmountSubmitted,
     required this.onPaymentTypeChanged,
     required this.onVerifySlip,
+    this.isRefund = false,
   });
 
   @override
@@ -36,13 +38,13 @@ class PaymentMethodInputSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text("ใส่จำนวนเงินที่รับมา",
+        Text(isRefund ? 'ช่องทางคืนเงิน / ลดหนี้' : 'ใส่จำนวนเงินที่รับมา',
             style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: Colors.blueGrey)),
         const SizedBox(height: 12),
-        Row(
+        if (!isRefund) Row(
           children: [
             Expanded(
               child: TextField(
@@ -81,7 +83,7 @@ class PaymentMethodInputSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        if (selectedPaymentType == PaymentType.qr) ...[
+        if (!isRefund && selectedPaymentType == PaymentType.qr) ...[
           Row(
             children: [
               Expanded(
@@ -129,7 +131,7 @@ class PaymentMethodInputSection extends StatelessWidget {
         SegmentedButton<PaymentType>(
           segments: PaymentType.values
               .map((p) => ButtonSegment(
-                  value: p, label: Text(p.label), icon: Icon(p.icon)))
+                  value: p, label: Text(isRefund && p == PaymentType.credit ? 'ลดหนี้' : p.label), icon: Icon(p.icon)))
               .toList(),
           selected: {selectedPaymentType},
           onSelectionChanged: (val) => onPaymentTypeChanged(val.first),

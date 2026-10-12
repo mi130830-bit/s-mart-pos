@@ -1,4 +1,5 @@
 import '../services/sales/order_point_usage_service.dart';
+import '../services/sales/payment_totals_service.dart';
 import '../services/logger_service.dart';
 import '../services/mysql_service.dart';
 import '../services/telegram_service.dart';
@@ -28,6 +29,7 @@ class SalesRepository {
   final MySQLService _dbService;
   final ActivityRepository _activityRepo;
   final DebtorRepository _debtorRepo;
+  final StockRepository _stockRepo;
   late final LoyaltyAwardService _loyaltyAwardService =
       LoyaltyAwardService(db: _dbService);
 
@@ -35,9 +37,11 @@ class SalesRepository {
     MySQLService? dbService,
     ActivityRepository? activityRepo,
     DebtorRepository? debtorRepo,
+    StockRepository? stockRepo,
   })  : _dbService = dbService ?? MySQLService(),
         _activityRepo = activityRepo ?? ActivityRepository(),
-        _debtorRepo = debtorRepo ?? DebtorRepository();
+        _debtorRepo = debtorRepo ?? DebtorRepository(dbService: dbService),
+        _stockRepo = stockRepo ?? StockRepository();
 
   // --- Helpers ---
   // --- 9. Helpers ---
