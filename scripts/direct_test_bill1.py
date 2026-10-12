@@ -1,4 +1,4 @@
-import base64
+﻿import base64
 import json
 import urllib.request
 from pathlib import Path
@@ -41,3 +41,4 @@ except urllib.error.HTTPError as e:
     print(e.read().decode())
 except Exception as e:
     print('Exception:', type(e), e)
+

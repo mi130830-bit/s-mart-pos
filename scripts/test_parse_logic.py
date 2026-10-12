@@ -32,3 +32,4 @@ def test_parse(text):
 print("Query 1:", test_parse("เช็คสต็อกสีผสม beger 2in1 มีเหลือเท่าไหร่"))
 print("\nQuery 2:", test_parse("สต็อกถังเบสผสมสีมีเหลือเท่าไหร่บ้าง"))
 print("\nQuery 3:", test_parse("เบส beger 2in1 มีเหลือเท่าไหร่"))
+

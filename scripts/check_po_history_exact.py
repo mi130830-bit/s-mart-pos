@@ -46,3 +46,4 @@ with conn.cursor() as cur:
         print(f"  [{r['id']}] {r['documentNo']} | ฿{r['totalAmount']} | isPaid={r['isPaid']} | status={r['status']} | {r['createdAt']}")
 
 conn.close()
+

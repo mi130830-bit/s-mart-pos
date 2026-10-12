@@ -1,4 +1,4 @@
-"""MySQL compatibility test using session-local TEMPORARY tables only."""
+﻿"""MySQL compatibility test using session-local TEMPORARY tables only."""
 import ast
 import importlib.util
 import pathlib
@@ -51,3 +51,4 @@ def run(module_path):
 if __name__=='__main__':
     import sys
     run(sys.argv[1])
+

@@ -48,3 +48,4 @@ with conn.cursor() as cur:
         print("  -", r)
 
 conn.close()
+

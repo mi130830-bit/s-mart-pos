@@ -28,3 +28,4 @@ with conn.cursor() as cur:
     print(f"✅ Backup created: /opt/smartpos_ai/backup_tinted_products_before_delete.json ({len(rows)} items)")
 
 conn.close()
+

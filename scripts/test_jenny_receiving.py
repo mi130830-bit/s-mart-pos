@@ -1,4 +1,4 @@
-"""Isolated transaction tests: uses in-memory SQLite, no production connection."""
+﻿"""Isolated transaction tests: uses in-memory SQLite, no production connection."""
 import importlib.util
 from pathlib import Path
 import sqlite3
@@ -36,7 +36,7 @@ class Connection:
         CREATE TABLE product(id INTEGER PRIMARY KEY,barcode TEXT UNIQUE,name TEXT,productType INTEGER,
         unitId INTEGER,supplierId INTEGER,costPrice NUMERIC,averageCostPrice NUMERIC,retailPrice NUMERIC,
         stockQuantity NUMERIC,trackStock INTEGER,isActive INTEGER,notes TEXT);
-        INSERT INTO product VALUES(817,'0001662','เหล็กรู',15,7,8,7.5,7.5,10,1,1,1,'');
+        INSERT INTO product VALUES(817,'0001662','à¹€à¸«à¸¥à¹‡à¸à¸£à¸¹',15,7,8,7.5,7.5,10,1,1,1,'');
         CREATE TABLE product_barcode(id INTEGER PRIMARY KEY, productId INTEGER, barcode TEXT);
         CREATE TABLE purchase_order(id INTEGER PRIMARY KEY,documentNo TEXT,supplierId INTEGER,branchId INTEGER,
         totalAmount NUMERIC,status TEXT,userId INTEGER,note TEXT,vatType INTEGER,creditDays INTEGER,dueDate TEXT,isPaid INTEGER,createdAt TEXT);
@@ -52,7 +52,7 @@ class Connection:
 
 def draft():
     return dict(status='PENDING',supplierId=8,invoiceNo='TEST-1',grandTotal=565.5,vat=0,
-                items=[dict(product_id=817,name='เหล็กรู',qty=100,cost_price=5.655,amount=565.5)])
+                items=[dict(product_id=817,name='à¹€à¸«à¸¥à¹‡à¸à¸£à¸¹',qty=100,cost_price=5.655,amount=565.5)])
 
 
 class ReceivingTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class ReceivingTests(unittest.TestCase):
     def test_multiple_new_products_have_unique_auto_barcode_zero_stock(self):
         conn = Connection(); data = draft(); data['grandTotal'] = 170
         data['items'] = [dict(name=name,qty=1,cost_price=85,amount=85,
-            new_product=dict(name=name,unit_id=7,product_type=15,retail_price=120,confirmed=True)) for name in ['ลูกบิด ก','ลูกบิด ข']]
+            new_product=dict(name=name,unit_id=7,product_type=15,retail_price=120,confirmed=True)) for name in ['à¸¥à¸¹à¸à¸šà¸´à¸” à¸','à¸¥à¸¹à¸à¸šà¸´à¸” à¸‚']]
         receiving.create_receiving(data, lambda: conn)
         barcodes = set()
         for row in conn.db.execute('SELECT * FROM product WHERE id<>817'):
@@ -80,8 +80,8 @@ class ReceivingTests(unittest.TestCase):
 
     def test_failure_rolls_back_new_product_and_po(self):
         conn = Connection(); data = draft(); data['grandTotal'] = 650.5
-        data['items'].insert(0, dict(name='ใหม่',qty=1,cost_price=85,amount=85,
-            new_product=dict(name='ใหม่',unit_id=7,product_type=15,retail_price=120,confirmed=True)))
+        data['items'].insert(0, dict(name='à¹ƒà¸«à¸¡à¹ˆ',qty=1,cost_price=85,amount=85,
+            new_product=dict(name='à¹ƒà¸«à¸¡à¹ˆ',unit_id=7,product_type=15,retail_price=120,confirmed=True)))
         data['items'][1]['product_id'] = 999
         with self.assertRaises(ValueError): receiving.create_receiving(data, lambda: conn)
         self.assertEqual(conn.db.execute('SELECT COUNT(*) FROM product').fetchone()[0], 1)
@@ -101,7 +101,7 @@ class ReceivingTests(unittest.TestCase):
 
     def test_duplicate_name_requires_explicit_existing_product(self):
         conn = Connection(); data=draft();data['items'][0].pop('product_id')
-        data['items'][0]['new_product']=dict(name='เหล็กรู',unit_id=7,product_type=15,retail_price=10,confirmed=True)
+        data['items'][0]['new_product']=dict(name='à¹€à¸«à¸¥à¹‡à¸à¸£à¸¹',unit_id=7,product_type=15,retail_price=10,confirmed=True)
         with self.assertRaises(ValueError): receiving.create_receiving(data, lambda: conn)
 
     def test_free_line_and_vat(self):
@@ -115,3 +115,4 @@ class ReceivingTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+

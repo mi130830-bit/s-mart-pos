@@ -10,3 +10,4 @@ data = execute_safe_select_query(sql)
 print(f"Data rows: {len(data) if data else 0}")
 ans = format_data_with_jennie(q, data)
 print(f"Jennie Answer:\n{ans}")
+

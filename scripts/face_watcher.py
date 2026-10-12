@@ -1,4 +1,4 @@
-import cv2
+﻿import cv2
 import time
 import requests
 import subprocess
@@ -10,7 +10,7 @@ import edge_tts
 API_URL = "http://192.168.1.204:8000/api/v1/recognize"
 GREETING_COOLDOWN_SEC = 120 # 2 minutes audio cooldown per person
 VOICE_CACHE_DIR = r"C:\pos_desktop\voice_cache"
-DEFAULT_VOICE = "th-TH-PremwadeeNeural" # เสียงผู้หญิงธรรมชาติ สุภาพ นุ่มนวล (น้องเจนนี่)
+DEFAULT_VOICE = "th-TH-PremwadeeNeural" # à¹€à¸ªà¸µà¸¢à¸‡à¸œà¸¹à¹‰à¸«à¸à¸´à¸‡à¸˜à¸£à¸£à¸¡à¸Šà¸²à¸•à¸´ à¸ªà¸¸à¸ à¸²à¸ž à¸™à¸¸à¹ˆà¸¡à¸™à¸§à¸¥ (à¸™à¹‰à¸­à¸‡à¹€à¸ˆà¸™à¸™à¸µà¹ˆ)
 
 os.makedirs(VOICE_CACHE_DIR, exist_ok=True)
 last_spoken_times = {}
@@ -48,9 +48,9 @@ def speak_thai(name, text):
 def main():
     is_headless = "--headless" in sys.argv or "-h" in sys.argv
     print("================================================================")
-    print("🚀 เริ่มต้นระบบ AI กล้องตรวจจับใบหน้าหน้าร้าน (SmartPOS Face Receptionist)")
-    print(f"📡 สมองกล AI Mini PC: {API_URL}")
-    print(f"🖥️ Mode: {'Background (Headless)' if is_headless else 'GUI Window'}")
+    print("ðŸš€ à¹€à¸£à¸´à¹ˆà¸¡à¸•à¹‰à¸™à¸£à¸°à¸šà¸š AI à¸à¸¥à¹‰à¸­à¸‡à¸•à¸£à¸§à¸ˆà¸ˆà¸±à¸šà¹ƒà¸šà¸«à¸™à¹‰à¸²à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™ (SmartPOS Face Receptionist)")
+    print(f"ðŸ“¡ à¸ªà¸¡à¸­à¸‡à¸à¸¥ AI Mini PC: {API_URL}")
+    print(f"ðŸ–¥ï¸ Mode: {'Background (Headless)' if is_headless else 'GUI Window'}")
     print("================================================================")
 
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
@@ -58,7 +58,7 @@ def main():
         cap = cv2.VideoCapture(0)
 
     if not cap.isOpened():
-        print("⚠️ ไม่พบอุปกรณ์ Webcam (ข้ามการทำงานกล้องต้อนรับ)")
+        print("âš ï¸ à¹„à¸¡à¹ˆà¸žà¸šà¸­à¸¸à¸›à¸à¸£à¸“à¹Œ Webcam (à¸‚à¹‰à¸²à¸¡à¸à¸²à¸£à¸—à¸³à¸‡à¸²à¸™à¸à¸¥à¹‰à¸­à¸‡à¸•à¹‰à¸­à¸™à¸£à¸±à¸š)")
         return
 
     last_check_time = 0
@@ -87,7 +87,7 @@ def main():
                         if data.get("match"):
                             name = data.get("name")
                             role = data.get("role")
-                            greeting = data.get("greeting", f"สวัสดีค่ะ คุณ {name} ยินดีต้อนรับนะคะ")
+                            greeting = data.get("greeting", f"à¸ªà¸§à¸±à¸ªà¸”à¸µà¸„à¹ˆà¸° à¸„à¸¸à¸“ {name} à¸¢à¸´à¸™à¸”à¸µà¸•à¹‰à¸­à¸™à¸£à¸±à¸šà¸™à¸°à¸„à¸°")
 
                             detected_info = f"MATCHED: {name} ({role})"
                             info_color = (0, 255, 0)
@@ -95,10 +95,10 @@ def main():
                             last_spoken = last_spoken_times.get(name, 0)
                             if now - last_spoken > GREETING_COOLDOWN_SEC:
                                 last_spoken_times[name] = now
-                                print(f"\n🎉 [AI RECEPTION] ตรวจพบ: {name} ({role})")
-                                print(f"🔊 ส่งเสียงทักทาย (Neural Voice): '{greeting}'")
+                                print(f"\nðŸŽ‰ [AI RECEPTION] à¸•à¸£à¸§à¸ˆà¸žà¸š: {name} ({role})")
+                                print(f"ðŸ”Š à¸ªà¹ˆà¸‡à¹€à¸ªà¸µà¸¢à¸‡à¸—à¸±à¸à¸—à¸²à¸¢ (Neural Voice): '{greeting}'")
                                 if data.get("telegram_sent"):
-                                    print(f"📲 ส่งแจ้งเตือน Telegram สำเร็จ!")
+                                    print(f"ðŸ“² à¸ªà¹ˆà¸‡à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™ Telegram à¸ªà¸³à¹€à¸£à¹‡à¸ˆ!")
                                 speak_thai(name, greeting)
                         else:
                             reason = data.get("reason")
@@ -134,7 +134,8 @@ def main():
         cap.release()
         if not is_headless:
             cv2.destroyAllWindows()
-        print("🛑 ปิดระบบ AI กล้องตรวจจับใบหน้าเรียบร้อย")
+        print("ðŸ›‘ à¸›à¸´à¸”à¸£à¸°à¸šà¸š AI à¸à¸¥à¹‰à¸­à¸‡à¸•à¸£à¸§à¸ˆà¸ˆà¸±à¸šà¹ƒà¸šà¸«à¸™à¹‰à¸²à¹€à¸£à¸µà¸¢à¸šà¸£à¹‰à¸­à¸¢")
 
 if __name__ == '__main__':
     main()
+

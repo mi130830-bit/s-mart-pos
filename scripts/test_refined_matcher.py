@@ -76,3 +76,4 @@ for s in test_shades:
         print(f"🎨 {s}\n   └ 🔗 ผูกกับ: {b['name']} | สต็อกจริงที่ผสมได้: {b['stockQuantity']} ถัง\n")
 
 conn.close()
+

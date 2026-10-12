@@ -1,15 +1,15 @@
-from decimal import Decimal, ROUND_HALF_UP
+﻿from decimal import Decimal, ROUND_HALF_UP
 
 def money(val):
     return val.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 # List of items: (name, qty, gross_amount)
 items = [
-    ('1/2" ข้องอฉากหนา *DSAI* (220ต/ก) @ 4.20', 440, Decimal('1032.29')),
-    ('1" ข้อต่อตรงหนา *DSAI* (120ต/ก) @ 7.30', 240, Decimal('978.67')),
-    ('1" ข้องอฉากหนา *DSAI* (70ต/ก) @ 10.20', 140, Decimal('797.68')),
-    ('1.1/2" ข้องอฉากหนา *DSAI* (60ต/ก) @ 22', 120, Decimal('1474.70')),
-    ('3" ฝาครอบ *DSAI* (18ต/ก) @ 69.60', 18, Decimal('699.81'))
+    ('1/2" à¸‚à¹‰à¸­à¸‡à¸­à¸‰à¸²à¸à¸«à¸™à¸² *DSAI* (220à¸•/à¸) @ 4.20', 440, Decimal('1032.29')),
+    ('1" à¸‚à¹‰à¸­à¸•à¹ˆà¸­à¸•à¸£à¸‡à¸«à¸™à¸² *DSAI* (120à¸•/à¸) @ 7.30', 240, Decimal('978.67')),
+    ('1" à¸‚à¹‰à¸­à¸‡à¸­à¸‰à¸²à¸à¸«à¸™à¸² *DSAI* (70à¸•/à¸) @ 10.20', 140, Decimal('797.68')),
+    ('1.1/2" à¸‚à¹‰à¸­à¸‡à¸­à¸‰à¸²à¸à¸«à¸™à¸² *DSAI* (60à¸•/à¸) @ 22', 120, Decimal('1474.70')),
+    ('3" à¸à¸²à¸„à¸£à¸­à¸š *DSAI* (18à¸•/à¸) @ 69.60', 18, Decimal('699.81'))
 ]
 
 target_subtotal = Decimal('4657.15')
@@ -71,3 +71,4 @@ for d0 in [-2, -1, 0, 1, 2]:
             if found: break
         if found: break
     if found: break
+

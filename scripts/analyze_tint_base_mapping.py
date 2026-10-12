@@ -69,3 +69,4 @@ with conn.cursor() as cur:
             print(f"  [{p['id']}] {name} ➔ Base not directly inferred (Size: {size})")
 
 conn.close()
+

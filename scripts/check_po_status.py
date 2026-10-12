@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(host='192.168.1.201', user='admin', password='1234', database='sorborikan')
 cur = conn.cursor(pymysql.cursors.DictCursor)
@@ -28,3 +28,4 @@ for r in cur.fetchall():
     print(r)
 
 conn.close()
+

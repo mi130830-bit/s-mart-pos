@@ -1,4 +1,4 @@
-"""Exercise Telegram callback/reply integration without contacting Telegram."""
+﻿"""Exercise Telegram callback/reply integration without contacting Telegram."""
 import copy
 import importlib
 import sys
@@ -17,12 +17,12 @@ class Cursor:
     def __enter__(self): return self
     def __exit__(self,*a): pass
     def execute(self,sql,args=()): self.sql=sql
-    def fetchall(self): return [{'name':'ชุด'}] if 'FROM unit' in self.sql else [{'name':'อุปกรณ์ช่าง'}]
+    def fetchall(self): return [{'name':'à¸Šà¸¸à¸”'}] if 'FROM unit' in self.sql else [{'name':'à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡'}]
     def fetchone(self):
         if 'FROM product WHERE name' in self.sql: return None
         if 'FROM unit' in self.sql:return {'id':7}
         if 'FROM product_type' in self.sql:return {'id':15}
-        return {'id':817,'name':'สินค้าเดิม','retailPrice':10}
+        return {'id':817,'name':'à¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸”à¸´à¸¡','retailPrice':10}
 class Conn:
     def cursor(self): return Cursor()
     def close(self): pass
@@ -39,7 +39,7 @@ class Bot:
 class SetupTests(unittest.TestCase):
     def setUp(self):
         self.data={'draftId':'INV-test','status':'PENDING','ownerChatId':1,'grandTotal':990,
-                   'items':[dict(name='ทินเนอร์',qty=2,cost_price=495,amount=990)]}
+                   'items':[dict(name='à¸—à¸´à¸™à¹€à¸™à¸­à¸£à¹Œ',qty=2,cost_price=495,amount=990)]}
         engine=NS(DRAFT_LOCK=threading.RLock(),get_db_connection=lambda:Conn(),
                   get_invoice_drafts=lambda:{'INV-test':copy.deepcopy(self.data)},
                   save_invoice_draft=lambda key,data:self.data.update(data))
@@ -50,46 +50,47 @@ class SetupTests(unittest.TestCase):
     def answer(self,text,user=2):
         self.bot.answer(NS(text=text,chat=NS(id=1),reply_to_message=NS(message_id=1),from_user=NS(id=user)))
     def test_new_six_fields_and_dozen_conversion(self):
-        self.answer('ใหม่ | ทินเนอร์ใหม่ | ชุด | อุปกรณ์ช่าง | 55 | 12')
+        self.answer('à¹ƒà¸«à¸¡à¹ˆ | à¸—à¸´à¸™à¹€à¸™à¸­à¸£à¹Œà¹ƒà¸«à¸¡à¹ˆ | à¸Šà¸¸à¸” | à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡ | 55 | 12')
         item=self.data['items'][0]
         self.assertEqual(item['qty'],24);self.assertEqual(item['cost_price'],41.25)
         self.assertTrue(item['new_product']['confirmed'])
         self.assertNotIn('barcode',item['new_product'])
-        self.assertTrue(any('เตรียมรายการแล้ว' in s for s in self.bot.messages))
+        self.assertTrue(any('à¹€à¸•à¸£à¸µà¸¢à¸¡à¸£à¸²à¸¢à¸à¸²à¸£à¹à¸¥à¹‰à¸§' in s for s in self.bot.messages))
     def test_other_user_cannot_edit(self):
-        self.answer('ใหม่ | test | ชุด | อุปกรณ์ช่าง | 55 | 12',user=3)
+        self.answer('à¹ƒà¸«à¸¡à¹ˆ | test | à¸Šà¸¸à¸” | à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡ | 55 | 12',user=3)
         self.assertNotIn('new_product',self.data['items'][0])
     def test_existing_and_bad_input(self):
-        self.answer('ใหม่ | incomplete')
+        self.answer('à¹ƒà¸«à¸¡à¹ˆ | incomplete')
         self.assertNotIn('product_id',self.data['items'][0])
-        self.answer('เดิม | 0001662 | 1')
+        self.answer('à¹€à¸”à¸´à¸¡ | 0001662 | 1')
         self.assertEqual(self.data['items'][0]['product_id'],817)
     def test_stale_reply_cannot_edit_approved_bill(self):
         self.data['status']='PO_CREATED'
-        self.answer('เดิม | 0001662 | 1')
+        self.answer('à¹€à¸”à¸´à¸¡ | 0001662 | 1')
         self.assertNotIn('product_id',self.data['items'][0])
     def test_short_two_fields_auto_name_and_price(self):
-        self.answer('ชุด | อุปกรณ์ช่าง')
+        self.answer('à¸Šà¸¸à¸” | à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡')
         item=self.data['items'][0]
-        self.assertEqual(item['pos_name'],'ทินเนอร์')
+        self.assertEqual(item['pos_name'],'à¸—à¸´à¸™à¹€à¸™à¸­à¸£à¹Œ')
         self.assertTrue(item['new_product']['confirmed'])
         self.assertGreater(item['retail_price'],0)
     def test_short_three_fields_with_retail_price(self):
-        self.answer('ชุด | อุปกรณ์ช่าง | 650')
+        self.answer('à¸Šà¸¸à¸” | à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡ | 650')
         item=self.data['items'][0]
         self.assertEqual(item['retail_price'],650)
     def test_existing_short_two_fields(self):
-        self.answer('เดิม | 0001662')
+        self.answer('à¹€à¸”à¸´à¸¡ | 0001662')
         self.assertEqual(self.data['items'][0]['product_id'],817)
     def test_slash_delimiter_without_reply(self):
-        # ผู้ใช้ไม่ได้ Swipe Reply ส่งมาเป็นข้อความตรงๆ ด้วยสแลช '/'
-        msg = NS(text='ชุด/อุปกรณ์ช่าง', chat=NS(id=1), reply_to_message=None, from_user=NS(id=2))
+        # à¸œà¸¹à¹‰à¹ƒà¸Šà¹‰à¹„à¸¡à¹ˆà¹„à¸”à¹‰ Swipe Reply à¸ªà¹ˆà¸‡à¸¡à¸²à¹€à¸›à¹‡à¸™à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡à¸•à¸£à¸‡à¹† à¸”à¹‰à¸§à¸¢à¸ªà¹à¸¥à¸Š '/'
+        msg = NS(text='à¸Šà¸¸à¸”/à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸Šà¹ˆà¸²à¸‡', chat=NS(id=1), reply_to_message=None, from_user=NS(id=2))
         self.assertTrue(self.bot.predicate(msg))
         self.bot.answer(msg)
         item = self.data['items'][0]
-        self.assertEqual(item['pos_name'], 'ทินเนอร์')
+        self.assertEqual(item['pos_name'], 'à¸—à¸´à¸™à¹€à¸™à¸­à¸£à¹Œ')
         self.assertTrue(item['new_product']['confirmed'])
 
 if __name__=='__main__':unittest.main()
+
 
 

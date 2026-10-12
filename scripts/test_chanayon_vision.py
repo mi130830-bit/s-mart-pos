@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import json
 import time
 
@@ -14,3 +14,4 @@ raw = json.loads(resp) if isinstance(resp, str) else resp
 print(json.dumps(raw, ensure_ascii=False, indent=2))
 with open('/tmp/chanayon_parsed.json', 'w', encoding='utf-8') as f:
     json.dump(raw, f, ensure_ascii=False, indent=2)
+

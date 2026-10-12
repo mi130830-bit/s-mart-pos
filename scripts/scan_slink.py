@@ -1,4 +1,4 @@
-import os
+﻿import os
 
 def scan_dart_files(path):
     results = []
@@ -23,3 +23,4 @@ def scan_dart_files(path):
 
 if __name__ == "__main__":
     scan_dart_files(r"C:\s_link\lib")
+

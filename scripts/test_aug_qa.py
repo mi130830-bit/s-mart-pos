@@ -10,3 +10,4 @@ data = execute_safe_select_query(sql)
 print(f"Data:\n{data}")
 ans = format_data_with_jennie(q, data)
 print(f"\nJennie Answer:\n{ans}")
+

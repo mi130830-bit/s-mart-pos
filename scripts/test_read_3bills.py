@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 sys.path.insert(0, '/opt/smartpos_ai')
 import json
 from pathlib import Path
@@ -29,6 +29,7 @@ for idx, b in enumerate(bills, 1):
         print("Grand Total:", raw.get('grand_total'))
         print("Items:")
         for item in raw.get('items', []):
-            print(f"  • {item.get('name')} | Qty: {item.get('qty')} {item.get('unit')} | Cost: ฿{item.get('cost_price')} | Amount: ฿{item.get('amount')}")
+            print(f"  â€¢ {item.get('name')} | Qty: {item.get('qty')} {item.get('unit')} | Cost: à¸¿{item.get('cost_price')} | Amount: à¸¿{item.get('amount')}")
     except Exception as e:
         print("Error parsing bill:", e)
+

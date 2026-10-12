@@ -44,3 +44,4 @@ with conn.cursor() as cur:
     print(msg)
 
 conn.close()
+

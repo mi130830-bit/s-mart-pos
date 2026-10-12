@@ -1,31 +1,32 @@
-import json
+﻿import json
 
 # Update shop_knowledge.json with 100% REAL shop fleet and employee data
 with open('/opt/smartpos_ai/shop_knowledge.json', 'r', encoding='utf-8') as f:
     knowledge = json.load(f)
 
 knowledge["shop_info"]["fleet_vehicles"] = [
-    {"plate": "81-3250", "type": "ดั้มใหญ่", "description": "รถบรรทุกดั้มพ์ใหญ่ ส่งหิน ทราย ปูน อิฐ งานหนัก"},
-    {"plate": "82-0686", "type": "รถเครน", "description": "รถบรรทุกติดเครน ยกสินค้าหนัก เสารั้ว แผ่นพื้น"},
-    {"plate": "81-2812", "type": "ดั้มเล็ก", "description": "รถบรรทุกดั้มพ์เล็ก เข้าซอยแคบ ส่งงานด่วน"},
-    {"plate": "0001", "type": "โฟล์คลิฟท์", "description": "รถยกโฟล์คลิฟท์ประจำโกดัง"},
-    {"plate": "0002", "type": "รถตัก", "description": "รถตักหินตักทรายหน้าร้าน"}
+    {"plate": "81-3250", "type": "à¸”à¸±à¹‰à¸¡à¹ƒà¸«à¸à¹ˆ", "description": "à¸£à¸–à¸šà¸£à¸£à¸—à¸¸à¸à¸”à¸±à¹‰à¸¡à¸žà¹Œà¹ƒà¸«à¸à¹ˆ à¸ªà¹ˆà¸‡à¸«à¸´à¸™ à¸—à¸£à¸²à¸¢ à¸›à¸¹à¸™ à¸­à¸´à¸ à¸‡à¸²à¸™à¸«à¸™à¸±à¸"},
+    {"plate": "82-0686", "type": "à¸£à¸–à¹€à¸„à¸£à¸™", "description": "à¸£à¸–à¸šà¸£à¸£à¸—à¸¸à¸à¸•à¸´à¸”à¹€à¸„à¸£à¸™ à¸¢à¸à¸ªà¸´à¸™à¸„à¹‰à¸²à¸«à¸™à¸±à¸ à¹€à¸ªà¸²à¸£à¸±à¹‰à¸§ à¹à¸œà¹ˆà¸™à¸žà¸·à¹‰à¸™"},
+    {"plate": "81-2812", "type": "à¸”à¸±à¹‰à¸¡à¹€à¸¥à¹‡à¸", "description": "à¸£à¸–à¸šà¸£à¸£à¸—à¸¸à¸à¸”à¸±à¹‰à¸¡à¸žà¹Œà¹€à¸¥à¹‡à¸ à¹€à¸‚à¹‰à¸²à¸‹à¸­à¸¢à¹à¸„à¸š à¸ªà¹ˆà¸‡à¸‡à¸²à¸™à¸”à¹ˆà¸§à¸™"},
+    {"plate": "0001", "type": "à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œ", "description": "à¸£à¸–à¸¢à¸à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œà¸›à¸£à¸°à¸ˆà¸³à¹‚à¸à¸”à¸±à¸‡"},
+    {"plate": "0002", "type": "à¸£à¸–à¸•à¸±à¸", "description": "à¸£à¸–à¸•à¸±à¸à¸«à¸´à¸™à¸•à¸±à¸à¸—à¸£à¸²à¸¢à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™"}
 ]
 
 knowledge["shop_info"]["employees"] = [
-    {"nickname": "เอ็ม", "role": "DRIVER", "description": "คนขับรถส่งของหลัก วิ่งส่งมากที่สุดอันดับ 1"},
-    {"nickname": "เต้ย", "role": "DRIVER", "description": "คนขับรถส่งของหลัก อันดับ 2"},
-    {"nickname": "โก่ย", "role": "DRIVER", "description": "คนขับรถส่งของหลัก อันดับ 3"},
-    {"nickname": "ติ", "role": "ADMIN", "description": "พี่ติ (เจ้าของร้าน / ผู้บริหาร)"},
-    {"nickname": "กิ๊ก", "role": "HR", "description": "ฝ่ายบุคคล / แอดมิน"},
-    {"nickname": "แรม", "role": "REQUESTER", "description": "พนักงานหน้าร้าน / สั่งปล่อยรถ"},
-    {"nickname": "เบน", "role": "REQUESTER", "description": "พนักงานหน้าร้าน"},
-    {"nickname": "เตี้ย", "role": "REQUESTER", "description": "พนักงานหน้าร้าน"},
-    {"nickname": "ลุงอู๊ด", "role": "REQUESTER", "description": "พนักงานประจำร้าน"},
-    {"nickname": "ทูล", "role": "GAS_STATION", "description": "พนักงานประจำปั๊มน้ำมัน"}
+    {"nickname": "à¹€à¸­à¹‡à¸¡", "role": "DRIVER", "description": "à¸„à¸™à¸‚à¸±à¸šà¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¸«à¸¥à¸±à¸ à¸§à¸´à¹ˆà¸‡à¸ªà¹ˆà¸‡à¸¡à¸²à¸à¸—à¸µà¹ˆà¸ªà¸¸à¸”à¸­à¸±à¸™à¸”à¸±à¸š 1"},
+    {"nickname": "à¹€à¸•à¹‰à¸¢", "role": "DRIVER", "description": "à¸„à¸™à¸‚à¸±à¸šà¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¸«à¸¥à¸±à¸ à¸­à¸±à¸™à¸”à¸±à¸š 2"},
+    {"nickname": "à¹‚à¸à¹ˆà¸¢", "role": "DRIVER", "description": "à¸„à¸™à¸‚à¸±à¸šà¸£à¸–à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¸«à¸¥à¸±à¸ à¸­à¸±à¸™à¸”à¸±à¸š 3"},
+    {"nickname": "à¸•à¸´", "role": "ADMIN", "description": "à¸žà¸µà¹ˆà¸•à¸´ (à¹€à¸ˆà¹‰à¸²à¸‚à¸­à¸‡à¸£à¹‰à¸²à¸™ / à¸œà¸¹à¹‰à¸šà¸£à¸´à¸«à¸²à¸£)"},
+    {"nickname": "à¸à¸´à¹Šà¸", "role": "HR", "description": "à¸à¹ˆà¸²à¸¢à¸šà¸¸à¸„à¸„à¸¥ / à¹à¸­à¸”à¸¡à¸´à¸™"},
+    {"nickname": "à¹à¸£à¸¡", "role": "REQUESTER", "description": "à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™ / à¸ªà¸±à¹ˆà¸‡à¸›à¸¥à¹ˆà¸­à¸¢à¸£à¸–"},
+    {"nickname": "à¹€à¸šà¸™", "role": "REQUESTER", "description": "à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™"},
+    {"nickname": "à¹€à¸•à¸µà¹‰à¸¢", "role": "REQUESTER", "description": "à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™"},
+    {"nickname": "à¸¥à¸¸à¸‡à¸­à¸¹à¹Šà¸”", "role": "REQUESTER", "description": "à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸›à¸£à¸°à¸ˆà¸³à¸£à¹‰à¸²à¸™"},
+    {"nickname": "à¸—à¸¹à¸¥", "role": "GAS_STATION", "description": "à¸žà¸™à¸±à¸à¸‡à¸²à¸™à¸›à¸£à¸°à¸ˆà¸³à¸›à¸±à¹Šà¸¡à¸™à¹‰à¸³à¸¡à¸±à¸™"}
 ]
 
 with open('/opt/smartpos_ai/shop_knowledge.json', 'w', encoding='utf-8') as f:
     json.dump(knowledge, f, ensure_ascii=False, indent=2)
 
 print("shop_knowledge.json updated with real fleet and staff!")
+

@@ -1,4 +1,4 @@
-"""Read supplied test images with the configured vision client; no PO/SQL writes."""
+﻿"""Read supplied test images with the configured vision client; no PO/SQL writes."""
 import ast
 import base64
 import json
@@ -41,3 +41,4 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(read,[1,2,3,4]))
 
 if __name__=='__main__':main()
+

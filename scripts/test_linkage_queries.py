@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201',
@@ -33,11 +33,12 @@ with conn.cursor() as cur:
 
     cur.execute('''
         SELECT COUNT(*) as c FROM product p
-        WHERE p.name LIKE '%สีผสม%' AND p.isActive = 1 AND p.deletedAt IS NULL
+        WHERE p.name LIKE '%à¸ªà¸µà¸œà¸ªà¸¡%' AND p.isActive = 1 AND p.deletedAt IS NULL
           AND NOT EXISTS (SELECT 1 FROM orderitem oi WHERE oi.productId = p.id)
           AND NOT EXISTS (SELECT 1 FROM purchase_order_item poi WHERE poi.productId = p.id)
           AND NOT EXISTS (SELECT 1 FROM stockledger sl WHERE sl.productId = p.id)
     ''')
-    print('6. Unlinked สีผสม remaining:', cur.fetchone()['c'])
+    print('6. Unlinked à¸ªà¸µà¸œà¸ªà¸¡ remaining:', cur.fetchone()['c'])
 
 conn.close()
+

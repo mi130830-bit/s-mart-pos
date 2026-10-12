@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201',
@@ -70,8 +70,8 @@ with conn.cursor() as cur:
         print(f"ID: {m['id']:4d} | {name:<26} | currentDebt: {m['currentDebt']:>10.2f} | TX Sum: {m['tx_sum']:>10.2f} | Diff: {m['currentDebt'] - m['tx_sum']:>10.2f}")
 
     print("\n" + "="*80)
-    # 3. Specific deep dive on Customer 749 (ป้าเล็ก เหล็กดัด)
-    print("=== 3. DEEP DIVE ON CUSTOMER 749 (ป้าเล็ก เหล็กดัด) ===")
+    # 3. Specific deep dive on Customer 749 (à¸›à¹‰à¸²à¹€à¸¥à¹‡à¸ à¹€à¸«à¸¥à¹‡à¸à¸”à¸±à¸”)
+    print("=== 3. DEEP DIVE ON CUSTOMER 749 (à¸›à¹‰à¸²à¹€à¸¥à¹‡à¸ à¹€à¸«à¸¥à¹‡à¸à¸”à¸±à¸”) ===")
     cur.execute("SELECT id, orderNumber, grandTotal, received, paymentMethod, status, createdAt FROM `order` WHERE customerId = 749 ORDER BY id DESC LIMIT 10")
     orders_749 = cur.fetchall()
     print("Recent orders for 749:")
@@ -83,3 +83,4 @@ with conn.cursor() as cur:
     print("\nRecent debtor transactions for 749:")
     for t in tx_749:
         print(f"  TX #{t['id']} | Type: {t['transactionType']} | Amount: {t['amount']} | Before: {t['balanceBefore']} | After: {t['balanceAfter']} | Note: {t['note']} | Date: {t['createdAt']}")
+

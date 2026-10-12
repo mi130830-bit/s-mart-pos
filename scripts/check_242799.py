@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 import json
 
 conn = pymysql.connect(
@@ -74,3 +74,4 @@ try:
 
 finally:
     conn.close()
+

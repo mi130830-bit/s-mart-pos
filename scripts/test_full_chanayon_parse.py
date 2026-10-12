@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import json
 
 sys.path.append('/opt/smartpos_ai')
@@ -14,3 +14,4 @@ print(json.dumps(parsed, ensure_ascii=False, indent=2))
 resolved = resolve_supplier(parsed, get_db_connection)
 print("\nResolved supplier:")
 print(f"ID: {resolved.get('supplier_id')}, Name: {resolved.get('supplier_name')}")
+

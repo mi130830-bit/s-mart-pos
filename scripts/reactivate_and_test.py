@@ -24,3 +24,4 @@ with conn.cursor() as cur:
     print("\nQuery 139-4:", cur.fetchall())
 
 conn.close()
+

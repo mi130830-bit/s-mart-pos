@@ -1,4 +1,4 @@
-import json
+﻿import json
 import subprocess
 
 out = subprocess.check_output(["docker", "exec", "n8n", "n8n", "export:workflow", "--all", "--output=/tmp/all_wf.json"])
@@ -24,4 +24,5 @@ for w in wfs:
                             print(f"    Code line: {line.strip()}")
                 if 'bodyParameters' in n['parameters']:
                     print(f"    Body params: {n['parameters']['bodyParameters']}")
+
 

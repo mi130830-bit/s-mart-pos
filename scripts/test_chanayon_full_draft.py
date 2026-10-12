@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import json
 
 sys.path.append('/opt/smartpos_ai')
@@ -15,3 +15,4 @@ print(f"PDF URL: {res['pdfUrl']}")
 print("Items:")
 for it in res['items']:
     print(f"  - [{it['product_id']}] {it['pos_name']} | Qty: {it['qty']} {it['unit']} @ {it['cost_price']} = {it['amount']}")
+

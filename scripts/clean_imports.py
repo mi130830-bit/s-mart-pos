@@ -1,4 +1,4 @@
-import os
+﻿import os
 
 list_view_file = r"c:\pos_desktop\lib\screens\products\product_list_view.dart"
 dialog_file = r"c:\pos_desktop\lib\screens\products\dialogs\product_form\product_form_dialog.dart"
@@ -19,3 +19,4 @@ remove_lines(list_view_file, [1, 5, 7, 9, 10, 11, 13, 15, 16, 18, 19, 23, 27, 32
 remove_lines(dialog_file, [22, 26])
 
 print("Removed unused imports")
+

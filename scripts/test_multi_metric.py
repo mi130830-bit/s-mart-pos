@@ -25,3 +25,4 @@ with conn.cursor() as cur:
     print("Multi-metric result:", row)
 
 conn.close()
+

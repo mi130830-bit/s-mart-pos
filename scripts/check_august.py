@@ -35,3 +35,4 @@ with conn.cursor() as cur:
     print("\nAugust 2026 Purchase Orders:", cur.fetchall())
 
 conn.close()
+

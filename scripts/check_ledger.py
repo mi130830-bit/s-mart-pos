@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 import json
 
 conn = pymysql.connect(host='192.168.1.201', user='admin', password='1234', database='sorborikan')
@@ -21,3 +21,4 @@ for r in cur.fetchall():
     print(r)
 
 conn.close()
+

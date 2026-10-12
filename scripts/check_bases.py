@@ -35,3 +35,4 @@ with conn.cursor() as cur:
         print(f"  - [{r['id']}] {r['name']} | Stock: {r['stockQuantity']} | Price: ฿{r['retailPrice']}")
 
 conn.close()
+

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Comprehensive Verification Protocol for Jennie's Systematic Knowledge & Training
 Verifies schema domains, supplier receiving rules, fleet constraints, supplier resolutions, and anti-hallucination safeguards.
 """
@@ -46,7 +46,7 @@ assert len(rules) >= 6, f"Expected at least 6 rules, got {len(rules)}"
 sand = rules.get("sand_trailer_30q", {})
 assert sand.get("target_product_id") == 2517, "Sand product ID must be 2517"
 assert sand.get("quantity_factor") == 30, "Sand factor must be 30"
-assert "ไม่มีรถพ่วง" in sand.get("critical_constraint", ""), "Must explicitly state shop has no trailer truck"
+assert "à¹„à¸¡à¹ˆà¸¡à¸µà¸£à¸–à¸žà¹ˆà¸§à¸‡" in sand.get("critical_constraint", ""), "Must explicitly state shop has no trailer truck"
 print(f"  [PASS] Sand Trailer Rule verified (ID: {sand['target_product_id']}, factor: {sand['quantity_factor']})")
 
 # 2.2 Rebar 3-Hun (RB9)
@@ -58,17 +58,17 @@ print(f"  [PASS] Rebar RB9 Rule verified (ID: {rebar['target_product_id']}, bund
 # 2.3 Chanayont Angle Iron
 angle = rules.get("angle_iron_chanayont", {})
 specs = {item["spec"]: item["product_id"] for item in angle.get("spec_mapping", [])}
-assert specs.get("L 1.5x3 มม.") == 2676, "L 1.5x3 must be 2676"
-assert specs.get("L 1.5x5 มม.") == 2677, "L 1.5x5 must be 2677"
-assert specs.get("L 1x3 มม.") == 2675, "L 1x3 must be 2675"
+assert specs.get("L 1.5x3 à¸¡à¸¡.") == 2676, "L 1.5x3 must be 2676"
+assert specs.get("L 1.5x5 à¸¡à¸¡.") == 2677, "L 1.5x5 must be 2677"
+assert specs.get("L 1x3 à¸¡à¸¡.") == 2675, "L 1x3 must be 2675"
 print(f"  [PASS] Angle Iron Rule verified ({specs})")
 
 # 2.4 Turpentine 3 Packagings
 turp = rules.get("turpentine_packaging_standard", {})
 pack_map = {p["pack"]: p["product_id"] for p in turp.get("packaging_options", [])}
-assert pack_map.get("ขวด") == 154, "Bottle must be 154"
-assert pack_map.get("แกลลอน") == 146, "Gallon must be 146"
-assert pack_map.get("ปี๊บ") == 5300, "Pail must be 5300"
+assert pack_map.get("à¸‚à¸§à¸”") == 154, "Bottle must be 154"
+assert pack_map.get("à¹à¸à¸¥à¸¥à¸­à¸™") == 146, "Gallon must be 146"
+assert pack_map.get("à¸›à¸µà¹Šà¸š") == 5300, "Pail must be 5300"
 print(f"  [PASS] Turpentine Packaging Rule verified ({pack_map})")
 
 # 2.5 TJL Screws Class 3
@@ -81,7 +81,7 @@ print(f"  [PASS] TJL Screws Class 3 Rule verified ({screw_map})")
 # 2.6 TN Cursive OCR Correction
 tn = rules.get("tn_cursive_ocr_corrections", {})
 corr = tn.get("corrections", [])[0]
-assert corr.get("correct_reading") == "ด้ามจอบ 1.5ม.", "Must correct to ด้ามจอบ 1.5ม."
+assert corr.get("correct_reading") == "à¸”à¹‰à¸²à¸¡à¸ˆà¸­à¸š 1.5à¸¡.", "Must correct to à¸”à¹‰à¸²à¸¡à¸ˆà¸­à¸š 1.5à¸¡."
 assert corr.get("product_id") == 1308, "Product ID must be 1308"
 print(f"  [PASS] TN Cursive OCR Correction verified ('{corr['misread_pattern']}' -> '{corr['correct_reading']}')")
 
@@ -89,9 +89,9 @@ print(f"  [PASS] TN Cursive OCR Correction verified ('{corr['misread_pattern']}'
 thinner_rule = rules.get("thinner_packaging_standard", {})
 assert thinner_rule is not None, "thinner_packaging_standard must exist"
 thinner_packs = {p["pack"]: p.get("product_id") for p in thinner_rule.get("packaging_options", []) if "product_id" in p}
-assert thinner_packs.get("ขวด") == 6421, "Thinner bottle must be 6421"
-assert thinner_packs.get("แกลลอน") == 2504, "Thinner gallon must be 2504"
-assert "ห้ามนำไปปะปนกับทินเนอร์เฉพาะทาง" in thinner_rule.get("critical_constraint", "")
+assert thinner_packs.get("à¸‚à¸§à¸”") == 6421, "Thinner bottle must be 6421"
+assert thinner_packs.get("à¹à¸à¸¥à¸¥à¸­à¸™") == 2504, "Thinner gallon must be 2504"
+assert "à¸«à¹‰à¸²à¸¡à¸™à¸³à¹„à¸›à¸›à¸°à¸›à¸™à¸à¸±à¸šà¸—à¸´à¸™à¹€à¸™à¸­à¸£à¹Œà¹€à¸‰à¸žà¸²à¸°à¸—à¸²à¸‡" in thinner_rule.get("critical_constraint", "")
 print(f"  [PASS] Thinner Packaging Standard verified ({thinner_packs})")
 
 # --- TEST 3: Fleet Integrity & Anti-Hallucination ---
@@ -100,19 +100,19 @@ fleet = k.get("shop_info", {}).get("fleet_vehicles", [])
 assert len(fleet) == 5, f"Fleet must have exactly 5 vehicles, found {len(fleet)}"
 plates = [v["plate"] for v in fleet]
 types = [v["type"] for v in fleet]
-assert "ดั้มใหญ่" in types and "รถเครน" in types and "ดั้มเล็ก" in types and "โฟล์คลิฟท์" in types and "รถตัก" in types
-assert not any("พ่วง" in t for t in types), "CRITICAL: Trailer (พ่วง) must NOT be in fleet vehicles"
-assert not any("ตู้" in t for t in types), "CRITICAL: Van (ตู้) must NOT be in fleet vehicles"
+assert "à¸”à¸±à¹‰à¸¡à¹ƒà¸«à¸à¹ˆ" in types and "à¸£à¸–à¹€à¸„à¸£à¸™" in types and "à¸”à¸±à¹‰à¸¡à¹€à¸¥à¹‡à¸" in types and "à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œ" in types and "à¸£à¸–à¸•à¸±à¸" in types
+assert not any("à¸žà¹ˆà¸§à¸‡" in t for t in types), "CRITICAL: Trailer (à¸žà¹ˆà¸§à¸‡) must NOT be in fleet vehicles"
+assert not any("à¸•à¸¹à¹‰" in t for t in types), "CRITICAL: Van (à¸•à¸¹à¹‰) must NOT be in fleet vehicles"
 print(f"  [PASS] Exact 5 Vehicles Confirmed: {list(zip(types, plates))}")
-print(f"  [PASS] Strict Constraint: NO trailer truck (รถพ่วง) in fleet")
+print(f"  [PASS] Strict Constraint: NO trailer truck (à¸£à¸–à¸žà¹ˆà¸§à¸‡) in fleet")
 
 # --- TEST 4: Clean Vernacular Terms ---
 print("\n[TEST 4] Verifying Vernacular Terms Cleanliness...")
 vern = k.get("vernacular_terms", {})
-assert "สุรสิทธิ์ค้าวัสดุ/ส.วัสดุ" not in vern, "Suppliers must NOT be placed in vernacular terms"
-assert "เหล็กเส้น 9 มม./เหล็ก 3 หุน" in vern
-assert "น้ำมันสน" in vern
-assert "ด้ามจอบ 1.5ม." in vern
+assert "à¸ªà¸¸à¸£à¸ªà¸´à¸—à¸˜à¸´à¹Œà¸„à¹‰à¸²à¸§à¸±à¸ªà¸”à¸¸/à¸ª.à¸§à¸±à¸ªà¸”à¸¸" not in vern, "Suppliers must NOT be placed in vernacular terms"
+assert "à¹€à¸«à¸¥à¹‡à¸à¹€à¸ªà¹‰à¸™ 9 à¸¡à¸¡./à¹€à¸«à¸¥à¹‡à¸ 3 à¸«à¸¸à¸™" in vern
+assert "à¸™à¹‰à¸³à¸¡à¸±à¸™à¸ªà¸™" in vern
+assert "à¸”à¹‰à¸²à¸¡à¸ˆà¸­à¸š 1.5à¸¡." in vern
 print(f"  [PASS] Vernacular terms clean ({len(vern)} terms), no supplier profiles pollution")
 
 # --- TEST 5: Supplier Resolution & Aliases ---
@@ -121,7 +121,7 @@ suppliers = k.get("shop_info", {}).get("key_suppliers", [])
 supp19 = next((s for s in suppliers if s.get("id") == 19), None)
 assert supp19 is not None, "Supplier ID 19 must exist in key_suppliers"
 keywords = supp19.get("keywords", [])
-for kw in ["ส.วัสดุ", "สุรสิทธิ์", "สุรสีห์", "กุลภัทร์"]:
+for kw in ["à¸ª.à¸§à¸±à¸ªà¸”à¸¸", "à¸ªà¸¸à¸£à¸ªà¸´à¸—à¸˜à¸´à¹Œ", "à¸ªà¸¸à¸£à¸ªà¸µà¸«à¹Œ", "à¸à¸¸à¸¥à¸ à¸±à¸—à¸£à¹Œ"]:
     assert any(kw in k_word for k_word in keywords), f"Keyword '{kw}' missing from Supplier 19"
 print(f"  [PASS] Supplier 19 Profile complete: {supp19['name']} (keywords: {keywords})")
 
@@ -134,10 +134,10 @@ resolve_supplier = catalog.resolve_supplier
 
 # Mock DB connection returning the formal supplier list from MySQL
 mock_suppliers = [
-    {"id": 19, "name": "ส.วัสดุ", "taxId": "0665549000051"},
-    {"id": 8, "name": "ไทยเจริญฯ", "taxId": None},
+    {"id": 19, "name": "à¸ª.à¸§à¸±à¸ªà¸”à¸¸", "taxId": "0665549000051"},
+    {"id": 8, "name": "à¹„à¸—à¸¢à¹€à¸ˆà¸£à¸´à¸à¸¯", "taxId": None},
     {"id": 14, "name": "TN", "taxId": None},
-    {"id": 61, "name": "ชนะยนต์", "taxId": None},
+    {"id": 61, "name": "à¸Šà¸™à¸°à¸¢à¸™à¸•à¹Œ", "taxId": None},
     {"id": 3, "name": "Wurth", "taxId": "0105533003389"},
 ]
 class MockCursor:
@@ -152,13 +152,13 @@ class MockConnection:
     def close(self): pass
 
 test_cases = [
-    ("บจก. สุรสิทธิ์ค้าวัสดุ", 19),
-    ("ส.วัสดุ ทับคล้อ", 19),
-    ("บจก. กุลภัทร์วัสดุ พิจิตร", 19),
-    ("ไทยเจริญโลหะ", 8),
-    ("T.N. เทรดดิ้ง", 14),
-    ("หจก. ชนะยนต์พานิช", 61),
-    ("บจก. เวือร์ท ประเทศไทย", 3),
+    ("à¸šà¸ˆà¸. à¸ªà¸¸à¸£à¸ªà¸´à¸—à¸˜à¸´à¹Œà¸„à¹‰à¸²à¸§à¸±à¸ªà¸”à¸¸", 19),
+    ("à¸ª.à¸§à¸±à¸ªà¸”à¸¸ à¸—à¸±à¸šà¸„à¸¥à¹‰à¸­", 19),
+    ("à¸šà¸ˆà¸. à¸à¸¸à¸¥à¸ à¸±à¸—à¸£à¹Œà¸§à¸±à¸ªà¸”à¸¸ à¸žà¸´à¸ˆà¸´à¸•à¸£", 19),
+    ("à¹„à¸—à¸¢à¹€à¸ˆà¸£à¸´à¸à¹‚à¸¥à¸«à¸°", 8),
+    ("T.N. à¹€à¸—à¸£à¸”à¸”à¸´à¹‰à¸‡", 14),
+    ("à¸«à¸ˆà¸. à¸Šà¸™à¸°à¸¢à¸™à¸•à¹Œà¸žà¸²à¸™à¸´à¸Š", 61),
+    ("à¸šà¸ˆà¸. à¹€à¸§à¸·à¸­à¸£à¹Œà¸— à¸›à¸£à¸°à¹€à¸—à¸¨à¹„à¸—à¸¢", 3),
 ]
 for text, expected_id in test_cases:
     parsed = {"supplier_name": text, "supplier_tax_id": "", "review_issues": []}
@@ -171,13 +171,13 @@ print("\n[TEST 6] Verifying Bot SYSTEM_PROMPT_JENNIE Safeguards...")
 with open(BOT_PATH, "r", encoding="utf-8") as f:
     bot_code = f.read()
 
-assert "ทางร้านไม่มีรถพ่วง" in bot_code, "Bot prompt must state shop has no trailer truck"
-assert "200 เส้น" in bot_code, "Bot prompt must state rebar 3-hun factory bundle is 200 bars"
-assert "3 ขนาดบรรจุภัณฑ์มาตรฐาน" in bot_code, "Bot prompt must specify 3 standard turpentine packages"
-assert "ด้ามจอบ 1.5ม." in bot_code, "Bot prompt must include TN hoe handle cursive correction"
-assert "กฎการตั้งราคาสูตรผสมสี" in bot_code, "Bot prompt must include paint pricing satang floor rule"
-assert "ปัดลงเป็นจำนวนเต็มบาท" in bot_code, "Bot prompt must state satang is floored to integer baht"
-assert "ใช้เฉพาะราคาสีผสมคอมพิวเตอร์เท่านั้น" in bot_code, "Bot prompt must constrain rule strictly to paint tinting"
+assert "à¸—à¸²à¸‡à¸£à¹‰à¸²à¸™à¹„à¸¡à¹ˆà¸¡à¸µà¸£à¸–à¸žà¹ˆà¸§à¸‡" in bot_code, "Bot prompt must state shop has no trailer truck"
+assert "200 à¹€à¸ªà¹‰à¸™" in bot_code, "Bot prompt must state rebar 3-hun factory bundle is 200 bars"
+assert "3 à¸‚à¸™à¸²à¸”à¸šà¸£à¸£à¸ˆà¸¸à¸ à¸±à¸“à¸‘à¹Œà¸¡à¸²à¸•à¸£à¸à¸²à¸™" in bot_code, "Bot prompt must specify 3 standard turpentine packages"
+assert "à¸”à¹‰à¸²à¸¡à¸ˆà¸­à¸š 1.5à¸¡." in bot_code, "Bot prompt must include TN hoe handle cursive correction"
+assert "à¸à¸Žà¸à¸²à¸£à¸•à¸±à¹‰à¸‡à¸£à¸²à¸„à¸²à¸ªà¸¹à¸•à¸£à¸œà¸ªà¸¡à¸ªà¸µ" in bot_code, "Bot prompt must include paint pricing satang floor rule"
+assert "à¸›à¸±à¸”à¸¥à¸‡à¹€à¸›à¹‡à¸™à¸ˆà¸³à¸™à¸§à¸™à¹€à¸•à¹‡à¸¡à¸šà¸²à¸—" in bot_code, "Bot prompt must state satang is floored to integer baht"
+assert "à¹ƒà¸Šà¹‰à¹€à¸‰à¸žà¸²à¸°à¸£à¸²à¸„à¸²à¸ªà¸µà¸œà¸ªà¸¡à¸„à¸­à¸¡à¸žà¸´à¸§à¹€à¸•à¸­à¸£à¹Œà¹€à¸—à¹ˆà¸²à¸™à¸±à¹‰à¸™" in bot_code, "Bot prompt must constrain rule strictly to paint tinting"
 print("  [PASS] Bot prompt contains all fleet, packaging, and paint pricing safeguards")
 
 # --- TEST 7: Paint Tinting Pricing Rules & Memory/SQL Guardrails ---
@@ -186,26 +186,26 @@ paint_mod = k.get("specialized_modules", {}).get("paint_tinting", {})
 pricing_rules = paint_mod.get("pricing_rules", {})
 assert pricing_rules, "Missing pricing_rules in specialized_modules.paint_tinting"
 assert pricing_rules.get("scope") == "PAINT_TINTING_ONLY", "Rule scope must be PAINT_TINTING_ONLY"
-assert "ปัดลงเป็นจำนวนเต็มบาท" in pricing_rules.get("description", ""), "Rule description must specify flooring satang"
-assert "เฉพาะระบบสร้างสูตรสีผสมคอมพิวเตอร์" in pricing_rules.get("critical_constraint", ""), "Constraint must restrict rule to paint tinting"
+assert "à¸›à¸±à¸”à¸¥à¸‡à¹€à¸›à¹‡à¸™à¸ˆà¸³à¸™à¸§à¸™à¹€à¸•à¹‡à¸¡à¸šà¸²à¸—" in pricing_rules.get("description", ""), "Rule description must specify flooring satang"
+assert "à¹€à¸‰à¸žà¸²à¸°à¸£à¸°à¸šà¸šà¸ªà¸£à¹‰à¸²à¸‡à¸ªà¸¹à¸•à¸£à¸ªà¸µà¸œà¸ªà¸¡à¸„à¸­à¸¡à¸žà¸´à¸§à¹€à¸•à¸­à¸£à¹Œ" in pricing_rules.get("critical_constraint", ""), "Constraint must restrict rule to paint tinting"
 print(f"  [PASS] Knowledge specialized_modules.paint_tinting.pricing_rules verified")
 
 # Test memory prefix detection with user's exact phrase
 import math
-test_msg = "เจนนี่จำเรื่องนี้ไว้หน่อย เวลาสร้างสูตรสี ในส่วนของราคา ถ้ามีเศษสตางค์จะปีดลงนะ"
-stripped_test = re.sub(r'^(?:น้อง)?(?:เจนนี่|คุณแอริค|แอริค)\s*(?:ครับ|ค่ะ)?\s*', '', test_msg, flags=re.IGNORECASE).strip()
+test_msg = "à¹€à¸ˆà¸™à¸™à¸µà¹ˆà¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢ à¹€à¸§à¸¥à¸²à¸ªà¸£à¹‰à¸²à¸‡à¸ªà¸¹à¸•à¸£à¸ªà¸µ à¹ƒà¸™à¸ªà¹ˆà¸§à¸™à¸‚à¸­à¸‡à¸£à¸²à¸„à¸² à¸–à¹‰à¸²à¸¡à¸µà¹€à¸¨à¸©à¸ªà¸•à¸²à¸‡à¸„à¹Œà¸ˆà¸°à¸›à¸µà¸”à¸¥à¸‡à¸™à¸°"
+stripped_test = re.sub(r'^(?:à¸™à¹‰à¸­à¸‡)?(?:à¹€à¸ˆà¸™à¸™à¸µà¹ˆ|à¸„à¸¸à¸“à¹à¸­à¸£à¸´à¸„|à¹à¸­à¸£à¸´à¸„)\s*(?:à¸„à¸£à¸±à¸š|à¸„à¹ˆà¸°)?\s*', '', test_msg, flags=re.IGNORECASE).strip()
 memory_prefixes = [
-    "จำเรื่องนี้ไว้หน่อยนะ", "จำเรื่องนี้ไว้หน่อย", "ช่วยจำเรื่องนี้ไว้หน่อยนะ", "ช่วยจำเรื่องนี้ไว้หน่อย",
-    "จำเรื่องนี้ไว้ว่า", "จำเรื่องนี้ไว้", "จำไว้หน่อยนะ", "จำไว้หน่อย", 
-    "ช่วยจำหน่อยนะ", "ช่วยจำหน่อยว่า", "ช่วยจำหน่อย", "ช่วยจำไว้ว่า", "ช่วยจำไว้",
-    "จำไว้ว่า", "บันทึกว่า", "ช่วยจำว่า", "จำว่า", "บันทึกไว้ว่า", "บันทึกไว้หน่อยนะ", "บันทึกไว้หน่อย",
-    "จดไว้ว่า", "จดจำว่า", "จำไว้นะ", "จำนะ"
+    "à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢à¸™à¸°", "à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢à¸™à¸°", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢",
+    "à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸§à¹ˆà¸²", "à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰", "à¸ˆà¸³à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢à¸™à¸°", "à¸ˆà¸³à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢", 
+    "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¸«à¸™à¹ˆà¸­à¸¢à¸™à¸°", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¸«à¸™à¹ˆà¸­à¸¢à¸§à¹ˆà¸²", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¸«à¸™à¹ˆà¸­à¸¢", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¹„à¸§à¹‰à¸§à¹ˆà¸²", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¹„à¸§à¹‰",
+    "à¸ˆà¸³à¹„à¸§à¹‰à¸§à¹ˆà¸²", "à¸šà¸±à¸™à¸—à¸¶à¸à¸§à¹ˆà¸²", "à¸Šà¹ˆà¸§à¸¢à¸ˆà¸³à¸§à¹ˆà¸²", "à¸ˆà¸³à¸§à¹ˆà¸²", "à¸šà¸±à¸™à¸—à¸¶à¸à¹„à¸§à¹‰à¸§à¹ˆà¸²", "à¸šà¸±à¸™à¸—à¸¶à¸à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢à¸™à¸°", "à¸šà¸±à¸™à¸—à¸¶à¸à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢",
+    "à¸ˆà¸”à¹„à¸§à¹‰à¸§à¹ˆà¸²", "à¸ˆà¸”à¸ˆà¸³à¸§à¹ˆà¸²", "à¸ˆà¸³à¹„à¸§à¹‰à¸™à¸°", "à¸ˆà¸³à¸™à¸°"
 ]
 matched = next((p for p in memory_prefixes if stripped_test.startswith(p)), None)
-assert matched == "จำเรื่องนี้ไว้หน่อย", f"Expected match 'จำเรื่องนี้ไว้หน่อย', got: {matched}"
+assert matched == "à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢", f"Expected match 'à¸ˆà¸³à¹€à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸µà¹‰à¹„à¸§à¹‰à¸«à¸™à¹ˆà¸­à¸¢', got: {matched}"
 extracted_fact = stripped_test[len(matched):].strip()
-extracted_fact = re.sub(r'^(?:ว่า|นะ|คือ|:\s*|,\s*|-\s*)+', '', extracted_fact).strip()
-assert "เวลาสร้างสูตรสี" in extracted_fact, f"Failed extracting fact: {extracted_fact}"
+extracted_fact = re.sub(r'^(?:à¸§à¹ˆà¸²|à¸™à¸°|à¸„à¸·à¸­|:\s*|,\s*|-\s*)+', '', extracted_fact).strip()
+assert "à¹€à¸§à¸¥à¸²à¸ªà¸£à¹‰à¸²à¸‡à¸ªà¸¹à¸•à¸£à¸ªà¸µ" in extracted_fact, f"Failed extracting fact: {extracted_fact}"
 print(f"  [PASS] Memory intent successfully caught exact user phrase -> '{extracted_fact}'")
 
 # Test satang floor calculation
@@ -218,3 +218,4 @@ print(f"  [PASS] Satang floor calculation verified: 856.75 -> {calc_price_1}, 12
 print("\n" + "=" * 65)
 print("  ALL 7 VERIFICATION TEST SUITES PASSED WITH 100% COMPLIANCE!")
 print("=" * 65)
+

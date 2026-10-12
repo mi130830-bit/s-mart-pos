@@ -108,3 +108,4 @@ with conn.cursor() as cur:
     print(f"Final Inactive/Deleted Unlinked Tinted Products: {deleted_tinted}")
 
 conn.close()
+

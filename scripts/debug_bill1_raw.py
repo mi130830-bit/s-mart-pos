@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 sys.path.append('/opt/smartpos_ai')
 from invoice_engine.vision_client import call_vision
 from invoice_engine.parsers.vision_parser import PROMPT
@@ -11,3 +11,4 @@ print(raw_resp)
 
 with open('/tmp/bill1_raw_response.txt', 'w', encoding='utf-8') as f:
     f.write(raw_resp or "")
+

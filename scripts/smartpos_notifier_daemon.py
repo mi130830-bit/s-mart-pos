@@ -1,4 +1,4 @@
-import time
+﻿import time
 import datetime
 import json
 import os
@@ -117,7 +117,7 @@ def send_telegram(token, chat_id, text):
 
 def send_alert_multicast(settings, text, priority="NORMAL"):
     """
-    Sends alert to configured POS notfy channel AND directly to subscribers (Admin/พี่ติ)
+    Sends alert to configured POS notfy channel AND directly to subscribers (Admin/à¸žà¸µà¹ˆà¸•à¸´)
     """
     # 1. Primary POS notfy channel
     if settings.get('enabled') and settings.get('token') and settings.get('chat_id'):
@@ -141,7 +141,7 @@ def escape_html(text):
 
 
 # -----------------------------------------------------------------------------
-# 🚀 1. Real-time POS System Error Alert (ดักจับ Error ทันที ไม่ต้องรอตี 5)
+# ðŸš€ 1. Real-time POS System Error Alert (à¸”à¸±à¸à¸ˆà¸±à¸š Error à¸—à¸±à¸™à¸—à¸µ à¹„à¸¡à¹ˆà¸•à¹‰à¸­à¸‡à¸£à¸­à¸•à¸µ 5)
 # -----------------------------------------------------------------------------
 def check_system_errors(cur, settings, state):
     last_err_id = state.get('last_app_error_id', 0)
@@ -162,20 +162,20 @@ def check_system_errors(cur, settings, state):
         created = str(err.get('createdAt') or '')[:19]
 
         host_match = re.match(r'\[(.*?)\]', details)
-        hostname = host_match.group(1) if host_match else "เครื่องไม่ระบุ"
+        hostname = host_match.group(1) if host_match else "à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¹„à¸¡à¹ˆà¸£à¸°à¸šà¸¸"
 
-        err_type = "ข้อผิดพลาดระบบ"
+        err_type = "à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¸£à¸°à¸šà¸š"
         if "SocketException" in details:
-            err_type = "เครือข่าย / ต่อฐานข้อมูลหลุด (Socket Timeout)"
+            err_type = "à¹€à¸„à¸£à¸·à¸­à¸‚à¹ˆà¸²à¸¢ / à¸•à¹ˆà¸­à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸«à¸¥à¸¸à¸” (Socket Timeout)"
         elif "Could not connect to MySQL" in details:
-            err_type = "เชื่อมต่อ MySQL Server ไม่ได้"
+            err_type = "à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­ MySQL Server à¹„à¸¡à¹ˆà¹„à¸”à¹‰"
         elif "Critical Exception" in details:
-            err_type = "แอปพลิเคชันเกิดข้อผิดพลาดรุนแรง (Critical)"
+            err_type = "à¹à¸­à¸›à¸žà¸¥à¸´à¹€à¸„à¸Šà¸±à¸™à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¸£à¸¸à¸™à¹à¸£à¸‡ (Critical)"
         elif "PlatformDispatcher" in details:
-            err_type = "การประมวลผลพื้นหลังล้มเหลว (Async Error)"
+            err_type = "à¸à¸²à¸£à¸›à¸£à¸°à¸¡à¸§à¸¥à¸œà¸¥à¸žà¸·à¹‰à¸™à¸«à¸¥à¸±à¸‡à¸¥à¹‰à¸¡à¹€à¸«à¸¥à¸§ (Async Error)"
 
         cooldown_key = f"{hostname}:{err_type}"
-        # Throttle: ไม่ส่งแจ้งเตือนซ้ำสำหรับเครื่องเดิม/อาการเดิมภายใน 15 นาที
+        # Throttle: à¹„à¸¡à¹ˆà¸ªà¹ˆà¸‡à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸‹à¹‰à¸³à¸ªà¸³à¸«à¸£à¸±à¸šà¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¹€à¸”à¸´à¸¡/à¸­à¸²à¸à¸²à¸£à¹€à¸”à¸´à¸¡à¸ à¸²à¸¢à¹ƒà¸™ 15 à¸™à¸²à¸—à¸µ
         if cooldown_key in ERROR_COOLDOWNS and (now - ERROR_COOLDOWNS[cooldown_key]) < 900:
             continue
 
@@ -186,14 +186,14 @@ def check_system_errors(cur, settings, state):
             short_details = short_details[:300] + "..."
 
         msg = (
-            f"🚨 <b>แจ้งเตือนข้อผิดพลาดระบบ (POS System Alert)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"💻 <b>เครื่องที่พบปัญหา:</b> <code>{escape_html(hostname)}</code>\n"
-            f"⚠️ <b>ประเภท:</b> <b>{escape_html(err_type)}</b>\n"
-            f"⏰ <b>เวลา:</b> {created}\n"
-            f"📝 <b>รายละเอียด:</b>\n<code>{escape_html(short_details)}</code>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"💡 <i>น้องเจนนี่ตรวจพบปัญหาหน้าร้าน แนะนำตรวจสอบการเชื่อมต่อหรือการทำงานของเครื่องนะคะ 😊🛠️</i>"
+            f"ðŸš¨ <b>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¸£à¸°à¸šà¸š (POS System Alert)</b>\n"
+            f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+            f"ðŸ’» <b>à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸—à¸µà¹ˆà¸žà¸šà¸›à¸±à¸à¸«à¸²:</b> <code>{escape_html(hostname)}</code>\n"
+            f"âš ï¸ <b>à¸›à¸£à¸°à¹€à¸ à¸—:</b> <b>{escape_html(err_type)}</b>\n"
+            f"â° <b>à¹€à¸§à¸¥à¸²:</b> {created}\n"
+            f"ðŸ“ <b>à¸£à¸²à¸¢à¸¥à¸°à¹€à¸­à¸µà¸¢à¸”:</b>\n<code>{escape_html(short_details)}</code>\n"
+            f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+            f"ðŸ’¡ <i>à¸™à¹‰à¸­à¸‡à¹€à¸ˆà¸™à¸™à¸µà¹ˆà¸•à¸£à¸§à¸ˆà¸žà¸šà¸›à¸±à¸à¸«à¸²à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™ à¹à¸™à¸°à¸™à¸³à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸à¸²à¸£à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­à¸«à¸£à¸·à¸­à¸à¸²à¸£à¸—à¸³à¸‡à¸²à¸™à¸‚à¸­à¸‡à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸™à¸°à¸„à¸° ðŸ˜ŠðŸ› ï¸</i>"
         )
         send_alert_multicast(settings, msg, priority="CRITICAL")
         time.sleep(0.3)
@@ -201,22 +201,22 @@ def check_system_errors(cur, settings, state):
     save_state(state)
 
 # -----------------------------------------------------------------------------
-# 💽 2. Server Disk Space Warning (< 30% Free Space / > 70% Used)
+# ðŸ’½ 2. Server Disk Space Warning (< 30% Free Space / > 70% Used)
 # -----------------------------------------------------------------------------
 def check_disk_space(settings, state):
     now = time.time()
     last_check = state.get('last_disk_check_timestamp', 0)
-    # ตรวจเช็คทุก 30 นาที (1,800 วินาที)
+    # à¸•à¸£à¸§à¸ˆà¹€à¸Šà¹‡à¸„à¸—à¸¸à¸ 30 à¸™à¸²à¸—à¸µ (1,800 à¸§à¸´à¸™à¸²à¸—à¸µ)
     if now - last_check < 1800:
         return
 
     state['last_disk_check_timestamp'] = now
 
     nodes = [
-        {"name": "🖥️ Proxmox Host (192.168.1.200)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.200", "df -P /"]},
-        {"name": "📦 LXC 100 (MySQL Master)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.201", "df -P /"]},
-        {"name": "📦 LXC 101 (Backend API)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.202", "df -P /"]},
-        {"name": "🧠 LXC 104 (AI น้องเจนนี่)", "cmd": ["df", "-P", "/"]},
+        {"name": "ðŸ–¥ï¸ Proxmox Host (192.168.1.200)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.200", "df -P /"]},
+        {"name": "ðŸ“¦ LXC 100 (MySQL Master)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.201", "df -P /"]},
+        {"name": "ðŸ“¦ LXC 101 (Backend API)", "cmd": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=3", "root@192.168.1.202", "df -P /"]},
+        {"name": "ðŸ§  LXC 104 (AI à¸™à¹‰à¸­à¸‡à¹€à¸ˆà¸™à¸™à¸µà¹ˆ)", "cmd": ["df", "-P", "/"]},
     ]
 
     warnings = []
@@ -232,25 +232,25 @@ def check_disk_space(settings, state):
                     free_pct = 100 - use_pct
                     avail_gb = avail_k / (1024 * 1024)
 
-                    # เกณฑ์ตามที่พี่ติกำหนด: พื้นที่ว่างน้อยกว่า 30% (Use > 70%)
+                    # à¹€à¸à¸“à¸‘à¹Œà¸•à¸²à¸¡à¸—à¸µà¹ˆà¸žà¸µà¹ˆà¸•à¸´à¸à¸³à¸«à¸™à¸”: à¸žà¸·à¹‰à¸™à¸—à¸µà¹ˆà¸§à¹ˆà¸²à¸‡à¸™à¹‰à¸­à¸¢à¸à¸§à¹ˆà¸² 30% (Use > 70%)
                     if free_pct < 30:
-                        status_icon = "🔴" if free_pct < 15 else "🟡"
-                        warnings.append(f"  • {node['name']}: ว่าง <b>{free_pct}%</b> (เหลือ {avail_gb:.1f} GB) {status_icon}")
+                        status_icon = "ðŸ”´" if free_pct < 15 else "ðŸŸ¡"
+                        warnings.append(f"  â€¢ {node['name']}: à¸§à¹ˆà¸²à¸‡ <b>{free_pct}%</b> (à¹€à¸«à¸¥à¸·à¸­ {avail_gb:.1f} GB) {status_icon}")
         except Exception as e:
             print(f"Error checking disk for {node['name']}: {e}")
 
     if warnings:
         last_alert = state.get('last_disk_alert_timestamp', 0)
-        # แจ้งเตือนซ้ำไม่เกิน 1 ครั้งในทุก 6 ชั่วโมงเพื่อไม่ให้รบกวน
+        # à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸‹à¹‰à¸³à¹„à¸¡à¹ˆà¹€à¸à¸´à¸™ 1 à¸„à¸£à¸±à¹‰à¸‡à¹ƒà¸™à¸—à¸¸à¸ 6 à¸Šà¸±à¹ˆà¸§à¹‚à¸¡à¸‡à¹€à¸žà¸·à¹ˆà¸­à¹„à¸¡à¹ˆà¹ƒà¸«à¹‰à¸£à¸šà¸à¸§à¸™
         if now - last_alert > 21600:
             warn_text = "\n".join(warnings)
             msg = (
-                f"💽 <b>แจ้งเตือนความจุฮาร์ดดิสก์เซิร์ฟเวอร์ (Disk Warning)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"⚠️ <b>ตรวจพบเครื่องที่มีพื้นที่ว่างน้อยกว่า 30%:</b>\n"
+                f"ðŸ’½ <b>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸„à¸§à¸²à¸¡à¸ˆà¸¸à¸®à¸²à¸£à¹Œà¸”à¸”à¸´à¸ªà¸à¹Œà¹€à¸‹à¸´à¸£à¹Œà¸Ÿà¹€à¸§à¸­à¸£à¹Œ (Disk Warning)</b>\n"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                f"âš ï¸ <b>à¸•à¸£à¸§à¸ˆà¸žà¸šà¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸—à¸µà¹ˆà¸¡à¸µà¸žà¸·à¹‰à¸™à¸—à¸µà¹ˆà¸§à¹ˆà¸²à¸‡à¸™à¹‰à¸­à¸¢à¸à¸§à¹ˆà¸² 30%:</b>\n"
                 f"{warn_text}\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"💡 <i>เกณฑ์เฝ้าระวัง: พื้นที่ว่างต่ำกว่า 30% แนะนำตรวจสอบหรือหมุนเวียนลบไฟล์สำรองเก่า (Backup Dump) เพื่อป้องกันระบบล็อกค่ะพี่ติ 😊🛠️</i>"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                f"ðŸ’¡ <i>à¹€à¸à¸“à¸‘à¹Œà¹€à¸à¹‰à¸²à¸£à¸°à¸§à¸±à¸‡: à¸žà¸·à¹‰à¸™à¸—à¸µà¹ˆà¸§à¹ˆà¸²à¸‡à¸•à¹ˆà¸³à¸à¸§à¹ˆà¸² 30% à¹à¸™à¸°à¸™à¸³à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸«à¸£à¸·à¸­à¸«à¸¡à¸¸à¸™à¹€à¸§à¸µà¸¢à¸™à¸¥à¸šà¹„à¸Ÿà¸¥à¹Œà¸ªà¸³à¸£à¸­à¸‡à¹€à¸à¹ˆà¸² (Backup Dump) à¹€à¸žà¸·à¹ˆà¸­à¸›à¹‰à¸­à¸‡à¸à¸±à¸™à¸£à¸°à¸šà¸šà¸¥à¹‡à¸­à¸à¸„à¹ˆà¸°à¸žà¸µà¹ˆà¸•à¸´ ðŸ˜ŠðŸ› ï¸</i>"
             )
             send_alert_multicast(settings, msg, priority="HIGH")
             state['last_disk_alert_timestamp'] = now
@@ -258,7 +258,7 @@ def check_disk_space(settings, state):
     save_state(state)
 
 # -----------------------------------------------------------------------------
-# 🔒 3. Security & Critical Audit Trail (ล็อกอินนอกเวลา & แก้ไขสำคัญ)
+# ðŸ”’ 3. Security & Critical Audit Trail (à¸¥à¹‡à¸­à¸à¸­à¸´à¸™à¸™à¸­à¸à¹€à¸§à¸¥à¸² & à¹à¸à¹‰à¹„à¸‚à¸ªà¸³à¸„à¸±à¸)
 # -----------------------------------------------------------------------------
 def check_security_audit(cur, settings, state):
     last_sec_id = state.get('last_security_id', 0)
@@ -278,34 +278,34 @@ def check_security_audit(cur, settings, state):
         details = r.get('details') or ''
         created_dt = r.get('createdAt')
 
-        # 1. การล็อกอินนอกเวลาทำการร้าน (ก่อน 06:00 น. หรือหลัง 20:30 น.)
+        # 1. à¸à¸²à¸£à¸¥à¹‡à¸­à¸à¸­à¸´à¸™à¸™à¸­à¸à¹€à¸§à¸¥à¸²à¸—à¸³à¸à¸²à¸£à¸£à¹‰à¸²à¸™ (à¸à¹ˆà¸­à¸™ 06:00 à¸™. à¸«à¸£à¸·à¸­à¸«à¸¥à¸±à¸‡ 20:30 à¸™.)
         if act in ('ADMIN_LOGIN', 'USER_LOGIN') and created_dt:
             hr = created_dt.hour
             minute = created_dt.minute
             is_off_hours = (hr < 6) or (hr > 20) or (hr == 20 and minute > 30)
             if is_off_hours:
-                time_str = created_dt.strftime('%H:%M น. (%d/%m/%Y)')
+                time_str = created_dt.strftime('%H:%M à¸™. (%d/%m/%Y)')
                 msg = (
-                    f"🔒 <b>แจ้งเตือนความปลอดภัย: ล็อกอินนอกเวลาทำการ</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"👤 <b>การเข้าสู่ระบบ:</b> <code>{escape_html(act)}</code>\n"
-                    f"⏰ <b>เวลา:</b> {time_str}\n"
-                    f"📝 <b>รายละเอียด:</b> {escape_html(details)}\n"
-                    f"━━━━━━━━━━━━━━━━━━"
+                    f"ðŸ”’ <b>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸„à¸§à¸²à¸¡à¸›à¸¥à¸­à¸”à¸ à¸±à¸¢: à¸¥à¹‡à¸­à¸à¸­à¸´à¸™à¸™à¸­à¸à¹€à¸§à¸¥à¸²à¸—à¸³à¸à¸²à¸£</b>\n"
+                    f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                    f"ðŸ‘¤ <b>à¸à¸²à¸£à¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸š:</b> <code>{escape_html(act)}</code>\n"
+                    f"â° <b>à¹€à¸§à¸¥à¸²:</b> {time_str}\n"
+                    f"ðŸ“ <b>à¸£à¸²à¸¢à¸¥à¸°à¹€à¸­à¸µà¸¢à¸”:</b> {escape_html(details)}\n"
+                    f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”"
                 )
                 send_alert_multicast(settings, msg, priority="HIGH")
                 time.sleep(0.3)
 
-        # 2. การแก้ไขราคาขาย / ลบสินค้า / รีเซ็ตแต้ม
+        # 2. à¸à¸²à¸£à¹à¸à¹‰à¹„à¸‚à¸£à¸²à¸„à¸²à¸‚à¸²à¸¢ / à¸¥à¸šà¸ªà¸´à¸™à¸„à¹‰à¸² / à¸£à¸µà¹€à¸‹à¹‡à¸•à¹à¸•à¹‰à¸¡
         elif act in ('UPDATE_PRODUCT_PRICE', 'DELETE_PRODUCT', 'RESET_ALL_POINTS'):
-            time_str = created_dt.strftime('%H:%M น. (%d/%m/%Y)') if created_dt else ""
+            time_str = created_dt.strftime('%H:%M à¸™. (%d/%m/%Y)') if created_dt else ""
             msg = (
-                f"🛡️ <b>บันทึกกิจกรรมสำคัญ (Audit Trail)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"⚠️ <b>การดำเนินการ:</b> <b>{escape_html(act)}</b>\n"
-                f"⏰ <b>เวลา:</b> {time_str}\n"
-                f"📝 <b>รายละเอียด:</b>\n<code>{escape_html(details)}</code>\n"
-                f"━━━━━━━━━━━━━━━━━━"
+                f"ðŸ›¡ï¸ <b>à¸šà¸±à¸™à¸—à¸¶à¸à¸à¸´à¸ˆà¸à¸£à¸£à¸¡à¸ªà¸³à¸„à¸±à¸ (Audit Trail)</b>\n"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                f"âš ï¸ <b>à¸à¸²à¸£à¸”à¸³à¹€à¸™à¸´à¸™à¸à¸²à¸£:</b> <b>{escape_html(act)}</b>\n"
+                f"â° <b>à¹€à¸§à¸¥à¸²:</b> {time_str}\n"
+                f"ðŸ“ <b>à¸£à¸²à¸¢à¸¥à¸°à¹€à¸­à¸µà¸¢à¸”:</b>\n<code>{escape_html(details)}</code>\n"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”"
             )
             send_alert_multicast(settings, msg, priority="NORMAL")
             time.sleep(0.3)
@@ -313,12 +313,12 @@ def check_security_audit(cur, settings, state):
     save_state(state)
 
 # -----------------------------------------------------------------------------
-# 🚚 4. Logistics Watchdog (งานส่งของตกค้างค้างส่งช่วงปิดร้าน)
+# ðŸšš 4. Logistics Watchdog (à¸‡à¸²à¸™à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¸•à¸à¸„à¹‰à¸²à¸‡à¸„à¹‰à¸²à¸‡à¸ªà¹ˆà¸‡à¸Šà¹ˆà¸§à¸‡à¸›à¸´à¸”à¸£à¹‰à¸²à¸™)
 # -----------------------------------------------------------------------------
 def check_overdue_deliveries(cur, settings, state):
     now = datetime.datetime.now()
     today_str = now.strftime('%Y-%m-%d')
-    # ตรวจสอบตอน 18:30 น. (ช่วงปิดร้าน) วันละ 1 ครั้ง
+    # à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸•à¸­à¸™ 18:30 à¸™. (à¸Šà¹ˆà¸§à¸‡à¸›à¸´à¸”à¸£à¹‰à¸²à¸™) à¸§à¸±à¸™à¸¥à¸° 1 à¸„à¸£à¸±à¹‰à¸‡
     if now.hour == 18 and now.minute >= 30 and state.get('last_overdue_delivery_report') != today_str:
         cur.execute("""
             SELECT dj.orderId, dj.status, dj.createdAt, o.grandTotal,
@@ -336,19 +336,19 @@ def check_overdue_deliveries(cur, settings, state):
         if jobs:
             items_summary = ""
             for j in jobs[:5]:
-                cname = f"{j.get('firstName', '')} {j.get('lastName', '')}".strip() or "ทั่วไป"
-                items_summary += f"  • บิล #{j['orderId']}: {escape_html(cname)} (สถานะ: {j['status']})\n"
+                cname = f"{j.get('firstName', '')} {j.get('lastName', '')}".strip() or "à¸—à¸±à¹ˆà¸§à¹„à¸›"
+                items_summary += f"  â€¢ à¸šà¸´à¸¥ #{j['orderId']}: {escape_html(cname)} (à¸ªà¸–à¸²à¸™à¸°: {j['status']})\n"
             if len(jobs) > 5:
-                items_summary += f"  <i>...และอีก {len(jobs)-5} รายการ</i>\n"
+                items_summary += f"  <i>...à¹à¸¥à¸°à¸­à¸µà¸ {len(jobs)-5} à¸£à¸²à¸¢à¸à¸²à¸£</i>\n"
 
             msg = (
-                f"🚚 <b>แจ้งเตือนงานจัดส่งตกค้าง (Pending Deliveries)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"⏰ <b>เวลา: 18:30 น. (ช่วงปิดร้าน)</b>\n"
-                f"📦 <b>พบงานที่ยังไม่ปิดงานสำเร็จ {len(jobs)} งาน:</b>\n"
+                f"ðŸšš <b>à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸‡à¸²à¸™à¸ˆà¸±à¸”à¸ªà¹ˆà¸‡à¸•à¸à¸„à¹‰à¸²à¸‡ (Pending Deliveries)</b>\n"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                f"â° <b>à¹€à¸§à¸¥à¸²: 18:30 à¸™. (à¸Šà¹ˆà¸§à¸‡à¸›à¸´à¸”à¸£à¹‰à¸²à¸™)</b>\n"
+                f"ðŸ“¦ <b>à¸žà¸šà¸‡à¸²à¸™à¸—à¸µà¹ˆà¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸›à¸´à¸”à¸‡à¸²à¸™à¸ªà¸³à¹€à¸£à¹‡à¸ˆ {len(jobs)} à¸‡à¸²à¸™:</b>\n"
                 f"{items_summary}"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"💡 <i>กรุณาตรวจสอบคนขับรถและเคลียร์สถานะส่งของก่อนปิดร้านนะคะ 😊🚛</i>"
+                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
+                f"ðŸ’¡ <i>à¸à¸£à¸¸à¸“à¸²à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸„à¸™à¸‚à¸±à¸šà¸£à¸–à¹à¸¥à¸°à¹€à¸„à¸¥à¸µà¸¢à¸£à¹Œà¸ªà¸–à¸²à¸™à¸°à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡à¸à¹ˆà¸­à¸™à¸›à¸´à¸”à¸£à¹‰à¸²à¸™à¸™à¸°à¸„à¸° ðŸ˜ŠðŸš›</i>"
             )
             send_alert_multicast(settings, msg, priority="HIGH")
 
@@ -357,15 +357,15 @@ def check_overdue_deliveries(cur, settings, state):
 
 
 # -----------------------------------------------------------------------------
-# 🛍️ 4.1 Pickup Jobs Auto-Cleanup (ทำความสะอาดบิลรับเอง PENDING อัตโนมัติ)
-# กฎ:
-# 1. อายุครบไม่น้อยกว่า 30 นาที -> ลบทีละรอบ รอบละไม่เกิน 30 บิล
-# 2. เกิน 17:00 น. (5 โมงเย็น) -> ลบบิลรับเอง PENDING ทั้งหมดทันที
+# ðŸ›ï¸ 4.1 Pickup Jobs Auto-Cleanup (à¸—à¸³à¸„à¸§à¸²à¸¡à¸ªà¸°à¸­à¸²à¸”à¸šà¸´à¸¥à¸£à¸±à¸šà¹€à¸­à¸‡ PENDING à¸­à¸±à¸•à¹‚à¸™à¸¡à¸±à¸•à¸´)
+# à¸à¸Ž:
+# 1. à¸­à¸²à¸¢à¸¸à¸„à¸£à¸šà¹„à¸¡à¹ˆà¸™à¹‰à¸­à¸¢à¸à¸§à¹ˆà¸² 30 à¸™à¸²à¸—à¸µ -> à¸¥à¸šà¸—à¸µà¸¥à¸°à¸£à¸­à¸š à¸£à¸­à¸šà¸¥à¸°à¹„à¸¡à¹ˆà¹€à¸à¸´à¸™ 30 à¸šà¸´à¸¥
+# 2. à¹€à¸à¸´à¸™ 17:00 à¸™. (5 à¹‚à¸¡à¸‡à¹€à¸¢à¹‡à¸™) -> à¸¥à¸šà¸šà¸´à¸¥à¸£à¸±à¸šà¹€à¸­à¸‡ PENDING à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸”à¸—à¸±à¸™à¸—à¸µ
 # -----------------------------------------------------------------------------
 def cleanup_pickup_jobs(cur, state):
     now = datetime.datetime.now()
     last_run = state.get('last_pickup_cleanup_ts', 0)
-    # รันตรวจสอบทุก 60 วินาที
+    # à¸£à¸±à¸™à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸—à¸¸à¸ 60 à¸§à¸´à¸™à¸²à¸—à¸µ
     if time.time() - last_run < 60:
         return
 
@@ -373,7 +373,7 @@ def cleanup_pickup_jobs(cur, state):
 
     try:
         if now.hour >= 17:
-            # หลัง 17:00 น.: ลบบิลรับของเอง PENDING ทั้งหมด
+            # à¸«à¸¥à¸±à¸‡ 17:00 à¸™.: à¸¥à¸šà¸šà¸´à¸¥à¸£à¸±à¸šà¸‚à¸­à¸‡à¹€à¸­à¸‡ PENDING à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸”
             cur.execute("""
                 SELECT dj.orderId
                 FROM delivery_jobs dj
@@ -388,9 +388,9 @@ def cleanup_pickup_jobs(cur, state):
                     batch = order_ids[i:i+100]
                     format_strings = ','.join(['%s'] * len(batch))
                     cur.execute(f"DELETE FROM delivery_jobs WHERE orderId IN ({format_strings})", tuple(batch))
-                print(f"🧹 [Auto-Cleanup] Post-17:00: Cleaned {len(order_ids)} pending pickup jobs.")
+                print(f"ðŸ§¹ [Auto-Cleanup] Post-17:00: Cleaned {len(order_ids)} pending pickup jobs.")
         else:
-            # ก่อน 17:00 น.: ลบบิลรับเอง PENDING ที่อายุ >= 30 นาที ครั้งละไม่เกิน 30 บิล
+            # à¸à¹ˆà¸­à¸™ 17:00 à¸™.: à¸¥à¸šà¸šà¸´à¸¥à¸£à¸±à¸šà¹€à¸­à¸‡ PENDING à¸—à¸µà¹ˆà¸­à¸²à¸¢à¸¸ >= 30 à¸™à¸²à¸—à¸µ à¸„à¸£à¸±à¹‰à¸‡à¸¥à¸°à¹„à¸¡à¹ˆà¹€à¸à¸´à¸™ 30 à¸šà¸´à¸¥
             cur.execute("""
                 SELECT dj.orderId
                 FROM delivery_jobs dj
@@ -406,16 +406,16 @@ def cleanup_pickup_jobs(cur, state):
                 order_ids = [r['orderId'] for r in rows]
                 format_strings = ','.join(['%s'] * len(order_ids))
                 cur.execute(f"DELETE FROM delivery_jobs WHERE orderId IN ({format_strings})", tuple(order_ids))
-                print(f"🧹 [Auto-Cleanup] Aged >=30m: Cleaned {len(order_ids)} pending pickup jobs (Batch <= 30).")
+                print(f"ðŸ§¹ [Auto-Cleanup] Aged >=30m: Cleaned {len(order_ids)} pending pickup jobs (Batch <= 30).")
     except Exception as e:
-        print(f"⚠️ [cleanup_pickup_jobs] Error: {e}")
+        print(f"âš ï¸ [cleanup_pickup_jobs] Error: {e}")
 
 def main():
-    print("🚀 SmartPOS Independent Telegram Notifier Daemon starting...")
+    print("ðŸš€ SmartPOS Independent Telegram Notifier Daemon starting...")
     conn = get_db()
     with conn.cursor() as cur:
         state = load_state(cur)
-        print(f"✅ Initialized state: last_order_id={state['last_order_id']}, last_ledger_id={state['last_ledger_id']}, last_err_id={state.get('last_app_error_id', 0)}")
+        print(f"âœ… Initialized state: last_order_id={state['last_order_id']}, last_ledger_id={state['last_ledger_id']}, last_err_id={state.get('last_app_error_id', 0)}")
     conn.close()
 
     while True:
@@ -423,7 +423,7 @@ def main():
             conn = get_db()
             with conn.cursor() as cur:
                 settings = get_settings(cur)
-                # 🚀 Watchdog Enhancements
+                # ðŸš€ Watchdog Enhancements
                 check_system_errors(cur, settings, state)
                 check_security_audit(cur, settings, state)
                 check_overdue_deliveries(cur, settings, state)
@@ -434,7 +434,7 @@ def main():
             check_disk_space(settings, state)
 
         except Exception as e:
-            print(f"⚠️ Error in notifier loop: {e}")
+            print(f"âš ï¸ Error in notifier loop: {e}")
             try:
                 conn.close()
             except Exception:
@@ -444,3 +444,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

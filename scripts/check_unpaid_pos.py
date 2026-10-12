@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201',
@@ -10,7 +10,7 @@ conn = pymysql.connect(
 )
 
 with conn.cursor() as cur:
-    print("--- Unpaid Purchase Orders by Supplier (เจ้าหนี้การค้าค้างจ่าย) ---")
+    print("--- Unpaid Purchase Orders by Supplier (à¹€à¸ˆà¹‰à¸²à¸«à¸™à¸µà¹‰à¸à¸²à¸£à¸„à¹‰à¸²à¸„à¹‰à¸²à¸‡à¸ˆà¹ˆà¸²à¸¢) ---")
     cur.execute("""
         SELECT 
             s.id, s.name, COUNT(po.id) as unpaid_pos,
@@ -24,6 +24,7 @@ with conn.cursor() as cur:
     """)
     rows = cur.fetchall()
     for r in rows:
-        print(f"• {r['name']}: ค้างจ่าย {r['unpaid_pos']} ใบ | ยอดค้าง ฿{r['total_unpaid_amount']:,.2f}")
+        print(f"â€¢ {r['name']}: à¸„à¹‰à¸²à¸‡à¸ˆà¹ˆà¸²à¸¢ {r['unpaid_pos']} à¹ƒà¸š | à¸¢à¸­à¸”à¸„à¹‰à¸²à¸‡ à¸¿{r['total_unpaid_amount']:,.2f}")
 
 conn.close()
+

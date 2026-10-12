@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201', user='admin', password='1234', database='sorborikan',
@@ -10,25 +10,26 @@ def search(q):
     print(f"\nSearch: '{q}'")
     cur.execute("SELECT id, barcode, name, costPrice, retailPrice, stockQuantity FROM product WHERE isActive=1 AND name LIKE %s", (f"%{q}%",))
     for r in cur.fetchall():
-        print(f"  [#{r['id']}] {r['name']} | ทุน: ฿{r['costPrice']} | ขาย: ฿{r['retailPrice']} | สต็อก: {r['stockQuantity']}")
+        print(f"  [#{r['id']}] {r['name']} | à¸—à¸¸à¸™: à¸¿{r['costPrice']} | à¸‚à¸²à¸¢: à¸¿{r['retailPrice']} | à¸ªà¸•à¹‡à¸­à¸: {r['stockQuantity']}")
 
-print("=== ค้นหาแค้มรัดท่อ / กิ๊บจับท่อ 4\" ===")
-search("แค้ม")
-search("แคมป์")
-search("กิ๊บ")
-search("กิ๊ป")
-search("รัดท่อ")
+print("=== à¸„à¹‰à¸™à¸«à¸²à¹à¸„à¹‰à¸¡à¸£à¸±à¸”à¸—à¹ˆà¸­ / à¸à¸´à¹Šà¸šà¸ˆà¸±à¸šà¸—à¹ˆà¸­ 4\" ===")
+search("à¹à¸„à¹‰à¸¡")
+search("à¹à¸„à¸¡à¸›à¹Œ")
+search("à¸à¸´à¹Šà¸š")
+search("à¸à¸´à¹Šà¸›")
+search("à¸£à¸±à¸”à¸—à¹ˆà¸­")
 search("4\"")
 
-print("\n=== ค้นหาบอลวาล์ว 2\" ===")
+print("\n=== à¸„à¹‰à¸™à¸«à¸²à¸šà¸­à¸¥à¸§à¸²à¸¥à¹Œà¸§ 2\" ===")
 search("Lucky")
-search("บอลวาล์ว 2")
+search("à¸šà¸­à¸¥à¸§à¸²à¸¥à¹Œà¸§ 2")
 
-print("\n=== ค้นหาสินค้าบิล 1 (ข้อต่อ, ข้องอ, ฝาครอบ) ===")
-search("ข้องอ 1/2")
-search("ข้องอ1/2")
-search("ข้อต่อตรง 1")
-search("ข้องอ 1\"")
-search("ข้องอ 1.5")
-search("ข้องอ 1.1/2")
-search("ฝาครอบ 3")
+print("\n=== à¸„à¹‰à¸™à¸«à¸²à¸ªà¸´à¸™à¸„à¹‰à¸²à¸šà¸´à¸¥ 1 (à¸‚à¹‰à¸­à¸•à¹ˆà¸­, à¸‚à¹‰à¸­à¸‡à¸­, à¸à¸²à¸„à¸£à¸­à¸š) ===")
+search("à¸‚à¹‰à¸­à¸‡à¸­ 1/2")
+search("à¸‚à¹‰à¸­à¸‡à¸­1/2")
+search("à¸‚à¹‰à¸­à¸•à¹ˆà¸­à¸•à¸£à¸‡ 1")
+search("à¸‚à¹‰à¸­à¸‡à¸­ 1\"")
+search("à¸‚à¹‰à¸­à¸‡à¸­ 1.5")
+search("à¸‚à¹‰à¸­à¸‡à¸­ 1.1/2")
+search("à¸à¸²à¸„à¸£à¸­à¸š 3")
+

@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 from decimal import Decimal
 from datetime import datetime, date
 
@@ -55,6 +55,7 @@ with conn.cursor() as cur:
     """)
     debtors = cur.fetchall()
     for d in debtors:
-        print(f"• {d['firstName']} {d['lastName']}: หนี้ ฿{d['currentDebt']:,.2f} | ค้างมา {d['days_since_last_txn']} วัน | ดอกเบี้ย 3% = +฿{d['interest_3pct']:,.2f} (รวม ฿{d['total_with_interest']:,.2f})")
+        print(f"â€¢ {d['firstName']} {d['lastName']}: à¸«à¸™à¸µà¹‰ à¸¿{d['currentDebt']:,.2f} | à¸„à¹‰à¸²à¸‡à¸¡à¸² {d['days_since_last_txn']} à¸§à¸±à¸™ | à¸”à¸­à¸à¹€à¸šà¸µà¹‰à¸¢ 3% = +à¸¿{d['interest_3pct']:,.2f} (à¸£à¸§à¸¡ à¸¿{d['total_with_interest']:,.2f})")
 
 conn.close()
+

@@ -31,3 +31,4 @@ with conn.cursor() as cur:
     print(f"Total: {total_all}, Paid: {paid}, Unpaid: {unpaid}")
 
 conn.close()
+

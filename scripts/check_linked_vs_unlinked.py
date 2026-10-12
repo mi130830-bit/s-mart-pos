@@ -86,3 +86,4 @@ with conn.cursor() as cur:
         print(f"  - [{p['id']}] {p['name']} ➔ Base: {b['name']} (Stock: {b['stockQuantity']})")
 
 conn.close()
+

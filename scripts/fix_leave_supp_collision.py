@@ -1,27 +1,27 @@
-import re
+﻿import re
 
 bot_path = '/opt/smartpos_ai/telegram_ai_bot.py'
 with open(bot_path, 'r', encoding='utf-8') as f:
     code = f.read()
 
-# Replace fragile "ลา" substring condition
-old_leave_condition = """# 0.1 Leave Statistics (ใครลาบ่อย / วันลา / ประวัติการลา / สถิติการลา)
-    if any(k in clean for k in ["ลาบ่อย", "วันลา", "ประวัติการลา", "สถิติการลา", "ใครลา", "ลากี่วัน", "ลาหยุด", "ลาป่วย", "ลากิจ"]) or ("ลา" in clean and any(k in clean for k in ["ใคร", "บ่อย", "เยอะ", "มากสุด", "สุด"])):"""
+# Replace fragile "à¸¥à¸²" substring condition
+old_leave_condition = """# 0.1 Leave Statistics (à¹ƒà¸„à¸£à¸¥à¸²à¸šà¹ˆà¸­à¸¢ / à¸§à¸±à¸™à¸¥à¸² / à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸à¸²à¸£à¸¥à¸² / à¸ªà¸–à¸´à¸•à¸´à¸à¸²à¸£à¸¥à¸²)
+    if any(k in clean for k in ["à¸¥à¸²à¸šà¹ˆà¸­à¸¢", "à¸§à¸±à¸™à¸¥à¸²", "à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸à¸²à¸£à¸¥à¸²", "à¸ªà¸–à¸´à¸•à¸´à¸à¸²à¸£à¸¥à¸²", "à¹ƒà¸„à¸£à¸¥à¸²", "à¸¥à¸²à¸à¸µà¹ˆà¸§à¸±à¸™", "à¸¥à¸²à¸«à¸¢à¸¸à¸”", "à¸¥à¸²à¸›à¹ˆà¸§à¸¢", "à¸¥à¸²à¸à¸´à¸ˆ"]) or ("à¸¥à¸²" in clean and any(k in clean for k in ["à¹ƒà¸„à¸£", "à¸šà¹ˆà¸­à¸¢", "à¹€à¸¢à¸­à¸°", "à¸¡à¸²à¸à¸ªà¸¸à¸”", "à¸ªà¸¸à¸”"])):"""
 
-new_leave_condition = """# 0.1 Leave Statistics (ใครลาบ่อย / วันลา / ประวัติการลา / สถิติการลา)
-    # Ensure "ลา" does NOT match inside "ซัพพลายเออร์", "เวลา", "ศาลา", "พลาสติก"
-    is_supplier_keyword = any(k in clean for k in ["ซัพพลาย", "ซับพลาย", "พลาย", "คู่ค้า"])
-    is_leave_keyword = any(k in clean for k in ["ลาบ่อย", "วันลา", "ประวัติการลา", "สถิติการลา", "ใครลา", "ลากี่วัน", "ลาหยุด", "ลาป่วย", "ลากิจ", "ลางาน", "ขอลา", "การลา"])
-    if not is_supplier_keyword and (is_leave_keyword or (re.search(r'\\bลา\\b|\\sลา|ลา\\s', clean) and any(k in clean for k in ["ใคร", "บ่อย", "เยอะ", "มากสุด", "สุด"]))):"""
+new_leave_condition = """# 0.1 Leave Statistics (à¹ƒà¸„à¸£à¸¥à¸²à¸šà¹ˆà¸­à¸¢ / à¸§à¸±à¸™à¸¥à¸² / à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸à¸²à¸£à¸¥à¸² / à¸ªà¸–à¸´à¸•à¸´à¸à¸²à¸£à¸¥à¸²)
+    # Ensure "à¸¥à¸²" does NOT match inside "à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ", "à¹€à¸§à¸¥à¸²", "à¸¨à¸²à¸¥à¸²", "à¸žà¸¥à¸²à¸ªà¸•à¸´à¸"
+    is_supplier_keyword = any(k in clean for k in ["à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢", "à¸‹à¸±à¸šà¸žà¸¥à¸²à¸¢", "à¸žà¸¥à¸²à¸¢", "à¸„à¸¹à¹ˆà¸„à¹‰à¸²"])
+    is_leave_keyword = any(k in clean for k in ["à¸¥à¸²à¸šà¹ˆà¸­à¸¢", "à¸§à¸±à¸™à¸¥à¸²", "à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸à¸²à¸£à¸¥à¸²", "à¸ªà¸–à¸´à¸•à¸´à¸à¸²à¸£à¸¥à¸²", "à¹ƒà¸„à¸£à¸¥à¸²", "à¸¥à¸²à¸à¸µà¹ˆà¸§à¸±à¸™", "à¸¥à¸²à¸«à¸¢à¸¸à¸”", "à¸¥à¸²à¸›à¹ˆà¸§à¸¢", "à¸¥à¸²à¸à¸´à¸ˆ", "à¸¥à¸²à¸‡à¸²à¸™", "à¸‚à¸­à¸¥à¸²", "à¸à¸²à¸£à¸¥à¸²"])
+    if not is_supplier_keyword and (is_leave_keyword or (re.search(r'\\bà¸¥à¸²\\b|\\sà¸¥à¸²|à¸¥à¸²\\s', clean) and any(k in clean for k in ["à¹ƒà¸„à¸£", "à¸šà¹ˆà¸­à¸¢", "à¹€à¸¢à¸­à¸°", "à¸¡à¸²à¸à¸ªà¸¸à¸”", "à¸ªà¸¸à¸”"]))):"""
 
 code = code.replace(old_leave_condition, new_leave_condition)
 
-# Also enhance Supplier Fast Heuristic to match "ซัพพลายเออ", "รายไหน", "บ่อยสุด", "สั่งของ"
-old_supp_condition = """# 0.4 Active / Top Suppliers by Purchase Volume (ซัพพลายเออร์ที่สั่งบ่อย / สั่งเยอะสุด / ยอดซื้อสูงสุด)
-    if any(k in clean for k in ["ซัพพลาย", "คู่ค้า"]) and any(k in clean for k in ["สั่งบ่อย", "สั่งเยอะ", "ยอดเยอะ", "มากสุด", "สูงสุด", "บ่อยสุด"]):"""
+# Also enhance Supplier Fast Heuristic to match "à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­", "à¸£à¸²à¸¢à¹„à¸«à¸™", "à¸šà¹ˆà¸­à¸¢à¸ªà¸¸à¸”", "à¸ªà¸±à¹ˆà¸‡à¸‚à¸­à¸‡"
+old_supp_condition = """# 0.4 Active / Top Suppliers by Purchase Volume (à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œà¸—à¸µà¹ˆà¸ªà¸±à¹ˆà¸‡à¸šà¹ˆà¸­à¸¢ / à¸ªà¸±à¹ˆà¸‡à¹€à¸¢à¸­à¸°à¸ªà¸¸à¸” / à¸¢à¸­à¸”à¸‹à¸·à¹‰à¸­à¸ªà¸¹à¸‡à¸ªà¸¸à¸”)
+    if any(k in clean for k in ["à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢", "à¸„à¸¹à¹ˆà¸„à¹‰à¸²"]) and any(k in clean for k in ["à¸ªà¸±à¹ˆà¸‡à¸šà¹ˆà¸­à¸¢", "à¸ªà¸±à¹ˆà¸‡à¹€à¸¢à¸­à¸°", "à¸¢à¸­à¸”à¹€à¸¢à¸­à¸°", "à¸¡à¸²à¸à¸ªà¸¸à¸”", "à¸ªà¸¹à¸‡à¸ªà¸¸à¸”", "à¸šà¹ˆà¸­à¸¢à¸ªà¸¸à¸”"]):"""
 
-new_supp_condition = """# 0.4 Active / Top Suppliers by Purchase Volume (ซัพพลายเออร์ที่สั่งบ่อย / สั่งเยอะสุด / ยอดซื้อสูงสุด)
-    if any(k in clean for k in ["ซัพพลาย", "ซับพลาย", "พลาย", "คู่ค้า", "โรงงาน"]) and any(k in clean for k in ["สั่งบ่อย", "สั่งเยอะ", "ยอดเยอะ", "มากสุด", "สูงสุด", "บ่อยสุด", "บ่อย", "รายไหน", "เจ้าไหน", "ใคร"]):"""
+new_supp_condition = """# 0.4 Active / Top Suppliers by Purchase Volume (à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œà¸—à¸µà¹ˆà¸ªà¸±à¹ˆà¸‡à¸šà¹ˆà¸­à¸¢ / à¸ªà¸±à¹ˆà¸‡à¹€à¸¢à¸­à¸°à¸ªà¸¸à¸” / à¸¢à¸­à¸”à¸‹à¸·à¹‰à¸­à¸ªà¸¹à¸‡à¸ªà¸¸à¸”)
+    if any(k in clean for k in ["à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢", "à¸‹à¸±à¸šà¸žà¸¥à¸²à¸¢", "à¸žà¸¥à¸²à¸¢", "à¸„à¸¹à¹ˆà¸„à¹‰à¸²", "à¹‚à¸£à¸‡à¸‡à¸²à¸™"]) and any(k in clean for k in ["à¸ªà¸±à¹ˆà¸‡à¸šà¹ˆà¸­à¸¢", "à¸ªà¸±à¹ˆà¸‡à¹€à¸¢à¸­à¸°", "à¸¢à¸­à¸”à¹€à¸¢à¸­à¸°", "à¸¡à¸²à¸à¸ªà¸¸à¸”", "à¸ªà¸¹à¸‡à¸ªà¸¸à¸”", "à¸šà¹ˆà¸­à¸¢à¸ªà¸¸à¸”", "à¸šà¹ˆà¸­à¸¢", "à¸£à¸²à¸¢à¹„à¸«à¸™", "à¹€à¸ˆà¹‰à¸²à¹„à¸«à¸™", "à¹ƒà¸„à¸£"]):"""
 
 if old_supp_condition in code:
     code = code.replace(old_supp_condition, new_supp_condition)
@@ -29,4 +29,5 @@ if old_supp_condition in code:
 with open(bot_path, 'w', encoding='utf-8') as f:
     f.write(code)
 
-print("Fixed substring bug for 'ลา' and enhanced 'ซัพพลายเออร์' heuristic!")
+print("Fixed substring bug for 'à¸¥à¸²' and enhanced 'à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ' heuristic!")
+

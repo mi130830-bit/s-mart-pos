@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201',
@@ -23,3 +23,4 @@ print("Row 1 after update:", cur.fetchone())
 cur.execute("SELECT COUNT(*) as pending_count FROM shop_work_logs WHERE stock_checked_at IS NULL")
 print("Remaining pending work logs:", cur.fetchone()['pending_count'])
 conn.close()
+

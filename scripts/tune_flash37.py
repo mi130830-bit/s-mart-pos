@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 
 bot_path = '/opt/smartpos_ai/telegram_ai_bot.py'
 with open(bot_path, 'r', encoding='utf-8') as f:
@@ -31,3 +31,4 @@ with open(bot_path, 'w', encoding='utf-8') as f:
     f.write(code)
 
 print("Updated telegram_ai_bot.py with Flash 3.7 Primary (25s timeout)!")
+

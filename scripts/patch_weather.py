@@ -11,3 +11,4 @@ if old_line in content:
     print("Updated morning_weather_alert.py successfully")
 else:
     print("Old line not found")
+

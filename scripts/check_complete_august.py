@@ -29,3 +29,4 @@ with conn.cursor() as cur:
     print("Complete August Comparison:", cur.fetchone())
 
 conn.close()
+

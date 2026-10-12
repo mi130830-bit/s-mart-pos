@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 import json
 import math
 
@@ -75,3 +75,4 @@ for it in items:
     }, ensure_ascii=False))
 
 conn.close()
+

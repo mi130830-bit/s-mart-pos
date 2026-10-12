@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 
 conn = pymysql.connect(
     host='192.168.1.201',
@@ -31,3 +31,4 @@ with conn.cursor() as cur:
         print(e)
 
 conn.close()
+

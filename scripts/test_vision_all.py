@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import json
 sys.path.append('/opt/smartpos_ai')
 from invoice_engine.vision_client import call_vision
@@ -17,3 +17,4 @@ for i, img in enumerate(['/tmp/sahapleum_bill1.jpg', '/tmp/sahapleum_bill2.jpg',
             json.dump(raw, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"Bill {i} error: {e}")
+

@@ -1,4 +1,4 @@
-"""
+﻿"""
 SmartPOS Invoice Engine - Backward Compatibility Layer
 Delegates to the modular invoice_engine package.
 """
@@ -12,3 +12,4 @@ from invoice_engine import (
     SUPPLIER_PROFILES,
     detect_supplier_profile
 )
+

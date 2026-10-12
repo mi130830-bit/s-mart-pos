@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 import json
 
 conn = pymysql.connect(
@@ -15,7 +15,7 @@ with conn.cursor() as cur:
     sql_select = """
         SELECT p.*
         FROM product p
-        WHERE p.name LIKE '%สีผสม%' 
+        WHERE p.name LIKE '%à¸ªà¸µà¸œà¸ªà¸¡%' 
           AND p.isActive = 1 
           AND p.deletedAt IS NULL
           AND NOT EXISTS (SELECT 1 FROM orderitem oi WHERE oi.productId = p.id)
@@ -25,7 +25,7 @@ with conn.cursor() as cur:
     """
     cur.execute(sql_select)
     unlinked = cur.fetchall()
-    print(f"Found {len(unlinked)} unlinked 'สีผสม' products to backup & deactivate.")
+    print(f"Found {len(unlinked)} unlinked 'à¸ªà¸µà¸œà¸ªà¸¡' products to backup & deactivate.")
 
     # 2. Save backup JSON
     backup_path = "/opt/smartpos_ai/backup_unlinked_beger_20260904.json"
@@ -35,7 +35,7 @@ with conn.cursor() as cur:
 
     with open(backup_path, 'w', encoding='utf8') as f:
         json.dump(unlinked, f, default=json_serial, ensure_ascii=False, indent=2)
-    print(f"✅ Saved backup to {backup_path}")
+    print(f"âœ… Saved backup to {backup_path}")
 
     # 3. Soft delete
     ids_to_deactivate = [p['id'] for p in unlinked]
@@ -48,16 +48,17 @@ with conn.cursor() as cur:
         """
         cur.execute(sql_update, tuple(ids_to_deactivate))
         conn.commit()
-        print(f"✅ Soft-deleted {cur.rowcount} unlinked products (isActive = 0, deletedAt = NOW()).")
+        print(f"âœ… Soft-deleted {cur.rowcount} unlinked products (isActive = 0, deletedAt = NOW()).")
 
     # 4. Verification
-    cur.execute("SELECT COUNT(*) as c FROM product WHERE name LIKE '%สีผสม%' AND isActive = 1 AND deletedAt IS NULL")
+    cur.execute("SELECT COUNT(*) as c FROM product WHERE name LIKE '%à¸ªà¸µà¸œà¸ªà¸¡%' AND isActive = 1 AND deletedAt IS NULL")
     remaining_active = cur.fetchone()['c']
-    print(f"\nRemaining active 'สีผสม' products (with transaction history): {remaining_active}")
+    print(f"\nRemaining active 'à¸ªà¸µà¸œà¸ªà¸¡' products (with transaction history): {remaining_active}")
 
-    # Verify Base products (เบส A, B, C, D) are completely untouched
-    cur.execute("SELECT id, name, stockQuantity, retailPrice, isActive FROM product WHERE (name LIKE '%เบส%' OR name LIKE '%base%') AND isActive = 1")
+    # Verify Base products (à¹€à¸šà¸ª A, B, C, D) are completely untouched
+    cur.execute("SELECT id, name, stockQuantity, retailPrice, isActive FROM product WHERE (name LIKE '%à¹€à¸šà¸ª%' OR name LIKE '%base%') AND isActive = 1")
     bases = cur.fetchall()
     print(f"Active base products: {len(bases)} (Untouched)")
 
 conn.close()
+

@@ -1,4 +1,4 @@
-import pymysql
+﻿import pymysql
 import sys
 
 conn = pymysql.connect(host='192.168.1.201', user='admin', password='1234', database='sorborikan')
@@ -18,20 +18,20 @@ if bak_cnt != prod_cnt:
     sys.exit(1)
 
 # Target updates:
-# ID 2670: เหล็กกล่อง 1.5"x3" 1.2มม. -> retailPrice: 375.00, averageCostPrice: 270.91
-# ID 2663: เหล็กกล่อง 2"x2" 1.2มม. -> retailPrice: 365.00, averageCostPrice: 278.47
-# ID 2678: เหล็กฉาก 2" 3มม. -> retailPrice: 485.00, averageCostPrice: 370.00
-# ID 2705: เหล็กเพลา 3/8 -> retailPrice: 195.00, averageCostPrice: 150.00
-# ID 2706: เหล็กเพลา 1/2 -> retailPrice: 310.00, averageCostPrice: 235.00
-# ID 2700: เหล็กแบน 1*1.8 -> retailPrice: 160.00, averageCostPrice: 117.55
+# ID 2670: à¹€à¸«à¸¥à¹‡à¸à¸à¸¥à¹ˆà¸­à¸‡ 1.5"x3" 1.2à¸¡à¸¡. -> retailPrice: 375.00, averageCostPrice: 270.91
+# ID 2663: à¹€à¸«à¸¥à¹‡à¸à¸à¸¥à¹ˆà¸­à¸‡ 2"x2" 1.2à¸¡à¸¡. -> retailPrice: 365.00, averageCostPrice: 278.47
+# ID 2678: à¹€à¸«à¸¥à¹‡à¸à¸‰à¸²à¸ 2" 3à¸¡à¸¡. -> retailPrice: 485.00, averageCostPrice: 370.00
+# ID 2705: à¹€à¸«à¸¥à¹‡à¸à¹€à¸žà¸¥à¸² 3/8 -> retailPrice: 195.00, averageCostPrice: 150.00
+# ID 2706: à¹€à¸«à¸¥à¹‡à¸à¹€à¸žà¸¥à¸² 1/2 -> retailPrice: 310.00, averageCostPrice: 235.00
+# ID 2700: à¹€à¸«à¸¥à¹‡à¸à¹à¸šà¸™ 1*1.8 -> retailPrice: 160.00, averageCostPrice: 117.55
 
 updates = [
-    {"id": 2670, "name": 'เหล็กกล่อง 1.5"x3" หนา 1.2มม. กัลวาไนซ์', "new_retail": 375.00, "wac": 270.91, "cost": 270.00},
-    {"id": 2663, "name": 'เหล็กกล่อง 2"x2" หนา 1.2มม. กัลวาไนซ์ (ขาว)', "new_retail": 365.00, "wac": 278.47, "cost": 280.00},
-    {"id": 2678, "name": 'เหล็กฉาก2 3มม.', "new_retail": 485.00, "wac": 370.00, "cost": 370.00},
-    {"id": 2705, "name": 'เหล็กเพลา 3/8', "new_retail": 195.00, "wac": 150.00, "cost": 150.00},
-    {"id": 2706, "name": 'เหล็กเพลา 1/2', "new_retail": 310.00, "wac": 235.00, "cost": 235.00},
-    {"id": 2700, "name": 'เหล็กแบน 1*1.8', "new_retail": 160.00, "wac": 117.55, "cost": 120.00},
+    {"id": 2670, "name": 'à¹€à¸«à¸¥à¹‡à¸à¸à¸¥à¹ˆà¸­à¸‡ 1.5"x3" à¸«à¸™à¸² 1.2à¸¡à¸¡. à¸à¸±à¸¥à¸§à¸²à¹„à¸™à¸‹à¹Œ', "new_retail": 375.00, "wac": 270.91, "cost": 270.00},
+    {"id": 2663, "name": 'à¹€à¸«à¸¥à¹‡à¸à¸à¸¥à¹ˆà¸­à¸‡ 2"x2" à¸«à¸™à¸² 1.2à¸¡à¸¡. à¸à¸±à¸¥à¸§à¸²à¹„à¸™à¸‹à¹Œ (à¸‚à¸²à¸§)', "new_retail": 365.00, "wac": 278.47, "cost": 280.00},
+    {"id": 2678, "name": 'à¹€à¸«à¸¥à¹‡à¸à¸‰à¸²à¸2 3à¸¡à¸¡.', "new_retail": 485.00, "wac": 370.00, "cost": 370.00},
+    {"id": 2705, "name": 'à¹€à¸«à¸¥à¹‡à¸à¹€à¸žà¸¥à¸² 3/8', "new_retail": 195.00, "wac": 150.00, "cost": 150.00},
+    {"id": 2706, "name": 'à¹€à¸«à¸¥à¹‡à¸à¹€à¸žà¸¥à¸² 1/2', "new_retail": 310.00, "wac": 235.00, "cost": 235.00},
+    {"id": 2700, "name": 'à¹€à¸«à¸¥à¹‡à¸à¹à¸šà¸™ 1*1.8', "new_retail": 160.00, "wac": 117.55, "cost": 120.00},
 ]
 
 print("\nApplying updates and logging price history...")
@@ -62,10 +62,10 @@ for u in updates:
                 %s, %s, %s, %s, %s,
                 'MANUAL_EDIT', 'CHANAYON_REPRICE', %s
             )
-        """, (pid, old_cost, new_cost, old_retail, new_retail, 'ปรับราคาขายตามสูตร x1.3 บิลชนะยนต์'))
-        print(f"Updated #{pid} ({u['name']}): Retail ฿{old_retail} -> ฿{new_retail} (Logged to history)")
+        """, (pid, old_cost, new_cost, old_retail, new_retail, 'à¸›à¸£à¸±à¸šà¸£à¸²à¸„à¸²à¸‚à¸²à¸¢à¸•à¸²à¸¡à¸ªà¸¹à¸•à¸£ x1.3 à¸šà¸´à¸¥à¸Šà¸™à¸°à¸¢à¸™à¸•à¹Œ'))
+        print(f"Updated #{pid} ({u['name']}): Retail à¸¿{old_retail} -> à¸¿{new_retail} (Logged to history)")
     else:
-        print(f"Updated #{pid} ({u['name']}): Retail already ฿{new_retail}, updated WAC to ฿{new_wac}")
+        print(f"Updated #{pid} ({u['name']}): Retail already à¸¿{new_retail}, updated WAC to à¸¿{new_wac}")
 
 conn.commit()
 
@@ -82,3 +82,4 @@ for r in cur.fetchall():
 
 conn.close()
 print("\nSUCCESS: All product prices updated successfully!")
+
