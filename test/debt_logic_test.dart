@@ -25,6 +25,12 @@ class MockMySQLService implements MySQLService {
   bool isConnected() => true;
 
   @override
+  Future<T> runExclusiveTransaction<T>(Future<T> Function() action,
+      {Duration timeout = const Duration(seconds: 30)}) async {
+    return await action();
+  }
+
+  @override
   Future<IResultSet> execute(String sql, [Map<String, dynamic>? params]) async {
     executedSqls.add(sql);
     if (params != null) queryParams.addAll(params);
@@ -37,7 +43,6 @@ class MockMySQLService implements MySQLService {
     executedSqls.add(sql);
     if (params != null) queryParams.addAll(params);
 
-    // Smart Mock Responses
     if (sql.contains('SELECT quantity FROM orderitem')) {
       // For processReturn validation: Found existing item with qty 10
       return [
@@ -50,10 +55,37 @@ class MockMySQLService implements MySQLService {
         {'customerId': 99, 'paymentMethod': 'CREDIT'}
       ];
     }
+    if (sql.contains('`order`') && (sql.contains('id = :id') || sql.contains('id = :orderId'))) {
+      return [
+        {
+          'id': 555,
+          'status': 'COMPLETED',
+          'customerId': 88,
+          'grandTotal': 500.0,
+        }
+      ];
+    }
+    if (sql.contains('FROM customer WHERE id')) {
+      return [
+        {
+          'id': 88,
+          'totalSpending': 500.0,
+          'currentDebt': 500.0,
+        }
+      ];
+    }
+    if (sql.contains("transactionType = 'DEBT_PAYMENT'")) {
+      return [];
+    }
     if (sql.contains('FROM debtor_transaction WHERE orderId')) {
       // For deleteOrder: Revert transaction
       return [
         {'amount': 500.0, 'customerId': 88}
+      ];
+    }
+    if (sql.contains('SUM(dt.amount)')) {
+      return [
+        {'total': 0.0}
       ];
     }
 
@@ -85,6 +117,8 @@ class MockDebtorRepository implements DebtorRepository {
     required String transactionType,
     required String note,
     int? orderId,
+    int? receiptId,
+    String? paymentMethod,
   }) async {
     transactCalled = true;
     capturedAmount = amountChange;
@@ -172,6 +206,8 @@ class MockNotificationService implements NotificationService {
 // --- Tests ---
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Centralized Debt Logic Verification', () {
     late OrderProcessingService orderService;
     late SalesRepository salesRepo;
@@ -204,6 +240,7 @@ void main() {
         dbService: mockDB,
         activityRepo: MockActivityRepository(),
         debtorRepo: mockDebtorRepo,
+        stockRepo: MockStockRepository(),
       );
     });
 
@@ -259,11 +296,11 @@ void main() {
       await salesRepo.deleteOrder(orderId);
 
       bool revertCalled = mockDB.executedSqls.any((sql) =>
-          sql.contains('UPDATE customer SET currentDebt = currentDebt - :amt'));
+          sql.contains('UPDATE customer SET currentDebt = :debt WHERE id = :id'));
 
       expect(revertCalled, isTrue,
-          reason: 'Should execute SQL to revert customer debt');
-      expect(mockDB.queryParams['amt'], equals(500.0));
+          reason: 'Should execute SQL to update customer debt');
+      expect(mockDB.queryParams['debt'], equals(0.0));
       expect(mockDB.queryParams['id'], equals(88));
     });
   });

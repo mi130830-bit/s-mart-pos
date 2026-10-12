@@ -161,16 +161,56 @@ class DebtController {
             }
           }
 
+          // 3.5 Create Receipt for COD
+          final String paymentMethod = (body['paymentMethod']?.toString().toUpperCase() ?? 'CASH');
+          final now = DateTime.now();
+          final datePrefix = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+          final countRes = await conn.execute(
+            "SELECT COUNT(*) as c FROM debt_payment_receipt WHERE receiptNo LIKE :prefix",
+            {'prefix': 'RCP-$datePrefix-%'},
+          );
+          final seq = (int.tryParse(countRes.rows.first.assoc()['c']?.toString() ?? '0') ?? 0) + 1;
+          final receiptNo = 'RCP-$datePrefix-${seq.toString().padLeft(4, '0')}';
+
+          final double cashAmt = paymentMethod == 'CASH' ? amount : 0.0;
+          final double xferAmt = paymentMethod != 'CASH' ? amount : 0.0;
+
+          final resReceipt = await conn.execute('''
+            INSERT INTO debt_payment_receipt (
+              receiptNo, customerId, amountDue, cashAmount, transferAmount, 
+              changeAmount, netCash, totalPaid, paymentMethod, 
+              receivedBy, status, idempotencyKey, note, createdAt
+            ) VALUES (
+              :no, :cid, :due, :cash, :xfer,
+              0.00, :netCash, :paid, :pm,
+              1, 'COMPLETED', :idem, :note, NOW()
+            )
+          ''', {
+            'no': receiptNo,
+            'cid': customerId,
+            'due': amount,
+            'cash': cashAmt,
+            'xfer': xferAmt,
+            'netCash': cashAmt,
+            'paid': amount,
+            'pm': paymentMethod,
+            'idem': jobId.isNotEmpty ? 'COD-$jobId' : null,
+            'note': note,
+          });
+          final int receiptId = resReceipt.lastInsertID.toInt();
+
           // 4. Record transaction log
           final String sql = '''
             INSERT INTO debtor_transaction 
-            (customerId, orderId, transactionType, amount, balanceBefore, balanceAfter, note, createdAt)
-            VALUES (:cid, :oid, :type, :amt, :bBefore, :bAfter, :note, NOW());
+            (customerId, orderId, receiptId, paymentMethod, transactionType, amount, balanceBefore, balanceAfter, note, createdAt)
+            VALUES (:cid, :oid, :rid, :pm, :type, :amt, :bBefore, :bAfter, :note, NOW());
           ''';
 
           await conn.execute(sql, {
             'cid': customerId,
             'oid': orderId > 0 ? orderId : null,
+            'rid': receiptId,
+            'pm': paymentMethod,
             'type': 'DEBT_PAYMENT',
             'amt': amountChange.toDouble(),
             'bBefore': currentDebt.toDouble(),

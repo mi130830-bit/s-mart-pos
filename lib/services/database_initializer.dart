@@ -49,6 +49,7 @@ class DatabaseInitializer {
           '📦 [DatabaseInitializer]: Initializing core service tables...');
       await _db.initHeldBillsTable();
       await _db.initOrderPaymentTable();
+      await _db.initDebtPaymentReceiptTable();
       await _db.initProductBarcodeTable();
       await _db.initPurchaseOrderTables(); // ✅ PO
       await _db.initUserPermissionTable(); // ✅ Granular Permissions
@@ -109,12 +110,15 @@ class DatabaseInitializer {
         await _ensureColumn('`order`', 'voidReason', 'TEXT NULL');
       });
 
-      // ✅ [AUTO-FIX] เพิ่มคอลัมน์ Soft Delete ในตาราง Debtor Transaction (Universal Soft Delete)
+      // ✅ [AUTO-FIX] เพิ่มคอลัมน์ Soft Delete และ Receipt Link ในตาราง Debtor Transaction
       await _safeInit('Fix Debtor Transaction Columns', () async {
         await _ensureColumn(
             'debtor_transaction', 'isDeleted', 'TINYINT(1) DEFAULT 0');
         await _ensureColumn('debtor_transaction', 'deleteReason', 'TEXT NULL');
         await _ensureColumn('debtor_transaction', 'deletedAt', 'DATETIME NULL');
+        await _ensureColumn('debtor_transaction', 'receiptId', 'INT NULL');
+        await _ensureColumn(
+            'debtor_transaction', 'paymentMethod', 'VARCHAR(20) NULL');
       });
 
       // ------------------------------------------------------------------

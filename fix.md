@@ -1,4 +1,35 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+
+## [2026-10-12]
+
+### 💳 ระบบรับชำระหนี้ & การตัดเงินสดยกเลิกบิล (Phase 1: Debt Settlement Revamp & Core Audit Fixes)
+- **วัตถุประสงค์**: แก้ไขข้อผิดพลาดสำคัญ 5 จุดในระบบบิลคืน/ลดหนี้/ปิดกะ พร้อมยกเครื่องสถาปัตยกรรมระบบรับชำระหนี้ (Debt Settlement) ตามหลักการบัญชีที่ถูกต้อง:
+  1. ยอดขาย, ยอดหนี้ และกระแสเงินสดแยกออกจากกันโดยเด็ดขาด เชื่อมโยงได้แต่ไม่นับซ้ำ (รับชำระหนี้ไม่เพิ่มยอดขายในปิดกะ)
+  2. เครดิตคืนสินค้า (RETURN_CREDIT) ลดหนี้รวมของลูกค้าทันทีโดยไม่แก้บิลเดิม และหน้าบิลค้างคำนวณยอดหนี้สุทธิตรงเป๊ะ
+  3. บันทึกหลักฐานการรับเงินเป็นใบเสร็จรับชำระหนี้ debt_payment_receipt ระบุวิธีชำระ (เงินสด, โอน, จ่ายผสม), ยอดรับ, เงินทอน, เงินสดสุทธิ พร้อม Idempotency Key ป้องกันทำรายการซ้ำ
+  4. ข้อมูลเดิมที่ไม่มีระบุวิธีชำระ แสดงเป็น [ไม่ระบุช่องทาง] ชัดเจน ไม่เดาเป็นเงินสด
+- **การปรับปรุงฐานข้อมูล (Database Schema)**:
+  - เพิ่มตารางใหม่ debt_payment_receipt: id, receiptNumber, customerId, orderId, paymentMethod (CASH, TRANSFER, MIXED), totalDebtAmount, cashReceived, changeGiven, netCash, transferAmount, idempotencyKey, status (COMPLETED, VOID), userId, notes, createdAt, updatedAt
+  - เพิ่มคอลัมน์ receiptId และ paymentMethod ในตาราง debtor_transaction พร้อม Auto-migration ผ่าน database_initializer.dart และ mysql_service.dart
+- **การพัฒนาระบบฝั่ง POS Desktop & Backend**:
+  - สร้างโมเดล lib/models/debt_payment_receipt.dart
+  - ปรับปรุง DebtorTransaction model ให้รองรับ paymentMethodDisplay (แสดง "ไม่ระบุช่องทาง" สำหรับข้อมูลย้อนหลัง)
+  - พัฒนาระบบธุรกรรมปรมาณู settleDebtPayment และ voidDebtPaymentReceipt ใน lib/repositories/debtor/debtor_repository_mutations.dart
+  - ปรับปรุงหน้าจอรับชำระหนี้ customer_debtor_payment_dialog.dart:
+    - รองรับตัวเลือก เงินสด / โอน / จ่ายผสม
+    - แยกช่อง "ยอดชำระหนี้", "เงินที่รับมา", "เงินทอน" และ "เงินสดสุทธิ" ชัดเจน
+    - คำนวณเงินทอนสดแบบ Real-time และล็อคไม่ให้ชำระเกินหนี้สุทธิคงเหลือ
+    - ลิ้นชักเก็บเงินสดจะเปิดเฉพาะเมื่อบันทึกฐานข้อมูลสำเร็จและมี netCash > 0
+    - พิมพ์ใบเสร็จรับชำระหนี้ความร้อน (Thermal Slip) หลัง commit สำเร็จ
+  - ปรับปรุง paySpecificBill, billing_repository.dart (ใบวางบิล PAID), และ Backend COD endpoint (/api/v1/debt/cod-payment) ให้ออก debt_payment_receipt และระบุช่องทางชำระตรงกัน
+  - ปรับปรุงการคำนวณปิดกะ shift_repository.dart: แยกยอดเงินสดและเงินโอนจากการชำระหนี้เข้า totalCash และ totalTransfer โดยไม่เพิ่มเข้า totalSales ป้องกันนับยอดขายซ้ำ
+  - ปรับปรุงแถบประวัติลูกหนี้ customer_debtor_ledger_tab.dart แสดงป้ายวิธีชำระ หรือป้ายสีส้ม [ไม่ระบุช่องทาง] สำหรับข้อมูลย้อนหลัง
+- **การทดสอบความถูกต้อง (Test Verification)**:
+  - flutter analyze: 0 issues found! (No issues found!)
+  - dart analyze backend: 0 issues found!
+  - flutter test test/debt_logic_test.dart: 3/3 Tests Passed!
+  - flutter test test/services/pos_returns_test.dart: 20/20 Tests Passed!
+  - Zero Regression: ไม่กระทบฟังก์ชันการขายหน้าร้านเดิม
 
 ## [2026-10-11]
 

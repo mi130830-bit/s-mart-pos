@@ -167,15 +167,46 @@ class BillingRepository {
             {'bid': id});
 
         // 2.1 Calculate Total from Items just to be safe or use passed totalAmount
-        // We Use passed totalAmount for the Transaction Log, but Update Orders individually
         final Decimal payAmount = Decimal.parse(totalAmount.toString());
+
+        // สร้างใบรับเงิน Receipt สำหรับใบวางบิล
+        final now = DateTime.now();
+        final datePrefix = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+        final countRes = await _dbService.query(
+          "SELECT COUNT(*) as c FROM debt_payment_receipt WHERE receiptNo LIKE 'RCP-$datePrefix-%'",
+        );
+        final seq = (int.tryParse(countRes.first['c'].toString()) ?? 0) + 1;
+        final receiptNo = 'RCP-$datePrefix-${seq.toString().padLeft(4, '0')}';
+
+        const insertReceiptSql = '''
+          INSERT INTO debt_payment_receipt (
+            receiptNo, customerId, amountDue, cashAmount, transferAmount, 
+            changeAmount, netCash, totalPaid, paymentMethod, 
+            receivedBy, status, note, createdAt
+          ) VALUES (
+            :no, :cid, :due, 0.00, :xfer,
+            0.00, 0.00, :paid, 'TRANSFER',
+            1, 'COMPLETED', :note, NOW()
+          )
+        ''';
+
+        final resReceipt = await _dbService.execute(insertReceiptSql, {
+          'no': receiptNo,
+          'cid': customerId,
+          'due': totalAmount,
+          'xfer': totalAmount,
+          'paid': totalAmount,
+          'note': 'ชำระตามใบวางบิล #$id',
+        });
+        final int receiptId = resReceipt.lastInsertID.toInt();
 
         final Decimal newTotalDebt = await DebtorRepository().transactDebt(
           customerId: customerId,
           amountChange: -payAmount, // Negative to reduce debt
-          transactionType:
-              'DEBT_PAYMENT', // Or 'BILLING_PAYMENT'? Keep generic.
-          note: 'ชำระตามใบวางบิล #$id',
+          transactionType: 'DEBT_PAYMENT',
+          note: 'ชำระตามใบวางบิล #$id (ใบรับเงิน #$receiptNo)',
+          receiptId: receiptId,
+          paymentMethod: 'TRANSFER',
         );
 
         // ✅ Trigger Line OA Notification for Billing Note Payment (Case 5)

@@ -162,11 +162,46 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
                     color: isPayment ? Colors.green : Colors.red,
                   ),
                 ),
-          title: Text(isPayment
-              ? 'ชำระหนี้'
-              : isReturn ? 'คืนสินค้าลดหนี้ (บิล #${item.orderId ?? "-"})'
-              : 'ซื้อเชื่อ (บิล #${item.orderId ?? "-"})'),
-          subtitle: Text(dateFormat.format(dt)),
+          title: Row(
+            children: [
+              Text(isPayment
+                  ? 'ชำระหนี้'
+                  : isReturn ? 'คืนสินค้าลดหนี้ (บิล #${item.orderId ?? "-"})'
+                  : 'ซื้อเชื่อ (บิล #${item.orderId ?? "-"})'),
+              if (isPayment) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: item.paymentMethod == null || item.paymentMethod!.isEmpty
+                        ? Colors.orange.shade50
+                        : Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: item.paymentMethod == null || item.paymentMethod!.isEmpty
+                          ? Colors.orange.shade200
+                          : Colors.blue.shade200,
+                    ),
+                  ),
+                  child: Text(
+                    item.paymentMethodDisplay,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: item.paymentMethod == null || item.paymentMethod!.isEmpty
+                          ? Colors.orange.shade800
+                          : Colors.blue.shade800,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          subtitle: Text(
+            '${dateFormat.format(dt)}${item.note.isNotEmpty ? " • ${item.note}" : ""}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

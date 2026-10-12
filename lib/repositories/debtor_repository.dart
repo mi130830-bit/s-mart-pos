@@ -4,6 +4,7 @@ import '../services/mysql_service.dart';
 import '../models/debtor_transaction.dart';
 import '../models/customer.dart';
 import '../models/outstanding_bill.dart';
+import '../models/debt_payment_receipt.dart';
 import '../services/telegram_service.dart';
 import '../services/notification_service.dart';
 import '../services/sales/loyalty_award_service.dart';
@@ -32,6 +33,8 @@ class DebtorRepository {
     required String transactionType,
     required String note,
     int? orderId,
+    int? receiptId,
+    String? paymentMethod,
   }) async {
     // 1. ดึงยอดหนี้ปัจจุบัน (FOR UPDATE เพื่อล็อกแถว)
     final res = await _dbService.query(
@@ -74,13 +77,15 @@ class DebtorRepository {
     // 3. บันทึก Log
     const sql = '''
       INSERT INTO debtor_transaction 
-      (customerId, orderId, transactionType, amount, balanceBefore, balanceAfter, note, createdAt)
-      VALUES (:cid, :oid, :type, :amt, :bBefore, :bAfter, :note, NOW());
+      (customerId, orderId, receiptId, paymentMethod, transactionType, amount, balanceBefore, balanceAfter, note, createdAt)
+      VALUES (:cid, :oid, :rid, :pm, :type, :amt, :bBefore, :bAfter, :note, NOW());
     ''';
 
     await _dbService.execute(sql, {
       'cid': customerId,
       'oid': orderId,
+      'rid': receiptId,
+      'pm': paymentMethod,
       'type': transactionType,
       'amt': amountChange.toDouble(),
       'bBefore': balanceBefore.toDouble(),

@@ -67,7 +67,7 @@ extension SalesReturnExtension on SalesRepository {
       );
 
       // ✅ คืนสต๊อกให้สินค้าแม่ และ ส่วนประกอบ (Components)
-      await StockRepository().adjustStock(
+      await _stockRepo.adjustStock(
         productId: productId,
         quantityChange: returnQty, // รับคืน = บวกสต๊อก
         type: 'RETURN_IN',

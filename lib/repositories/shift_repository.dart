@@ -86,23 +86,48 @@ class ShiftRepository {
       rethrow;
     }
 
-    // 2. ดึงข้อมูลจากตารางชำระหนี้ (debtor_transaction)
-    // การรับชำระหนี้จะถือเป็นการรับเงินสดเข้าลิ้นชัก (แต่ไม่นับเป็นยอดขายซ้ำ)
+    // 2. ดึงข้อมูลจากตารางชำระหนี้ (debt_payment_receipt และ debtor_transaction สำหรับประวัติเก่า)
+    // การรับชำระหนี้จะถือเป็นการรับเงินเข้าลิ้นชัก/บัญชี (แต่ไม่นับเป็นยอดขายซ้ำ)
     try {
-      final debtRes = await _db.query(
+      // 2.1 ดึงจากตารางหลักฐานการรับชำระหนี้ใหม่ (แยก netCash และ transfer ชัดเจน)
+      final receiptRes = await _db.query(
         '''
-        SELECT amount
-        FROM debtor_transaction
+        SELECT netCash, transferAmount, paymentMethod
+        FROM debt_payment_receipt
         WHERE createdAt >= :start 
-          AND transactionType = 'DEBT_PAYMENT' 
-          AND (isDeleted = 0 OR isDeleted IS NULL)
+          AND status = 'COMPLETED'
         ''',
         {'start': start.toIso8601String()}
       );
       
-      for (var row in debtRes) {
+      for (var row in receiptRes) {
+        double netCash = double.tryParse(row['netCash'].toString()) ?? 0.0;
+        double xfer = double.tryParse(row['transferAmount'].toString()) ?? 0.0;
+        totalCash += netCash;
+        totalTransfer += xfer;
+      }
+
+      // 2.2 สำหรับรายการเก่าที่ไม่มี receiptId (Legacy support)
+      final legacyDebtRes = await _db.query(
+        '''
+        SELECT amount, paymentMethod
+        FROM debtor_transaction
+        WHERE createdAt >= :start 
+          AND transactionType = 'DEBT_PAYMENT' 
+          AND (isDeleted = 0 OR isDeleted IS NULL)
+          AND (receiptId IS NULL OR receiptId = 0)
+        ''',
+        {'start': start.toIso8601String()}
+      );
+
+      for (var row in legacyDebtRes) {
         double amount = (double.tryParse(row['amount'].toString()) ?? 0.0).abs();
-        totalCash += amount; // การจ่ายหนี้มักจะเป็นเงินสด ถ้าให้แน่นอนสามารถแยกตารางได้ แต่ปกติโอน/สด จะเข้ามาลิ้นชัก
+        final pm = row['paymentMethod']?.toString().toUpperCase() ?? '';
+        if (pm == 'TRANSFER' || pm == 'QR') {
+          totalTransfer += amount;
+        } else {
+          totalCash += amount;
+        }
       }
     } catch (e) {
       debugPrint('Error calculating shift debt totals: $e');

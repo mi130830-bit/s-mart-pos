@@ -1,5 +1,6 @@
 import '../models/customer.dart';
 import '../models/debtor_transaction.dart';
+import '../models/debt_payment_receipt.dart';
 import '../repositories/debtor_repository.dart';
 
 class DebtPaymentController {
@@ -21,7 +22,43 @@ class DebtPaymentController {
         : customer.currentDebt;
   }
 
-  /// ประมวลผลการรับชำระหนี้
+  /// ประมวลผลการรับชำระหนี้แบบมีหลักฐานใบรับเงิน (รองรับ เงินสด / โอน / ผสม)
+  Future<DebtPaymentReceipt> settlePayment({
+    required Customer customer,
+    required double amountDue,
+    required double cashReceived,
+    required double transferAmount,
+    required String paymentMethod,
+    required List<DebtorTransaction> ledger,
+    required Set<int> selectedIds,
+    int? shiftId,
+    int? receivedBy,
+    String? note,
+    String? idempotencyKey,
+  }) async {
+    final List<int> targetOrderIds = selectedIds.isNotEmpty
+        ? ledger
+            .where((item) =>
+                selectedIds.contains(item.id) && item.orderId != null)
+            .map((item) => item.orderId!)
+            .toList()
+        : [];
+
+    return await debtRepo.settleDebtPayment(
+      customerId: customer.id,
+      amountDue: amountDue,
+      cashReceived: cashReceived,
+      transferAmount: transferAmount,
+      paymentMethod: paymentMethod,
+      orderIds: targetOrderIds.isNotEmpty ? targetOrderIds : null,
+      shiftId: shiftId,
+      receivedBy: receivedBy,
+      note: note,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
+  /// ประมวลผลการรับชำระหนี้ (Legacy compatibility)
   Future<void> processPayment({
     required Customer customer,
     required double payAmount,
@@ -60,3 +97,4 @@ class DebtPaymentController {
     if (!succeeded) throw StateError('บันทึกชำระหนี้ไม่สำเร็จ กรุณาโหลดหนี้ล่าสุดและตรวจยอดสุทธิ');
   }
 }
+

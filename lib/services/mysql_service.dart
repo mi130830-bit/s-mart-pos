@@ -142,6 +142,33 @@ class MySQLService {
     await execute(sql);
   }
 
+  Future<void> initDebtPaymentReceiptTable() async {
+    const sql = '''
+      CREATE TABLE IF NOT EXISTS debt_payment_receipt (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        receiptNo VARCHAR(50) NOT NULL UNIQUE,
+        customerId INT NOT NULL,
+        amountDue DECIMAL(15,2) NOT NULL,
+        cashAmount DECIMAL(15,2) DEFAULT 0.00,
+        transferAmount DECIMAL(15,2) DEFAULT 0.00,
+        changeAmount DECIMAL(15,2) DEFAULT 0.00,
+        netCash DECIMAL(15,2) DEFAULT 0.00,
+        totalPaid DECIMAL(15,2) NOT NULL,
+        paymentMethod VARCHAR(20) NOT NULL,
+        shiftId INT NULL,
+        receivedBy INT NOT NULL DEFAULT 1,
+        status VARCHAR(20) DEFAULT 'COMPLETED',
+        idempotencyKey VARCHAR(100) NULL UNIQUE,
+        note TEXT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX(customerId),
+        INDEX(createdAt),
+        INDEX(status)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    ''';
+    await execute(sql);
+  }
+
   Future<void> initProductBarcodeTable() async {
     const sql = '''
       CREATE TABLE IF NOT EXISTS product_barcode (
