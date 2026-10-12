@@ -46,7 +46,7 @@ class EnvConfig {
 
   /// Telegram POS Notify bot token (บอท POS notfy สำหรับแจ้งเตือนยอดขาย, ใบขอลางาน, สต็อก)
   String get telegramNotifyToken =>
-      (_env['TELEGRAM_NOTIFY_TOKEN'] ?? '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8').trim();
+      (_env['TELEGRAM_NOTIFY_TOKEN'] ?? '7839145001:AAGSrmwxZFj9yj_AH042hTOetu-bsq_h_ak').trim();
 
   /// Telegram POS Notify chat ID (กลุ่ม POS notify)
   String get telegramNotifyChatId =>

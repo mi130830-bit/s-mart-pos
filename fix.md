@@ -99,6 +99,17 @@
   - ผ่านชุดทดสอบคืนสินค้าและคิดเงิน `test/services/pos_phase3_checkout_persistence_test.dart`, `pos_returns_test.dart`, `pos_safe_linked_returns_test.dart`: **33/33 tests passed!**
   - Zero Regression: รักษาความเข้ากันได้ย้อนหลัง 100% ไม่กระทบระบบรับสินค้าเดิม
 
+### 🔔 อัปเดต API Token บอท POS notify & กรองการแจ้งเตือนข้อผิดพลาดระบบ (System Error Alert Filter)
+- **วัตถุประสงค์**: อัปเดต Telegram Bot Token ใหม่ของ `POS notfy` และปรับปรุงเส้นทางการแจ้งเตือนข้อผิดพลาดระบบ (POS System Alert) ตามคำสั่งพี่ติ:
+  1. **อัปเดต API Token ของบอท `POS notfy`**:
+     - เปลี่ยนเป็น Token ใหม่: `7839145001:AAGSrmwxZFj9yj_AH042hTOetu-bsq_h_ak` (ชื่อบอท `POS notfy` / `@pos1236_bot`)
+     - ปรับปรุงในฐานข้อมูล MySQL Master (`192.168.1.201` ตาราง `system_settings` คีย์ `telegram_token`)
+     - ปรับปรุง Credential บน n8n Hub LXC 105 (`c222222222222222` / `POS Notify Telegram Bot`)
+     - ปรับปรุงค่าใน `backend/lib/env_config.dart` และ `/opt/pos_backend/.env` บน LXC 101 พร้อมรีสตาร์ทเซอร์วิสเรียบร้อย
+  2. **ปรับปรุงเส้นทางแจ้งเตือนข้อผิดพลาดระบบ (POS System Alert)**:
+     - ปรับฟังก์ชัน `check_system_errors` ใน `/opt/smartpos_ai/smartpos_notifier_daemon.py` บน LXC 104
+     - กำหนด `send_to_channel=False` เพื่อไม่ส่งแจ้งเตือนข้อผิดพลาดระบบเข้าห้องกลุ่ม `POS notfy` อีกต่อไป แต่ส่งตรงผ่าน "น้องเจนนี่" ถึงผู้บริหาร/พี่ติโดยเฉพาะ ป้องกันข้อความแจ้งเตือน Error หน้าร้านรบกวนในกลุ่มรวม
+
 ## [2026-10-11]
 
 ### 🖥️ บิลด์ตัวติดตั้ง Setup POS Desktop (v2.0.0): รวมระบบคืนของหักลบในบิลเดียว/ตัดลดหนี้สะสม & แก้ไข Index HR
