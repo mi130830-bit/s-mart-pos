@@ -358,6 +358,7 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
                 }
 
                 result.add({
+                  'id': int.tryParse(item['id']?.toString() ?? '0') ?? 0,
                   'productId': int.tryParse(item['productId'].toString()) ?? 0,
                   'productName': item['productName']?.toString() ?? '',
                   'quantity': qty,

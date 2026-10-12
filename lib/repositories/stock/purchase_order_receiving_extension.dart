@@ -471,9 +471,209 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     String? note,
     int vatType = 0,
     bool isPaid = false,
+    int? userId,
+    String? userName,
   }) async {
-    throw StateError(
-        'ไม่อนุญาตให้แก้ไขใบที่เริ่มรับสินค้าแล้ว กรุณาใช้การรับสินค้าแบบปลอดภัยแทน');
+    if (!_dbService.isConnected()) await _dbService.connect();
+    if (!_dbService.isConnected()) {
+      throw StateError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
+    }
+
+    await _dbService.execute('START TRANSACTION;');
+
+    try {
+      // 1. Lock and validate Header
+      final headerRows = await _dbService.query('''
+        SELECT id, documentNo, status, createdAt, vatType, isPaid, totalAmount, note
+        FROM purchase_order
+        WHERE id = :id FOR UPDATE;
+      ''', {'id': poId});
+
+      if (headerRows.isEmpty) {
+        throw StateError('ไม่พบใบสั่งซื้อ/รับเข้า #$poId');
+      }
+
+      final header = headerRows.first;
+      final status = header['status']?.toString();
+      if (status != 'RECEIVED' && status != 'PARTIAL') {
+        throw StateError('แก้ไขได้เฉพาะใบสั่งซื้อที่รับสินค้าแล้วเท่านั้น (สถานะปัจจุบัน: $status)');
+      }
+
+      // 2. Strict Same-Day Check: Only allow same-day edits
+      final createdAtRaw = header['createdAt'];
+      final DateTime? createdAt = DateTime.tryParse(createdAtRaw?.toString() ?? '');
+      final now = DateTime.now();
+      if (createdAt == null ||
+          createdAt.year != now.year ||
+          createdAt.month != now.month ||
+          createdAt.day != now.day) {
+        throw StateError('อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้น (เพื่อป้องกันผลกระทบต่องวดบัญชีปิดรอบ)');
+      }
+
+      // 3. Query existing lines for update
+      final itemRows = await _dbService.query('''
+        SELECT id, productId, productName, quantity, receivedQuantity, costPrice, total
+        FROM purchase_order_item
+        WHERE poId = :id FOR UPDATE;
+      ''', {'id': poId});
+
+      final Map<int, Map<String, dynamic>> existingById = {
+        for (var r in itemRows) _asInt(r['id']): r,
+      };
+      final Map<int, Map<String, dynamic>> existingByProductId = {
+        for (var r in itemRows) _asInt(r['productId']): r,
+      };
+
+      final docNo = documentNo ?? header['documentNo']?.toString() ?? '#$poId';
+      final List<Map<String, dynamic>> changeAuditList = [];
+      double recalculatedSubtotal = 0.0;
+
+      // 4. Process each item change and calculate delta
+      for (final newItem in newItems) {
+        final itemId = _asInt(newItem['id']);
+        final productId = _asInt(newItem['productId']);
+        final newQty = _asDouble(newItem['quantity']);
+        final newCost = _asDouble(newItem['costPrice']);
+
+        Map<String, dynamic>? oldItem;
+        if (itemId > 0 && existingById.containsKey(itemId)) {
+          oldItem = existingById[itemId];
+        } else if (productId > 0 && existingByProductId.containsKey(productId)) {
+          oldItem = existingByProductId[productId];
+        }
+
+        if (oldItem == null) {
+          continue;
+        }
+
+        final targetItemId = _asInt(oldItem['id']);
+        final oldQty = _asDouble(oldItem['receivedQuantity'] ?? oldItem['quantity']);
+        final oldCost = _asDouble(oldItem['costPrice']);
+        final double deltaQty = newQty - oldQty;
+        final double lineTotal = newQty * newCost;
+        recalculatedSubtotal += lineTotal;
+
+        // Apply Delta Stock Sync
+        if (deltaQty.abs() > _receiptEpsilon) {
+          if (deltaQty > 0) {
+            // Received more -> increase stock
+            await _adjustRecursive(
+              productId,
+              deltaQty,
+              'PURCHASE_IN',
+              'Ref: $docNo | ปรับเพิ่มจากการแก้ไข PO #$poId (+${deltaQty.toStringAsFixed(2)})',
+              poId,
+              maxDepth: 10,
+            );
+          } else {
+            // Received less (e.g. broken items returned) -> decrease stock
+            await _adjustRecursive(
+              productId,
+              deltaQty, // negative value decreases stock
+              'PURCHASE_ADJUST',
+              'Ref: $docNo | ปรับลดจากการแก้ไข PO #$poId (${deltaQty.toStringAsFixed(2)})',
+              poId,
+              maxDepth: 10,
+            );
+          }
+        }
+
+        // Update cost in product if modified
+        if ((newCost - oldCost).abs() > 0.001 && newCost > 0) {
+          await _dbService.execute(
+            'UPDATE product SET costPrice = :cost WHERE id = :id',
+            {'cost': newCost, 'id': productId},
+          );
+        }
+
+        // Update purchase_order_item
+        await _dbService.execute('''
+          UPDATE purchase_order_item
+          SET quantity = :qty,
+              receivedQuantity = :recvQty,
+              costPrice = :cost,
+              total = :total
+          WHERE id = :itemId AND poId = :poId;
+        ''', {
+          'qty': newQty,
+          'recvQty': newQty,
+          'cost': newCost,
+          'total': lineTotal,
+          'itemId': targetItemId,
+          'poId': poId,
+        });
+
+        changeAuditList.add({
+          'itemId': targetItemId,
+          'productId': productId,
+          'productName': oldItem['productName'],
+          'oldQty': oldQty,
+          'newQty': newQty,
+          'deltaQty': deltaQty,
+          'oldCost': oldCost,
+          'newCost': newCost,
+          'oldTotal': _asDouble(oldItem['total']),
+          'newTotal': lineTotal,
+        });
+      }
+
+      // 5. Calculate Final PO Total with VAT
+      double finalTotal = recalculatedSubtotal;
+      if (vatType == 1) {
+        finalTotal = recalculatedSubtotal * 1.07;
+      }
+
+      final editTag = 'แก้ไขจำนวนเมื่อ ${DateFormat('HH:mm').format(DateTime.now())}';
+      final existingNote = header['note']?.toString() ?? '';
+      final updatedNote = existingNote.isNotEmpty ? '$existingNote ($editTag)' : editTag;
+
+      // 6. Update PO Header
+      await _dbService.execute('''
+        UPDATE purchase_order
+        SET totalAmount = :total,
+            vatType = :vat,
+            isPaid = :isPaid,
+            note = :note,
+            updatedAt = NOW()
+        WHERE id = :id;
+      ''', {
+        'total': finalTotal,
+        'vat': vatType,
+        'isPaid': isPaid ? 1 : 0,
+        'note': updatedNote,
+        'id': poId,
+      });
+
+      // 7. Write Audit Log
+      await _writePurchaseOrderAudit(
+        poId: poId,
+        eventType: 'PO_EDITED_SAME_DAY',
+        operationKey: 'EDIT_${DateTime.now().millisecondsSinceEpoch}',
+        payload: {
+          'action': 'PO_EDITED_SAME_DAY',
+          'userId': userId,
+          'userName': userName ?? 'พนักงาน',
+          'documentNo': docNo,
+          'oldTotal': _asDouble(header['totalAmount']),
+          'newTotal': finalTotal,
+          'changes': changeAuditList,
+          'timestamp': DateTime.now().toIso8601String(),
+        },
+      );
+
+      await _dbService.execute('COMMIT;');
+
+      try {
+        ActivityRepository().log(
+          action: 'EDIT_RECEIVED_PO',
+          details: 'แก้ไขบิลรับเข้า PO #$poId ($docNo): ยอดรวม ฿${finalTotal.toStringAsFixed(2)}',
+        );
+      } catch (_) {}
+    } catch (e) {
+      await _dbService.execute('ROLLBACK;');
+      debugPrint('Error updating received PO qty: $e');
+      rethrow;
+    }
   }
 
   Future<void> _writePurchaseOrderAudit({

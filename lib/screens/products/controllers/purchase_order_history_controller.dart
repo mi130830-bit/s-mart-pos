@@ -252,7 +252,12 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     }
   }
   
-  Future<bool> updateReceivedOrder(Map<String, dynamic> order, List<Map<String, dynamic>> items) async {
+  Future<bool> updateReceivedOrder(
+    Map<String, dynamic> order,
+    List<Map<String, dynamic>> items, {
+    int? userId,
+    String? userName,
+  }) async {
     try {
       final poId = int.tryParse(order['id'].toString()) ?? 0;
       if (poId == 0) return false;
@@ -277,13 +282,16 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
         documentNo: documentNo,
         vatType: vatType,
         isPaid: isPaid,
+        userId: userId,
+        userName: userName,
       );
       await loadData();
       return true;
     } catch (e, stackTrace) {
       LoggerService.error('POHistory', 'Failed to update received PO', e, stackTrace);
       if (_mounted) {
-        state = state.copyWith(errorMessage: 'เกิดข้อผิดพลาดในการแก้ไข: $e');
+        final message = e is StateError ? e.message : 'เกิดข้อผิดพลาดในการแก้ไข: $e';
+        state = state.copyWith(errorMessage: message);
       }
       return false;
     }

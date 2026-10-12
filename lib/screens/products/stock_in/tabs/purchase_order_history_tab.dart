@@ -9,6 +9,7 @@ import '../../widgets/supplier_search_dialog.dart';
 import '../dialogs/edit_received_qty_dialog.dart';
 import '../pages/stock_in_create_page.dart';
 import '../../controllers/purchase_order_history_controller.dart';
+import '../../../../state/auth_provider.dart';
 
 class PurchaseOrderHistoryTab extends ConsumerStatefulWidget {
   const PurchaseOrderHistoryTab({super.key});
@@ -98,6 +99,24 @@ class _PurchaseOrderHistoryTabState
     final poId = int.tryParse(order['id'].toString()) ?? 0;
     if (poId == 0) return;
 
+    // Same-Day Guard: Allow editing only on the day of receipt
+    final createdAtStr = order['createdAt']?.toString();
+    final dt = createdAtStr != null ? DateTime.tryParse(createdAtStr) : null;
+    final now = DateTime.now();
+    final isSameDay = dt != null &&
+        dt.year == now.year &&
+        dt.month == now.month &&
+        dt.day == now.day;
+
+    if (!isSameDay) {
+      AlertService.show(
+        context: context,
+        message: 'อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้นครับ (ข้ามวันแล้วต้องใช้การปรับสต็อกหรือใบลดหนี้)',
+        type: 'warning',
+      );
+      return;
+    }
+
     showDialog(
         context: context,
         barrierDismissible: false,
@@ -128,7 +147,14 @@ class _PurchaseOrderHistoryTabState
         barrierDismissible: false,
         builder: (_) => const Center(child: CircularProgressIndicator()));
         
-    final success = await controller.updateReceivedOrder(order, result);
+    final auth = ref.read(authProvider);
+    final user = auth.currentUser;
+    final success = await controller.updateReceivedOrder(
+      order,
+      result,
+      userId: user?.id,
+      userName: user?.displayName ?? 'พนักงาน',
+    );
     
     if (!context.mounted) return;
     Navigator.pop(context); // close loading
@@ -136,7 +162,7 @@ class _PurchaseOrderHistoryTabState
     if (success) {
       AlertService.show(
           context: context,
-          message: 'แก้ไขรายการรับเข้าเรียบร้อยแล้ว',
+          message: 'แก้ไขรายการรับเข้าและปรับปรุงสต็อกเรียบร้อยแล้ว',
           type: 'success');
     }
   }
@@ -583,16 +609,27 @@ class _PurchaseOrderHistoryTabState
                           ),
                         ),
                         const SizedBox(width: 8),
-                        SizedBox(
-                          width: 40,
-                          child: IconButton(
-                            icon: const Icon(Icons.edit,
-                                color: Colors.indigo, size: 20),
-                            onPressed: () =>
-                                _editReceivedOrder(context, controller, order),
-                            tooltip: 'แก้ไขจำนวน',
-                          ),
-                        ),
+                        Builder(builder: (context) {
+                          final now = DateTime.now();
+                          final isSameDay = dt.year == now.year &&
+                              dt.month == now.month &&
+                              dt.day == now.day;
+                          return SizedBox(
+                            width: 40,
+                            child: IconButton(
+                              icon: Icon(Icons.edit,
+                                  color: isSameDay
+                                      ? Colors.indigo
+                                      : Colors.grey.shade400,
+                                  size: 20),
+                              onPressed: () =>
+                                  _editReceivedOrder(context, controller, order),
+                              tooltip: isSameDay
+                                  ? 'แก้ไขจำนวน (ภายในวัน)'
+                                  : 'แก้ไขได้เฉพาะภายในวันที่รับเข้าเท่านั้น',
+                            ),
+                          );
+                        }),
                         SizedBox(
                           width: 40,
                           child: IconButton(

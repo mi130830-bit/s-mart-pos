@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
 import 'package:isar/isar.dart';
 import '../services/mysql_service.dart';
 import '../services/local_db_service.dart';
@@ -17,7 +18,10 @@ part 'stock/purchase_order_receiving_extension.dart';
 part 'stock/special_stock_write_off_extension.dart';
 
 class StockRepository {
-  final MySQLService _dbService = MySQLService();
+  final MySQLService _dbService;
+
+  StockRepository({MySQLService? dbService})
+      : _dbService = dbService ?? MySQLService();
 
   /// Applies rows imported from S-Link only.  It deliberately owns one
   /// transaction for the full sheet: the sheet is locked and verified open
