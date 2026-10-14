@@ -35,6 +35,15 @@
   - dart analyze (c:\pos_desktop\backend): 0 issues found! (Clean 100%)
   - systemctl status smartpos-backend: Active (running) บน LXC 101
   - Zero Regression: ฟังก์ชันการขายปกติ, การส่งของปกติ, และการพิมพ์ใบเสร็จยังคงทำงานสมบูรณ์ 100%
+- **🚀 เปิดระบบบังคับอัปเดตแอป S-Link ทุกคนเป็น Build 147 (v5.1.8) บน Google Play Console**:
+  - สำรองข้อมูลเดิมไว้ที่ c:\pos_desktop\backup_archive\2026-10-14\mobile_app_pre147.bak.json และ ersion_control_pre147.bak.json
+  - อัปเดตข้อมูลบน Cloud Firestore ทั้ง 2 จุดหลัก (config/mobile_app และ pp_settings/version_control) สำเร็จสมบูรณ์ (HTTP 200 OK):
+    - latest_version: '5.1.8'
+    - latest_build_number: 147
+    - min_required_build_number: 147
+    - ขั้นต่ำแยกทุก Role (dmin, equester, driver, hr, gas_station): 147
+    - **orce_update_all: 	rue**: บังคับให้ผู้ใช้งานทุกคนทุกเครื่องที่ยังเป็นเวอร์ชันต่ำกว่า 147 ต้องอัปเดตผ่าน Google Play ทันที ไม่สามารถข้ามได้
+    - รักษาข้อมูลพิกัดร้าน (store_lat, store_lng, max_checkin_distance) ใน Firestore ไว้อย่างปลอดภัย 100%
 - **การคอมไพล์และบิลด์โปรแกรม Release Build Artifacts (ใช้เลขเวอร์ชันเดิมตามคำสั่ง)**:
   - **POS Desktop Setup v2.0.1**: บิลด์ lutter build windows --release และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง S_MartPOS_Setup_v2.0.1.exe (ขนาด 28.65 MB / 28,650,099 bytes)
   - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ lutter build apk --release ได้ไฟล์ S_Link_v5.1.8_147.apk (ขนาด 124.4 MB / 130,439,417 bytes)
