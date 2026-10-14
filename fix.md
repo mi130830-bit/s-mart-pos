@@ -35,6 +35,11 @@
   - dart analyze (c:\pos_desktop\backend): 0 issues found! (Clean 100%)
   - systemctl status smartpos-backend: Active (running) บน LXC 101
   - Zero Regression: ฟังก์ชันการขายปกติ, การส่งของปกติ, และการพิมพ์ใบเสร็จยังคงทำงานสมบูรณ์ 100%
+- **การคอมไพล์และบิลด์โปรแกรม Release Build Artifacts (ใช้เลขเวอร์ชันเดิมตามคำสั่ง)**:
+  - **POS Desktop Setup v2.0.1**: บิลด์ lutter build windows --release และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง S_MartPOS_Setup_v2.0.1.exe (ขนาด 28.65 MB / 28,650,099 bytes)
+  - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ lutter build apk --release ได้ไฟล์ S_Link_v5.1.8_147.apk (ขนาด 124.4 MB / 130,439,417 bytes)
+  - **S-Link Mobile AAB (v5.1.8+147)**: บิลด์ lutter build appbundle --release ได้ไฟล์ S_Link_v5.1.8_147.aab (ขนาด 112.9 MB / 118,416,983 bytes)
+  - **ตำแหน่งจัดเก็บ**: ไฟล์ทั้งหมดจัดเก็บไว้ที่ C:\Users\msiri\Desktop\SmartPOS_Builds\ ตามกฎเหล็กความปลอดภัยเรียบร้อย
 
 ## [2026-10-13]
 
