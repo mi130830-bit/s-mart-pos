@@ -189,6 +189,9 @@ extension DebtorRepositoryMutations on DebtorRepository {
         orderId: orderId,
       );
 
+      // ✅ อัปเดตสถานะชำระเงินขึ้น Cloud Firestore Job (Fire & Forget - ไม่ block transaction)
+      unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(orderId));
+
       return true;
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
@@ -299,6 +302,11 @@ extension DebtorRepositoryMutations on DebtorRepository {
         amountPaid: payAmount,
         newTotalDebt: currentDebt,
       );
+
+      // ✅ อัปเดตสถานะชำระเงินขึ้น Cloud Firestore Job ทุกบิลที่ถูก batch (Fire & Forget)
+      for (final oId in orderIds) {
+        unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(oId));
+      }
 
       return true;
     } catch (e) {
@@ -529,6 +537,11 @@ extension DebtorRepositoryMutations on DebtorRepository {
         amountPaid: decTotalPaid.toDouble(),
         newTotalDebt: newDebt,
       );
+
+      // ✅ อัปเดตสถานะชำระเงินขึ้น Cloud Firestore Job ทุกบิลที่ถูกลดหนี้ (Fire & Forget)
+      for (final oId in targetOrderIds) {
+        unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(oId));
+      }
 
       return createdReceipt;
     } catch (e) {

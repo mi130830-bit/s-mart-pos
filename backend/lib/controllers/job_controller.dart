@@ -143,7 +143,7 @@ class JobController {
           'firebaseJobId':  j['firebaseJobId'] ?? '',
           'status':         (j['status'] ?? 'pending').toString().toLowerCase(),
           'jobType':        j['deliveryType'] ?? 'delivery',
-          'paymentMethod':  j['paymentMethod'] ?? 'cash',
+          'paymentMethod':  outstanding <= 0.01 ? 'paid' : (j['paymentMethod'] ?? 'credit'),
           'note':           j['note'] ?? '',
           'totalAmount':    outstanding.toStringAsFixed(2),
           'createdAt':      j['jobCreatedAt']?.toString() ?? '',
@@ -276,12 +276,39 @@ class JobController {
         }
       }
 
+      // ── ตรวจสอบสถานะชำระเงินจริงจาก MySQL ก่อนบันทึก ────────────────────
+      // กรณีลูกค้าโอนที่ POS ก่อนคนขับปิดงาน ป้องกันบันทึก "ลูกค้าลงบัญชี" ซ้ำ
+      double? realGrandTotal;
+      double? realReceived;
+      if (orderId > 0) {
+        try {
+          final orderCheck = await conn.execute(
+            'SELECT grandTotal, received FROM `order` WHERE id = :id LIMIT 1',
+            {'id': orderId},
+          );
+          if (orderCheck.numOfRows > 0) {
+            realGrandTotal = double.tryParse(orderCheck.rows.first.colAt(0)?.toString() ?? '');
+            realReceived = double.tryParse(orderCheck.rows.first.colAt(1)?.toString() ?? '');
+          }
+        } catch (e) {
+          stderr.writeln('⚠️ [JobController] Error checking order payment status: $e');
+        }
+      }
+      final bool alreadyPaidAtPos = realGrandTotal != null &&
+          realReceived != null &&
+          realGrandTotal > 0 &&
+          realReceived >= realGrandTotal - 0.01;
+
       final double? collectedCod = payload['collectedCod'] != null
           ? double.tryParse(payload['collectedCod'].toString())
           : null;
 
       String deliveryStatusNote = note;
-      if (collectedCod != null && collectedCod > 0) {
+      if (alreadyPaidAtPos) {
+        // ชำระเต็มแล้วจาก POS Desktop ก่อนปิดงาน
+        deliveryStatusNote =
+            '🟢 จัดส่งสำเร็จ (ชำระเงินแล้วที่ร้าน)${note.isNotEmpty ? " ($note)" : ""}';
+      } else if (collectedCod != null && collectedCod > 0) {
         deliveryStatusNote =
             '💰 เก็บเงิน COD สำเร็จ: ฿${collectedCod.toStringAsFixed(2)}${note.isNotEmpty ? " ($note)" : ""}';
       } else if (totalAmount > 0 && jobType != 'pickup') {

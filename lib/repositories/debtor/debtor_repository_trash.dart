@@ -134,6 +134,12 @@ extension DebtorRepositoryTrash on DebtorRepository {
       );
 
       await _dbService.execute('COMMIT;');
+
+      // ✅ อัปเดตสถานะขึ้น Cloud Firestore Job เมื่อยกเลิกการชำระหนี้ (Fire & Forget)
+      if (type == 'DEBT_PAYMENT' && orderId != null && orderId > 0) {
+        unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(orderId));
+      }
+
       return true;
     } on LoyaltyReversalException {
       await _dbService.execute('ROLLBACK;');
@@ -258,6 +264,12 @@ extension DebtorRepositoryTrash on DebtorRepository {
       }
 
       await _dbService.execute('COMMIT;');
+
+      // ✅ อัปเดตสถานะขึ้น Cloud Firestore Job เมื่อกู้คืนการชำระหนี้ (Fire & Forget)
+      if (type == 'DEBT_PAYMENT' && orderId != null && orderId > 0) {
+        unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(orderId));
+      }
+
       return true;
     } catch (e) {
       await _dbService.execute('ROLLBACK;');

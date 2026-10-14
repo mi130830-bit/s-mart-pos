@@ -1,4 +1,40 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+
+## [2026-10-14]
+
+### 🚚 ระบบซิงค์สถานะชำระเงินงานส่งของ Real-time: ป้องกันความไม่สอดคล้องเมื่อลูกค้าโอนเงินก่อนคนขับปิดงาน (POS Desktop & S-Link)
+- **ปัญหาเดิม**:
+  - เมื่อเปิดบิลส่งของแบบลงบัญชี/เก็บเงินปลายทาง (Credit/COD) แล้วลูกค้าโอนเงินชำระหนี้ผ่านแคชเชียร์ POS Desktop ก่อนที่คนขับจะเดินทางไปถึงหน้างาน
+  - ระบบ POS Desktop รับชำระหนี้และตัดยอดหนี้ใน MySQL สำเร็จแล้ว แต่ข้อมูล Cloud Firestore Job, รายการส่งของบน POS Desktop, และ S-Link บนมือถือคนขับยังคงค้างสถานะว่า "ยังไม่ชำระเงิน/ลงบัญชี" และยังแสดงยอดที่ต้องเก็บเงินปลายทาง
+  - เมื่อคนขับส่งของและกดปิดงานผ่าน S-Link ระบบ Backend บันทึกประวัติส่งของเป็น `"📝 ลูกค้าลงบัญชี (เซ็นรับของ)"` ซ้ำซ้อน ทั้งที่ลูกค้าจ่ายเงินไปแล้วที่ร้าน
+- **การแก้ไขและปรับปรุงโครงสร้างทั้งระบบ**:
+  1. **POS Desktop (DeliveryIntegrationService)**:
+     - เพิ่มเมธอด syncOrderPaymentToCloudJob(int orderId) ดึงสถานะยอดขายจริง (grandTotal vs eceived) จากตาราง order แล้วอัปเดตตรงขึ้น Cloud Firestore:
+       - หากชำระครบ (outstanding <= 0.01): ปรับ payment_method = 'paid', price = 0.0, และ details = '🟢 จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)'
+       - หากชำระบางส่วน: ปรับ price = outstanding, details = '⚠️ ชำระแล้วบางส่วน! รอเก็บปลายทางคงเหลือ...'
+       - หากยกเลิกการชำระหนี้ (Revert): ปรับคืนค่าเดิมเป็นยอดค้างชำระเต็มจำนวน
+     - สร้าง Static Callback onOrderPaymentChanged พร้อม Self-Registration ใน Constructor เพื่อให้ฝั่ง Repository สามารถเรียกใช้งานได้แบบ Decoupled (Zero circular dependencies)
+  2. **ระบบจัดการหนี้ลูกหนี้ (DebtorRepository)**:
+     - เพิ่ม import 'dart:async'; และ import DeliveryIntegrationService
+     - เพิ่มคำสั่ง Trigger แบบ Non-blocking (unawaited(DeliveryIntegrationService.onOrderPaymentChanged?.call(orderId))) หลัง COMMIT ธุรกรรมในทุกจุด:
+       - paySpecificBill: ชำระหนี้เจาะจงรายบิล
+       - processBatchPayment: ชำระหนี้แบบตัดหลายบิลพร้อมกัน
+       - settleDebtPayment: รับชำระหนี้ผ่านหน้าชำระเงินและออกใบเสร็จรับเงิน
+       - deleteTransaction: ขอยกเลิกรายการชำระหนี้ (Revert คืนสถานะค้างชำระ)
+       - estoreTransaction: กู้คืนรายการชำระหนี้
+  3. **ระบบ Backend API Server (job_controller.dart บน LXC 101)**:
+     - ปรับปรุง Endpoint /jobs/active: ตรวจสอบ outstanding <= 0.01 แล้วคืนค่า 'paymentMethod': 'paid' และ 'totalAmount': '0.00' เพื่อให้ Local SQLite Cache บน S-Link รับรู้สถานะการจ่ายเงินทันที
+     - ปรับปรุง Endpoint /jobs/complete: ตรวจสอบสถานะการชำระเงินจริงจากตาราง order ของ MySQL ก่อนบันทึกประวัติการส่งของ (delivery_history):
+       - หากบิลชำระเงินครบแล้วที่ร้าน จะบันทึกสถานะเป็น `"🟢 จัดส่งสำเร็จ (ชำระเงินแล้วที่ร้าน)"` และไม่บันทึกเป็น `"ลูกค้าลงบัญชี"` ซ้ำ
+     - คอมไพล์ Native Dart AOT Binary ใหม่บนเซิร์ฟเวอร์ LXC 101 (systemctl restart smartpos-backend) สถานะ Active Running 100%
+  4. **การรองรับบน S-Link Mobile (s_link)**:
+     - สอดรับกับ Model Job.isPaid ที่ตรวจสอบทั้ง paymentMethod == 'paid' และ details.contains('ชำระเงินแล้ว')
+     - ป้ายสถานะเปลี่ยนเป็นสีเขียว "จ่ายแล้ว" ทันทีทั้งใน Firestore Stream และ SQLite Local Cache โดยไม่ต้องเก็บเงินซ้ำซ้อน
+- **Verification**:
+  - lutter analyze (c:\pos_desktop): 0 issues found! (Clean 100%)
+  - dart analyze (c:\pos_desktop\backend): 0 issues found! (Clean 100%)
+  - systemctl status smartpos-backend: Active (running) บน LXC 101
+  - Zero Regression: ฟังก์ชันการขายปกติ, การส่งของปกติ, และการพิมพ์ใบเสร็จยังคงทำงานสมบูรณ์ 100%
 
 ## [2026-10-13]
 

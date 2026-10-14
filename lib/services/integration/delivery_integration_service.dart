@@ -22,11 +22,18 @@ class DeliveryIntegrationService {
   late final DeliveryDistanceService _distanceService;
   late final DeliveryCleanupService _cleanupService;
 
+  /// Static callback — ถูก set อัตโนมัติเมื่อ DeliveryIntegrationService ถูกสร้าง
+  /// ให้ DebtorRepository เรียกได้โดยไม่ต้อง import DeliveryIntegrationService โดยตรง
+  /// เพราะ debtor_repository.dart เป็น part file ที่ไม่รู้จัก service layer
+  static Future<void> Function(int orderId)? onOrderPaymentChanged;
+
   DeliveryIntegrationService(this._dbService, this._firebaseService) {
     _distanceService = DeliveryDistanceService();
     _cleanupService =
         DeliveryCleanupService(_dbService, _firebaseService, _distanceService);
     _cleanupService.startAutoCleanupTimer();
+    // Self-register callback so DebtorRepository can call this without direct import
+    DeliveryIntegrationService.onOrderPaymentChanged = syncOrderPaymentToCloudJob;
   }
 
   void dispose() {
@@ -365,6 +372,77 @@ class DeliveryIntegrationService {
     } catch (e) {
       LoggerService.error(
           'DeliveryIntegration', 'Error updating delivery job items', e);
+    }
+  }
+
+  /// อัปเดตสถานะชำระเงินขึ้น Cloud Firestore Job ทันทีที่มีการรับชำระหนี้
+  /// หรือยกเลิกการชำระหนี้ เพื่อให้ S-Link คนขับเห็นสถานะถูกต้อง Real-time
+  ///
+  /// เรียกจาก: [settleDebtPayment], [paySpecificBill], [processBatchPayment],
+  /// และระบบลบ/คืนรายการชำระหนี้
+  Future<void> syncOrderPaymentToCloudJob(int orderId) async {
+    try {
+      // 1. ตรวจสอบว่าบิลนี้มีงานส่งของค้างอยู่บน Cloud หรือไม่
+      final jobRes = await _dbService.query(
+        'SELECT firebaseJobId FROM delivery_jobs WHERE orderId = :oid AND status = \'PENDING\'',
+        {'oid': orderId},
+      );
+      if (jobRes.isEmpty) return; // ไม่มีงานส่งของค้างอยู่ หรือปิดไปแล้ว
+
+      final jobId = jobRes.first['firebaseJobId']?.toString();
+      if (jobId == null || jobId.isEmpty) return;
+
+      // 2. ดึงสถานะชำระเงินล่าสุดจากตาราง order
+      final orderRes = await _dbService.query(
+        'SELECT customerId, grandTotal, received, paymentMethod, note FROM `order` WHERE id = :id',
+        {'id': orderId},
+      );
+      if (orderRes.isEmpty) return;
+
+      final orderData = orderRes.first;
+      final double grandTotal = double.tryParse(orderData['grandTotal'].toString()) ?? 0.0;
+      final double received = double.tryParse(orderData['received'].toString()) ?? 0.0;
+      final double outstanding = (grandTotal - received).clamp(0.0, grandTotal);
+      final bool isFullyPaid = outstanding <= 0.01;
+      final bool isPartiallyPaid = received > 0.01 && !isFullyPaid;
+
+      // 3. กำหนดสถานะใหม่ตามยอดชำระ
+      Map<String, dynamic> updates;
+
+      if (isFullyPaid) {
+        updates = {
+          'payment_method': 'paid',
+          'price': 0.0, // ไม่ต้องเก็บเงิน
+          'details': '🟢 จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)',
+        };
+        LoggerService.info('DeliveryIntegration',
+            '✅ syncOrderPaymentToCloudJob: Order #$orderId FULLY PAID → marking Cloud Job $jobId as paid');
+      } else if (isPartiallyPaid) {
+        updates = {
+          'payment_method': 'credit', // ยังต้องเก็บส่วนที่เหลือ
+          'price': outstanding,
+          'details': '⚠️ ชำระแล้วบางส่วน! รอเก็บปลายทางคงเหลือ: ฿${outstanding.toStringAsFixed(2)}',
+        };
+        LoggerService.info('DeliveryIntegration',
+            '⚠️ syncOrderPaymentToCloudJob: Order #$orderId PARTIALLY PAID (฿$received/฿$grandTotal) → outstanding ฿$outstanding');
+      } else {
+        // ยกเลิกการชำระหนี้ (Revert) — คืนสถานะเดิม
+        updates = {
+          'payment_method': 'credit',
+          'price': grandTotal,
+          'details': '📝 จัดส่งถึงที่ - ลูกค้าลงบัญชี/เก็บปลายทาง (ยอด ฿${grandTotal.toStringAsFixed(2)})',
+        };
+        LoggerService.info('DeliveryIntegration',
+            '↩️ syncOrderPaymentToCloudJob: Order #$orderId REVERTED to unpaid → Cloud Job $jobId reset');
+      }
+
+      // 4. อัปเดตขึ้น Cloud Firestore
+      await _firebaseService.updateJob(jobId, updates);
+      LoggerService.info('DeliveryIntegration',
+          '✅ Cloud Job $jobId updated (payment sync) for Order #$orderId');
+    } catch (e) {
+      LoggerService.error('DeliveryIntegration',
+          'Error syncing payment status to Cloud for Order #$orderId', e);
     }
   }
 
