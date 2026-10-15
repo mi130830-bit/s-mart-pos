@@ -58,7 +58,7 @@ class _DeliveryReportScreenState extends State<DeliveryReportScreen> {
           DateTime(_endDate.year, _endDate.month, _endDate.day, 23, 59, 59);
       final db = MySQLService();
 
-      // ── 1. ดึงรถจาก MySQL vehicle_settings (Base) ──
+      // ── 1. ดึงรถจาก MySQL vehicle_settings (Primary Source of Truth) ──
       final vehicleResult = await db.query('SELECT * FROM vehicle_settings');
       // Map: plate (upper) -> row
       final Map<String, Map<String, dynamic>> vehicleMap = {};
@@ -67,42 +67,41 @@ class _DeliveryReportScreenState extends State<DeliveryReportScreen> {
         if (plate.isNotEmpty) vehicleMap[plate] = Map<String, dynamic>.from(v);
       }
 
-      // ── 2. Merge กับ Firestore cars collection (Source of Truth) ──
-      try {
-        List<Map<String, dynamic>> carsData = [];
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          carsData = await FirestoreRestService.fetchCars();
-        } else {
-          final snapshot = await FirebaseFirestore.instance
-              .collection('cars')
-              .orderBy('name')
-              .get();
-          carsData = snapshot.docs.map((d) => d.data()).toList();
-        }
-
-        for (final data in carsData) {
-          final name = data['name']?.toString().trim() ?? '';
-          final plate = data['licensePlate']?.toString().trim().toUpperCase() ?? '';
-          if (plate.isEmpty && name.isEmpty) continue;
-
-          final key = plate.isNotEmpty ? plate : name.toUpperCase();
-          if (vehicleMap.containsKey(key)) {
-            // เสริมข้อมูลชื่อรถ (vehicle_type) จาก Firestore
-            if ((vehicleMap[key]!['vehicle_type']?.toString() ?? '').isEmpty && name.isNotEmpty) {
-              vehicleMap[key]!['vehicle_type'] = name;
-            }
+      // ── 2. Fallback ไปยัง Firestore cars เฉพาะกรณีที่ MySQL ไม่มีข้อมูลรถ ──
+      if (vehicleMap.isEmpty) {
+        try {
+          List<Map<String, dynamic>> carsData = [];
+          if (defaultTargetPlatform == TargetPlatform.windows) {
+            carsData = await FirestoreRestService.fetchCars();
           } else {
-            // รถที่มีใน Firestore แต่ยังไม่เคยส่งของ → เพิ่มให้ครบ
-            vehicleMap[key] = {
-              'vehicle_plate': plate.isNotEmpty ? plate : name,
-              'vehicle_type': name,
-              'fuel_efficiency': 7.0,
-            };
+            final snapshot = await FirebaseFirestore.instance
+                .collection('cars')
+                .orderBy('name')
+                .get();
+            carsData = snapshot.docs.map((d) => d.data()).toList();
           }
+
+          for (final data in carsData) {
+            final name = data['name']?.toString().trim() ?? '';
+            final plate = data['licensePlate']?.toString().trim().toUpperCase() ?? '';
+            if (plate.isEmpty && name.isEmpty) continue;
+
+            final key = plate.isNotEmpty ? plate : name.toUpperCase();
+            if (vehicleMap.containsKey(key)) {
+              if ((vehicleMap[key]!['vehicle_type']?.toString() ?? '').isEmpty && name.isNotEmpty) {
+                vehicleMap[key]!['vehicle_type'] = name;
+              }
+            } else {
+              vehicleMap[key] = {
+                'vehicle_plate': plate.isNotEmpty ? plate : name,
+                'vehicle_type': name,
+                'fuel_efficiency': 7.0,
+              };
+            }
+          }
+        } catch (e) {
+          debugPrint('⚠️ [DeliveryReport] Firestore cars load fallback failed: $e');
         }
-      } catch (e) {
-        debugPrint('⚠️ [DeliveryReport] Firestore cars load failed: $e');
-        // Fallback: ใช้แค่ vehicle_settings
       }
 
       final mergedVehicles = vehicleMap.values.toList()

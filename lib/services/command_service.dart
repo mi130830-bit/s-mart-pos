@@ -70,11 +70,20 @@ class CommandService {
           final mysql = MySQLService();
           if (!mysql.isConnected()) return;
 
+          // Auto-expire commands older than 1 hour
+          try {
+            await mysql.execute('''
+              UPDATE pos_commands 
+              SET status = 'FAILED', result_message = 'EXPIRED: Command timed out after 1 hour' 
+              WHERE status = 'PENDING' AND created_at < NOW() - INTERVAL 1 HOUR
+            ''');
+          } catch (_) {}
+
           final query = '''
             SELECT * FROM pos_commands 
             WHERE status = 'PENDING' 
               AND (target_device_id = :devId OR target_device_id = 'POS_MASTER')
-              AND created_at >= NOW() - INTERVAL 5 MINUTE
+              AND created_at >= NOW() - INTERVAL 1 HOUR
             LIMIT 10
           ''';
 
@@ -181,6 +190,11 @@ class CommandService {
           success = true;
           resultMessage = 'Reprint Triggered';
           break;
+        case 'PRINT_DELIVERY_NOTE':
+          await _handlePrintDeliveryNote(data);
+          success = true;
+          resultMessage = 'Print Delivery Note Triggered';
+          break;
         case 'PING':
           success = true;
           resultMessage = 'Pong! (Online)';
@@ -204,6 +218,16 @@ class CommandService {
   }
 
   Future<void> _handleReprint(Map<String, dynamic> data) async {
+    final payload = data['payload'] as Map<String, dynamic>?;
+    final printType = payload?['type']?.toString().toUpperCase() ??
+        payload?['print_type']?.toString().toUpperCase();
+    if (printType == 'DELIVERY' ||
+        printType == 'DELIVERY_NOTE' ||
+        printType == 'DELIVERY_A5') {
+      await _handlePrintDeliveryNote(data);
+      return;
+    }
+
     final orderId = data['payload']?['order_id'];
     if (orderId == null) throw Exception('Missing order_id in payload');
 
@@ -309,6 +333,62 @@ class CommandService {
     // ---------------------------------------------------------
   }
 
+  Future<void> _handlePrintDeliveryNote(Map<String, dynamic> data) async {
+    final orderId = data['payload']?['order_id'];
+    if (orderId == null) throw Exception('Missing order_id in payload');
+
+    debugPrint('[PRINT] [Command] Printing Delivery Note for Order #$orderId');
+
+    final salesRepo = SalesRepository();
+    final orderData = await _fetchOrderWithRetry(salesRepo, orderId);
+
+    if (orderData == null) {
+      debugPrint('[ERROR] [Command] Order #$orderId not found after retries.');
+      throw Exception('Order #$orderId not found locally');
+    }
+
+    final Map<String, dynamic> order = orderData['order'];
+    final List<OrderItem> items = orderData['items'] as List<OrderItem>;
+
+    // Construct Customer object if data exists
+    Customer? customer;
+    final rawId = order['customerId'];
+    int? customerIdInt;
+
+    if (rawId != null) {
+      if (rawId is int) {
+        customerIdInt = rawId;
+      } else if (rawId is String) {
+        customerIdInt = int.tryParse(rawId);
+      }
+    }
+
+    if (customerIdInt != null && customerIdInt > 0) {
+      customer = Customer(
+        id: customerIdInt,
+        firstName: order['firstName'] ?? 'Customer',
+        lastName: order['lastName'],
+        phone: order['phone'],
+        memberCode: '',
+        currentPoints: 0,
+        lineUserId: order['line_user_id'],
+      );
+    }
+
+    final receiptService = ReceiptService();
+    final String? orderNote =
+        order['notes']?.toString() ?? order['note']?.toString();
+
+    // Print Delivery Note (A5 format to delivery printer)
+    await receiptService.printDeliveryNote(
+      orderId: orderId,
+      items: items,
+      customer: customer,
+      discount: double.tryParse(order['discount']?.toString() ?? '0') ?? 0.0,
+      remark: orderNote,
+    );
+  }
+
   Future<Map<String, dynamic>?> _fetchOrderWithRetry(
       SalesRepository repo, int orderId) async {
     for (int i = 0; i < 3; i++) {
@@ -398,6 +478,11 @@ class CommandService {
           await _handleReprint(data);
           success = true;
           resultMessage = 'Reprint Triggered';
+          break;
+        case 'PRINT_DELIVERY_NOTE':
+          await _handlePrintDeliveryNote(data);
+          success = true;
+          resultMessage = 'Print Delivery Note Triggered';
           break;
         case 'PING':
           success = true;

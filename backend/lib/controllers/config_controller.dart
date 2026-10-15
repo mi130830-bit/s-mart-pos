@@ -13,6 +13,7 @@ class ConfigController {
     // GET /api/v1/config/promptpay
     // ดึง PromptPay ID + QR Mode + Static QR Image (base64) จาก MySQL
     router.get('/promptpay', _handleGetPromptPay);
+    router.get('/store-location', _getStoreLocation);
     router.get('/stock-check-template', _getStockCheckTemplate);
     router.post('/stock-check-template', _saveStockCheckTemplate);
 
@@ -180,6 +181,52 @@ class ConfigController {
           'success': false,
           'message': 'Server Error: $e',
         }),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+  // GET /api/v1/config/store-location
+  // ดึงพิกัดร้านและรัศมีการลงเวลาเข้างานจาก MySQL (system_settings)
+  Future<Response> _getStoreLocation(Request request) async {
+    try {
+      final conn = await DbConfig().connection;
+      final result = await conn.execute(
+        '''
+        SELECT setting_key, setting_value 
+        FROM system_settings 
+        WHERE setting_key IN ('shop_latitude', 'shop_longitude', 'shop_name')
+        ''',
+      );
+
+      final settings = <String, String>{};
+      for (final row in result.rows) {
+        final key = row.colAt(0) ?? '';
+        final value = row.colAt(1) ?? '';
+        if (key.isNotEmpty) settings[key] = value;
+      }
+
+      // พิกัดร้าน ส.บริการ ท่าข้าม (ค่าเริ่มต้น: 16.160189, 100.802307)
+      final lat = double.tryParse(settings['shop_latitude'] ?? '') ?? 16.160189;
+      final lng = double.tryParse(settings['shop_longitude'] ?? '') ?? 100.802307;
+      final storeName = settings['shop_name'] ?? 'ร้าน ส.บริการ ท่าข้าม';
+
+      return Response.ok(
+        jsonEncode({
+          'success': true,
+          'lat': lat,
+          'lng': lng,
+          'store_lat': lat,
+          'store_lng': lng,
+          'max_distance': 100.0,
+          'max_checkin_distance': 100.0,
+          'store_name': storeName,
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to load store location: $e'}),
         headers: {'content-type': 'application/json'},
       );
     }

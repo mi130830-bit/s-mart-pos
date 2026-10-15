@@ -27,6 +27,7 @@ import 'controllers/tier_settings_controller.dart';
 import 'controllers/paint_controller.dart';
 import 'controllers/chat_controller.dart';
 import 'controllers/cashier_feed_controller.dart';
+import 'controllers/vehicle_controller.dart';
 import 'package:shelf/shelf.dart';
 import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
@@ -162,6 +163,10 @@ class ApiRouter {
       securedPipeline.addHandler(AttendanceController().router.call),
     );
     router.mount('/hr', securedPipeline.addHandler(HrController().router.call));
+    router.mount(
+      '/vehicles',
+      securedPipeline.addHandler(VehicleController().router.call),
+    );
     router.mount(
       '/config',
       securedPipeline.addHandler(ConfigController().router.call),

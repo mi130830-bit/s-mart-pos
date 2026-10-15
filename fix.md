@@ -36,6 +36,18 @@
     - `dart analyze` (Backend): No issues found!
     - `flutter analyze` (S-Link): No issues found! (Clean 100%)
     - **Firebase ทำหน้าที่ตามเป้าหมาย**: ใช้สำหรับ Notification (FCM Token / Topics) และ Auth ส่วน Data หลักทั้งหมดอ่าน/เขียนผ่าน SQL กลาง 100%
+  - **รวมศูนย์ข้อมูลรถยนต์ประจำร้าน (`vehicle_settings`) สู่ MySQL API 100%**:
+    - Backend (`vehicle_controller.dart`): สร้าง RESTful API (`GET`, `POST`, `PUT`, `DELETE /api/v1/vehicles`) ดึงและจัดการข้อมูลรถ 6 คันจากตาราง `vehicle_settings` ใน MySQL
+    - S-Link (car.dart, pos_api_config_extension.dart, master_data_service.dart): เพิ่ม CarModel.fromSqlMap, API Helper getVehicles(), และปรับปรุง getCarsOnce() ให้ยึด MySQL เป็น Single Source of Truth
+    - POS Desktop (`vehicle_normalizer.dart`, `delivery_coordinator.dart`, `delivery_report_screen.dart`): ปรับให้ดึงข้อมูลจาก `VehicleSettingsRepository().getAllVehicles()` ของ MySQL ตรงเป็นหลัก ตัดความหน่วงจากการรอ Firestore ออก
+  - **รวมศูนย์พิกัดร้านและรัศมีเข้างาน (`config/store_location`) สู่ MySQL (`system_settings`)**:
+    - Backend (`config_controller.dart`): เพิ่ม Endpoint `GET /api/v1/config/store-location` ดึงพิกัดร้าน (16.160189, 100.802307) และรัศมีตรวจเข้างาน 100 ม. จาก MySQL
+    - S-Link (`attendance_service.dart`): ปรับ `getStoreConfig()` ให้อ่านจาก POS Backend API ก่อนเป็นอันดับแรก
+  - **รวมศูนย์ประวัติวันลาหยุดและรายงานขาด/ลา (`leave_request`) สู่ MySQL API**:
+    - S-Link (driver_holiday_log_screen.dart, export_provider.dart): ปรับให้ดึงข้อมูลใบลาจาก HrApiService().getLeaves() ของ MySQL เป็นหลัก แทน Firestore holiday_logs พร้อมคำนวณช่วงวันลาแบบแม่นยำ
+    - S-Link (`admin_leave_provider.dart`): ปรับปรุง `submitLeave` ให้ส่งบันทึกเข้า MySQL `leave_request` เสมอ
+  - **กำหนดนโยบายคิวคำสั่งพิมพ์ (`pos_commands`) หมดอายุ 1 ชั่วโมง**:
+    - POS Desktop (`command_service.dart`): เพิ่มระบบ Auto-expire คำสั่งพิมพ์ที่ค้างเกิน 1 ชั่วโมงให้ปรับสถานะเป็น `FAILED` พร้อมผลลัพธ์ `EXPIRED: Command timed out after 1 hour` เพื่อให้สามารถตรวจสอบและสั่งพิมพ์ใหม่ได้ชัดเจน ไม่ค้างสะสมในระบบ
 
 ### 🛒 ปรับปรุงหน้าขาย POS บน S-Link: ค้นหาสินค้า Real-time แบบเดียวกับหน้าเช็คราคา & ปรับความคลีนเมนูหน้าร้าน
 - **โจทย์และความต้องการของผู้ใช้ (พี่ติ)**:
@@ -94,7 +106,8 @@
   - เมื่อคนขับส่งของและกดปิดงานผ่าน S-Link ระบบ Backend บันทึกประวัติส่งของเป็น `"📝 ลูกค้าลงบัญชี (เซ็นรับของ)"` ซ้ำซ้อน ทั้งที่ลูกค้าจ่ายเงินไปแล้วที่ร้าน
 - **การแก้ไขและปรับปรุงโครงสร้างทั้งระบบ**:
   1. **POS Desktop (DeliveryIntegrationService)**:
-     - เพิ่มเมธอด syncOrderPaymentToCloudJob(int orderId) ดึงสถานะยอดขายจริง (grandTotal vs eceived) จากตาราง order แล้วอัปเดตตรงขึ้น Cloud Firestore:
+     - เพิ่มเมธอด syncOrderPaymentToCloudJob(int orderId) ดึงสถานะยอดขายจริง (grandTotal vs 
+eceived) จากตาราง order แล้วอัปเดตตรงขึ้น Cloud Firestore:
        - หากชำระครบ (outstanding <= 0.01): ปรับ payment_method = 'paid', price = 0.0, และ details = '🟢 จัดส่งถึงที่ - ชำระเงินแล้ว (ไม่ต้องเก็บเงิน)'
        - หากชำระบางส่วน: ปรับ price = outstanding, details = '⚠️ ชำระแล้วบางส่วน! รอเก็บปลายทางคงเหลือ...'
        - หากยกเลิกการชำระหนี้ (Revert): ปรับคืนค่าเดิมเป็นยอดค้างชำระเต็มจำนวน
@@ -106,7 +119,8 @@
        - processBatchPayment: ชำระหนี้แบบตัดหลายบิลพร้อมกัน
        - settleDebtPayment: รับชำระหนี้ผ่านหน้าชำระเงินและออกใบเสร็จรับเงิน
        - deleteTransaction: ขอยกเลิกรายการชำระหนี้ (Revert คืนสถานะค้างชำระ)
-       - estoreTransaction: กู้คืนรายการชำระหนี้
+       - 
+estoreTransaction: กู้คืนรายการชำระหนี้
   3. **ระบบ Backend API Server (job_controller.dart บน LXC 101)**:
      - ปรับปรุง Endpoint /jobs/active: ตรวจสอบ outstanding <= 0.01 แล้วคืนค่า 'paymentMethod': 'paid' และ 'totalAmount': '0.00' เพื่อให้ Local SQLite Cache บน S-Link รับรู้สถานะการจ่ายเงินทันที
      - ปรับปรุง Endpoint /jobs/complete: ตรวจสอบสถานะการชำระเงินจริงจากตาราง order ของ MySQL ก่อนบันทึกประวัติการส่งของ (delivery_history):
@@ -126,7 +140,8 @@
     - latest_version: '5.1.8'
     - latest_build_number: 147
     - min_required_build_number: 147
-    - ขั้นต่ำแยกทุก Role (dmin, equester, driver, hr, gas_station): 147
+    - ขั้นต่ำแยกทุก Role (dmin, 
+equester, driver, hr, gas_station): 147
     - **orce_update_all: 	rue**: บังคับให้ผู้ใช้งานทุกคนทุกเครื่องที่ยังเป็นเวอร์ชันต่ำกว่า 147 ต้องอัปเดตผ่าน Google Play ทันที ไม่สามารถข้ามได้
     - รักษาข้อมูลพิกัดร้าน (store_lat, store_lng, max_checkin_distance) ใน Firestore ไว้อย่างปลอดภัย 100%
 - **การคอมไพล์และบิลด์โปรแกรม Release Build Artifacts (ใช้เลขเวอร์ชันเดิมตามคำสั่ง)**:
