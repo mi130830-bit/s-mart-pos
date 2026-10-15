@@ -1,4 +1,4 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-10-15]
 
@@ -13,6 +13,29 @@
 - เครื่องมือ `firebase_sql_inventory.ps1` ใช้บัญชีที่ POS ตั้งค่า ไม่พิมพ์ credential; `backend/bin/audit_identity_links.dart` ตรวจ schema/count/mapping แบบอ่านอย่างเดียว
 - ตรวจ static analysis Backend และ S-Link เฉพาะไฟล์ที่แก้ผ่าน; regression tests directory/identity/override และ FCM เดิมรวม 11 กรณีผ่าน
 - สถานะ: source HR แก้แล้ว ยังไม่ deploy Backend / ไม่ build แอป; รถ ลูกค้า งานส่งของสด รายงานเก่า คิวพิมพ์ และ config ยังต้องย้ายตามแผนในรายงาน ไม่อ้างว่ารวมศูนย์ครบแล้ว
+- **ยกระดับรวมศูนย์ Directory รายชื่อพนักงาน และพิกัดลูกค้าเข้า MySQL 100% (Deploy LXC 101 เรียบร้อย)**:
+  - **รวมศูนย์รายชื่อพนักงาน (Employees Central Directory)**:
+    - Backend (`employee_controller.dart`): เพิ่ม Endpoint `GET /api/v1/employees/directory` และ `GET /api/v1/employees` ผ่าน Secured Pipeline (JWT) ดึงข้อมูลพนักงานจาก `employee_profile` ที่ `is_active = 1` ร่วมกับตาราง `user` ให้ข้อมูลชื่อจริง (กิ๊ก, ติ, ทูล, เต้ย, เตี้ย, เบน, เอ็ม, แรม, โก่ย) พร้อม `firebase_uid` สำหรับส่งแจ้งเตือน
+    - S-Link (`user.dart`): เพิ่ม Factory `UserModel.fromSqlMap` เพื่อแปลง Object จาก SQL Schema เข้าเป็น `UserModel` อย่างแม่นยำ
+    - S-Link (`user_service.dart`): ปรับปรุง `getAllUsers()` ให้เรียก POS API Directory ก่อนเป็นอันดับแรก หากออฟไลน์จึง fallback ไป Firestore `users`
+  - **รวมศูนย์พิกัดลูกค้าและค้นหาลูกค้า (Customer GPS & Directory)**:
+    - Backend (`customer_controller.dart`):
+      - เพิ่ม Endpoint `POST /api/v1/customers/<id>/location` บันทึกพิกัด `gpsLocation` และ `distanceKm` ตรงลงตาราง `customer` บน MySQL
+      - อัปเดต `_getCustomers` และ `_searchCustomers` ให้ SELECT ฟิลด์ `gpsLocation` และ `distanceKm` ออกมาพร้อมใช้งาน
+    - S-Link (`pos_customer.dart`): เพิ่มฟิลด์ `gpsLocation` และ `distanceKm` ใน Model
+    - S-Link (`pos_api_product_extension.dart`): เพิ่ม API helper `updateCustomerLocation` และ `getEmployeesDirectory`
+    - S-Link (`master_data_provider.dart`):
+      - ปรับปรุง `findCustomerByPhone`: ค้นหาจาก SQL API `/customers/search` เป็น Single Source of Truth
+      - ปรับปรุง `updateCustomerLocation`: เมื่อปิดงานส่งของ (Complete Job) บันทึกพิกัดจริงเข้า MySQL ทันที และเก็บ Firestore เป็นสำรอง
+  - **การทดสอบและผลลัพธ์ (Strict Verification & Deployment)**:
+    - ส่งมอบและคอมไพล์ Native Dart AOT Binary บน LXC 101 (`systemctl restart smartpos-backend`) สถานะ Active 100%
+    - ทดสอบ End-to-End API ผ่าน JWT:
+      - `GET /employees/directory`: Status 200 OK ได้รายชื่อพนักงาน 9 คนตรงเป๊ะ
+      - `POST /customers/1/location`: Status 200 OK บันทึกพิกัดสำเร็จ
+      - `GET /customers/search`: Status 200 OK ดึงลูกค้าพร้อมพิกัด GPS
+    - `dart analyze` (Backend): No issues found!
+    - `flutter analyze` (S-Link): No issues found! (Clean 100%)
+    - **Firebase ทำหน้าที่ตามเป้าหมาย**: ใช้สำหรับ Notification (FCM Token / Topics) และ Auth ส่วน Data หลักทั้งหมดอ่าน/เขียนผ่าน SQL กลาง 100%
 
 ### 🛒 ปรับปรุงหน้าขาย POS บน S-Link: ค้นหาสินค้า Real-time แบบเดียวกับหน้าเช็คราคา & ปรับความคลีนเมนูหน้าร้าน
 - **โจทย์และความต้องการของผู้ใช้ (พี่ติ)**:

@@ -9,6 +9,8 @@ class EmployeeController {
   final Future<dynamic> Function() _connectionFactory;
   Router get router {
     final router = Router();
+    router.get('/', _getAllEmployeesDirectory);
+    router.get('/directory', _getAllEmployeesDirectory);
     router.get('/hr-directory', _getHrDirectory);
     router.get('/drivers', _getDrivers);
     router.put('/fcm-token', _updateFcmToken);
@@ -162,6 +164,56 @@ class EmployeeController {
     } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to fetch drivers: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+  // ── GET /employees/directory หรือ GET /employees ─────────────────────
+  // รวมศูนย์รายชื่อพนักงานจาก MySQL employee_profile สำหรับ S-Link และ POS
+  Future<Response> _getAllEmployeesDirectory(Request request) async {
+    try {
+      final conn = await _connectionFactory();
+      final result = await conn.execute('''
+        SELECT e.id, e.user_id,
+               COALESCE(NULLIF(e.display_name, ''), u.displayName, '') AS name,
+               e.position, e.role_type, e.phone, e.firebase_uid, e.employee_code,
+               u.username
+        FROM employee_profile e
+        LEFT JOIN user u ON u.id = e.user_id
+        WHERE e.is_active = 1
+        ORDER BY name ASC, e.id ASC
+      ''');
+
+      final List<Map<String, dynamic>> employees = [];
+      for (final row in result.rows) {
+        final data = row.assoc();
+        final empId = data['id'];
+        final userId = data['user_id'];
+        final name = data['name']?.toString() ?? '';
+        final role = data['role_type']?.toString().toLowerCase() ?? 'unknown';
+
+        employees.add({
+          'id': userId != null ? '$userId' : 'employee:$empId',
+          'employee_id': empId,
+          'user_id': userId,
+          'name': name.isEmpty ? 'ไม่ระบุชื่อ' : name,
+          'position': data['position'] ?? '',
+          'role': role,
+          'phone': data['phone'] ?? '',
+          'firebase_uid': data['firebase_uid'] ?? '',
+          'employee_code': data['employee_code'] ?? '',
+          'username': data['username'] ?? '',
+        });
+      }
+
+      return Response.ok(
+        jsonEncode({'employees': employees}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to load employees directory: $e'}),
         headers: {'content-type': 'application/json'},
       );
     }
