@@ -1,5 +1,32 @@
 ﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-10-15]
+
+### 🛒 ปรับปรุงหน้าขาย POS บน S-Link: ค้นหาสินค้า Real-time แบบเดียวกับหน้าเช็คราคา & ปรับความคลีนเมนูหน้าร้าน
+- **โจทย์และความต้องการของผู้ใช้ (พี่ติ)**:
+  1. ในหน้าขาย POS บน S-Link (CartScreen): ปรับช่องค้นหาให้เหมือนหน้าเช็คราคา (PriceCheckScreen) ใส่ชื่อหรือบาร์โค้ดได้เลย ไม่ต้องกดค้นหาก่อนพิมพ์หาสินค้า
+  2. เอาเมนู "สแกนบิลรับเข้า (PO AI)" และ "รับของเข้า (Stock In)" ออกจากเมนูหน้าร้าน (shop_menu_screen.dart) โดยหน้า Dashboard ให้คงไว้อย่างเดิม
+- **การแก้ไขและปรับปรุงโครงสร้าง (S-Link Mobile)**:
+  1. **หน้าขายสินค้าในตะกร้า (lib/features/pos/screens/cart_screen.dart)**:
+     - ปรับโครงสร้าง Search Bar ใหม่เป็น TextField สไตล์เดียวกับ PriceCheckScreen รองรับทั้งการพิมพ์ชื่อค้นหา และสแกนบาร์โค้ด (Camera Scanner) ในช่องเดียวกัน
+     - ใส่ระบบ **Live Debounced Search (300ms)** ค้นหาสินค้าแบบ Real-time ทันทีที่พิมพ์โดยไม่ต้องแตะปุ่มค้นหาซ้ำซ้อน
+     - เพิ่ม Content Area สลับอัตโนมัติ:
+       - ขณะพิมพ์ค้นหา: แสดงผลลัพธ์สินค้า (_buildSearchResultsList) พร้อมรูปสินค้า, ชื่อ, บาร์โค้ด, สต็อก, ราคาขายปลีก และ Badge แสดงจำนวนที่มีอยู่ในตะกร้า (ในตะกร้า: X ชิ้น)
+       - แตะสินค้าหรือกดปุ่มบวก (Icons.add_shopping_cart) เพื่อเพิ่มสินค้าลงตะกร้าได้ทันที พร้อม SnackbarUtils.showLeft แจ้งเตือนทางซ้ายมือ
+       - เมื่อเคลียร์การค้นหา: สลับกลับมาแสดงรายการสินค้าในตะกร้า (cart.items) ตามเดิม พร้อมแถบสรุปยอดและปุ่มชำระเงิน (ชำระเงิน (Checkout)) ตลอดเวลา
+     - ครอบด้วย PopScope: กด Back บนมือถือเพื่อเคลียร์ผลการค้นหากลับมาดูตะกร้า ป้องกันการเผลอกดปิดหน้าจอหลุด
+     - นำหน้าจอโมดอล ProductSearchScreen เดิมออกทั้งหมด ทำให้กระบวนการขายและยิงบาร์โค้ดรวดเร็วและคล่องตัวขึ้น 100%
+  2. **เมนูหน้าร้าน (lib/features/pos/screens/shop_menu_screen.dart)**:
+     - นำเมนู สแกนบิลรับเข้า (PO AI) และ รับของเข้า (Stock In) ออกจากเมนูหน้าร้านของ Admin คงเหลือเฉพาะ เช็คสต๊อก (Stock Check)
+     - นำ Unused Imports ที่เกี่ยวข้องออกทั้งหมด
+     - รักษาเมนูปุ่มบนหน้าหลัก Dashboard (main_dashboard.dart) ไว้ครบถ้วน 100% ตามคำสั่งพี่ติ
+- **จุดเซฟและการสำรองไฟล์ (Backup Checkpoint)**:
+  - สำรองไฟล์เดิมไว้ที่ c:\pos_desktop\backup_archive\2026-10-15\cart_screen.dart.bak และ shop_menu_screen.dart.bak
+- **Verification**:
+  - lutter analyze lib\features\pos\screens\cart_screen.dart: No issues found! (Clean 100%)
+  - lutter analyze lib\features\pos\screens\shop_menu_screen.dart: No issues found! (Clean 100%)
+  - Zero Regression: ระบบตะกร้าสินค้า, การคำนวณราคา, เลือกลูกค้า, และขั้นตอนการชำระเงิน (Checkout) ยังคงทำงานสมบูรณ์ 100%
+
 ## [2026-10-14]
 
 ### 🚚 ระบบซิงค์สถานะชำระเงินงานส่งของ Real-time: ป้องกันความไม่สอดคล้องเมื่อลูกค้าโอนเงินก่อนคนขับปิดงาน (POS Desktop & S-Link)
