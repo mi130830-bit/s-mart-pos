@@ -97,6 +97,20 @@
 - **Verification**:
   - lutter analyze: No issues found! (Clean 100% ทั้ง 4 ไฟล์)
 
+### 🚀 บิลด์ Release Build Artifacts: POS Desktop Setup v2.0.2 & S-Link AAB (v5.1.9+148)
+- **การปรับเปลี่ยนเลขเวอร์ชันตามคำสั่งผู้ใช้ (พี่ติ)**:
+  - **POS Desktop**: อัปเกรดเวอร์ชันจาก `2.0.1` เป็น **`2.0.2`** (ใน `pubspec.yaml` และ `pos_desktop.iss`)
+  - **S-Link Mobile**: อัปเกรดเวอร์ชันจาก `5.1.8+147` เป็น **`5.1.9+148`** (ใน `pubspec.yaml`)
+- **ผลการคอมไพล์และบิลด์ (Release Build Artifacts)**:
+  - **POS Desktop Setup v2.0.2**:
+    - บิลด์ `flutter build windows --release` สำเร็จ
+    - คอมไพล์ตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์: `S_MartPOS_Setup_v2.0.2.exe` (ขนาด 28.65 MB / 28,649,836 bytes)
+  - **S-Link Mobile App Bundle (v5.1.9+148)**:
+    - บิลด์ `flutter build appbundle --release` สำเร็จ
+    - ได้ไฟล์: `S_Link_v5.1.9_148.aab` (ขนาด 112.9 MB / 118,386,378 bytes)
+- **ตำแหน่งจัดเก็บไฟล์บิลด์สำเร็จ (Build Artifacts Destination)**:
+  - จัดเก็บไฟล์ทั้งสองไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\` ตามกฎเหล็กความปลอดภัยเรียบร้อย 100%
+
 ## [2026-10-14]
 
 ### 🚚 ระบบซิงค์สถานะชำระเงินงานส่งของ Real-time: ป้องกันความไม่สอดคล้องเมื่อลูกค้าโอนเงินก่อนคนขับปิดงาน (POS Desktop & S-Link)
