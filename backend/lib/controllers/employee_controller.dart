@@ -9,9 +9,43 @@ class EmployeeController {
   final Future<dynamic> Function() _connectionFactory;
   Router get router {
     final router = Router();
+    router.get('/hr-directory', _getHrDirectory);
     router.get('/drivers', _getDrivers);
     router.put('/fcm-token', _updateFcmToken);
     return router;
+  }
+
+  Future<Response> _getHrDirectory(Request request) async {
+    final user = request.context['user'];
+    final role = user is Map ? user['role']?.toString().toUpperCase() : '';
+    if (role != 'ADMIN' && role != 'HR') {
+      return Response.forbidden('HR access required');
+    }
+    try {
+      final conn = await _connectionFactory();
+      final result = await conn.execute('''
+        SELECT e.id, e.user_id,
+               COALESCE(NULLIF(e.display_name, ''), u.displayName, '') AS name,
+               e.position, e.role_type
+        FROM employee_profile e
+        LEFT JOIN user u ON u.id = e.user_id
+        WHERE e.is_active = 1
+        ORDER BY name, e.id
+      ''');
+      return Response.ok(jsonEncode({'employees': result.rows.map((row) {
+        final data = row.assoc();
+        return {
+          'id': 'employee:${data['id']}',
+          'employee_id': data['id'],
+          'user_id': data['user_id'],
+          'name': data['name'],
+          'position': data['position'],
+          'role': data['role_type'],
+        };
+      }).toList()}), headers: {'content-type': 'application/json'});
+    } catch (_) {
+      return Response.internalServerError(body: 'Unable to load POS employees');
+    }
   }
 
   // ── PUT /employees/fcm-token — บันทึก FCM token หลัง login ────────────────

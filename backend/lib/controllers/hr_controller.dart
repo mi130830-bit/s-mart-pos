@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
 import '../db_config.dart';
+import '../services/employee_identity.dart';
 
 /// HR APIs used by S-Link.  MySQL is the source of truth for the POS and the
 /// mobile app; Firebase must not be used as a second HR database.
@@ -36,6 +37,7 @@ class HrController {
               (row) => {
                 'id': row.colByName('id')?.toString(),
                 'user_id': row.colByName('user_id')?.toString(),
+                'employee_id': row.colByName('employee_id')?.toString(),
                 'employee_name':
                     row.colByName('employee_name')?.toString() ?? '',
                 'leave_type':
@@ -63,6 +65,9 @@ class HrController {
       final employeeId = await _employeeId(conn, data['user_id']);
       if (employeeId == null) {
         return Response.badRequest(body: 'Unknown employee');
+      }
+      if (!_canManageEmployee(request, employeeId)) {
+        return Response.forbidden('Cannot create leave for another employee');
       }
       final format = data['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
       final startStr = data['start_date']?.toString();
@@ -143,6 +148,7 @@ class HrController {
               (row) => {
                 'id': row.colByName('id')?.toString(),
                 'user_id': row.colByName('user_id')?.toString(),
+                'employee_id': row.colByName('employee_id')?.toString(),
                 'employee_name':
                     row.colByName('employee_name')?.toString() ?? '',
                 'amount': row.colByName('amount')?.toString(),
@@ -168,6 +174,9 @@ class HrController {
       final employeeId = await _employeeId(conn, data['user_id']);
       if (employeeId == null) {
         return Response.badRequest(body: 'Unknown employee');
+      }
+      if (!_canManageEmployee(request, employeeId)) {
+        return Response.forbidden('Cannot create advance for another employee');
       }
       await conn.execute(
         '''
@@ -217,7 +226,19 @@ class HrController {
         jsonDecode(await request.readAsString()) as Map,
       );
 
+  bool _canManageEmployee(Request request, int employeeId) {
+    final user = request.context['user'];
+    if (user is! Map) return false;
+    final role = user['role']?.toString().toUpperCase();
+    return role == 'ADMIN' || role == 'HR' ||
+        int.tryParse('${user['employee_id']}') == employeeId;
+  }
+
   Future<int?> _employeeId(dynamic conn, dynamic userId) async {
+    final reference = userId?.toString() ?? '';
+    if (reference.startsWith('employee:')) {
+      return resolveExplicitEmployee(conn, reference);
+    }
     final result = await conn.execute(
       '''
       SELECT id FROM employee_profile

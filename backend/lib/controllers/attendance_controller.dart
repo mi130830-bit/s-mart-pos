@@ -3,8 +3,12 @@ import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
+import '../services/employee_identity.dart';
 
 class AttendanceController {
+  AttendanceController({Future<dynamic> Function()? connectionFactory})
+      : _connectionFactory = connectionFactory ?? (() => DbConfig().connection);
+  final Future<dynamic> Function() _connectionFactory;
   Router get router {
     final router = Router();
     router.get('/today', _getTodayAttendance);
@@ -20,7 +24,7 @@ class AttendanceController {
       final date =
           request.url.queryParameters['date'] ??
           DateTime.now().toIso8601String().split('T').first;
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final rows = await conn.execute(
         '''
         SELECT a.*,
@@ -40,6 +44,7 @@ class AttendanceController {
             (row) => {
               'id': row.colByName('id')?.toString(),
               'user_id': row.colByName('user_id')?.toString(),
+              'employee_id': row.colByName('employee_id')?.toString(),
               'employee_name': row.colByName('employee_name')?.toString() ?? '',
               'date': date,
               'check_in_time': row.colByName('clock_in')?.toString(),
@@ -83,7 +88,7 @@ class AttendanceController {
           DateTime.now().toIso8601String().split('T')[0];
       stdout.writeln('🔍 [AttendanceController] date: $dateStr');
 
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final empId = await _resolveEmployeeId(conn, userId);
       if (empId == null) {
         return Response.ok(jsonEncode(null));
@@ -190,7 +195,7 @@ class AttendanceController {
         );
       }
 
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       // Validate the entire batch before starting a transaction. This keeps a
       // rejected impersonation attempt from leaving an open transaction and
       // ensures all records belong to the JWT's employee profile.
@@ -217,6 +222,9 @@ class AttendanceController {
           );
         }
         final suppliedEmployeeId = await _resolveEmployeeId(conn, userId);
+        if (suppliedEmployeeId == null) {
+          return Response.badRequest(body: jsonEncode({'error': 'Unknown employee'}));
+        }
         if (!isPrivileged && suppliedEmployeeId != authenticatedEmployeeId) {
           return Response.forbidden(
             jsonEncode({
@@ -238,7 +246,7 @@ class AttendanceController {
           // Attendance belongs to supplied employee if privileged (HR/Admin override),
           // otherwise strictly to the signed-in employee.
           final empId = isPrivileged
-              ? (await _resolveEmployeeId(conn, userId) ?? authenticatedEmployeeId)
+              ? await _resolveEmployeeId(conn, userId)
               : authenticatedEmployeeId;
 
           // Check if we already have an attendance record for this day
@@ -431,6 +439,9 @@ class AttendanceController {
     if (userIdInput == null) return null;
     final inputStr = userIdInput.toString().trim();
     if (inputStr.isEmpty) return null;
+    if (inputStr.startsWith('employee:')) {
+      return resolveExplicitEmployee(conn, inputStr);
+    }
 
     // S-Link sends its authenticated account ID (or username), not a POS
     // employee-profile primary key. Resolve those identities first so a
