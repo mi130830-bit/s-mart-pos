@@ -110,6 +110,14 @@
     - ได้ไฟล์: `S_Link_v5.1.9_148.aab` (ขนาด 112.9 MB / 118,386,378 bytes)
 - **ตำแหน่งจัดเก็บไฟล์บิลด์สำเร็จ (Build Artifacts Destination)**:
   - จัดเก็บไฟล์ทั้งสองไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\` ตามกฎเหล็กความปลอดภัยเรียบร้อย 100%
+- **🚀 เปิดระบบบังคับอัปเดตแอป S-Link ทุกคนเป็น Build 148 (v5.1.9) บน Cloud Firestore**:
+  - อัปเดตข้อมูลบน Cloud Firestore ทั้ง 2 จุดหลัก (`config/mobile_app` และ `app_settings/version_control`) สำเร็จสมบูรณ์ (HTTP 200 OK):
+    - `latest_version`: '5.1.9'
+    - `latest_build_number`: 148
+    - `min_required_build_number`: 148
+    - ขั้นต่ำแยกทุก Role (`admin`, `requester`, `driver`, `hr`, `gas_station`): 148
+    - **`force_update_all`: true**: บังคับให้ผู้ใช้งานทุกคนทุกเครื่องที่ยังเป็นเวอร์ชันต่ำกว่า 148 ต้องอัปเดตผ่าน Google Play ทันที
+    - รักษาข้อมูลพิกัดร้าน (`store_lat`, `store_lng`, `max_checkin_distance`) ใน Firestore ไว้อย่างปลอดภัย 100%
 
 ## [2026-10-14]
 

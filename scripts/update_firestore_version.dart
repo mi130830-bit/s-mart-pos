@@ -60,21 +60,21 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.8 (Build 147) - Force Update All...');
+        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.9 (Build 148) - Force Update All...');
         final fieldsUpdate = {
-          'latest_version': {'stringValue': '5.1.8'},
-          'latest_build_number': {'integerValue': '147'},
-          'min_required_build_number': {'integerValue': '147'},
-          'min_admin_version': {'integerValue': '147'},
-          'min_admin_build_number': {'integerValue': '147'},
-          'min_requester_version': {'integerValue': '147'},
-          'min_requester_build_number': {'integerValue': '147'},
-          'min_driver_version': {'integerValue': '147'},
-          'min_driver_build_number': {'integerValue': '147'},
-          'min_hr_version': {'integerValue': '147'},
-          'min_hr_build_number': {'integerValue': '147'},
-          'min_gas_station_version': {'integerValue': '147'},
-          'min_gas_station_build_number': {'integerValue': '147'},
+          'latest_version': {'stringValue': '5.1.9'},
+          'latest_build_number': {'integerValue': '148'},
+          'min_required_build_number': {'integerValue': '148'},
+          'min_admin_version': {'integerValue': '148'},
+          'min_admin_build_number': {'integerValue': '148'},
+          'min_requester_version': {'integerValue': '148'},
+          'min_requester_build_number': {'integerValue': '148'},
+          'min_driver_version': {'integerValue': '148'},
+          'min_driver_build_number': {'integerValue': '148'},
+          'min_hr_version': {'integerValue': '148'},
+          'min_hr_build_number': {'integerValue': '148'},
+          'min_gas_station_version': {'integerValue': '148'},
+          'min_gas_station_build_number': {'integerValue': '148'},
           'force_update_all': {'booleanValue': true},
           'play_store_url': {'stringValue': 'https://play.google.com/store/apps/details?id=com.sorbolikan.slink'},
         };
@@ -111,7 +111,7 @@ Future<void> main() async {
         stdout.writeln('Firestore config/mobile_app Update Status: ${updateRes1.statusCode}');
         stdout.writeln('Firestore Response: ${updateRes1.body}');
 
-        stdout.writeln('\nUpdating app_settings/version_control in Firestore: Build 147, force_update_all=true...');
+        stdout.writeln('\nUpdating app_settings/version_control in Firestore: Build 148, force_update_all=true...');
         final firestoreUrl2 = 'https://firestore.googleapis.com/v1/projects/fir-link-a8266/databases/(default)/documents/app_settings/version_control?$maskPaths';
 
         final updateRes2 = await http.patch(
