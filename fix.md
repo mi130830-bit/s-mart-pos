@@ -2,6 +2,33 @@
 
 ## [2026-10-16]
 
+### 🏷️ ระบบสแกนบาร์โค้ดหน้าร้าน POS: แก้ไขบาร์โค้ดสินค้าสับสนกับรหัสสมาชิกลอย (Fix Barcode Scan Disambiguation & Exact Match First)
+- **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
+  - แคชเชียร์สแกนสินค้า "สกรู3"#10 หัวบล็อก ปลายสว่าน 50ตัว" (บาร์โค้ด `00017`) แต่หน้าจอแสดงเป็น "👤 สแกนพบบัตรสมาชิก: ป้าจีน บ้านโคก ( 💎 0 แต้ม)" แทนที่จะเพิ่มสินค้าเข้าตะกร้า
+  - ตรวจสอบพบสาเหตุลูกโซ่ 3 จุด:
+    1. **Fuzzy Search Paging Limit**: ฟังก์ชัน `handleBarcode` ใน `pos_cart_mixin.dart` ไม่ได้ค้นหา Exact Barcode Match ตรงๆ แต่ส่งเข้า `getProductsPaginated(1, 10, searchTerm: '00017')` ซึ่งมีสินค้าที่บาร์โค้ดขึ้นต้นด้วย `00017` ถึง 85 รายการในระบบ ทำให้สินค้าตัวจริงถูกเบียดหลุดเกิน 10 รายการแรก ระบบจึงคืนค่า `ScanStatus.notFound`
+    2. **Fallback Scan Matching**: เมื่อไม่พบสินค้า ระบบมี fallback ส่งค่าต่อไปยัง `CustomerRepository.getCustomerByBarcodeOrCode('00017')`
+    3. **Unsafe Customer ID Conversion**: ใน `getCustomerByBarcodeOrCode` มีคำสั่ง `int.tryParse(cleanCode)` ที่นำตัวเลขบาร์โค้ด `"00017"` ไปแปลงเป็นตัวเลข `17` แล้วดึงข้อมูลจาก `customer WHERE id = 17` ซึ่งตรงกับ Customer ID 17 ("ป้าจีน บ้านโคก") ทั้งที่รหัสบัตรสมาชิกจริงคือ `MB-6399364661`
+- **การแก้ไข (Implementation Details)**:
+  1. **ค้นหาบาร์โค้ดสินค้าตรงเป๊ะก่อนเสมอ (Exact Match First)**:
+     - เพิ่มฟังก์ชัน `getProductByExactBarcode(String barcode)` ใน `ProductRepositoryQueries` ค้นหาผ่าน SQL `WHERE barcode = :barcode AND isActive = 1 LIMIT 1` และ Isar offline cache
+     - ปรับปรุง `handleBarcode` ใน `pos_cart_mixin.dart` ให้ค้นหา Primary Barcode (`getProductByExactBarcode`) และ Unit Barcode (`findProductBarcode`) ตรงๆ ก่อนเสมอ ยิงเข้าตะกร้าทันทีในระดับมิลลิวินาที ไม่ถูกรายการอื่นเบียดหลุด
+     - หากไม่พบบาร์โค้ดตรงเป๊ะ ค่อย fallback ไปยังการค้นหาตามชื่อสินค้า (กรณีพิมพ์ชื่อสินค้าในช่องสแกน)
+     - ปรับคะแนนใน `_getFuzzyFilteredProducts`: ให้ exact barcode match ได้คะแนนบูสต์สูงสุด (+100.0) และ exact name match (+50.0)
+  2. **ป้องกันการนำตัวเลขบาร์โค้ดลอยๆ ไปจับคู่กับ ID ลูกค้า (Strict Member Matching)**:
+     - ใน `CustomerRepositoryQueries.getCustomerByBarcodeOrCode`: ตัดการนำตัวเลขลอยๆ ไปค้นหา Customer ID (อนุญาตเฉพาะเมื่อมี Prefix ชัดเจน เช่น `CUST:17`, `ID:17` เท่านั้น)
+     - การค้นหาสมาชิกตรวจจับเฉพาะ: `memberCode` จริง (`MB-xxxx`, `MEM-xxxx`), เบอร์โทร 10 หลัก (`08x`, `09x`, `06x`), หรือ LINE UID
+  3. **รองรับ Prefix รหัสสมาชิกทางการ**:
+     - ใน `pos_barcode_handler_mixin.dart`: เพิ่มเงื่อนไขตรวจจับ Prefix `MB-` เป็น explicit member code ตั้งแต่ต้นทาง
+- **การตรวจสอบและการทดสอบ (Verification)**:
+  - สำรองไฟล์เดิมผ่าน `rotate_backups.ps1` ย้ายไปเก็บใน `backup_archive/2026-10-16/`
+  - สร้างชุดทดสอบ Unit Test `test/repositories/barcode_scan_lookup_test.dart` ผ่านฉลุย 100% (4/4 tests passed):
+    - บาร์โค้ด `00017` ไม่คืนค่าเป็นสมาชิกรหัส 17 อีกต่อไป
+    - คำนำหน้า `CUST:17` ค้นหาลูกค้า ID 17 ได้ถูกต้อง
+    - รหัสสมาชิก `MB-6399364661` ค้นหาลูกค้าได้ถูกต้อง
+    - บาร์โค้ด `00017` ดึงสินค้า "สกรู3"#10 หัวบล็อก ปลายสว่าน 50ตัว" ตรงเป๊ะ
+  - รัน Regression Test `pos_returns_test.dart` ผ่าน 24/24 tests ครบถ้วน
+
 ### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook): แก้ไขปัญหา Echo Loop และกรองยอดเงินออก 100% (Income Only)
 - **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
   - พบปัญหาระบบแจ้งเตือนยอดเงินผ่านบอท Telegram `POS notfy` ยิงซ้ำรัวๆ ไม่หยุดทุก 2 วินาที (Echo Loop / Feedback Loop)

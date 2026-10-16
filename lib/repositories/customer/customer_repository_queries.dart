@@ -244,12 +244,19 @@ extension CustomerRepositoryQueries on CustomerRepository {
     if (raw.isEmpty) return null;
 
     String cleanCode = raw;
+    bool hasExplicitIdPrefix = false;
     if (cleanCode.toUpperCase().startsWith('MEM-')) {
       cleanCode = cleanCode.substring(4).trim();
+    } else if (cleanCode.toUpperCase().startsWith('MB-')) {
+      cleanCode = cleanCode.substring(3).trim();
     } else if (cleanCode.toUpperCase().startsWith('MEMBER:')) {
       cleanCode = cleanCode.substring(7).trim();
     } else if (cleanCode.toUpperCase().startsWith('CUST:')) {
       cleanCode = cleanCode.substring(5).trim();
+      hasExplicitIdPrefix = true;
+    } else if (cleanCode.toUpperCase().startsWith('ID:')) {
+      cleanCode = cleanCode.substring(3).trim();
+      hasExplicitIdPrefix = true;
     }
 
     // 1. Try Phone match if looks like a Thai phone number (9-10 digits)
@@ -259,11 +266,13 @@ extension CustomerRepositoryQueries on CustomerRepository {
       if (byPhone != null) return byPhone;
     }
 
-    // 2. Try ID match if integer
-    final parsedId = int.tryParse(cleanCode);
-    if (parsedId != null && parsedId > 0) {
-      final byId = await getCustomerById(parsedId);
-      if (byId != null) return byId;
+    // 2. Try ID match ONLY if explicitly prefixed (e.g. CUST:17, ID:17) to prevent random barcodes from matching customer PK
+    if (hasExplicitIdPrefix) {
+      final parsedId = int.tryParse(cleanCode);
+      if (parsedId != null && parsedId > 0) {
+        final byId = await getCustomerById(parsedId);
+        if (byId != null) return byId;
+      }
     }
 
     // 3. Try memberCode, line_user_id or barcode field in customer table

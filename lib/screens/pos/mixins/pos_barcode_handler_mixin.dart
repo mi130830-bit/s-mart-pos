@@ -208,7 +208,8 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
       final trimmedVal = value.trim();
 
       // ✅ 7-Eleven / Punthai Style Member Scan: Check if scanned value is explicitly a Member Pass or Phone
-      final isExplicitMemberCode = trimmedVal.toUpperCase().startsWith('MEM-') ||
+      final isExplicitMemberCode = trimmedVal.toUpperCase().startsWith('MB-') ||
+          trimmedVal.toUpperCase().startsWith('MEM-') ||
           trimmedVal.toUpperCase().startsWith('MEMBER:') ||
           trimmedVal.toUpperCase().startsWith('CUST:');
       final isPhonePattern = (trimmedVal.length == 10 &&

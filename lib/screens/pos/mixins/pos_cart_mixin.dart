@@ -78,13 +78,10 @@ extension PosCartExtension on PosStateNotifier {
     }
     final normalized = BarcodeUtils.fixThaiInput(barcode.trim());
     try {
-      final matches = await _productRepo.getProductsPaginated(1, 10,
-          searchTerm: normalized);
-      Product? exactMatch;
-      try {
-        exactMatch = matches.firstWhere((p) => p.barcode == normalized);
-      } catch (_) {}
+      // 1. First: Try exact primary barcode match directly from database/cache
+      Product? exactMatch = await _productRepo.getProductByExactBarcode(normalized);
 
+      // 2. Second: If not found in primary barcode, try product_barcode (unit/package barcodes)
       if (exactMatch == null) {
         final match = await _productRepo.findProductBarcode(normalized);
         if (match != null) {
@@ -115,6 +112,20 @@ extension PosCartExtension on PosStateNotifier {
         }
         await addProductToCart(exactMatch, quantity: quantity);
         return ScanResult(status: ScanStatus.success, product: exactMatch);
+      }
+
+      // 3. Fallback: Cashier might have typed a search term (e.g. product name or partial code)
+      final matches = await _productRepo.getProductsPaginated(1, 10,
+          searchTerm: normalized);
+      if (matches.length == 1) {
+        final single = matches.first;
+        if (isWeighingProduct(single)) {
+          return ScanResult(status: ScanStatus.requiresWeight, product: single);
+        }
+        await addProductToCart(single, quantity: quantity);
+        return ScanResult(status: ScanStatus.success, product: single);
+      } else if (matches.length > 1) {
+        return ScanResult(status: ScanStatus.multipleMatches, matches: matches);
       }
 
       return ScanResult(status: ScanStatus.notFound);

@@ -22,8 +22,12 @@ part 'product/product_repository_trash.dart';
 enum ProductSortOption { recent, nameAsc, stockAsc, stockDesc }
 
 class ProductRepository {
-  final MySQLService _dbService = MySQLService();
-  final ActivityRepository _activityRepo = ActivityRepository();
+  final MySQLService _dbService;
+  final ActivityRepository _activityRepo;
+
+  ProductRepository({MySQLService? dbService, ActivityRepository? activityRepo})
+      : _dbService = dbService ?? MySQLService(),
+        _activityRepo = activityRepo ?? ActivityRepository();
 
   Isar get _isar => LocalDbService().db;
 

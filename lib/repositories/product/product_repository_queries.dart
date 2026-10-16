@@ -208,6 +208,44 @@ extension ProductRepositoryQueries on ProductRepository {
     }
   }
 
+  Future<Product?> getProductByExactBarcode(String barcode) async {
+    final code = barcode.trim();
+    if (code.isEmpty) return null;
+    try {
+      if (!_dbService.isConnected()) {
+        try {
+          await _dbService.connect();
+        } catch (_) {}
+      }
+
+      if (_dbService.isConnected()) {
+        final rows = await _dbService.query(
+          'SELECT * FROM product WHERE barcode = :barcode AND isActive = 1 LIMIT 1',
+          {'barcode': code},
+        );
+        if (rows.isNotEmpty) {
+          final p = Product.fromJson(rows.first);
+          final enhanced = await _applyProductEnhancements([p]);
+          final finalProduct = enhanced.isNotEmpty ? enhanced.first : p;
+          await _saveToIsar(finalProduct);
+          return finalProduct;
+        }
+      }
+
+      // Offline Isar fallback
+      final fromIsar = await _isar.productCollections
+          .filter()
+          .barcodeEqualTo(code)
+          .findFirst();
+      if (fromIsar != null) {
+        return _mapToProduct(fromIsar);
+      }
+    } catch (e) {
+      debugPrint('Error finding product by exact barcode: $e');
+    }
+    return null;
+  }
+
   Future<List<Product>> getProductsPaginated(int page, int pageSize,
       {String? searchTerm,
       int? productTypeId,
@@ -380,8 +418,18 @@ extension ProductRepositoryQueries on ProductRepository {
       if (name.contains(term) || barcode.contains(term) || alias.contains(term)) {
         double baseScore = 1.0;
         
-        // Exact prefix match gets a boost (e.g. starts with "ทินเนอร์")
-        if (name.startsWith(term)) {
+        // Exact barcode match gets highest priority
+        if (barcode == term) {
+          baseScore += 100.0;
+        } else if (barcode.startsWith(term)) {
+          baseScore += 5.0;
+        }
+
+        // Exact name match gets high priority
+        if (name == term) {
+          baseScore += 50.0;
+        } else if (name.startsWith(term)) {
+          // Exact prefix match gets a boost (e.g. starts with "ทินเนอร์")
           baseScore += 1.0;
         }
         
