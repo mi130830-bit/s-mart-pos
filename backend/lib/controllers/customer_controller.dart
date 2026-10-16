@@ -3,13 +3,18 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import 'dart:io';
+import '../services/customer_location_identity.dart';
 
 class CustomerController {
+  CustomerController({Future<dynamic> Function()? connectionFactory})
+      : _connectionFactory = connectionFactory ?? (() => DbConfig().connection);
+  final Future<dynamic> Function() _connectionFactory;
   Router get router {
     final router = Router();
     router.get('/', _getCustomers);
     router.get('/search', _searchCustomers);
     router.post('/<id>/location', _updateCustomerLocation);
+    router.post('/delivery-location', (Request r) => _updateCustomerLocation(r, 'delivery'));
     return router;
   }
 
@@ -162,16 +167,26 @@ class CustomerController {
   // POST /api/v1/customers/<id>/location
   Future<Response> _updateCustomerLocation(Request request, String id) async {
     try {
-      final customerId = int.tryParse(id);
+      final bodyStr = await request.readAsString();
+      final data = jsonDecode(bodyStr) as Map<String, dynamic>;
+      final conn = await _connectionFactory();
+      final int? customerId;
+      if (id == 'delivery') {
+        final orderId = data['order_id'] == null ? null : int.tryParse('${data['order_id']}');
+        if (data['order_id'] != null && (orderId == null || orderId <= 0)) {
+          return Response.badRequest(body: 'Invalid order ID');
+        }
+        customerId = await resolveDeliveryCustomer(conn,
+            orderId: orderId, firebaseUid: data['firebase_uid']?.toString());
+      } else {
+        customerId = int.tryParse(id);
+      }
       if (customerId == null || customerId <= 0) {
         return Response.badRequest(
-          body: jsonEncode({'error': 'Invalid customer id'}),
+          body: jsonEncode({'error': 'Customer identity is missing or ambiguous'}),
           headers: {'content-type': 'application/json'},
         );
       }
-
-      final bodyStr = await request.readAsString();
-      final data = jsonDecode(bodyStr) as Map<String, dynamic>;
 
       String? location =
           data['gpsLocation']?.toString() ?? data['location']?.toString();
@@ -194,7 +209,17 @@ class CustomerController {
         );
       }
 
-      final conn = await DbConfig().connection;
+      final parts = location.split(',');
+      final latitude = parts.length == 2 ? double.tryParse(parts[0].trim()) : null;
+      final longitude = parts.length == 2 ? double.tryParse(parts[1].trim()) : null;
+      if (latitude == null || longitude == null || !latitude.isFinite || !longitude.isFinite ||
+          latitude.abs() > 90 || longitude.abs() > 180 ||
+          (distanceKm != null && (!distanceKm.isFinite || distanceKm < 0))) {
+        return Response.badRequest(body: 'Invalid location');
+      }
+      final exists = await conn.execute(
+          'SELECT id FROM customer WHERE id = :id AND isDeleted = 0', {'id': customerId});
+      if (exists.rows.isEmpty) return Response.notFound('Customer not found');
       await conn.execute(
         '''
         UPDATE customer 

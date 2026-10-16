@@ -1,28 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../repositories/vehicle_settings_repository.dart';
 import '../firestore_rest_service.dart';
 
 class VehicleNormalizer {
-  /// Fetches vehicles list from MySQL vehicle_settings (primary) or fallback to Firestore
+  /// Fetches vehicles list from Firestore (Windows REST or Native Firestore)
   static Future<List<Map<String, dynamic>>> fetchVehicles() async {
-    try {
-      // 1. ดึงจาก MySQL vehicle_settings ก่อนเป็นหลัก
-      final repo = VehicleSettingsRepository();
-      final sqlVehicles = await repo.getAllVehicles();
-      if (sqlVehicles.isNotEmpty) {
-        return sqlVehicles.map((v) {
-          return {
-            'vehicle_type': v['vehicle_type']?.toString() ?? '',
-            'vehicle_plate': v['vehicle_plate']?.toString() ?? '',
-          };
-        }).toList();
-      }
-    } catch (e) {
-      debugPrint('⚠️ [VehicleNormalizer] Fetch from MySQL vehicle_settings error: $e');
-    }
-
-    // 2. Fallback ไปยัง Firestore หากจำเป็น
     try {
       List<Map<String, dynamic>> carsData = [];
       if (defaultTargetPlatform == TargetPlatform.windows) {

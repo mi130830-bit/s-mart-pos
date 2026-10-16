@@ -75,7 +75,7 @@ class CommandService {
             await mysql.execute('''
               UPDATE pos_commands 
               SET status = 'FAILED', result_message = 'EXPIRED: Command timed out after 1 hour' 
-              WHERE status = 'PENDING' AND created_at < NOW() - INTERVAL 1 HOUR
+              WHERE status = 'PENDING' AND created_at <= NOW() - INTERVAL 1 HOUR
             ''');
           } catch (_) {}
 
@@ -83,7 +83,7 @@ class CommandService {
             SELECT * FROM pos_commands 
             WHERE status = 'PENDING' 
               AND (target_device_id = :devId OR target_device_id = 'POS_MASTER')
-              AND created_at >= NOW() - INTERVAL 1 HOUR
+              AND created_at > NOW() - INTERVAL 1 HOUR
             LIMIT 10
           ''';
 
@@ -153,6 +153,18 @@ class CommandService {
         // If status is not PENDING (already claimed), abort.
         if (freshDoc.data()?['status'] != 'PENDING') {
           return; // Transaction สำเร็จ แต่ไม่ได้ Claim
+        }
+
+        final rawCreated = freshDoc.data()?['created_at'];
+        final created = rawCreated is Timestamp ? rawCreated.toDate()
+            : DateTime.tryParse(rawCreated?.toString() ?? '');
+        final age = created == null ? null : DateTime.now().difference(created);
+        if (age == null || age.isNegative || age >= const Duration(hours: 1)) {
+          transaction.update(docRef, {
+            'status': 'FAILED',
+            'result_message': 'EXPIRED: Command timed out after 1 hour',
+          });
+          return;
         }
 
         // Claim Success: Update status to PROCESSING
@@ -450,6 +462,7 @@ class CommandService {
         UPDATE pos_commands 
         SET status = 'PROCESSING', claimed_at = NOW() 
         WHERE id = :id AND status = 'PENDING'
+          AND created_at > NOW() - INTERVAL 1 HOUR
         ''', {'id': docId});
 
       if (result.affectedRows == BigInt.zero) {

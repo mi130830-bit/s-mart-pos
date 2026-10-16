@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
+import '../middlewares/role_middleware.dart';
 
 /// VehicleController — จัดการข้อมูลรถยนต์ประจำร้านจาก MySQL (vehicle_settings)
 /// เป็น Single Source of Truth แทนการใช้ Firestore 'cars'
@@ -10,9 +11,12 @@ class VehicleController {
   Router get router {
     final router = Router();
     router.get('/', _getVehicles);
-    router.post('/', _addVehicle);
-    router.put('/<id>', _updateVehicle);
-    router.delete('/<id>', _deleteVehicle);
+    final adminOnly = requireRoles({'admin'});
+    router.post('/', adminOnly(_addVehicle));
+    router.put('/<id>', (Request request, String id) =>
+        adminOnly((r) => _updateVehicle(r, id))(request));
+    router.delete('/<id>', (Request request, String id) =>
+        adminOnly((r) => _deleteVehicle(r, id))(request));
     return router;
   }
 

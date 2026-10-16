@@ -26,6 +26,19 @@
     - ทดสอบยิงรายการโอนเงินออก / หักบัญชี: ได้ผลลัพธ์ `status: ignored (Outgoing or debit transaction skipped)`
     - ทดสอบยิงเงินเข้าจริง: ได้รับการยืนยัน `status: ok` และเมื่อยิงซ้ำใน 60s ได้รับการปฏิเสธ `status: ignored (Duplicate payment notification within 60 seconds)` อย่างแม่นยำ
 
+## [2026-10-16]
+
+### ตรวจแก้งานรวมศูนย์ SQL ต่อจาก Antigravity (ต่อเนื่องรายการ 2026-10-15)
+- สำรองไฟล์ก่อนแก้ 17 ไฟล์ผ่าน rotate_backups ไป backup_archive/2026-10-16; ไม่ลบข้อมูลจริง
+- จำกัด POST/PUT/DELETE ของ Vehicle API เฉพาะ ADMIN; คืนการอ่านทะเบียนรถ POS/S-Link เป็น Firebase ให้ตรงกับ CRUD เดิมตามขอบเขตที่ผู้ใช้ขอให้คงรถไว้
+- รายชื่อพนักงาน S-Link อ่าน SQL เท่านั้น; ปิดเมนูแก้/ลบที่ใช้ SQL ID ยิง Firebase ผิดตัว และแจ้งให้จัดการพนักงานจาก POS
+- พิกัดงานส่งของจับคู่ลูกค้าผ่าน order.customerId ก่อน หรือ customer.firebaseUid ที่พบเพียงหนึ่งราย; ไม่แปลง Firebase UID เป็น SQL ID; ตรวจพิกัดและลูกค้าที่มีจริง; แสดงข้อผิดพลาดให้ผู้ส่งทราบแทน fallback เขียน Firebase เงียบ ๆ โดยหลักฐานพิกัดยังอยู่ในงานส่งของ
+- คิวพิมพ์ตรวจอายุเดิมก่อนนำเข้า SQL และก่อน claim ทั้ง Firebase/SQL; ครบ 1 ชั่วโมงหรือเวลาไม่ถูกต้องไม่พิมพ์; ไม่เริ่มนับอายุใหม่ตอน bridge
+- รายงานวันลารายสัปดาห์และ export ใช้ SQL เฉพาะ APPROVED และจำกัดวันตามช่วงรายงาน; ไม่รวม PENDING/REJECTED/CANCELLED และไม่ fallback ประวัติเก่า Firebase
+- Static analysis ไฟล์ที่แก้ Backend/POS/S-Link ผ่าน; Backend regression tests 30 กรณีผ่าน รวมสิทธิ์รถ, ตัวตนลูกค้า, GPS, อายุคิวพิมพ์ และ HR/notification เดิม
+- S-Link unit tests รายงานวันลา 2 กรณีผ่าน (รวมชุดตรวจรอบนี้ 32 กรณี)
+- ยังไม่ build แอปหรือ deploy การแก้รอบนี้; เป็นการแก้ 6 จุดจาก review ไม่ใช่ย้าย Firebase ทุก collection เสร็จทั้งหมด และไม่แก้ไฟล์งานชำระเงิน/คืนสินค้าที่มีงานอื่นค้างอยู่
+
 ## [2026-10-15]
 
 ### รวมศูนย์ทะเบียน POS/S-Link เข้า SQL และตรวจ Firebase ย้อนหลัง

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:firedart/firedart.dart';
 import 'package:backend/db_config.dart';
+import 'print_command_lifetime.dart';
 
 class PrintBridgeService {
   static final PrintBridgeService _instance = PrintBridgeService._internal();
@@ -44,6 +45,14 @@ class PrintBridgeService {
         for (var doc in query) {
           final data = doc.map;
           final docId = doc.id;
+          final ageSeconds = executablePrintCommandAge(data['created_at'], DateTime.now());
+          if (ageSeconds == null) {
+            await Firestore.instance.collection('commands').document(docId).update({
+              'status': 'FAILED',
+              'result_message': 'EXPIRED: Original command is older than 1 hour or has invalid time',
+            });
+            continue;
+          }
           final command = data['command']?.toString() ?? '';
           final target = data['target_device_id']?.toString() ?? 'POS_MASTER';
           
@@ -61,14 +70,18 @@ class PrintBridgeService {
             if (result.rows.isEmpty) {
               await conn.execute(
                 '''
-                INSERT INTO pos_commands (id, command, payload, status, target_device_id)
-                VALUES (:id, :cmd, :payload, 'PENDING', :target)
+                INSERT INTO pos_commands (id, command, payload, status, target_device_id, created_at)
+                VALUES (:id, :cmd, :payload, 'PENDING', :target,
+                        DATE_SUB(NOW(), INTERVAL :age SECOND))
                 ''',
                 {
                   'id': docId,
                   'cmd': command,
                   'payload': payloadStr,
                   'target': target,
+                  'age': DateTime.now().toUtc().difference(
+                    DateTime.parse(data['created_at'].toString()).toUtc()
+                  ).inSeconds,
                 }
               );
               stdout.writeln('✅ [MySQL] Saved command $docId');
