@@ -72,6 +72,9 @@ class PaymentController {
     }
   }
 
+  /// In-memory cache ป้องกันการแจ้งเตือนยอดเงินซ้ำ (Deduplication sliding window 60s)
+  static final Map<String, DateTime> _recentDeduplicationMap = {};
+
   /// 📲 รับสัญญาณ Webhook ยอดเงินเข้าจาก S-Link (ดักจากแอปธนาคาร: มั่งมี, แม่มณี, K SHOP, ถุงเงิน, ttb)
   Future<Response> _handlePaymentWebhook(Request request) async {
     try {
@@ -85,21 +88,63 @@ class PaymentController {
       final String rawPackage = (body['packageName'] ?? '').toString().trim();
       final String title = (body['title'] ?? '').toString().trim();
       final String text = (body['text'] ?? body['raw_text'] ?? '').toString().trim();
+      final String combinedText = '$title $text'.trim();
+      final String lowerCombined = '$title $text $rawPackage $rawSource'.toLowerCase();
+
+      // 🛑 1. ป้องกัน Echo Loop / Self-Notification เด็ดขาด (ตัดวงจรที่ดักจับ Telegram หรือข้อความแจ้งเตือนของตัวเอง)
+      if (_isEchoOrSelfAlert(rawPackage: rawPackage, combinedText: combinedText, lowerCombined: lowerCombined)) {
+        stdout.writeln('🛑 [PaymentController] Echo loop / Self-notification skipped: [$rawPackage] $combinedText');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Echo loop or self-notification prevented',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+
+      // 🛑 2. กรองยอดเงินออก (Debit / Expense) เด็ดขาดตามคำสั่งพี่ติ: "ดักจับยอดเงินเข้าอย่างเดียวนะ ยอดเงินออกไม่ต้อง"
+      if (_isOutgoingOrDebit(combinedText: combinedText, lowerCombined: lowerCombined)) {
+        stdout.writeln('🛑 [PaymentController] Outgoing/Debit notification skipped: $combinedText');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Outgoing or debit transaction skipped (Income only)',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+
+      // 🛑 3. ตรวจสอบยืนยันว่าต้องเป็น "ยอดเงินเข้า" (Credit / Income) จริงๆ เท่านั้น
+      if (!_isIncomingOrCredit(combinedText: combinedText, lowerCombined: lowerCombined, rawSource: rawSource)) {
+        stdout.writeln('🛑 [PaymentController] Non-incoming transaction skipped: $combinedText');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Not an incoming payment notification',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
 
       // สกัดชื่อผู้ให้บริการ / ธนาคารที่อ่านเข้าใจง่าย
-      String sourceLabel = 'กรุงศรี มั่งมี ช้อป';
-      if (rawSource.contains('maemanee') || rawPackage.contains('maemanee')) {
+      String sourceLabel = 'แจ้งเตือนเงินเข้าบัญชี';
+      if (rawSource.contains('mungmee') || rawPackage.contains('mungmee') || lowerCombined.contains('มั่งมี')) {
+        sourceLabel = 'กรุงศรี มั่งมี ช้อป';
+      } else if (rawSource.contains('maemanee') || rawPackage.contains('maemanee') || lowerCombined.contains('แม่มณี')) {
         sourceLabel = 'แม่มณี (SCB)';
-      } else if (rawSource.contains('kshop') || rawPackage.contains('kshop')) {
+      } else if (rawSource.contains('kshop') || rawPackage.contains('kshop') || lowerCombined.contains('k shop')) {
         sourceLabel = 'K SHOP (กสิกร)';
-      } else if (rawSource.contains('dungngern') || rawPackage.contains('dungngern') || rawSource.contains('paotung')) {
+      } else if (rawSource.contains('dungngern') || rawPackage.contains('dungngern') || rawSource.contains('paotung') || lowerCombined.contains('ถุงเงิน')) {
         sourceLabel = 'ถุงเงิน (กรุงไทย)';
-      } else if (rawSource.contains('ttb') || rawPackage.contains('smartshop')) {
+      } else if (rawSource.contains('ttb') || rawPackage.contains('smartshop') || lowerCombined.contains('ttb')) {
         sourceLabel = 'ttb smart shop';
-      } else if (rawSource.contains('kplus') || rawPackage.contains('mbanking')) {
+      } else if (rawSource.contains('kplus') || rawPackage.contains('mbanking') || lowerCombined.contains('k plus')) {
         sourceLabel = 'K PLUS (กสิกร)';
-      } else if (rawSource.contains('scbeasy') || rawPackage.contains('scb.easy')) {
+      } else if (rawSource.contains('scbeasy') || rawPackage.contains('scb.easy') || lowerCombined.contains('scb')) {
         sourceLabel = 'SCB EASY (ไทยพาณิชย์)';
+      } else if (rawSource.contains('krungsri') || rawPackage.contains('krungsri') || lowerCombined.contains('krungsri')) {
+        sourceLabel = 'กรุงศรี (KMA / บัญชีร้าน)';
       } else if (rawSource.contains('custom')) {
         sourceLabel = 'ระบบแจ้งเตือนร้านค้า';
       }
@@ -107,16 +152,45 @@ class PaymentController {
       // ดึงยอดเงิน (ถ้าส่ง amount มา หรือสกัดจาก Regex ในข้อความ)
       double amount = (body['amount'] as num?)?.toDouble() ?? 0.0;
       if (amount <= 0) {
-        final combined = '$title $text';
         final reg = RegExp(r'(?:ยอดเงิน|ยอด|เงินเข้า|จำนวน|รับเงิน|ได้รับเงิน)?[:\s]*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*บาท?');
-        final match = reg.firstMatch(combined);
+        final match = reg.firstMatch(combinedText);
         if (match != null) {
           final str = match.group(1)!.replaceAll(',', '');
           amount = double.tryParse(str) ?? 0.0;
         }
       }
 
+      if (amount <= 0.0) {
+        stdout.writeln('⚠️ [PaymentController] Ignored webhook: Zero or unparseable amount ($amount)');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Zero or invalid payment amount',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+
       final now = DateTime.now();
+
+      // 🛑 4. ป้องกันการยิงซ้ำ (In-Memory Deduplication Window 60 วินาที)
+      // ผูก Key ด้วย แหล่งที่มา + ยอดเงิน + Hash ของข้อความ
+      final dedupKey = '$sourceLabel:${amount.toStringAsFixed(2)}:${text.hashCode}';
+      final lastProcessed = _recentDeduplicationMap[dedupKey];
+      if (lastProcessed != null && now.difference(lastProcessed).inSeconds < 60) {
+        stdout.writeln('⚠️ [PaymentController] Duplicate payment skipped within 60s: $dedupKey');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Duplicate payment notification within 60 seconds',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+      _recentDeduplicationMap[dedupKey] = now;
+      // ล้าง Cache เก่าที่เกิน 5 นาทีเพื่อป้องกัน Memory รั่ว
+      _recentDeduplicationMap.removeWhere((_, time) => now.difference(time).inMinutes > 5);
+
       final amountStr = (amount == amount.truncateToDouble())
           ? amount.toInt().toString()
           : amount.toStringAsFixed(2);
@@ -209,5 +283,117 @@ class PaymentController {
       });
     } catch (_) {}
   }
+
+  /// 🛑 ตรวจสอบการวนลูป Echo Loop / Notification ของตัวเอง
+  bool _isEchoOrSelfAlert({
+    required String rawPackage,
+    required String combinedText,
+    required String lowerCombined,
+  }) {
+    // 1. ตรวจสอบ Package Name ของแอปแชท / โซเชียล
+    final blacklistedPackages = [
+      'org.telegram.messenger',
+      'org.telegram.plus',
+      'org.thunderdog.challegram',
+      'telegram',
+      'jp.naver.line.android',
+      'com.facebook.orca',
+      'com.discord',
+      'com.slack',
+    ];
+
+    final lowerPkg = rawPackage.toLowerCase();
+    for (final bp in blacklistedPackages) {
+      if (lowerPkg.contains(bp)) return true;
+    }
+
+    // 2. ตรวจสอบคำบ่งชี้ว่าเป็นข้อความที่บอท POS notify หรือระบบร้านเป็นคนส่งเอง
+    final selfKeywords = [
+      'pos notfy',
+      'pos notify',
+      'เงินเข้าบัญชีร้านค้า!',
+      'ระบบแจ้งเตือนร้านค้า',
+      'ช่องทาง:',
+    ];
+
+    for (final kw in selfKeywords) {
+      if (lowerCombined.contains(kw)) return true;
+    }
+
+    return false;
+  }
+
+  /// 🛑 ตรวจสอบว่าเป็นรายการยอดเงินออก / โอนเงินออก / ชำระเงินหรือไม่ (Income only)
+  bool _isOutgoingOrDebit({
+    required String combinedText,
+    required String lowerCombined,
+  }) {
+    final debitKeywords = [
+      'โอนเงินสำเร็จ',
+      'โอนเงินให้',
+      'คุณได้โอนเงิน',
+      'โอนไปยัง',
+      'โอนให้',
+      'โอนออก',
+      'เงินออก',
+      'หักบัญชี',
+      'หักเงิน',
+      'ถอนเงิน',
+      'ชำระเงิน',
+      'ชำระค่า',
+      'จ่ายเงิน',
+      'จ่ายบิล',
+      'ซื้อสินค้า',
+      'สแกนจ่าย',
+      'ตัดเงิน',
+      'ค่าธรรมเนียม',
+    ];
+
+    for (final kw in debitKeywords) {
+      if (lowerCombined.contains(kw)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// 🛑 ตรวจสอบว่าเป็นรายการยอดเงินเข้าบัญชีจริง
+  bool _isIncomingOrCredit({
+    required String combinedText,
+    required String lowerCombined,
+    required String rawSource,
+  }) {
+    // หากระบุว่าเป็นแอป Merchant ชัดเจน
+    if (rawSource.contains('mungmee') ||
+        rawSource.contains('maemanee') ||
+        rawSource.contains('kshop') ||
+        rawSource.contains('dungngern') ||
+        rawSource.contains('smartshop')) {
+      return true;
+    }
+
+    // ต้องมีคำยืนยันการรับเงินเข้า
+    final creditKeywords = [
+      'มีเงินเข้า',
+      'เงินเข้า',
+      'รับเงิน',
+      'ได้รับเงิน',
+      'โอนเข้า',
+      'เงินโอนเข้า',
+      'รับโอน',
+      'ยอดเงินเข้า',
+      'รับชำระ',
+    ];
+
+    for (final kw in creditKeywords) {
+      if (lowerCombined.contains(kw)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
 }
+
 

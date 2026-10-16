@@ -1,5 +1,31 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-10-16]
+
+### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook): แก้ไขปัญหา Echo Loop และกรองยอดเงินออก 100% (Income Only)
+- **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
+  - พบปัญหาระบบแจ้งเตือนยอดเงินผ่านบอท Telegram `POS notfy` ยิงซ้ำรัวๆ ไม่หยุดทุก 2 วินาที (Echo Loop / Feedback Loop)
+  - สาเหตุเกิดจาก: เมื่อบอทส่งข้อความแจ้งเตือนเข้า Telegram โทรศัพท์เครื่องหน้าร้านที่ติดตั้ง Telegram ได้รับ Notification ➔ ฟังก์ชัน `PaymentNotificationListenerService` บนแอป S-Link ดักจับ Notification ของ Telegram ตัวเอง ➔ เข้าใจผิดว่าเป็นเงินเข้าใหม่ จึงยิง Webhook กลับมาที่ Backend ➔ เกิดวงจรสะท้อนกลับไม่รู้จบ
+  - อีกทั้งรายการโอนเงินออก (เช่น Krungsri KMA โอนเงินออก 200 บาท) ถูกดักจับและส่งเข้ามาเป็นยอดเงินเข้าหน้าร้าน เพราะเงื่อนไขเดิมจับคำว่า `krungsri` โดยไม่ได้ตรวจว่าเป็นรายการโอนเงินออก
+- **การแก้ไขฝั่ง Backend API (`payment_controller.dart` บน LXC 101)**:
+  1. **ตัวตัดวงจร Echo Loop และ Self-Alert**: ตรวจจับ Package Name หากมาจาก `telegram`, `org.telegram.messenger`, `org.telegram.plus`, `line`, `discord`, `slack` หรือข้อความมีคำว่า `pos notfy`, `pos notify`, `เงินเข้าบัญชีร้านค้า!`, `ระบบแจ้งเตือนร้านค้า`, `ช่องทาง:` ให้ Drop ทิ้งทันทีและคืน HTTP 200 `status: 'ignored', reason: 'Echo loop or self-notification prevented'`
+  2. **ตัวคัดกรองยอดเงินออก (Debit/Outgoing Reject 100%)**: บล็อกคำบ่งชี้เงินออกอย่างเด็ดขาด ได้แก่ `โอนเงินสำเร็จ`, `โอนเงินให้`, `คุณได้โอนเงิน`, `โอนไปยัง`, `โอนให้`, `โอนออก`, `เงินออก`, `หักบัญชี`, `หักเงิน`, `ถอนเงิน`, `ชำระเงิน`, `ชำระค่า`, `จ่ายเงิน`, `จ่ายบิล`, `ซื้อสินค้า`, `สแกนจ่าย`, `ตัดเงิน`, `ค่าธรรมเนียม` ให้ Drop ทิ้งทันที (Income Only)
+  3. **การตรวจสอบยืนยันยอดเงินเข้า (Income Validation)**: บังคับต้องมีคำบ่งชี้เงินเข้าชัดเจน (`มีเงินเข้า`, `เงินเข้า`, `รับเงิน`, `ได้รับเงิน`, `โอนเข้า`, `เงินโอนเข้า`, `รับโอน`, `ยอดเงินเข้า`, `รับชำระ`) หรือเป็นแอป Merchant ชัดเจน
+  4. **ระบบ In-memory Deduplication (Cache 60 วินาที)**: ป้องกันการยิงซ้ำภายใน 60 วินาทีของยอดเงินและแหล่งที่มาเดียวกัน พร้อมระบบ Auto-prune ข้อมูลเก่าเกิน 5 นาที
+- **การแก้ไขฝั่ง Mobile App (`PaymentNotificationListenerService.kt` บน S-Link)**:
+  1. บล็อก Blacklisted Packages ของแอปแชท/โซเชียลทั้งหมดตั้งแต่ต้นทางบนมือถือ
+  2. กรองปฏิเสธข้อความที่มีคำว่า `POS notfy` หรือข้อความของระบบร้าน
+  3. กรองเงินออก (Debit Reject) ตั้งแต่ต้นทาง และตรวจสอบคำเงินเข้า
+  4. ขยายเวลา Debounce เป็น 10 วินาที ป้องกันการอ่านซ้ำซ้อน
+- **การตรวจสอบและการทดสอบ (Strict Verification)**:
+  - สำรองไฟล์เดิมผ่าน `rotate_backups.ps1` เข้า `backup_archive/2026-10-16/`
+  - ทดสอบ Dart Analyze: No issues found!
+  - Deploy Native Dart AOT ขึ้นเซิร์ฟเวอร์ LXC 101 (`192.168.1.202`) และรีสตาร์ทเซอร์วิส `smartpos-backend` สำเร็จ
+  - ทดสอบ End-to-End ผ่าน API Webhook:
+    - ทดสอบยิงข้อความจาก Telegram / Echo Loop: ได้ผลลัพธ์ `status: ignored (Echo loop or self-notification prevented)`
+    - ทดสอบยิงรายการโอนเงินออก / หักบัญชี: ได้ผลลัพธ์ `status: ignored (Outgoing or debit transaction skipped)`
+    - ทดสอบยิงเงินเข้าจริง: ได้รับการยืนยัน `status: ok` และเมื่อยิงซ้ำใน 60s ได้รับการปฏิเสธ `status: ignored (Duplicate payment notification within 60 seconds)` อย่างแม่นยำ
+
 ## [2026-10-15]
 
 ### รวมศูนย์ทะเบียน POS/S-Link เข้า SQL และตรวจ Firebase ย้อนหลัง
