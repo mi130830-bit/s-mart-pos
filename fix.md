@@ -62,15 +62,19 @@
     - 🛑 **แชททั่วไปใน LINE**: ส่ง `สวัสดีครับ สั่งปูนเสือ 20 ถุงหน่อยครับ` ➔ คืน `status: ignored (Not an incoming payment notification)`
   - ทดสอบระบบเสียงสังเคราะห์ TTS: เรียกผ่าน LXC 101 Proxy สำเร็จ คืนไฟล์เสียง MP3 ทันที ไม่ติด 403 อีกต่อไป
 
-### 🖥️ บิลด์และแพ็กเกจโปรแกรม POS Desktop Windows Setup (v2.0.3)
+### 🖥️ บิลด์และแพ็กเกจโปรแกรม POS Desktop Windows Setup (v2.0.2 - เลขเดิมตามคำขอพี่ติ)
 - **การดำเนินการตามคำขอของผู้ใช้ (พี่ติ)**:
-  - อัปเกรดเวอร์ชันระบบจาก `2.0.2` เป็น **`2.0.3`** ใน `pubspec.yaml` และ `pos_desktop.iss`
-  - รัน `flutter analyze --no-fatal-infos` ผ่านฉลุย ไม่มี error
+  - กำหนดเวอร์ชันระบบคงเดิมที่ **`2.0.2`** ใน `pubspec.yaml` และ `pos_desktop.iss` ตามคำสั่ง *"ขอไฟล์ ใหม่เลขเดิมหน่อย"* และ *"บิ้วเลย 2.0.2"*
+  - รัน `flutter analyze --no-fatal-infos` ผ่านฉลุย No issues found!
   - คอมไพล์โปรแกรม Windows Release (`flutter build windows --release`) ได้ไฟล์ไบนารี `build\windows\x64\runner\Release\pos_desktop.exe`
   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup Compiler 6 (`ISCC.exe`) ได้ไฟล์:
-    - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.3.exe`
-    - 📦 **ขนาดไฟล์**: 28.65 MB (28,646,990 bytes)
-    - ⏰ **เวลาสร้างเสร็จ**: 16 ตุลาคม 2026 เวลา 08:44:53 น.
+    - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.2.exe`
+    - 📦 **ขนาดไฟล์**: 17.47 MB (17,474,564 bytes)
+    - ⏰ **เวลาสร้างเสร็จ**: 16 ตุลาคม 2026 เวลา 16:36:23 น.
+    - 🛡️ **การปรับปรุงที่บรรจุในตัวติดตั้งนี้**:
+      1. ระบบค้นหาบาร์โค้ดแบบ Exact Match First (แก้ปัญหาบาร์โค้ด `00017` ชนกับสมาชิกรหัส 17)
+      2. ป้องกันตัวเลขบาร์โค้ดลอยๆ ไปจับคู่กับรหัสสมาชิกลอย
+      3. แก้ไขข้อผิดพลาด Unused Import ในชุดทดสอบ Unit Tests ครบถ้วน
 
 
 ### ตรวจแก้งานรวมศูนย์ SQL ต่อจาก Antigravity (ต่อเนื่องรายการ 2026-10-15)
