@@ -25,8 +25,16 @@
     - ทดสอบยิงข้อความจาก Telegram / Echo Loop: ได้ผลลัพธ์ `status: ignored (Echo loop or self-notification prevented)`
     - ทดสอบยิงรายการโอนเงินออก / หักบัญชี: ได้ผลลัพธ์ `status: ignored (Outgoing or debit transaction skipped)`
     - ทดสอบยิงเงินเข้าจริง: ได้รับการยืนยัน `status: ok` และเมื่อยิงซ้ำใน 60s ได้รับการปฏิเสธ `status: ignored (Duplicate payment notification within 60 seconds)` อย่างแม่นยำ
+### 🖥️ บิลด์และแพ็กเกจโปรแกรม POS Desktop Windows Setup (v2.0.3)
+- **การดำเนินการตามคำขอของผู้ใช้ (พี่ติ)**:
+  - อัปเกรดเวอร์ชันระบบจาก `2.0.2` เป็น **`2.0.3`** ใน `pubspec.yaml` และ `pos_desktop.iss`
+  - รัน `flutter analyze --no-fatal-infos` ผ่านฉลุย ไม่มี error
+  - คอมไพล์โปรแกรม Windows Release (`flutter build windows --release`) ได้ไฟล์ไบนารี `build\windows\x64\runner\Release\pos_desktop.exe`
+  - แพ็กเกจตัวติดตั้งผ่าน Inno Setup Compiler 6 (`ISCC.exe`) ได้ไฟล์:
+    - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.3.exe`
+    - 📦 **ขนาดไฟล์**: 28.65 MB (28,646,990 bytes)
+    - ⏰ **เวลาสร้างเสร็จ**: 16 ตุลาคม 2026 เวลา 08:44:53 น.
 
-## [2026-10-16]
 
 ### ตรวจแก้งานรวมศูนย์ SQL ต่อจาก Antigravity (ต่อเนื่องรายการ 2026-10-15)
 - สำรองไฟล์ก่อนแก้ 17 ไฟล์ผ่าน rotate_backups ไป backup_archive/2026-10-16; ไม่ลบข้อมูลจริง
