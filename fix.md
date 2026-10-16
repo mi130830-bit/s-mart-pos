@@ -29,29 +29,39 @@
     - บาร์โค้ด `00017` ดึงสินค้า "สกรู3"#10 หัวบล็อก ปลายสว่าน 50ตัว" ตรงเป๊ะ
   - รัน Regression Test `pos_returns_test.dart` ผ่าน 24/24 tests ครบถ้วน
 
-### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook): แก้ไขปัญหา Echo Loop และกรองยอดเงินออก 100% (Income Only)
+### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook) & เสียงพูดสังเคราะห์ (TTS): แก้ไขปัญหาเสียงหาย และเปลี่ยนระบบตรวจจับเป็น LINE OA ธนาคาร (LINE Income Only)
 - **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
-  - พบปัญหาระบบแจ้งเตือนยอดเงินผ่านบอท Telegram `POS notfy` ยิงซ้ำรัวๆ ไม่หยุดทุก 2 วินาที (Echo Loop / Feedback Loop)
-  - สาเหตุเกิดจาก: เมื่อบอทส่งข้อความแจ้งเตือนเข้า Telegram โทรศัพท์เครื่องหน้าร้านที่ติดตั้ง Telegram ได้รับ Notification ➔ ฟังก์ชัน `PaymentNotificationListenerService` บนแอป S-Link ดักจับ Notification ของ Telegram ตัวเอง ➔ เข้าใจผิดว่าเป็นเงินเข้าใหม่ จึงยิง Webhook กลับมาที่ Backend ➔ เกิดวงจรสะท้อนกลับไม่รู้จบ
-  - อีกทั้งรายการโอนเงินออก (เช่น Krungsri KMA โอนเงินออก 200 บาท) ถูกดักจับและส่งเข้ามาเป็นยอดเงินเข้าหน้าร้าน เพราะเงื่อนไขเดิมจับคำว่า `krungsri` โดยไม่ได้ตรวจว่าเป็นรายการโอนเงินออก
-- **การแก้ไขฝั่ง Backend API (`payment_controller.dart` บน LXC 101)**:
-  1. **ตัวตัดวงจร Echo Loop และ Self-Alert**: ตรวจจับ Package Name หากมาจาก `telegram`, `org.telegram.messenger`, `org.telegram.plus`, `line`, `discord`, `slack` หรือข้อความมีคำว่า `pos notfy`, `pos notify`, `เงินเข้าบัญชีร้านค้า!`, `ระบบแจ้งเตือนร้านค้า`, `ช่องทาง:` ให้ Drop ทิ้งทันทีและคืน HTTP 200 `status: 'ignored', reason: 'Echo loop or self-notification prevented'`
-  2. **ตัวคัดกรองยอดเงินออก (Debit/Outgoing Reject 100%)**: บล็อกคำบ่งชี้เงินออกอย่างเด็ดขาด ได้แก่ `โอนเงินสำเร็จ`, `โอนเงินให้`, `คุณได้โอนเงิน`, `โอนไปยัง`, `โอนให้`, `โอนออก`, `เงินออก`, `หักบัญชี`, `หักเงิน`, `ถอนเงิน`, `ชำระเงิน`, `ชำระค่า`, `จ่ายเงิน`, `จ่ายบิล`, `ซื้อสินค้า`, `สแกนจ่าย`, `ตัดเงิน`, `ค่าธรรมเนียม` ให้ Drop ทิ้งทันที (Income Only)
-  3. **การตรวจสอบยืนยันยอดเงินเข้า (Income Validation)**: บังคับต้องมีคำบ่งชี้เงินเข้าชัดเจน (`มีเงินเข้า`, `เงินเข้า`, `รับเงิน`, `ได้รับเงิน`, `โอนเข้า`, `เงินโอนเข้า`, `รับโอน`, `ยอดเงินเข้า`, `รับชำระ`) หรือเป็นแอป Merchant ชัดเจน
-  4. **ระบบ In-memory Deduplication (Cache 60 วินาที)**: ป้องกันการยิงซ้ำภายใน 60 วินาทีของยอดเงินและแหล่งที่มาเดียวกัน พร้อมระบบ Auto-prune ข้อมูลเก่าเกิน 5 นาที
-- **การแก้ไขฝั่ง Mobile App (`PaymentNotificationListenerService.kt` บน S-Link)**:
-  1. บล็อก Blacklisted Packages ของแอปแชท/โซเชียลทั้งหมดตั้งแต่ต้นทางบนมือถือ
-  2. กรองปฏิเสธข้อความที่มีคำว่า `POS notfy` หรือข้อความของระบบร้าน
-  3. กรองเงินออก (Debit Reject) ตั้งแต่ต้นทาง และตรวจสอบคำเงินเข้า
-  4. ขยายเวลา Debounce เป็น 10 วินาที ป้องกันการอ่านซ้ำซ้อน
+  1. **ปัญหาเสียงแจ้งเตือนเงินเข้าหายไป**: ตรวจพบว่า Service `smartpos-face-recognition.service` บน LXC 104 (`192.168.1.204:8000`) เกิดข้อผิดพลาด HTTP 500 เนื่องจากโมดูล `edge-tts` ติดปัญหา Microsoft Handshake Token หมดอายุ (`aiohttp.client_exceptions.WSServerHandshakeError: 403`) ส่งผลให้ไม่สามารถสังเคราะห์ไฟล์เสียงพูดภาษาไทยได้
+  2. **คำสั่งปรับปรุงระบบตรวจจับเงินเข้า**: พี่ติสั่งการปรับเปลี่ยนช่องทางการดักจับ: *"ลองเปลี่ยนตรวจจับจากไลน์ ไม่ต้องตรวจจาก app ธนาคาร"* และ *"เน้นที่เงินเข้า รับเงินนะ"* โดยให้ดักจับเฉพาะการแจ้งเตือนจาก LINE Official Accounts ของธนาคาร (เช่น KBank Live, SCB Connect, Krungthai Connext ฯลฯ) ไม่ต้องดักจากตัวแอปธนาคารตรงๆ และต้องเน้นเฉพาะยอดเงินเข้าเท่านั้น
+- **การแก้ไขและปรับปรุงระบบ (Implementation Details)**:
+  1. **แก้ไขระบบเสียงสังเคราะห์ (TTS Fix on LXC 104)**:
+     - เข้าไปยัง LXC 104 อัปเกรดแพ็กเกจ `edge-tts` ใน Virtualenv (`/opt/smartpos_ai/venv`) เป็นเวอร์ชัน `7.3.1` (เวอร์ชันล่าสุดที่แก้ปัญหา 403 Forbidden Handshake)
+     - รีสตาร์ทเซอร์วิส `smartpos-face-recognition.service`
+     - ทดสอบเรียก API สังเคราะห์เสียงภาษาไทยผ่าน `curl` ไปยัง `/api/v1/tts` บน LXC 104 และ `/api/v1/cashier-feed/tts` บน LXC 101 ได้ยินและส่งคืน `HTTP/1.1 200 OK` (audio/mpeg) ความยาวสมบูรณ์ 100%
+  2. **ปรับปรุงฝั่ง Mobile App (`PaymentNotificationListenerService.kt` บน S-Link)**:
+     - กรองเฉพาะแพ็กเกจที่มาจาก LINE เท่านั้น (`pkg.contains("line")`) ข้ามแอปอื่นๆ ทั้งหมด
+     - บล็อกการวนลูป Echo Loop และข้อความแจ้งเตือนจากบอท/ระบบร้าน (`POS notfy`, `เงินเข้าบัญชีร้านค้า!`)
+     - กรองปฏิเสธรายการเงินออก (Debit/Expense Reject 100%): `โอนเงินสำเร็จ`, `โอนเงินให้`, `โอนออก`, `เงินออก`, `หักบัญชี`, `ชำระเงิน`, `จ่ายบิล` ฯลฯ
+     - กรองเน้นเฉพาะคีย์เวิร์ดเงินเข้าจริง (Income Filter): `เงินเข้า`, `รับเงิน`, `มีเงินเข้า`, `ได้รับเงิน`, `โอนเข้า`, `เงินโอนเข้า`, `รับโอน`, `ยอดเงินเข้า`, `รับชำระ` หากไม่มีให้ข้ามทันที (ป้องกันแชทคุยเล่นใน LINE)
+     - เพิ่ม Regular Expression สกัดยอดเงินให้รองรับทั้งตัวย่อ `บ.` และคำว่า `บาท` (เช่น `เงินเข้า 620.00 บ.`)
+     - แมปแหล่งที่มาธนาคารจากข้อความ LINE: KBank Live (`kbank_line`), SCB Connect (`scb_line`), Krungthai Connext (`krungthai_line`), Krungsri Simple (`krungsri_line`), ttb connect (`ttb_line`), GSB Society (`gsb_line`)
+  3. **ปรับปรุงฝั่ง Backend API (`payment_controller.dart` บน LXC 101)**:
+     - ปลดบล็อก `jp.naver.line.android` ออกจาก `blacklistedPackages` ใน `_isEchoOrSelfAlert` เพื่อให้รับ Webhook จาก LINE ได้อย่างถูกต้อง
+     - อัปเดตการแสดงผล `sourceLabel` สำหรับ LINE Bank OAs เช่น `KBank Live (กสิกร)`, `SCB Connect (ไทยพาณิชย์)`, `Krungthai Connext (กรุงไทย)` ฯลฯ
+     - ปรับ Regex การสกัดยอดเงินให้รองรับ `(?:บาท|บ\.)` พร้อม Fallback สกัดตัวเลขหน้าสกุลเงิน
+     - ทำงานร่วมกับ In-memory Deduplication (60s Sliding Window) ป้องกันการยิงซ้ำ
 - **การตรวจสอบและการทดสอบ (Strict Verification)**:
-  - สำรองไฟล์เดิมผ่าน `rotate_backups.ps1` เข้า `backup_archive/2026-10-16/`
-  - ทดสอบ Dart Analyze: No issues found!
-  - Deploy Native Dart AOT ขึ้นเซิร์ฟเวอร์ LXC 101 (`192.168.1.202`) และรีสตาร์ทเซอร์วิส `smartpos-backend` สำเร็จ
-  - ทดสอบ End-to-End ผ่าน API Webhook:
-    - ทดสอบยิงข้อความจาก Telegram / Echo Loop: ได้ผลลัพธ์ `status: ignored (Echo loop or self-notification prevented)`
-    - ทดสอบยิงรายการโอนเงินออก / หักบัญชี: ได้ผลลัพธ์ `status: ignored (Outgoing or debit transaction skipped)`
-    - ทดสอบยิงเงินเข้าจริง: ได้รับการยืนยัน `status: ok` และเมื่อยิงซ้ำใน 60s ได้รับการปฏิเสธ `status: ignored (Duplicate payment notification within 60 seconds)` อย่างแม่นยำ
+  - สำรองไฟล์เดิมผ่าน `rotate_backups.ps1` ย้ายไปเก็บใน `c:\pos_desktop\backup_archive\2026-10-16\`
+  - รัน `dart analyze` บน POS Desktop Backend: No issues found!
+  - รัน `flutter analyze` บน S-Link: No issues found! (ran in 10.7s)
+  - ส่งซอร์สโค้ดไปคอมไพล์ Native Dart AOT (`bin/server.dart` -> `bin/server_bin`) บน LXC 101 และรีสตาร์ทเซอร์วิส `smartpos-backend` เรียบร้อย
+  - ทดสอบจำลอง Webhook End-to-End:
+    - ✅ **KBank Live (LINE)**: ส่ง `เงินเข้า 620.00 บ.` ➔ คืน `status: ok`, `amount: 620.0`, `source: KBank Live (กสิกร)`
+    - ✅ **SCB Connect (LINE)**: ส่ง `รับเงิน 150 บาท จาก นาย สมชาย` ➔ คืน `status: ok`, `amount: 150.0`, `source: SCB Connect (ไทยพาณิชย์)`
+    - 🛑 **รายการโอนเงินออก**: ส่ง `โอนเงินสำเร็จ 500 บาท` ➔ คืน `status: ignored (Outgoing or debit transaction skipped (Income only))`
+    - 🛑 **แชททั่วไปใน LINE**: ส่ง `สวัสดีครับ สั่งปูนเสือ 20 ถุงหน่อยครับ` ➔ คืน `status: ignored (Not an incoming payment notification)`
+  - ทดสอบระบบเสียงสังเคราะห์ TTS: เรียกผ่าน LXC 101 Proxy สำเร็จ คืนไฟล์เสียง MP3 ทันที ไม่ติด 403 อีกต่อไป
+
 ### 🖥️ บิลด์และแพ็กเกจโปรแกรม POS Desktop Windows Setup (v2.0.3)
 - **การดำเนินการตามคำขอของผู้ใช้ (พี่ติ)**:
   - อัปเกรดเวอร์ชันระบบจาก `2.0.2` เป็น **`2.0.3`** ใน `pubspec.yaml` และ `pos_desktop.iss`

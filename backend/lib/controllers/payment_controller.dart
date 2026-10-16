@@ -129,22 +129,20 @@ class PaymentController {
 
       // สกัดชื่อผู้ให้บริการ / ธนาคารที่อ่านเข้าใจง่าย
       String sourceLabel = 'แจ้งเตือนเงินเข้าบัญชี';
-      if (rawSource.contains('mungmee') || rawPackage.contains('mungmee') || lowerCombined.contains('มั่งมี')) {
-        sourceLabel = 'กรุงศรี มั่งมี ช้อป';
-      } else if (rawSource.contains('maemanee') || rawPackage.contains('maemanee') || lowerCombined.contains('แม่มณี')) {
-        sourceLabel = 'แม่มณี (SCB)';
-      } else if (rawSource.contains('kshop') || rawPackage.contains('kshop') || lowerCombined.contains('k shop')) {
-        sourceLabel = 'K SHOP (กสิกร)';
+      if (rawSource.contains('kbank') || rawPackage.contains('kbank') || lowerCombined.contains('kbank') || lowerCombined.contains('k plus') || lowerCombined.contains('กสิกร')) {
+        sourceLabel = 'KBank Live (กสิกร)';
+      } else if (rawSource.contains('scb') || rawPackage.contains('scb') || lowerCombined.contains('scb') || lowerCombined.contains('ไทยพาณิชย์') || lowerCombined.contains('แม่มณี')) {
+        sourceLabel = 'SCB Connect (ไทยพาณิชย์)';
+      } else if (rawSource.contains('krungthai') || rawPackage.contains('krungthai') || lowerCombined.contains('krungthai') || lowerCombined.contains('connext') || lowerCombined.contains('กรุงไทย')) {
+        sourceLabel = 'Krungthai Connext (กรุงไทย)';
+      } else if (rawSource.contains('krungsri') || rawPackage.contains('krungsri') || lowerCombined.contains('krungsri') || lowerCombined.contains('simple') || lowerCombined.contains('มั่งมี')) {
+        sourceLabel = 'Krungsri Simple (กรุงศรี)';
+      } else if (rawSource.contains('ttb') || rawPackage.contains('ttb') || lowerCombined.contains('ttb') || lowerCombined.contains('tmb')) {
+        sourceLabel = 'ttb connect';
+      } else if (rawSource.contains('gsb') || rawPackage.contains('gsb') || lowerCombined.contains('gsb') || lowerCombined.contains('ออมสิน')) {
+        sourceLabel = 'GSB Society (ออมสิน)';
       } else if (rawSource.contains('dungngern') || rawPackage.contains('dungngern') || rawSource.contains('paotung') || lowerCombined.contains('ถุงเงิน')) {
         sourceLabel = 'ถุงเงิน (กรุงไทย)';
-      } else if (rawSource.contains('ttb') || rawPackage.contains('smartshop') || lowerCombined.contains('ttb')) {
-        sourceLabel = 'ttb smart shop';
-      } else if (rawSource.contains('kplus') || rawPackage.contains('mbanking') || lowerCombined.contains('k plus')) {
-        sourceLabel = 'K PLUS (กสิกร)';
-      } else if (rawSource.contains('scbeasy') || rawPackage.contains('scb.easy') || lowerCombined.contains('scb')) {
-        sourceLabel = 'SCB EASY (ไทยพาณิชย์)';
-      } else if (rawSource.contains('krungsri') || rawPackage.contains('krungsri') || lowerCombined.contains('krungsri')) {
-        sourceLabel = 'กรุงศรี (KMA / บัญชีร้าน)';
       } else if (rawSource.contains('custom')) {
         sourceLabel = 'ระบบแจ้งเตือนร้านค้า';
       }
@@ -152,10 +150,19 @@ class PaymentController {
       // ดึงยอดเงิน (ถ้าส่ง amount มา หรือสกัดจาก Regex ในข้อความ)
       double amount = (body['amount'] as num?)?.toDouble() ?? 0.0;
       if (amount <= 0) {
-        final reg = RegExp(r'(?:ยอดเงิน|ยอด|เงินเข้า|จำนวน|รับเงิน|ได้รับเงิน)?[:\s]*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*บาท?');
+        final reg = RegExp(r'(?:ยอดเงิน|ยอด|เงินเข้า|จำนวนเงิน|จำนวน|รับเงิน|ได้รับเงิน)?[:\s]*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:บาท|บ\.)?');
         final match = reg.firstMatch(combinedText);
         if (match != null) {
           final str = match.group(1)!.replaceAll(',', '');
+          amount = double.tryParse(str) ?? 0.0;
+        }
+      }
+
+      if (amount <= 0) {
+        final fallbackReg = RegExp(r'([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:บาท|บ\.)');
+        final fallbackMatch = fallbackReg.firstMatch(combinedText);
+        if (fallbackMatch != null) {
+          final str = fallbackMatch.group(1)!.replaceAll(',', '');
           amount = double.tryParse(str) ?? 0.0;
         }
       }
@@ -296,7 +303,6 @@ class PaymentController {
       'org.telegram.plus',
       'org.thunderdog.challegram',
       'telegram',
-      'jp.naver.line.android',
       'com.facebook.orca',
       'com.discord',
       'com.slack',
