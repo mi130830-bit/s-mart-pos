@@ -262,6 +262,7 @@ class MySQLService {
         createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
         updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         isPaid TINYINT(1) DEFAULT 0,
+        paidAt DATETIME NULL,
         idempotencyKey VARCHAR(64) NULL,
         idempotencyPayloadHash CHAR(64) NULL,
         INDEX(supplierId),
@@ -269,6 +270,7 @@ class MySQLService {
         INDEX(status),
         INDEX(documentNo),
         INDEX(isPaid),
+        INDEX(paidAt),
         UNIQUE KEY idx_purchase_order_idempotency (idempotencyKey)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
     ''';
@@ -336,6 +338,30 @@ class MySQLService {
             "ALTER TABLE purchase_order ADD COLUMN isPaid TINYINT(1) DEFAULT 0 AFTER vatType;");
         await execute("ALTER TABLE purchase_order ADD INDEX (isPaid);");
       }
+
+      // Check for paidAt
+      await ensureColumn('purchase_order', 'paidAt', 'DATETIME NULL');
+      final checkPaidAtIndex = await query('''
+        SELECT COUNT(*) AS count FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'purchase_order'
+          AND index_name = 'idx_purchase_order_paid_at'
+      ''');
+      final paidAtIndexCount = checkPaidAtIndex.isEmpty
+          ? 0
+          : int.tryParse(checkPaidAtIndex.first['count']?.toString() ?? '0') ?? 0;
+      if (paidAtIndexCount == 0) {
+        try {
+          await execute(
+              'ALTER TABLE purchase_order ADD INDEX idx_purchase_order_paid_at (paidAt);');
+        } catch (_) {}
+      }
+      try {
+        await execute('''
+          UPDATE purchase_order 
+          SET paidAt = createdAt 
+          WHERE isPaid = 1 AND paidAt IS NULL;
+        ''');
+      } catch (_) {}
       await ensureColumn(
           'purchase_order', 'idempotencyKey', 'VARCHAR(64) NULL');
       await ensureColumn(

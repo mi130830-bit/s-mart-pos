@@ -32,7 +32,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   double _totalCost = 0.0;
   double _totalExpenses = 0.0;
   double _totalIncome = 0.0;
-  double _totalPurchases = 0.0;
+  double _totalPurchases = 0.0; // ยอดรับของเข้าสต็อก (PO Received)
+  double _totalPurchasesPaid = 0.0; // ยอดจ่ายค่าของจริง (PO Paid ตามวันที่จ่ายจริง)
   double _inventoryValuation = 0.0;
 
   // Charts Data
@@ -73,9 +74,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           await _expenseRepo.getTotalExpensesByDateRange(start, end);
       final income = await _expenseRepo.getTotalIncomeByDateRange(start, end);
 
-      // 3. Fetch Purchases (Stock In)
+      // 3. Fetch Purchases (Stock In Received & Paid)
       final purchases =
           await _purchaseRepo.getTotalPurchasesByDateRange(start, end);
+      final purchasesPaid =
+          await _purchaseRepo.getTotalPurchasesPaidByDateRange(start, end);
 
       // 4. Fetch Inventory Valuation
       final inventoryValuation = await _productRepo.getInventoryValuation();
@@ -87,6 +90,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           _totalExpenses = expenses;
           _totalIncome = income;
           _totalPurchases = purchases;
+          _totalPurchasesPaid = purchasesPaid;
           _inventoryValuation = inventoryValuation;
           _chartData = salesStats;
           _isLoading = false;
@@ -99,8 +103,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
 
   // Calculation Helpers
   double get _grossProfit => _totalSales - _totalCost;
-  double get _netProfit => _totalSales - _totalCost; // กำไรคิดจากยอดที่ขายสินค้าวันนั้น - ต้นทนของสินค้าวันนั้นพอ
-  double get _cashProfit => _totalSales - _totalPurchases; // เงินสดคงเหลือ: ยอดขาย - ยอดสั่งซื้อ
+  // กำไรสุทธิ = กำไรขั้นต้น + รายรับอื่น - ค่าใช้จ่ายร้านค้า
+  double get _netProfit => _grossProfit + _totalIncome - _totalExpenses;
+  // กระแสเงินสด = (เงินสดรับจริงจากการขาย + รายรับอื่น) - ยอดจ่ายค่าของจริง - ค่าใช้จ่ายร้านค้า
+  double get _cashProfit =>
+      (_totalSales + _totalIncome) - _totalPurchasesPaid - _totalExpenses;
 
   @override
   Widget build(BuildContext context) {
@@ -186,11 +193,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       Expanded(
                           child: _buildSummaryCard(
                               'รายจ่ายรวม',
-                              _totalExpenses + _totalPurchases,
+                              _totalExpenses + _totalPurchasesPaid,
                               Colors.red,
                               Icons.money_off,
                               subtitle:
-                                  'ซื้อของ: ${_f(_totalPurchases)} / จ่าย: ${_f(_totalExpenses)}')),
+                                  'จ่ายของ: ${_f(_totalPurchasesPaid)} (รับเข้า: ${_f(_totalPurchases)}) / ร้าน: ${_f(_totalExpenses)}')),
                       const SizedBox(width: 16),
                       Expanded(
                           child: _buildSummaryCard('รายรับอื่นๆ', _totalIncome,
@@ -216,13 +223,13 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               const SizedBox(height: 8),
                               Text('฿${_f(_netProfit)}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _netProfit >= 0 ? Colors.teal.shade800 : Colors.red.shade800)),
                               const SizedBox(height: 8),
-                              Text('(ยอดขาย - ต้นทุนสินค้า)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              Text('(กำไรขั้นต้น + รายรับอื่น - ค่าใช้จ่ายร้าน)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                             ],
                           ),
                         ),
                       ),
                       const SizedBox(width: 16),
-                      // Cash Flow (Sales - Purchases)
+                      // Cash Flow (Sales - Purchases Paid - Expenses)
                       Expanded(
                         child: Container(
                           padding: const EdgeInsets.all(24),
@@ -237,7 +244,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               const SizedBox(height: 8),
                               Text('฿${_f(_cashProfit)}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _cashProfit >= 0 ? Colors.blue.shade800 : Colors.orange.shade800)),
                               const SizedBox(height: 8),
-                              Text('(ยอดขาย - ยอดสั่งซื้อ)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              Text('(เงินสดรับจริง - จ่ายค่าของ - ค่าใช้จ่ายร้าน)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                             ],
                           ),
                         ),

@@ -13,6 +13,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     int creditDays = 0,
     DateTime? dueDate,
     bool isPaid = false,
+    DateTime? paidAt,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
@@ -20,6 +21,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
           'สร้าง PO ได้เฉพาะ DRAFT หรือ ORDERED; กรุณาใช้ขั้นตอนรับสินค้าแบบปลอดภัย');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
+    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final payloadHash = canonicalPayloadHash({
       'supplierId': supplierId,
       'totalAmount': totalAmount.toStringAsFixed(4),
@@ -30,6 +33,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
       'creditDays': creditDays,
       'dueDate': dueDate != null ? dueDate.toIso8601String().split('T').first : '',
       'isPaid': isPaid,
+      'paidAt': paidAtStr ?? '',
       'items': items
           .map((item) => {
                 'productId': item['productId'].toString(),
@@ -62,8 +66,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
         try {
           final res = await _dbService.execute(
             '''
-        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, idempotencyKey, idempotencyPayloadHash, createdAt)
-        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :idempotencyKey, :payloadHash, NOW())
+        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, paidAt, idempotencyKey, idempotencyPayloadHash, createdAt)
+        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :paidAt, :idempotencyKey, :payloadHash, NOW())
         ''',
             {
               'supId': supplierId,
@@ -75,6 +79,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
               'creditDays': creditDays,
               'dueDate': dueDate?.toIso8601String().split('T').first,
               'paid': isPaid ? 1 : 0,
+              'paidAt': paidAtStr,
               'idempotencyKey': idempotencyKey,
               'payloadHash': payloadHash,
             },
@@ -152,12 +157,15 @@ extension PurchaseOrderCommandExtension on StockRepository {
     int creditDays = 0,
     DateTime? dueDate,
     bool isPaid = false,
+    DateTime? paidAt,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
       throw StateError('แก้ไขใบสั่งซื้อได้เฉพาะสถานะ DRAFT หรือ ORDERED');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
+    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     await _dbService.runExclusiveTransaction(() async {
       await _dbService.execute('START TRANSACTION');
       try {
@@ -167,7 +175,9 @@ extension PurchaseOrderCommandExtension on StockRepository {
           '''
         UPDATE purchase_order 
         SET totalAmount = :total, documentNo = :docNo, note = :note, status = :status, vatType = :vat,
-            creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid, updatedAt = NOW()
+            creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid,
+            paidAt = :paidAt,
+            updatedAt = NOW()
         WHERE id = :id
         ''',
           {
@@ -179,6 +189,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
             'creditDays': creditDays,
             'dueDate': dueDate?.toIso8601String().split('T').first,
             'paid': isPaid ? 1 : 0,
+            'paidAt': paidAtStr,
             'id': poId,
           },
         );
@@ -263,11 +274,13 @@ extension PurchaseOrderCommandExtension on StockRepository {
     });
   }
 
-  Future<void> updatePaymentStatus(int poId, bool isPaid) async {
+  Future<void> updatePaymentStatus(int poId, bool isPaid, {DateTime? paidAt}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
+    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
+    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     await _dbService.execute(
-      'UPDATE purchase_order SET isPaid = :paid, updatedAt = NOW() WHERE id = :id',
-      {'paid': isPaid ? 1 : 0, 'id': poId},
+      'UPDATE purchase_order SET isPaid = :paid, paidAt = :paidAt, updatedAt = NOW() WHERE id = :id',
+      {'paid': isPaid ? 1 : 0, 'paidAt': paidAtStr, 'id': poId},
     );
   }
 

@@ -633,6 +633,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         SET totalAmount = :total,
             vatType = :vat,
             isPaid = :isPaid,
+            paidAt = CASE WHEN :isPaid = 1 THEN COALESCE(paidAt, NOW()) ELSE NULL END,
             note = :note,
             updatedAt = NOW()
         WHERE id = :id;

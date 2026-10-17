@@ -209,16 +209,17 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     }
   }
 
-  Future<bool> togglePaymentStatus(Map<String, dynamic> order) async {
+  Future<bool> togglePaymentStatus(Map<String, dynamic> order, {DateTime? paidAt}) async {
     final poId = int.tryParse(order['id'].toString()) ?? 0;
     if (poId == 0) return false;
     
     final currentStatus =
         (int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 1;
     final newStatus = !currentStatus;
+    final actualPaidAt = newStatus ? (paidAt ?? DateTime.now()) : null;
 
     try {
-      await _stockRepo.updatePaymentStatus(poId, newStatus);
+      await _stockRepo.updatePaymentStatus(poId, newStatus, paidAt: actualPaidAt);
       // Update local state by rebuilding the list
       if (_mounted) {
         final newOrders = List<Map<String, dynamic>>.from(state.orders);
@@ -226,6 +227,7 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
         if (index != -1) {
           final updatedOrder = Map<String, dynamic>.from(newOrders[index]);
           updatedOrder['isPaid'] = newStatus ? 1 : 0;
+          updatedOrder['paidAt'] = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
           newOrders[index] = updatedOrder;
           state = state.copyWith(orders: newOrders);
         }

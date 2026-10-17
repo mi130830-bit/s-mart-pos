@@ -573,6 +573,23 @@ class _PurchaseOrderHistoryTabState
                                   ),
                                 ),
                               ),
+                              if ((int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 1 &&
+                                  order['paidAt'] != null) ...[
+                                const SizedBox(height: 2),
+                                Builder(builder: (_) {
+                                  final paid = DateTime.tryParse(order['paidAt'].toString());
+                                  if (paid == null) return const SizedBox.shrink();
+                                  final paidStr = DateFormat('dd/MM/yy').format(paid);
+                                  return Text(
+                                    'จ่าย: $paidStr',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.green.shade700,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  );
+                                }),
+                              ],
                               if ((int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 0 &&
                                   order['dueDate'] != null) ...[
                                 const SizedBox(height: 2),

@@ -168,4 +168,23 @@ class PurchaseRepository {
     if (result.isEmpty || result.first['total'] == null) return 0.0;
     return double.tryParse(result.first['total'].toString()) ?? 0.0;
   }
+
+  /// ดึงยอดสั่งซื้อที่จ่ายเงินจริงแล้ว (isPaid = 1) ในช่วงวันที่จ่ายเงิน (paidAt)
+  /// ใช้สำหรับคิดกระแสเงินสดจริง (Cash Flow) และรายจ่ายเงินสดจริง
+  Future<double> getTotalPurchasesPaidByDateRange(
+      DateTime start, DateTime end) async {
+    final result = await _db.query('''
+      SELECT SUM(totalAmount) as total 
+      FROM purchase_order 
+      WHERE isPaid = 1 
+      AND COALESCE(paidAt, createdAt) BETWEEN :start AND :end
+      AND status IN ('RECEIVED', 'COMPLETED')
+    ''', {
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+    });
+
+    if (result.isEmpty || result.first['total'] == null) return 0.0;
+    return double.tryParse(result.first['total'].toString()) ?? 0.0;
+  }
 }
