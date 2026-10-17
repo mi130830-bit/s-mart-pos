@@ -2,7 +2,34 @@
 
 ## [2026-10-17]
 
-### 🧾 ระบบอ่านบิลใบส่งของ AI ("น้องเจนนี่") & การสร้างใบสั่งซื้อ (PO) ร้านธงชัย (ฝากพี่นัด)
+### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook): กรองเฉพาะ LINE 100% และแก้ไขปัญหาแจ้งเตือนซ้ำ (Strict LINE Filter & Multi-Stage Deduplication)
+- **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
+  - พบการแจ้งเตือนยอดเงินเข้า 820 บาท (Krungsri) ซ้ำถึง 3 ครั้งในช่วงเวลา 11:09 น.
+    - รอบที่ 1 & 2 (11:09:05 น.): ยิงจาก LINE พร้อมกัน 2 ครั้งใน 8 มิลลิวินาที โดยรอบแรกเป็นข้อความซ้ำ 2 เท่า (`มีเงินเข้า ... จำนวน 820.00 บาท มีเงินเข้า ...`) และรอบสองเป็นข้อความสั้น สาเหตุเกิดจาก Android `NotificationListenerService` ยิง 2 Event ต่อเนื่อง (แบบย่อ `EXTRA_TEXT` และแบบขยาย `EXTRA_BIG_TEXT`) และตัวตรวจจับความซ้ำซ้อน (Dedup Key) ดันเอา `text.hashCode` มาร่วมเช็ค ทำให้ข้อความต่างกันเพียงนิดเดียวก็หลุดการกรอง
+    - รอบที่ 3 (11:09:27 น.): ยิงตามมาจาก `krungsri app` (แอป KMA) หลังจากผ่านไป 22 วินาที เพราะบนโทรศัพท์ยังรันแอป S-Link ตัวเดิม และบน Backend ก็มี `text.hashCode` ทำให้ข้อความจากแอปธนาคารหลุดการกรองเป็นรอบที่ 3
+  - พี่ติสั่งการชัดเจน: *"ต้องการดักแค่ข้อความจากไลน์เลยบ๊อบ ง่ายดี ทุกธนาคารแจ้งเตือนผ่านไลน์ได้หมดแล้ว"*
+- **การแก้ไขและปรับปรุงระบบ (Implementation Details)**:
+  1. **ฝั่งเซิร์ฟเวอร์ Backend (`payment_controller.dart` บน LXC 101)**:
+     - **กรองเฉพาะ LINE 100%**: ตรวจสอบ `rawPackage` และ `rawSource` ต้องมาจาก `line` เท่านั้น หากมาจากแอปอื่น (เช่น `krungsri app`, `kplus`, `scbeasy`) ให้ Drop ทิ้งทันทีว่า `status: ignored, reason: 'Only LINE payment notifications are accepted'`
+     - **ปรับปรุง Deduplication Key ให้แข็งแกร่ง (ตัด `text.hashCode` ทิ้ง 100%)**:
+       - สกัดรหัสธนาคารกลาง (`bankCode`: `krungsri`, `kbank`, `scb`, ฯลฯ)
+       - สกัดเลขที่บัญชีท้าย (`accountTag` เช่น `84760` จาก `XXX-1-84760-X`)
+       - ผูก Key แบบเจาะจง: `'$bankCode:${amount.toStringAsFixed(2)}${accountTag.isNotEmpty ? ':$accountTag' : ''}'`
+       - หากมียอดเงินเดียวกัน + ธนาคารเดียวกัน + เลขบัญชีเดียวกัน เข้ามาซ้ำในกรอบเวลา 60 วินาที จะถูก Drop ทิ้งทันที ไม่ว่าข้อความจะสั้นหรือยาวต่างกันแค่ไหน
+  2. **ฝั่งแอปมือถือ (`PaymentNotificationListenerService.kt` บน S-Link)**:
+     - **แก้ปัญหาข้อความเบิ้ล 2 เท่า**: ปรับการดึงข้อความให้ใช้ `bigText` เป็นหลักหากมี หากไม่มีค่อยใช้ `text` (ไม่นำมาต่อท้ายกัน)
+     - **ปรับ Debounce บนมือถือ**: เปลี่ยน Key เป็น `"$matchedSource:$amount"` (ตัด `fullText` ออก) เพื่อตัดจังหวะยิงซ้ำระดับมิลลิวินาทีตั้งแต่ในตัวเครื่องโทรศัพท์
+- **การตรวจสอบและการทดสอบ (Strict Verification)**:
+  - สำรองไฟล์เดิมผ่าน `rotate_backups.ps1` เข้า `c:\pos_desktop\backup_archive\2026-10-17\`
+  - รัน `dart analyze` บน Backend: No issues found!
+  - รัน `flutter analyze` บน S-Link: No issues found! (ran in 10.9s)
+  - คอมไพล์ Native Dart AOT บนเซิร์ฟเวอร์ LXC 101 (`192.168.1.202`) และรีสตาร์ทเซอร์วิส `smartpos-backend` สำเร็จ
+  - ทดสอบจำลองยิง Webhook:
+    - ✅ **LINE รอบที่ 1**: ส่งยอด 820.00 บาท (ข้อความยาว) ➔ `status: ok` ยืนยันยอดเงินสำเร็จ
+    - 🛑 **LINE รอบที่ 2**: ส่งยอด 820.00 บาท (ข้อความสั้น) ตามมาทันที ➔ ถูกบล็อกทันที: `status: ignored (Duplicate payment notification within 60 seconds)`
+    - 🛑 **แอปธนาคาร (Non-LINE)**: ส่งจากแอป KMA / ธนาคาร ➔ ถูกบล็อกทันที: `status: ignored (Only LINE payment notifications are accepted)`
+
+
 - **โจทย์และความต้องการ (Requirements & Objectives)**:
   - ประมวลผลภาพถ่ายบิลส่งของเขียนมือจากร้าน **ธงชัย** (Supplier ID 1 / หมายเหตุ "ฝากพี่นัด") วันที่ `16 ต.ค. 69` (2026-10-16) ยอดรวม `฿10,000.00`
   - พี่ติระบุชัดเจน: รายการแรกสุดคือปลั๊กตัวผู้ (`ปลั๊กตัวผู้ซีเบิร์ท (กล่อง)`)

@@ -91,6 +91,21 @@ class PaymentController {
       final String combinedText = '$title $text'.trim();
       final String lowerCombined = '$title $text $rawPackage $rawSource'.toLowerCase();
 
+      // 🛑 0. กรองเฉพาะการแจ้งเตือนจาก LINE เท่านั้นตามคำสั่งพี่ติ: "ต้องการดักแค่ข้อความจากไลน์เลยบ๊อบ ง่ายดี ทุกธนาคารแจ้งเตือนผ่านไลน์ได้หมดแล้ว"
+      final lowerPkg = rawPackage.toLowerCase();
+      final lowerSrc = rawSource.toLowerCase();
+      final isFromLine = lowerPkg.contains('line') || lowerSrc.contains('line');
+      if (!isFromLine) {
+        stdout.writeln('🛑 [PaymentController] Non-LINE notification skipped: [$rawPackage / $rawSource] $combinedText');
+        return Response.ok(
+          jsonEncode({
+            'status': 'ignored',
+            'reason': 'Only LINE payment notifications are accepted',
+          }),
+          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        );
+      }
+
       // 🛑 1. ป้องกัน Echo Loop / Self-Notification เด็ดขาด (ตัดวงจรที่ดักจับ Telegram หรือข้อความแจ้งเตือนของตัวเอง)
       if (_isEchoOrSelfAlert(rawPackage: rawPackage, combinedText: combinedText, lowerCombined: lowerCombined)) {
         stdout.writeln('🛑 [PaymentController] Echo loop / Self-notification skipped: [$rawPackage] $combinedText');
@@ -178,11 +193,34 @@ class PaymentController {
         );
       }
 
+      // สกัดเลขที่บัญชีหรือแท็กท้ายบัญชีถ้ามี (เช่น XXX-1-84760-X -> 84760)
+      String accountTag = '';
+      final accMatch = RegExp(r'(?:[xX\d]{1,4}[-\s]?[xX\d]{1,5}[-\s]?([xX\d]{3,5})[-\s]?[xX\d]{1,2}|บัญชี\s*([xX\d\-]+))').firstMatch(combinedText);
+      if (accMatch != null) {
+        accountTag = (accMatch.group(1) ?? accMatch.group(2) ?? '').replaceAll('-', '').trim().toLowerCase();
+      }
+
+      // สกัดรหัสธนาคารสำหรับ Dedup Key (เพื่อไม่ให้เปลี่ยนชื่อแอปแล้วหลุดตัวกรอง)
+      String bankCode = 'generic';
+      if (lowerCombined.contains('krungsri') || lowerCombined.contains('กรุงศรี') || lowerCombined.contains('มั่งมี')) {
+        bankCode = 'krungsri';
+      } else if (lowerCombined.contains('kbank') || lowerCombined.contains('กสิกร')) {
+        bankCode = 'kbank';
+      } else if (lowerCombined.contains('scb') || lowerCombined.contains('ไทยพาณิชย์') || lowerCombined.contains('แม่มณี')) {
+        bankCode = 'scb';
+      } else if (lowerCombined.contains('krungthai') || lowerCombined.contains('กรุงไทย') || lowerCombined.contains('connext') || lowerCombined.contains('ถุงเงิน')) {
+        bankCode = 'krungthai';
+      } else if (lowerCombined.contains('ttb') || lowerCombined.contains('tmb')) {
+        bankCode = 'ttb';
+      } else if (lowerCombined.contains('gsb') || lowerCombined.contains('ออมสิน')) {
+        bankCode = 'gsb';
+      }
+
       final now = DateTime.now();
 
       // 🛑 4. ป้องกันการยิงซ้ำ (In-Memory Deduplication Window 60 วินาที)
-      // ผูก Key ด้วย แหล่งที่มา + ยอดเงิน + Hash ของข้อความ
-      final dedupKey = '$sourceLabel:${amount.toStringAsFixed(2)}:${text.hashCode}';
+      // ผูก Key ด้วย ธนาคาร + ยอดเงิน + เลขบัญชีท้าย (ตัด text.hashCode ทิ้ง 100% เพื่อป้องกันหลุดกรองจากข้อความยาวสั้นต่างกัน)
+      final dedupKey = '$bankCode:${amount.toStringAsFixed(2)}${accountTag.isNotEmpty ? ':$accountTag' : ''}';
       final lastProcessed = _recentDeduplicationMap[dedupKey];
       if (lastProcessed != null && now.difference(lastProcessed).inSeconds < 60) {
         stdout.writeln('⚠️ [PaymentController] Duplicate payment skipped within 60s: $dedupKey');
