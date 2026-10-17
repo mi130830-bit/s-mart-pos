@@ -6,8 +6,10 @@ import os
 import pathlib
 import sys
 import threading
+import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 # Load only pure review modules, avoiding the production bot/database bootstrap.
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -16,6 +18,8 @@ pkg.__path__ = [os.environ.get('INVOICE_REVIEW_MODULE_ROOT', str(ROOT / 'scripts
 sys.modules[pkg.__name__] = pkg
 flow = importlib.import_module(pkg.__name__ + '.product_setup')
 receiving = importlib.import_module(pkg.__name__ + '.receiving')
+intake_module = importlib.import_module(pkg.__name__ + '.photo_intake')
+editing = importlib.import_module(pkg.__name__ + '.review_editing')
 NS = types.SimpleNamespace
 
 
@@ -238,6 +242,78 @@ class ReviewTests(unittest.TestCase):
         self.click('discard')
         self.assertEqual(self.current()['status'], 'REJECTED')
 
+    def test_edit_invoice_header_and_thai_date(self):
+        self.new_product()
+        self.click('editmenu')
+        self.click('field.invoiceNo')
+        self.reply('INV-NEW')
+        self.click('field.invoiceDate')
+        self.reply('17/10/2569')
+        self.assertEqual(self.current()['invoiceNo'], 'INV-NEW')
+        self.assertEqual(self.current()['invoiceDate'], '2026-10-17')
+
+    def test_invalid_date_does_not_advance(self):
+        self.new_product()
+        self.click('editmenu')
+        self.click('field.invoiceDate')
+        self.reply('31/02/2569')
+        self.assertEqual(self.current()['reviewFlow']['stage'], 'header')
+
+    def test_edit_amount_requires_reconfirmation_and_total_check(self):
+        self.new_product()
+        self.click('line_amount')
+        self.reply('240')
+        self.assertFalse(receiving.is_reviewed(self.current()['items'][0]))
+        self.click('confirm')
+        self.assertNotIn('approve', self.current()['reviewFlow']['actions'])
+        self.click('editmenu')
+        self.click('field.grandTotal')
+        self.reply('240')
+        self.click('continue')
+        self.click('approve')
+        self.assertEqual(self.engine.creates, 1)
+
+    def test_edit_new_retail_before_confirmation(self):
+        self.new_product()
+        self.click('new_retail')
+        self.reply('1,200.50')
+        self.click('confirm')
+        self.assertEqual(self.current()['items'][0]['new_product']['retail_price'], 1200.5)
+
+    def test_supplier_change_invalidates_confirmed_rows(self):
+        self.new_product()
+        self.click('confirm')
+        self.click('editmenu')
+        self.click('supplier_query')
+        self.reply('Vendor')
+        self.click('supplier.0')
+        self.assertFalse(receiving.is_reviewed(self.current()['items'][0]))
+
+    def test_edit_specific_line_command_and_job_privacy(self):
+        self.new_product()
+        self.review.job_command(NS(text='แก้รายการ 1', chat=NS(id=1), from_user=NS(id=7)))
+        self.assertEqual(self.current()['reviewFlow']['index'], 0)
+        self.review.list_jobs(1, 8)
+        self.assertNotIn('TEST-1', self.bot.messages[-1][1])
+        self.review.list_jobs(1, 7)
+        self.assertEqual(len(self.bot.messages[-1][2]['reply_markup'].buttons), 1)
+
+    def test_stale_header_blocks_same_total_different_supplier(self):
+        self.new_product()
+        self.click('confirm')
+        self.engine.drafts[self.key]['supplierId'] = 2
+        self.click('approve')
+        self.assertEqual(self.engine.creates, 0)
+
+    def test_size_mismatch_is_flagged(self):
+        result = flow.search_products('ข้องอ 1/2', [dict(id=1, name='ข้องอ 3/4')])
+        self.assertTrue(result[0]['spec_warning'])
+
+    def test_numeric_input_keeps_decimal_separator_unambiguous(self):
+        self.assertEqual(editing.numeric_text('1,234.50'), '1234.50')
+        with self.assertRaises(ValueError):
+            editing.numeric_text('12,50')
+
     def test_ranking_preserves_size_and_exact_name_first(self):
         products = [dict(id=1, name='Glue 500g'), dict(id=2, name='Glue 50g')]
         self.assertEqual(flow.search_products('Glue 50g', products)[0]['id'], 2)
@@ -325,6 +401,153 @@ class ReceivingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             receiving.create_receiving(data, lambda: conn)
         self.assertEqual((conn.commits, conn.rollbacks), (0, 1))
+
+
+class IntakeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='jenny_test_', dir=ROOT)
+        pathlib.Path(self.temp.name).resolve().relative_to(ROOT.resolve())
+        self.addCleanup(self.temp.cleanup)
+        self.folder = pathlib.Path(self.temp.name)
+        self.engine, self.bot = Engine(), Bot()
+        self.types = NS(InlineKeyboardMarkup=Markup,
+            InlineKeyboardButton=lambda label, **kw: NS(label=label, **kw))
+        self.calls = []
+        self.intake = intake_module.PhotoIntake(self.bot, self.types, self.engine,
+            self.process, self.folder/'uploads.json')
+        self.photos = []
+        for i in range(2):
+            path = self.folder/f'page{i}.jpg'
+            path.write_bytes(f'image {i}'.encode())
+            self.photos.append(path)
+
+    def process(self, chat, paths, caption, user, digest):
+        self.calls.append((chat, paths, caption, user, digest))
+        result = draft()
+        result.update(draftId='INV-batch', ownerUserId=user, uploadHash=digest)
+        self.engine.save_invoice_draft(result['draftId'], result)
+        return result
+
+    def state(self, user=7):
+        return self.intake.read().get(f'1:{user}')
+
+    def click(self, action='submit', user=7, token=None):
+        token = token or self.state(user)['token']
+        self.intake.callback(NS(data=f'ib:{token}:{action}', id='cb',
+            message=NS(chat=NS(id=1)), from_user=NS(id=user)))
+
+    def test_multiple_photos_wait_until_explicit_submit_and_keep_captions(self):
+        self.intake.add_paths(1, 7, [self.photos[0]], 'box has 12')
+        self.intake.add_paths(1, 7, [self.photos[1]], 'vendor ABC')
+        self.assertEqual(self.calls, [])
+        self.click()
+        self.assertEqual(len(self.calls[0][1]), 2)
+        self.assertIn('box has 12\nvendor ABC', self.calls[0][2])
+        self.assertEqual(self.state()['status'], 'DONE')
+
+    def test_duplicate_page_and_old_buttons_do_not_process(self):
+        self.intake.add_paths(1, 7, [self.photos[0]])
+        old = self.state()['token']
+        self.intake.add_paths(1, 7, [self.photos[0]])
+        self.assertEqual(len(self.state()['paths']), 1)
+        self.click(token=old)
+        self.assertEqual(self.calls, [])
+
+    def test_resending_same_batch_opens_previous_draft(self):
+        self.intake.add_paths(1, 7, self.photos)
+        self.click()
+        self.intake.add_paths(1, 7, list(reversed(self.photos)))
+        self.click()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_user_sessions_are_separate(self):
+        self.intake.add_paths(1, 7, [self.photos[0]])
+        self.intake.add_paths(1, 8, [self.photos[1]])
+        self.click(user=8, token=self.state(7)['token'])
+        self.assertEqual(self.calls, [])
+        self.click(user=7)
+        self.assertEqual(self.state(8)['status'], 'READY')
+
+    def test_failure_preserves_photos_and_can_retry(self):
+        self.intake.add_paths(1, 7, self.photos, 'keep this')
+        self.intake.processor = lambda *args: None
+        self.click()
+        self.assertEqual(self.state()['status'], 'FAILED')
+        self.intake.processor = self.process
+        self.click()
+        self.assertEqual(self.calls[0][2], 'keep this')
+
+    def test_processing_value_error_does_not_leave_batch_busy(self):
+        self.intake.add_paths(1, 7, self.photos)
+        def fail(*args):
+            raise ValueError('bad invoice')
+        self.intake.processor = fail
+        self.click()
+        self.assertEqual(self.state()['status'], 'FAILED')
+
+    def test_restart_recovers_interrupted_upload(self):
+        self.intake.add_paths(1, 7, self.photos)
+        states = self.intake.read()
+        states['1:7']['status'] = 'BUSY'
+        self.intake.write(states)
+        self.intake = intake_module.PhotoIntake(self.bot, self.types, self.engine,
+            self.process, self.folder/'uploads.json')
+        self.assertEqual(self.state()['status'], 'FAILED')
+
+    def test_double_submit_while_busy_does_not_call_processor_twice(self):
+        self.intake.add_paths(1, 7, self.photos)
+        started, finish = threading.Event(), threading.Event()
+        original = self.process
+        def slow(*args):
+            started.set()
+            finish.wait(3)
+            return original(*args)
+        self.intake.processor = slow
+        worker = threading.Thread(target=self.click)
+        worker.start()
+        self.assertTrue(started.wait(2))
+        self.click()
+        finish.set()
+        worker.join(3)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_group_notes_require_reply_to_latest_upload_card(self):
+        self.intake.add_paths(1, 7, self.photos)
+        msg = NS(text='note', chat=NS(id=1, type='group'), from_user=NS(id=7), reply_to_message=None)
+        self.assertFalse(self.intake.note_filter(msg))
+        msg.reply_to_message = NS(message_id=self.state()['prompt'])
+        self.assertTrue(self.intake.note_filter(msg))
+
+    def test_caption_reaches_vision_as_context_not_transaction_override(self):
+        parser_module = importlib.import_module(pkg.__name__ + '.parsers.vision_parser')
+        calls = []
+        def vision(paths, prompt, **kwargs):
+            calls.append((paths, prompt))
+            return dict(invoice_no='TEST', invoice_date='2026-10-17', supplier_name='Supplier',
+                subtotal=120, vat=0, grand_total=120,
+                items=[dict(name='Fitting', qty=2, amount=120, unit='box')])
+        result = parser_module.VisionInvoiceParser({}).parse(
+            [str(self.photos[0])], ocr_text='box has 12', vision_fn=vision)
+        self.assertIn('box has 12', calls[0][1])
+        self.assertEqual(result['items'][0]['qty'], 2)
+        self.assertEqual(result['grand_total'], 120)
+
+    def test_switching_to_draft_pauses_upload_notes_and_resumes(self):
+        self.intake.add_paths(1, 7, self.photos, 'keep me')
+        self.intake.pause(1, 7)
+        self.assertIsNone(self.intake.active(1, 7))
+        self.intake.begin(NS(chat=NS(id=1), from_user=NS(id=7)))
+        self.assertEqual(self.state()['captions'], ['keep me'])
+        self.assertEqual(self.state()['status'], 'READY')
+
+    def test_vision_retry_budget_stops_after_deadline(self):
+        client = importlib.import_module(pkg.__name__ + '.vision_client')
+        with patch.object(client.time, 'monotonic', side_effect=[0, 0, 121, 122]), \
+             patch.object(client.time, 'sleep'), \
+             patch.object(client.urllib.request, 'urlopen', side_effect=TimeoutError) as request:
+            with self.assertRaises(ValueError):
+                client.call_vision([str(self.photos[0])], 'read', api_key='fake-test-key', models=['first', 'second'])
+        self.assertEqual(request.call_count, 1)
 
     def test_inactive_product_rolls_back(self):
         data, conn = draft(), Connection(inactive=True)

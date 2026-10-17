@@ -455,7 +455,7 @@ def call_local_ollama(prompt, max_tokens=1500):
             data=json.dumps(payload).encode('utf-8'),
             headers={'Content-Type': 'application/json'}
         )
-        with urllib.request.urlopen(req, timeout=None) as resp:
+        with urllib.request.urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             return data.get("response", "").strip()
     except Exception as e:

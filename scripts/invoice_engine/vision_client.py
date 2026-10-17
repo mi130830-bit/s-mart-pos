@@ -48,12 +48,16 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
         "models/gemini-3.1-pro-preview",
         "models/gemini-pro-latest"
     ]
+    deadline = time.monotonic() + 120
     for model in model_list:
         for key in api_keys:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError('อ่านภาพเกินเวลาที่กำหนด กรุณาลองใหม่ รูปเดิมยังอยู่ในงานค้าง')
             endpoint='https://generativelanguage.googleapis.com/v1beta/'+model+':generateContent?key='+key
             try:
                 request=urllib.request.Request(endpoint,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
-                with urllib.request.urlopen(request,timeout=30) as response:data=json.load(response)
+                with urllib.request.urlopen(request,timeout=min(30, remaining)) as response:data=json.load(response)
                 candidate=data.get('candidates',[{}])[0]
                 if candidate.get('finishReason')!='STOP':continue
                 text=''.join(p.get('text','') for p in candidate.get('content',{}).get('parts',[]) if not p.get('thought'))
@@ -61,7 +65,7 @@ def call_vision(paths,prompt,is_json=True,api_key=None,models=None):
                 if isinstance(parsed,dict) and isinstance(parsed.get('items'),list):return text
             except Exception:
                 # Do not log URLs containing API credentials, or accept partial JSON.
-                time.sleep(1.5)
+                time.sleep(min(1.5, max(0, deadline - time.monotonic())))
                 continue
     raise ValueError('ตัวอ่านภาพไม่สามารถส่งข้อมูลครบได้ กรุณาลองใหม่ ไม่ได้ใช้ข้อมูลจากบิลเก่า')
 

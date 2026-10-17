@@ -42,7 +42,7 @@ INVOICE_DRAFTS_FILE = "/opt/smartpos_ai/invoice_drafts.json" if os.path.exists("
 
 def get_db_connection():
     try:
-        from telegram_ai_bot import get_db_connection as bot_db
+        from core import get_db_connection as bot_db
         return bot_db()
     except Exception:
         return pymysql.connect(
@@ -119,7 +119,7 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
     img_list = image_path if isinstance(image_path, list) else [image_path]
     # Image facts first. A seller profile must never supply transaction facts.
     parser = get_parser_for_profile({})
-    parsed_data = resolve_supplier(parser.parse(img_list), get_db_connection, promo_text=promo_text)
+    parsed_data = resolve_supplier(parser.parse(img_list, ocr_text=promo_text), get_db_connection, promo_text=promo_text)
     supplier_profile = {'id': parsed_data['supplier_id']}
 
     # 3. Match items against POS DB
@@ -182,6 +182,7 @@ def parse_and_process_invoice(image_path, promo_text=None) -> dict:
         "priceChanges": price_changes,
         "pdfUrl": pdf_url,
         "imagePaths": img_list,
+        "userNotes": promo_text or '',
         "handwrittenNotes": parsed_data.get("handwritten_notes", []),
         "status": "PENDING",
         "reviewIssues": parsed_data.get('review_issues', []),

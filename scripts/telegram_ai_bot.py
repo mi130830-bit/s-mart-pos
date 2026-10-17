@@ -1,7 +1,9 @@
-﻿# telegram_ai_bot.py - SmartPOS Telegram Super Secretary Bot
+# telegram_ai_bot.py - SmartPOS Telegram Super Secretary Bot
 # Modular Architecture (Refactored 2026-10-02)
 import os
 import sys
+if __name__ == '__main__':
+    sys.modules.setdefault('telegram_ai_bot', sys.modules[__name__])
 import json
 import re
 import logging
@@ -198,7 +200,12 @@ def detect_topic(text):
     return None
 
 from invoice_engine.product_setup import install as install_invoice_product_setup
-install_invoice_product_setup(bot, types)
+invoice_review = install_invoice_product_setup(bot, types)
+from invoice_engine.photo_intake import install as install_invoice_photo_intake
+invoice_intake = install_invoice_photo_intake(bot, types,
+    lambda chat, paths, caption, user, digest: process_invoice_photo(
+        chat, paths, promo_caption=caption, owner_user_id=user, upload_hash=digest))
+invoice_review.on_open = invoice_intake.pause
 
 @bot.message_handler(commands=['start', 'help', 'menu'])
 def send_welcome(message):
@@ -1209,7 +1216,7 @@ def handle_callback_query(call):
             bot.delete_message(chat_id, call.message.message_id)
         except Exception:
             pass
-        process_invoice_photo(chat_id, p_path)
+        invoice_intake.add_paths(chat_id, call.from_user.id, [p_path])
         return
     elif data.startswith("proc_paint:"):
         p_path = data.split(":", 1)[1]
@@ -1735,11 +1742,12 @@ def process_buffered_invoice_photos(chat_id):
     photos = INVOICE_BATCH_BUFFERS[chat_id].get('photos', [])
     if not photos:
         return
+    caption = INVOICE_BATCH_BUFFERS[chat_id].get('caption', '')
     del INVOICE_BATCH_BUFFERS[chat_id]
     arg = photos[0] if len(photos) == 1 else photos
-    process_invoice_photo(chat_id, arg)
+    process_invoice_photo(chat_id, arg, promo_caption=caption)
 
-def process_invoice_photo(chat_id, photo_path, promo_caption=None):
+def process_invoice_photo(chat_id, photo_path, promo_caption=None, owner_user_id=None, upload_hash=None):
     try:
         num_pages = len(photo_path) if isinstance(photo_path, list) else 1
         page_suffix = f" ({num_pages} à¸«à¸™à¹‰à¸²)" if num_pages > 1 else ""
@@ -1748,6 +1756,8 @@ def process_invoice_photo(chat_id, photo_path, promo_caption=None):
         res = invoice_engine.parse_and_process_invoice(photo_path, promo_text=promo_caption)
         res["ownerChatId"] = chat_id
         res["guidedReview"] = True
+        res["ownerUserId"] = owner_user_id
+        res["uploadHash"] = upload_hash
         invoice_engine.save_invoice_draft(res["draftId"], res)
         
         try:
@@ -1782,6 +1792,7 @@ def process_invoice_photo(chat_id, photo_path, promo_caption=None):
 
         from invoice_engine.product_setup import send_entry
         send_entry(bot, types, res)
+        return res
     except Exception as e:
         logger.error(f"Error processing invoice photo: {e}")
         bot.send_message(chat_id, f"âŒ à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¹ƒà¸™à¸à¸²à¸£à¸­à¹ˆà¸²à¸™à¹ƒà¸šà¸ªà¹ˆà¸‡à¸‚à¸­à¸‡: {e}")
@@ -1910,6 +1921,10 @@ def handle_photo_message(message):
         with open(temp_path, 'wb') as f:
             f.write(downloaded_file)
             
+        if invoice_intake.active(chat_id, message.from_user.id):
+            invoice_intake.add_paths(chat_id, message.from_user.id, [temp_path], message.caption or '')
+            return
+
         # 2. Check active states first
         if USER_ORDER_STATES.get(chat_id):
             USER_ORDER_STATES.pop(chat_id, None)
@@ -1918,16 +1933,7 @@ def handle_photo_message(message):
 
         if USER_INVOICE_STATES.get(chat_id):
             USER_INVOICE_STATES.pop(chat_id, None)
-            if chat_id not in INVOICE_BATCH_BUFFERS:
-                INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
-            if INVOICE_BATCH_BUFFERS[chat_id]['timer']:
-                INVOICE_BATCH_BUFFERS[chat_id]['timer'].cancel()
-            INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
-            if caption:
-                INVOICE_BATCH_BUFFERS[chat_id]['caption'] = caption
-            t = threading.Timer(2.0, process_buffered_invoice_photos, args=[chat_id])
-            INVOICE_BATCH_BUFFERS[chat_id]['timer'] = t
-            t.start()
+            invoice_intake.add_paths(chat_id, message.from_user.id, [temp_path], message.caption or '')
             return
 
         if USER_PAINT_STATES.get(chat_id):
@@ -1964,16 +1970,7 @@ def handle_photo_message(message):
             any(k in caption for k in ["po", "à¸šà¸´à¸¥", "à¹ƒà¸šà¸ªà¹ˆà¸‡à¸‚à¸­à¸‡", "à¹ƒà¸šà¸à¸³à¸à¸±à¸š", "inco", "incosource", "à¸ª.à¸§à¸±à¸ªà¸”à¸¸", "à¸à¸¸à¸¥à¸ à¸±à¸—à¸£à¹Œ", "à¸‰à¸¥à¸§à¸¢", "wurth", "à¹€à¸§à¸·à¸­à¸£à¹Œà¸—", "wuerth", "à¸§à¸¹à¸£à¹Œà¸—", "à¸«à¸§à¸·à¸­", "gtg", "siam gtg", "tn", "à¹à¸–à¸¡", "à¸¡à¸µà¹‚à¸›à¸£", "à¹‚à¸›à¸£", "à¸£à¸±à¸šà¸‚à¸­à¸‡", "à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²"])
         )
         if is_invoice_caption:
-            if chat_id not in INVOICE_BATCH_BUFFERS:
-                INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
-            if INVOICE_BATCH_BUFFERS[chat_id]['timer']:
-                INVOICE_BATCH_BUFFERS[chat_id]['timer'].cancel()
-            INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
-            if caption:
-                INVOICE_BATCH_BUFFERS[chat_id]['caption'] = caption
-            t = threading.Timer(2.0, process_buffered_invoice_photos, args=[chat_id])
-            INVOICE_BATCH_BUFFERS[chat_id]['timer'] = t
-            t.start()
+            invoice_intake.add_paths(chat_id, message.from_user.id, [temp_path], message.caption or '')
             return
 
         is_paint_caption = any(k in caption for k in ["à¸ªà¸£à¹‰à¸²à¸‡à¸ªà¸¹à¸•à¸£à¸ªà¸µ", "à¸ªà¸µà¸œà¸ªà¸¡", "à¸ªà¸¹à¸•à¸£à¸ªà¸µ", "à¸œà¸ªà¸¡à¸ªà¸µ", "à¸ªà¸µ", "à¹€à¸šà¸ª", "à¹à¸¡à¹ˆà¸ªà¸µ", "beger", "à¹€à¸šà¹€à¸¢à¸­à¸£à¹Œ"])
@@ -2010,12 +2007,7 @@ def handle_photo_message(message):
                 process_order_photo(chat_id, temp_path, caption=caption)
                 return
             elif "INVOICE" in pred:
-                if chat_id not in INVOICE_BATCH_BUFFERS:
-                    INVOICE_BATCH_BUFFERS[chat_id] = {'photos': [], 'timer': None}
-                INVOICE_BATCH_BUFFERS[chat_id]['photos'].append(temp_path)
-                t = threading.Timer(2.0, process_buffered_invoice_photos, args=[chat_id])
-                INVOICE_BATCH_BUFFERS[chat_id]['timer'] = t
-                t.start()
+                invoice_intake.add_paths(chat_id, message.from_user.id, [temp_path], message.caption or '')
                 return
             elif "PAINT" in pred:
                 if chat_id not in PHOTO_BATCH_BUFFERS:
