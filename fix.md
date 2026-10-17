@@ -2,6 +2,19 @@
 
 ## [2026-10-17]
 
+### เจนนี่ Telegram: ตรวจ PO ทีละรายการและสินค้าใหม่รอใส่บาร์โค้ด
+- ปรับ invoice_engine/product_setup.py เป็นบทสนทนาแบบทีละขั้น: ค้นชื่อ/รุ่น/ขนาดจาก catalog SQL ที่เปิดใช้งาน เสนอทีละตัว เลือกสินค้าเดิม หรือกรอกสินค้าใหม่ทีละช่อง (ชื่อ หน่วย หมวด ราคาขาย และตัวคูณหน่วย) ก่อนตรวจสรุปแต่ละรายการ
+- เก็บสถานะใน invoice_drafts.json เพื่อพัก/ทำต่อหลัง restart; ผูกผู้ใช้และห้อง, หมุน token ของปุ่มทุกขั้น, จำกัดข้อความตอบกลับในกลุ่ม, พักบิลเดิมเมื่อเปิดอีกบิล และตรวจ signature ของรายการเมื่อข้อมูลเปลี่ยนระหว่างตรวจ
+- สร้างสินค้าใหม่ด้วย barcode=NULL จริง ไม่สุ่มบาร์โค้ด; ตรวจชื่อซ้ำและข้อมูลอ้างอิงก่อนบันทึกสินค้า+PO ใน transaction เดียว สต็อกเริ่ม 0 และ PO เป็น ORDERED; ตรวจยอด จำนวน ทุน และการตรวจยืนยันทุกรายการก่อนอนุมัติ
+- คง flow ของแถม skipped จากโค้ดเซิร์ฟเวอร์ และแก้การจับคู่ item_product_ids ตอนบันทึกความจำไม่ให้ของแถมทำให้ชื่อสินค้าจับคู่ผิดแถว; escape ชื่อจาก OCR ก่อนส่ง HTML ใน Telegram
+- หน้า POS เพิ่มข้อความกดได้ “รอใส่บาร์โค้ด • กดเพื่อเพิ่ม” เปิดแก้สินค้าตัวเดิม และรักษาบาร์โค้ดว่างเมื่อแก้สินค้าเดิมที่ยังไม่มีบาร์โค้ด; ใช้การตรวจบาร์โค้ดซ้ำเดิมก่อนบันทึก
+- Backup: หมุนไฟล์เดิมผ่าน scripts/rotate_backups.ps1; เก็บสำเนา production ที่ backup_archive/2026-10-17/jenny_flow_server และสำรองก่อน deploy บน LXC104 ที่ /opt/smartpos_ai/backups/2026-10-17/jenny_review_c83eb857
+- Deploy: scripts/deploy_jenny_review.py ตรวจ source hash ก่อนทำงาน, patch เฉพาะส่วน PO ของ telegram_ai_bot.py และ engine.py บน server เพื่อคงงานอื่นที่ใหม่กว่าสำเนา local; มี rollback หาก restart ไม่สำเร็จ
+- Verification: Python offline conversation/transaction tests 19 กรณีผ่านทั้ง local และ server; SQL read-only ยืนยัน product.barcode nullable; Flutter analyze 2 ไฟล์ผ่าน; stock_in_widget_test ผ่าน 4 กรณีหลังตั้ง viewport ให้ตรง desktop (test เดิมใช้หน้าจอแคบจนส่วนราคาล้น)
+- สถานะ: เปิดใช้ flow Telegram แล้ว, smartpos-telegram-ai active/running, NRestarts=0, ExecMainStatus=0, ไม่มี error ใน log ช่วงตรวจหลัง deploy; hash product_setup.py/receiving.py ตรงไฟล์ที่ทดสอบ ไม่ได้สร้างสินค้า/PO หรือส่งข้อความทดสอบจริง
+- ฝั่ง Desktop เป็น source ที่ตรวจแล้ว ยังไม่ได้ build ตามกฎทีม; การลองบิลจริงครบวงจรรอการใช้งานของพี่ติ
+
+
 ### 💰 ระบบแจ้งเตือนยอดเงินเข้า (Payment Webhook): กรองเฉพาะ LINE 100% และแก้ไขปัญหาแจ้งเตือนซ้ำ (Strict LINE Filter & Multi-Stage Deduplication)
 - **โจทย์และปัญหาที่พบ (Root Cause Analysis)**:
   - พบการแจ้งเตือนยอดเงินเข้า 820 บาท (Krungsri) ซ้ำถึง 3 ครั้งในช่วงเวลา 11:09 น.

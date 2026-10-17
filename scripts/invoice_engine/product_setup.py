@@ -1,257 +1,426 @@
-"""Telegram review flow for resolving invoice lines without guessing a SKU."""
+"""Persistent, owner-bound invoice review: one question/product at a time."""
+import copy
+import html
+import logging
+import uuid
 from decimal import Decimal
-import threading
-from .receiving import number, money
+from difflib import SequenceMatcher
+from .catalog import normalized
+from .receiving import money, number, validate_draft, review_signature, is_reviewed
+
+LOG = logging.getLogger(__name__)
+TEXT_STAGES = ('search', 'newname', 'retail', 'factor', 'quantity')
+
+
+def search_products(query, products):
+    key = normalized(query)
+    if not key:
+        return []
+    words = [normalized(word) for word in query.split() if normalized(word)]
+    scored = []
+    for row in products:
+        name = normalized(row['name'])
+        exact = key in (name, normalized(row.get('barcode')))
+        contains = all(word in name for word in words)
+        similarity = SequenceMatcher(None, key, name).ratio()
+        if exact or contains or similarity >= .4:
+            scored.append(((exact, contains, similarity), row))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [row for _, row in scored[:20]]
+
+
+def converted_item(item, factor, quantity):
+    factor = number(factor, 'จำนวนต่อหน่วยในบิล', True)
+    quantity = number(quantity, 'จำนวนในบิล', True)
+    qty = quantity * factor
+    amount = number(item['amount'], 'ยอดรายการ')
+    cost = (amount / qty).quantize(Decimal('0.0001'))
+    if qty != qty.quantize(Decimal('0.0001')) or money(qty * cost) != money(amount):
+        raise ValueError('จำนวน × ทุนไม่ตรงยอดบิล กรุณาตรวจจำนวนและหน่วยอีกครั้ง')
+    return dict(invoice_qty=float(quantity), quantity_factor=float(factor),
+                qty=float(qty), cost_price=float(cost))
+
+
+def add_buttons(markup, types, draft):
+    count = sum(not is_reviewed(row) and not row.get('skipped') for row in draft.get('items', []))
+    markup.row(types.InlineKeyboardButton(f'ตรวจทีละรายการ / ทำต่อ ({count} รายการ)',
+        callback_data=f"jstart:{draft['draftId']}"))
+
+
+def send_entry(bot, types, draft):
+    markup = types.InlineKeyboardMarkup()
+    add_buttons(markup, types, draft)
+    text = (
+        f"รับบิล {draft.get('invoiceNo', '')} แล้วค่ะ\nผู้ขาย: {draft.get('supplierName', 'ยังไม่ระบุ')}\n"
+        f"{len(draft['items'])} รายการ • รวม {draft['grandTotal']:,.2f} บาท\n"
+        'เจนนี่จะพาตรวจทีละรายการ สินค้าใหม่เว้นบาร์โค้ดไว้เติมใน PO ได้ค่ะ')
+    bot.send_message(draft['ownerChatId'], html.escape(text), reply_markup=markup, parse_mode='HTML')
+
+
+class InvoiceReview:
+    def __init__(self, bot, types, engine):
+        self.bot, self.types, self.engine = bot, types, engine
+
+    def message(self, chat, text, **kwargs):
+        # TeleBot defaults None to the bot-wide HTML mode: escape supplier/OCR text.
+        kwargs['parse_mode'] = 'HTML'
+        return self.bot.send_message(chat, html.escape(str(text)), **kwargs)
+
+    def query(self, sql, args=()):
+        conn = self.engine.get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, args)
+                return cur.fetchall()
+        finally:
+            conn.close()
+
+    def draft(self, draft_id, chat, user):
+        draft = self.engine.get_invoice_drafts().get(draft_id)
+        if not draft or draft.get('ownerChatId') != chat:
+            raise ValueError('ไม่พบบิลในห้องนี้ค่ะ')
+        if draft.get('ownerUserId') not in (None, user):
+            raise ValueError('ให้ผู้เปิดตรวจบิลเป็นผู้ทำรายการต่อค่ะ')
+        if draft.get('status') != 'PENDING' or draft.get('poId'):
+            raise ValueError('บิลนี้ปิดหรือสร้าง PO ไปแล้วค่ะ')
+        return draft
+
+    def save(self, draft):
+        self.engine.save_invoice_draft(draft['draftId'], draft)
+
+    def product(self, pid):
+        rows = self.query('''SELECT p.id,p.name,p.barcode,p.retailPrice,p.unitId,
+            u.name AS unit_name FROM product p LEFT JOIN unit u ON u.id=p.unitId
+            WHERE p.id=%s AND p.isActive=1''', (pid,))
+        if not rows:
+            raise ValueError('สินค้านี้ถูกปิดใช้งานแล้ว กรุณาค้นใหม่ค่ะ')
+        return dict(rows[0], retailPrice=float(rows[0]['retailPrice'] or 0))
+
+    def find(self, draft, text):
+        if not text.strip() or len(text) > 191:
+            raise ValueError('พิมพ์ชื่อสินค้าหรือบาร์โค้ด ไม่เกิน 191 ตัวอักษรค่ะ')
+        rows = self.query('''SELECT p.id,p.name,p.barcode,u.name AS unit_name
+            FROM product p LEFT JOIN unit u ON u.id=p.unitId WHERE p.isActive=1''')
+        draft['reviewFlow'].update(query=text.strip(), candidates=search_products(text, rows),
+                                   candidate=0, stage='candidate')
+
+    def begin_item(self, draft, index):
+        if not 0 <= index < len(draft['items']):
+            raise ValueError('ไม่มีรายการนี้ค่ะ')
+        item = draft['items'][index]
+        if item.get('skipped'):
+            self.next_item(draft)
+            return
+        state = dict(index=index, stage='search', quantity=item.get('invoice_qty', item['qty']),
+                     factor=item.get('quantity_factor', 1))
+        draft['reviewFlow'] = state
+        if item.get('product_id'):
+            state.update(selected=self.product(item['product_id']), stage='review')
+        elif item.get('new_product'):
+            spec = copy.deepcopy(item['new_product'])
+            if not spec.get('unit_name'):
+                units = self.query('SELECT id,name FROM unit WHERE id=%s', (spec['unit_id'],))
+                spec['unit_name'] = units[0]['name'] if units else ''
+            state.update(new=spec, stage='review')
+        else:
+            self.find(draft, item.get('name') or 'สินค้า')
+
+    def next_item(self, draft):
+        for index, item in enumerate(draft['items']):
+            if not item.get('skipped') and not is_reviewed(item):
+                self.begin_item(draft, index)
+                return
+        draft['reviewFlow'] = dict(stage='summary', index=0)
+
+    def send(self, draft, text, buttons=(), prompt=False):
+        state = draft['reviewFlow']
+        state['token'] = uuid.uuid4().hex[:8]
+        state.pop('prompt', None)
+        markup = self.types.InlineKeyboardMarkup()
+        actions = list(buttons)
+        if state['stage'] not in ('paused', 'cancel', 'summary'):
+            actions.append(('พักไว้ก่อน', 'pause'))
+        for label, action in actions:
+            markup.row(self.types.InlineKeyboardButton(label,
+                callback_data=f"jpo:{draft['draftId']}:{state['token']}:{action}"))
+        state['actions'] = [action for _, action in actions]
+        state['item_signature'] = review_signature(draft['items'][state.get('index', 0)])
+        self.save(draft)
+        self.message(draft['ownerChatId'], text, reply_markup=markup, parse_mode=None)
+        if prompt:
+            msg = self.message(draft['ownerChatId'], 'ตอบกลับข้อความนี้ได้เลยค่ะ',
+                reply_markup=self.types.ForceReply(selective=False), parse_mode=None)
+            state['prompt'] = msg.message_id
+            self.save(draft)
+
+    def render(self, draft):
+        state = draft['reviewFlow']
+        stage = state['stage']
+        index = state.get('index', 0)
+        item = draft['items'][index]
+        head = f"รายการ {index+1}/{len(draft['items'])} • ในบิล: {item.get('name', '')}\n"
+        if stage == 'candidate':
+            rows = state['candidates']
+            buttons = [('พิมพ์ค้นใหม่', 'search'), ('ไม่มีในรายการ / สร้างใหม่', 'newname')]
+            if rows:
+                row = rows[state['candidate']]
+                self.send(draft, head + f"ตัวเลือก {state['candidate']+1}/{len(rows)}\n{row['name']}\n"
+                    f"รหัส {row['id']} • บาร์โค้ด {row.get('barcode') or 'ยังไม่มี'}\n"
+                    f"หน่วย: {row.get('unit_name') or 'ไม่ระบุ'}\nใช่สินค้าตัวนี้ไหมคะ?",
+                    [('ใช่ตัวนี้', 'choose'), ('ดูตัวถัดไป', 'next')] + buttons)
+            else:
+                self.send(draft, head + f"ยังไม่พบสินค้าที่ใกล้เคียงกับ “{state['query']}” ค่ะ", buttons)
+        elif stage in TEXT_STAGES:
+            unit = state.get('selected', {}).get('unit_name') or state.get('new', {}).get('unit_name') or 'หน่วยขาย'
+            prompts = {
+                'search': 'พิมพ์ชื่อ รุ่น ขนาด หรือบาร์โค้ดเพื่อค้นสินค้าค่ะ',
+                'newname': 'พิมพ์ชื่อสินค้าใหม่ให้ครบรุ่นและขนาดค่ะ (ยังไม่ต้องใส่บาร์โค้ด)',
+                'retail': 'ราคาขายต่อหน่วยกี่บาทคะ? พิมพ์ตัวเลขค่ะ',
+                'factor': f"1 {item.get('invoice_unit') or item.get('unit') or 'หน่วยในบิล'} เท่ากับกี่ {unit} คะ?\n"
+                          'เช่น 1 กล่องมี 12 ตัว ให้พิมพ์ 12 (หน่วยเดียวกันพิมพ์ 1)',
+                'quantity': 'จำนวนตามบิลเท่าไรคะ? พิมพ์ตัวเลข (ยอดเงินรายการยังคงเดิม)',
+            }
+            self.send(draft, head + prompts[stage], [('กลับไปเลือกรายการ', 'restart')], prompt=True)
+        elif stage in ('unit', 'group'):
+            rows, page = state['options'], state.get('page', 0)
+            buttons = [(row['name'], f'option.{page+i}') for i, row in enumerate(rows[page:page+8])]
+            if page:
+                buttons.append(('หน้าก่อน', 'prevpage'))
+            if page + 8 < len(rows):
+                buttons.append(('หน้าถัดไป', 'nextpage'))
+            self.send(draft, head + ('เลือกหน่วยขายค่ะ' if stage == 'unit' else 'เลือกหมวดสินค้าค่ะ'),
+                      buttons + [('กลับไปแก้ชื่อ', 'newname')])
+        elif stage == 'review':
+            values = converted_item(item, state['factor'], state['quantity'])
+            selected = state.get('selected')
+            row = selected or state['new']
+            retail = row.get('retailPrice', row.get('retail_price', 0))
+            self.send(draft, head + f"ใช้สินค้า: {row['name']}\n"
+                + (f"รหัส {selected['id']}\n" if selected else 'สินค้าใหม่ • รอใส่บาร์โค้ดใน PO\n')
+                + f"จำนวนในบิล {state['quantity']:g} × ตัวคูณ {state['factor']:g}\n"
+                f"รับ {values['qty']:g} {row.get('unit_name') or ''} × ทุน {values['cost_price']:,.4f}\n"
+                f"ยอดรายการ {item['amount']:,.2f} บาท • ราคาขาย {retail:,.2f} บาท\nตรวจตรงกับบิลแล้วหรือยังคะ?",
+                [('ถูกต้อง / รายการถัดไป', 'confirm'), ('เลือกสินค้าใหม่', 'search'),
+                 ('แก้จำนวนในบิล', 'quantity'), ('แก้การแปลงหน่วย', 'factor'), ('ย้อนรายการก่อน', 'previous')])
+        elif stage == 'summary':
+            summary = '\n'.join(
+                f"{i+1}. {r.get('pos_name') or r.get('name')} • {r['qty']:g} × {r['cost_price']:,.4f} = {r['amount']:,.2f}"
+                + (' [สินค้าใหม่ รอใส่บาร์โค้ด]' if r.get('new_product') else '')
+                + (' [ของแถมตามหมายเหตุเดิม ไม่รับสต็อก]' if r.get('skipped') else '')
+                for i, r in enumerate(draft['items']))
+            for start in range(0, len(summary), 3500):
+                self.message(draft['ownerChatId'], summary[start:start+3500], parse_mode=None)
+            issues = '\n'.join(str(v) for v in draft.get('reviewIssues', []))[:1000]
+            try:
+                validate_draft(draft)
+                buttons, error = [('ยืนยันสร้าง PO รอตรวจรับ', 'approve')], ''
+            except ValueError as exc:
+                buttons, error = [], f'\nยังสร้าง PO ไม่ได้: {exc}'
+            self.send(draft, f"บิล {draft.get('invoiceNo', '')} • {draft.get('supplierName', '')}\n"
+                f"รวม {draft['grandTotal']:,.2f} บาท\nสินค้าใหม่เริ่มสต็อก 0 และเว้นบาร์โค้ดไว้เติมใน PO"
+                + (f'\nข้อสังเกตจากบิล: {issues}' if issues else '') + error,
+                buttons + [('ตรวจ / แก้ตั้งแต่รายการแรก', 'first'), ('พักไว้ก่อน', 'pause'), ('ยกเลิกบิล', 'cancel')])
+        elif stage == 'paused':
+            self.send(draft, 'พักบิลไว้แล้วค่ะ กดทำต่อเมื่อพร้อมได้เลย', [('ทำต่อ', 'resume'), ('ยกเลิกบิล', 'cancel')])
+        elif stage == 'cancel':
+            self.send(draft, 'ต้องการยกเลิกฉบับร่างนี้หรือไม่คะ?', [('ยืนยันยกเลิก', 'discard'), ('กลับไปทำต่อ', 'resume')])
+
+    def options(self, draft, stage):
+        table = 'unit' if stage == 'unit' else 'product_type'
+        rows = self.query(f'SELECT id,name FROM {table} ORDER BY name')
+        if not rows:
+            raise ValueError('ยังไม่มีหน่วยหรือหมวดในระบบ กรุณาตั้งค่าใน POS ก่อนค่ะ')
+        draft['reviewFlow'].update(stage=stage, options=rows, page=0)
+
+    def confirm(self, draft):
+        state = draft['reviewFlow']
+        item = copy.deepcopy(draft['items'][state['index']])
+        item.update(converted_item(item, state['factor'], state['quantity']))
+        item.setdefault('invoice_unit', item.get('unit', ''))
+        if state.get('selected'):
+            product = self.product(state['selected']['id'])
+            item.pop('new_product', None)
+            item.update(product_id=product['id'], pos_name=product['name'], barcode=product.get('barcode'),
+                        retail_price=product['retailPrice'], unit=product.get('unit_name'))
+        else:
+            spec = dict(state['new'], confirmed=True)
+            item.update(product_id=None, pos_name=spec['name'], barcode=None,
+                        new_product=spec, retail_price=spec['retail_price'], unit=spec['unit_name'])
+        item['review_confirmed'] = True
+        item['review_signature'] = review_signature(item)
+        draft['items'][state['index']] = item
+        self.save(draft)
+        self.next_item(draft)
+
+    def action(self, draft, action):
+        state = draft['reviewFlow']
+        stage = state['stage']
+        if action == 'pause':
+            state.update(resume_stage=stage, stage='paused')
+        elif action == 'resume':
+            if stage == 'paused':
+                state['stage'] = state.pop('resume_stage', 'search')
+            else:
+                self.next_item(draft)
+        elif action == 'cancel':
+            state['stage'] = 'cancel'
+        elif action == 'discard':
+            draft['status'] = 'REJECTED'
+            self.save(draft)
+            self.message(draft['ownerChatId'], 'ยกเลิกฉบับร่างแล้วค่ะ', parse_mode=None)
+            return False
+        elif action in ('first', 'previous', 'restart'):
+            self.begin_item(draft, 0 if action == 'first' else max(0, state['index'] - (action == 'previous')))
+        elif action == 'search':
+            state['stage'] = 'search'
+        elif action == 'newname':
+            state.pop('selected', None)
+            state.update(new={}, stage='newname')
+        elif action == 'next':
+            state['candidate'] = (state['candidate'] + 1) % len(state['candidates'])
+        elif action == 'choose':
+            row = self.product(state['candidates'][state['candidate']]['id'])
+            state.pop('new', None)
+            state.update(selected=row, stage='factor')
+        elif action.startswith('option.'):
+            row = state['options'][int(action.split('.')[1])]
+            if stage == 'unit':
+                state['new'].update(unit_id=row['id'], unit_name=row['name'])
+                self.options(draft, 'group')
+            else:
+                state['new'].update(product_type=row['id'], group_name=row['name'])
+                state['stage'] = 'retail'
+        elif action in ('nextpage', 'prevpage'):
+            state['page'] += 8 if action == 'nextpage' else -8
+        elif action in ('factor', 'quantity'):
+            state['stage'] = action
+        elif action == 'confirm':
+            self.confirm(draft)
+        elif action == 'approve':
+            validate_draft(draft)
+            result = self.engine.create_purchase_order_from_invoice(draft['draftId'])
+            if not result.get('success'):
+                raise ValueError(result.get('error', 'สร้าง PO ไม่สำเร็จ'))
+            self.message(draft['ownerChatId'], f"สร้าง PO #{result['po_id']} รอตรวจรับแล้วค่ะ\n"
+                'เปิดใบ PO ใน POS แล้วกดแก้ไขข้างชื่อสินค้าเพื่อเติมบาร์โค้ดจริงได้ทีละรายการ\n'
+                'สต็อกจะเพิ่มเมื่อยืนยันตรวจรับค่ะ', parse_mode=None)
+            if result.get('warning'):
+                self.message(draft['ownerChatId'], result['warning'], parse_mode=None)
+            return False
+        else:
+            raise ValueError('กรุณาใช้ปุ่มจากข้อความล่าสุดค่ะ')
+        return True
+
+    def pause_others(self, draft, chat, user):
+        for other in self.engine.get_invoice_drafts().values():
+            if other.get('draftId') != draft['draftId'] and other.get('ownerChatId') == chat and other.get('ownerUserId') == user:
+                flow = other.get('reviewFlow', {})
+                if flow and flow.get('stage') not in ('paused', 'cancel'):
+                    flow.update(resume_stage=flow['stage'], stage='paused', token=uuid.uuid4().hex[:8])
+                    flow.pop('prompt', None)
+                    self.save(other)
+
+    def callback(self, call):
+        chat, user = call.message.chat.id, call.from_user.id
+        try:
+            with self.engine.DRAFT_LOCK:
+                parts = call.data.split(':')
+                draft = self.draft(parts[1], chat, user)
+                if parts[0] in ('jstart', 'invproduct', 'invpick', 'approve_inv', 'cancel_inv'):
+                    draft.update(ownerUserId=user, guidedReview=True)
+                    self.pause_others(draft, chat, user)
+                    if parts[0] == 'cancel_inv':
+                        draft['reviewFlow'] = dict(stage='cancel', index=0)
+                    elif parts[0] in ('invproduct', 'invpick'):
+                        self.begin_item(draft, int(parts[2]))
+                    elif draft.get('reviewFlow') and draft['reviewFlow']['stage'] == 'paused':
+                        state = draft['reviewFlow']
+                        state['stage'] = state.pop('resume_stage', 'search')
+                    elif not draft.get('reviewFlow'):
+                        self.next_item(draft)
+                else:
+                    state = draft.get('reviewFlow', {})
+                    if len(parts) != 4 or parts[2] != state.get('token') or parts[3] not in state.get('actions', []):
+                        raise ValueError('ปุ่มเก่าแล้วค่ะ กรุณาใช้ข้อความล่าสุด หรือกดทำต่อจากบิล')
+                    if state.get('item_signature') != review_signature(draft['items'][state.get('index', 0)]):
+                        self.begin_item(draft, state.get('index', 0))
+                        self.render(draft)
+                        raise ValueError('รายการมีการเปลี่ยนแปลง กรุณาตรวจข้อมูลล่าสุดอีกครั้งค่ะ')
+                    self.pause_others(draft, chat, user)
+                    if not self.action(draft, parts[3]):
+                        self.bot.answer_callback_query(call.id)
+                        return
+                self.bot.answer_callback_query(call.id)
+                self.render(draft)
+        except (ValueError, IndexError, KeyError) as exc:
+            self.message(chat, str(exc), parse_mode=None)
+        except Exception:
+            LOG.exception('Invoice review callback failed')
+            self.message(chat, 'ทำรายการไม่สำเร็จค่ะ กดทำต่อจากบิลเพื่อลองอีกครั้ง', parse_mode=None)
+
+    def active_reply(self, message):
+        if not message.text or message.text.startswith('/'):
+            return None
+        replied = getattr(message.reply_to_message, 'message_id', None)
+        matches = []
+        for draft in self.engine.get_invoice_drafts().values():
+            flow = draft.get('reviewFlow', {})
+            if (draft.get('status') == 'PENDING' and not draft.get('poId') and
+                draft.get('ownerChatId') == message.chat.id and draft.get('ownerUserId') == message.from_user.id and
+                flow.get('stage') in TEXT_STAGES and flow.get('prompt')):
+                if replied == flow['prompt'] or (not replied and message.chat.type == 'private'):
+                    matches.append(draft)
+        return matches[0] if len(matches) == 1 else None
+
+    def is_reply(self, message):
+        with self.engine.DRAFT_LOCK:
+            return self.active_reply(message) is not None
+
+    def answer(self, message):
+        try:
+            with self.engine.DRAFT_LOCK:
+                draft = self.active_reply(message)
+                if not draft:
+                    return
+                state, text = draft['reviewFlow'], message.text.strip()
+                if state.get('item_signature') != review_signature(draft['items'][state['index']]):
+                    self.begin_item(draft, state['index'])
+                    self.render(draft)
+                    return
+                stage = state['stage']
+                if stage == 'search':
+                    self.find(draft, text)
+                elif stage == 'newname':
+                    if not text or len(text) > 191:
+                        raise ValueError('กรุณาระบุชื่อสินค้าไม่เกิน 191 ตัวอักษรค่ะ')
+                    if self.query('SELECT id FROM product WHERE name=%s LIMIT 1', (text,)):
+                        raise ValueError('มีชื่อสินค้านี้แล้วค่ะ กดกลับไปค้นสินค้าเดิม หรือตรวจสินค้าปิดใช้งานใน POS')
+                    state['new'] = dict(name=text)
+                    self.options(draft, 'unit')
+                elif stage == 'retail':
+                    retail = float(money(number(text, 'ราคาขาย', True)))
+                    if retail <= 0:
+                        raise ValueError('ราคาขายต้องมากกว่า 0 บาทค่ะ')
+                    state['new']['retail_price'] = retail
+                    state['stage'] = 'factor'
+                elif stage in ('factor', 'quantity'):
+                    value = float(number(text, 'จำนวน', True))
+                    factor = value if stage == 'factor' else state['factor']
+                    quantity = value if stage == 'quantity' else state['quantity']
+                    converted_item(draft['items'][state['index']], factor, quantity)
+                    state.update(factor=factor, quantity=quantity, stage='review')
+                self.render(draft)
+        except ValueError as exc:
+            self.message(message.chat.id, f'{exc}\nตอบคำถามเดิมเพื่อลองใหม่ค่ะ', parse_mode=None)
+        except Exception:
+            LOG.exception('Invoice review answer failed')
+            self.message(message.chat.id, 'ยังบันทึกคำตอบไม่ได้ค่ะ กรุณาตอบคำถามเดิมอีกครั้ง', parse_mode=None)
 
 
 def install(bot, types):
     from . import engine
-    import re
-    import time
-
-    pending = {}
-    chat_pending = {}
-    pending_lock = threading.RLock()
-
-    def own(draft, chat_id, user_id):
-        return (draft.get('ownerChatId') == chat_id and
-                draft.get('ownerUserId') in (None, user_id) and
-                draft.get('status') == 'PENDING' and not draft.get('poId'))
-
-    def setup(call):
-        try:
-            _, draft_id, index_text = call.data.split(':')
-            index = int(index_text)
-            with engine.DRAFT_LOCK:
-                draft = engine.get_invoice_drafts().get(draft_id, {})
-                if not own(draft, call.message.chat.id, call.from_user.id):
-                    raise ValueError('บิลนี้ไม่พร้อมแก้ไข หรือไม่ได้อยู่ในห้องนี้')
-                item = draft['items'][index]
-            bot.answer_callback_query(call.id)
-            conn = engine.get_db_connection()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute('SELECT name FROM unit ORDER BY name')
-                    units = ', '.join(r['name'] for r in cur.fetchall())
-                    cur.execute('SELECT name FROM product_type ORDER BY name')
-                    groups = ', '.join(r['name'] for r in cur.fetchall())
-            finally:
-                conn.close()
-            inv_unit = str(item.get('unit', '')).strip()
-            is_dozen = 'โหล' in inv_unit
-            suggested_factor = 12 if is_dozen else 1
-            raw_qty = float(item.get('qty', 1)) * suggested_factor
-            raw_amount = float(item.get('amount', 0))
-            cost_unit = raw_amount / raw_qty if raw_qty > 0 else 0
-            suggested_retail = round(cost_unit * 1.30)
-            if suggested_retail < 10 and cost_unit > 0:
-                suggested_retail = round(cost_unit * 1.30, 1)
-
-            prompt_msg = (
-                f"📦 รายการ {index+1}: {item.get('name', '')}\n"
-                f"• จำนวนในบิล: {item.get('qty')} {inv_unit or 'หน่วย'}\n"
-                f"• ทุนต่อหน่วย: ฿{cost_unit:.2f}"
-                + (f" (แตก 1 โหล = 12 หน่วย)" if is_dozen else "")
-                + f" ➔ ราคาขายแนะนำ: ฿{suggested_retail:,.2f}\n\n"
-                "👉 วิธีตอบกลับแบบง่าย (สร้างสินค้าใหม่):\n"
-                "พิมพ์: หน่วย/หมวด (หรือ หน่วย | หมวด)\n"
-                "เช่น: อัน/ทั่วไป  หรือ  อัน/อุปกรณ์ช่าง  หรือ  ลัง/ตะปู สกรู\n"
-                "*(ระบบจะดึงชื่อสินค้าและคิดราคาขายแนะนำให้อัตโนมัติค่ะ ✨)*\n\n"
-                "💡 หรือระบุราคาขายเอง: หน่วย/หมวด/ราคาขาย\n"
-                "💡 หรือผูกสินค้าเดิม: เดิม/บาร์โค้ด\n\n"
-                f"หน่วยที่มี: {units}\nหมวดที่มี: {groups}"
-            )
-            prompt = bot.send_message(call.message.chat.id, prompt_msg,
-                reply_markup=types.ForceReply(selective=True))
-            with pending_lock:
-                pending[(call.message.chat.id, prompt.message_id)] = (call.from_user.id, draft_id, index)
-                chat_pending[call.message.chat.id] = (call.from_user.id, draft_id, index, time.time())
-        except (ValueError, IndexError, KeyError) as exc:
-            bot.answer_callback_query(call.id, str(exc)[:180], show_alert=True)
-        except Exception:
-            bot.send_message(call.message.chat.id, 'เปิดการตั้งค่าสินค้าไม่ได้ กรุณาลองใหม่')
-
-    def is_reply(message):
-        if not message.text:
-            return False
-        reply = message.reply_to_message
-        with pending_lock:
-            if reply and (message.chat.id, reply.message_id) in pending:
-                return True
-            rec = chat_pending.get(message.chat.id)
-            if rec:
-                user_id, draft_id, index, prompt_time = rec
-                if time.time() - prompt_time < 900:  # 15 นาที
-                    text = message.text.strip()
-                    if any(sep in text for sep in ['/', '|', ',']) or text.startswith(('เดิม', 'ใหม่')):
-                        return True
-                    first_word = text.split()[0] if text.split() else ''
-                    common_units = ['อัน', 'ชิ้น', 'ด้าม', 'ชุด', 'กล่อง', 'ลัง', 'ขวด', 'แกลลอน', 'ถุง', 'กิโลกรัม', 'เมตร', 'ใบ', 'หลอด', 'ม้วน', 'แผ่น']
-                    if first_word in common_units:
-                        return True
-        return False
-
-    def answer(message):
-        reply_msg_id = getattr(message.reply_to_message, 'message_id', None)
-        key = (message.chat.id, reply_msg_id)
-        with pending_lock:
-            if key in pending:
-                user_id, draft_id, index = pending[key]
-            elif message.chat.id in chat_pending:
-                user_id, draft_id, index, _ = chat_pending[message.chat.id]
-            else:
-                return
-        if user_id != message.from_user.id:
-            bot.send_message(message.chat.id, 'ให้ผู้เปิดรายการเป็นผู้ตอบกลับค่ะ')
-            return
-        try:
-            raw_text = message.text.strip()
-            if '|' in raw_text:
-                fields = [s.strip() for s in raw_text.split('|')]
-            elif '/' in raw_text:
-                fields = [s.strip() for s in raw_text.split('/')]
-            elif ',' in raw_text:
-                fields = [s.strip() for s in raw_text.split(',')]
-            else:
-                fields = [s.strip() for s in raw_text.split()]
-
-            if not fields or not fields[0]:
-                raise ValueError('กรุณาระบุข้อมูล เช่น: อัน/ทั่วไป หรือ อัน/อุปกรณ์ช่าง')
-
-            with engine.DRAFT_LOCK:
-                draft = engine.get_invoice_drafts().get(draft_id, {})
-                if not own(draft, message.chat.id, user_id):
-                    raise ValueError('บิลนี้ถูกปิดหรืออนุมัติไปแล้ว')
-                item = draft['items'][index]
-
-            is_existing = fields[0] == 'เดิม'
-            if fields[0] == 'ใหม่':
-                fields = fields[1:]
-
-            conn = engine.get_db_connection()
-            try:
-                with conn.cursor() as cur:
-                    if is_existing:
-                        # เดิม | บาร์โค้ด  หรือ  เดิม | บาร์โค้ด | ตัวคูณ
-                        if len(fields) < 2 or not fields[1]:
-                            raise ValueError('กรุณาระบุบาร์โค้ด เช่น: เดิม | 0001662')
-                        barcode = fields[1]
-                        factor_val = fields[2] if len(fields) >= 3 else (12 if 'โหล' in str(item.get('unit', '')) else 1)
-                        factor = number(factor_val, 'ตัวคูณจำนวน', True)
-                        cur.execute('SELECT id,name,retailPrice FROM product WHERE barcode=%s AND isActive=1', (barcode,))
-                        product = cur.fetchone()
-                        if not product:
-                            raise ValueError(f'ไม่พบสินค้าที่เปิดใช้งานตามบาร์โค้ด "{barcode}"')
-                    else:
-                        # สินค้าใหม่:
-                        # 1. เต็มรูป 6 ช่องเดิม (หัก 'ใหม่' เหลือ 5): ชื่อ | หน่วย | หมวด | ราคาขาย | ตัวคูณ
-                        # 2. 4 ช่อง: ชื่อ | หน่วย | หมวด | ราคาขาย
-                        # 3. 3 ช่อง: หน่วย | หมวด | ราคาขาย
-                        # 4. 2 ช่อง (ง่ายสุดๆ): หน่วย | หมวด
-                        inv_unit = str(item.get('unit', '')).strip()
-                        default_factor = 12 if 'โหล' in inv_unit else 1
-
-                        if len(fields) == 5:
-                            name, unit, group = fields[0], fields[1], fields[2]
-                            retail_val = fields[3]
-                            factor_val = fields[4]
-                        elif len(fields) == 4:
-                            name, unit, group = fields[0], fields[1], fields[2]
-                            retail_val = fields[3]
-                            factor_val = default_factor
-                        elif len(fields) == 3:
-                            name = str(item.get('name', '')).strip()
-                            unit, group = fields[0], fields[1]
-                            retail_val = fields[2]
-                            factor_val = default_factor
-                        elif len(fields) == 2:
-                            name = str(item.get('name', '')).strip()
-                            unit, group = fields[0], fields[1]
-                            factor_val = default_factor
-                            factor_num = float(number(factor_val, 'ตัวคูณจำนวน', True))
-                            cost_unit = float(item['amount']) / (float(item['qty']) * factor_num)
-                            calc_retail = round(cost_unit * 1.30)
-                            retail_val = str(calc_retail if calc_retail >= 10 else round(cost_unit * 1.30, 1))
-                        else:
-                            raise ValueError('รูปแบบไม่ถูกต้อง พิมพ์สั้นๆ แค่: หน่วย | หมวด (เช่น อัน | อุปกรณ์ช่าง)')
-
-                        factor = number(factor_val, 'ตัวคูณจำนวน', True)
-                        retail = money(number(retail_val, 'ราคาขาย', True))
-                        if retail <= 0 or len(name) > 191 or not name:
-                            raise ValueError('ชื่อหรือราคาขายไม่ถูกต้อง')
-
-                        cur.execute('SELECT id FROM product WHERE name=%s LIMIT 1', (name,))
-                        if cur.fetchone():
-                            raise ValueError(f'มีชื่อสินค้า "{name}" อยู่แล้ว กรุณาเลือกสินค้าเดิม')
-
-                        cur.execute('SELECT id FROM unit WHERE name=%s LIMIT 1', (unit,))
-                        unit_row = cur.fetchone()
-                        if not unit_row:
-                            cur.execute('SELECT id FROM unit WHERE name LIKE %s LIMIT 1', (f"%{unit}%",))
-                            unit_row = cur.fetchone()
-
-                        cur.execute('SELECT id FROM product_type WHERE name=%s LIMIT 1', (group,))
-                        group_row = cur.fetchone()
-                        if not group_row:
-                            cur.execute('SELECT id FROM product_type WHERE name LIKE %s LIMIT 1', (f"%{group}%",))
-                            group_row = cur.fetchone()
-
-                        if not unit_row:
-                            raise ValueError(f'ไม่พบหน่วย "{unit}" ในระบบ')
-                        if not group_row:
-                            raise ValueError(f'ไม่พบหมวด "{group}" ในระบบ')
-
-                        spec = dict(name=name, unit_id=unit_row['id'], product_type=group_row['id'],
-                                    retail_price=float(retail), confirmed=True)
-            finally:
-                conn.close()
-
-            with engine.DRAFT_LOCK:
-                draft = engine.get_invoice_drafts().get(draft_id, {})
-                if not own(draft, message.chat.id, user_id):
-                    raise ValueError('บิลนี้ถูกปิดหรืออนุมัติไปแล้ว')
-                item = draft['items'][index]
-                original_qty = item.get('invoice_qty', item['qty'])
-                qty = number(original_qty, 'จำนวน', True) * factor
-                amount = number(item['amount'], 'ยอดเงิน')
-                cost = (amount / qty).quantize(Decimal('0.0001'))
-                if qty != qty.quantize(Decimal('0.0001')) or money(qty * cost) != money(amount):
-                    raise ValueError('หน่วยแปลงแล้วเก็บยอดบิลไม่ได้ กรุณาตรวจจำนวน')
-                item.update(invoice_qty=original_qty, quantity_factor=float(factor), qty=float(qty), cost_price=float(cost))
-                if is_existing:
-                    item.pop('new_product', None)
-                    item.update(product_id=product['id'], pos_name=product['name'], retail_price=float(product['retailPrice']))
-                else:
-                    item.update(product_id=None, pos_name=name, new_product=spec, retail_price=float(retail))
-                engine.save_invoice_draft(draft_id, draft)
-            with pending_lock:
-                pending.pop(key, None)
-                chat_pending.pop(message.chat.id, None)
-            markup = types.InlineKeyboardMarkup()
-            markup.row(types.InlineKeyboardButton('อนุมัติสร้างสินค้าและใบรับเข้ารอตรวจรับ', callback_data=f'approve_inv:{draft_id}'))
-            add_buttons(markup, types, draft)
-            lines = []
-            for n, row in enumerate(draft['items'], 1):
-                state = 'สินค้าใหม่ (Auto Barcode สุ่มไม่ซ้ำ)' if row.get('new_product') else ('สินค้าเดิม' if row.get('product_id') else 'ยังไม่เลือกสินค้า')
-                lines.append(f"{n}. {row.get('pos_name') or row.get('name')} — {state}\nจำนวน {row['qty']:g} × ทุน {row['cost_price']:.4f} = {row['amount']:,.2f}")
-            # Plain text avoids treating supplier/OCR text as Telegram markup.
-            summary = '\n'.join(lines)
-            for start in range(0, len(summary), 3500):
-                bot.send_message(message.chat.id, summary[start:start+3500])
-            bot.send_message(message.chat.id,
-                f"รวม {draft['grandTotal']:,.2f} บาท\nเตรียมรายการแล้ว ตรวจทุกรายการก่อนอนุมัติ\nสินค้าใหม่เริ่มสต็อก 0; รับเข้าจริงจาก POS",
-                reply_markup=markup)
-        except Exception as exc:
-            bot.send_message(message.chat.id, f'ยังไม่ได้บันทึก: {exc}\nตอบกลับข้อความคำถามเดิมเพื่อลองอีกครั้ง')
-
-    bot.register_callback_query_handler(setup, func=lambda call: call.data.startswith('invproduct:'))
-    bot.register_message_handler(answer, func=is_reply, content_types=['text'])
-
-
-def add_buttons(markup, types, draft):
-    for index, item in enumerate(draft.get('items', [])):
-        if not item.get('product_id'):
-            name = item.get('name', '')[:20]
-            markup.row(types.InlineKeyboardButton(
-                f"⚠️ แถว {index+1}: {name} (ตั้งค่าสินค้าใหม่)",
-                callback_data=f"invproduct:{draft['draftId']}:{index}"))
+    review = InvoiceReview(bot, types, engine)
+    bot.register_callback_query_handler(review.callback,
+        func=lambda call: call.data.startswith(('jstart:', 'jpo:', 'invproduct:', 'invpick:', 'approve_inv:', 'cancel_inv:')))
+    bot.register_message_handler(review.answer, func=review.is_reply, content_types=['text'])
+    return review

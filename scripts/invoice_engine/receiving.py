@@ -1,19 +1,7 @@
 import re
-import random
+import hashlib
+import json
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-
-
-def generate_unique_barcode(cur):
-    """Auto-generate unique random 8-digit barcode, checking both product and product_barcode."""
-    while True:
-        code = str(random.randint(10000000, 99999999))
-        cur.execute('''SELECT id FROM product WHERE barcode = %s
-                       UNION ALL
-                       SELECT productId FROM product_barcode WHERE barcode = %s
-                       LIMIT 1''', (code, code))
-        if not cur.fetchone():
-            return code
-
 
 
 def number(value, label, positive=False):
@@ -30,15 +18,31 @@ def money(value):
     return value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
+def review_signature(item):
+    """Invalidate confirmation if another handler changes a reviewed line."""
+    fields = ('name', 'product_id', 'pos_name', 'new_product', 'qty', 'cost_price',
+              'amount', 'invoice_qty', 'quantity_factor', 'unit', 'retail_price')
+    payload = {key: item.get(key) for key in fields}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def is_reviewed(item):
+    return item.get('review_confirmed') and item.get('review_signature') == review_signature(item)
+
+
 def validate_draft(draft):
     if draft.get('status') != 'PENDING' or draft.get('poId'):
         raise ValueError('บิลนี้ไม่อยู่ในสถานะรออนุมัติ')
     if not str(draft.get('invoiceNo', '')).strip() or not draft.get('supplierId'):
         raise ValueError('ต้องมีเลขที่บิลและซัพพลายเออร์')
-    if not draft.get('items'):
+    if not any(not item.get('skipped') for item in draft.get('items', [])):
         raise ValueError('บิลไม่มีสินค้า')
     total = Decimal(0)
     for index, item in enumerate(draft['items'], 1):
+        if item.get('skipped'):
+            continue
+        if draft.get('guidedReview') and not is_reviewed(item):
+            raise ValueError(f'รายการ {index}: กรุณาตรวจและยืนยันรายการก่อน')
         qty = number(item.get('qty'), f'จำนวนรายการ {index}', True)
         cost = number(item.get('cost_price'), f'ทุนรายการ {index}')
         amount = number(item.get('amount'), f'ยอดรายการ {index}')
@@ -78,7 +82,11 @@ def create_receiving(draft, connection_fn):
             if cur.fetchone():
                 raise ValueError('เลขที่บิลนี้มีใน POS แล้ว กรุณาตรวจใบเดิม')
             rows = []
+            skipped_notes = []
             for item in draft['items']:
+                if item.get('skipped'):
+                    skipped_notes.append(f"{item.get('name')} {item.get('qty', 0):g} {item.get('unit', '')}".strip())
+                    continue
                 pid = item.get('product_id')
                 spec = item.get('new_product')
                 if not pid:
@@ -95,8 +103,8 @@ def create_receiving(draft, connection_fn):
                         cur.execute(f'SELECT id FROM {table} WHERE id=%s', (spec.get(key),))
                         if not cur.fetchone():
                             raise ValueError('ไม่พบหน่วยหรือหมวดสินค้า')
-                    # Auto-generate unique 8-digit barcode for new product
-                    barcode = generate_unique_barcode(cur)
+                    # The physical manufacturer's barcode is entered later in POS.
+                    barcode = None
                     cur.execute('''INSERT INTO product
                         (barcode,name,productType,unitId,supplierId,costPrice,averageCostPrice,
                          retailPrice,stockQuantity,trackStock,isActive,notes)
@@ -108,7 +116,7 @@ def create_receiving(draft, connection_fn):
                 product = cur.fetchone()
                 if not product:
                     raise ValueError('สินค้าที่เลือกถูกลบหรือปิดใช้งาน')
-                rows.append(dict(id=pid, name=product['name'], barcode=product.get('barcode') or barcode,
+                rows.append(dict(id=pid, name=product['name'], barcode=product.get('barcode'),
                                  qty=item['qty'], cost=item['cost_price'], total=item['amount'],
                                  retail=float(product['retailPrice']), new=bool(spec and not item.get('product_id'))))
             item_product_ids = [row['id'] for row in rows]
@@ -140,11 +148,13 @@ def create_receiving(draft, connection_fn):
                         due_date = f"{y:04d}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}"
 
             review_note = (' | ข้อสังเกต AI: ' + '; '.join(draft['reviewIssues'])) if draft.get('reviewIssues') else ''
+            gift_note = (' | ของแถม: ' + '; '.join(skipped_notes)) if skipped_notes else ''
             note = ('สร้างจากรูปถ่ายบิลโดย AI Assistant | รอตรวจรับ | Ref: ' + str(draft.get('orderRef', ''))
                     + ' | วันที่บิล: ' + str(draft.get('invoiceDate', ''))
                     + ' | เครดิต: ' + str(credit_days) + ' วัน'
                     + ' | ครบกำหนด: ' + str(due_date or '-')
                     + review_note
+                    + gift_note
                     + ' | PDF: ' + str(draft.get('pdfUrl', '')))
             cur.execute('''INSERT INTO purchase_order
                 (documentNo,supplierId,branchId,totalAmount,status,userId,note,vatType,creditDays,dueDate,isPaid,createdAt)

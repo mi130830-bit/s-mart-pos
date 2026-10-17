@@ -472,7 +472,10 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
     {
       // Generate before validating so the save-time guard covers every code.
       String barcode = _barcodeCtrl.text.trim();
-      if (barcode.isEmpty) {
+      // Keep an existing barcode-less AI product pending until its label is scanned.
+      final keepPendingBarcode = widget.product != null &&
+          (widget.product!.barcode ?? '').trim().isEmpty;
+      if (barcode.isEmpty && !keepPendingBarcode) {
         barcode = (DateTime.now().millisecondsSinceEpoch % 100000000)
             .toString()
             .padLeft(8, '0');
@@ -494,7 +497,7 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
       );
 
       try {
-        // Auto-generate barcode if empty (Always, even if delayedSave)
+        // Existing products may remain without a barcode until receiving.
         final newStock = widget.disableStockInput
             ? 0.0
             : (double.tryParse(_stockCtrl.text) ?? 0.0);
@@ -532,7 +535,7 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
         final newProduct = Product(
           id: widget.product?.id ?? 0,
           name: _nameCtrl.text,
-          barcode: barcode, // Generated above when a primary barcode is empty
+          barcode: barcode,
           alias: _aliasCtrl.text.isEmpty ? null : _aliasCtrl.text,
           productType: _selectedTypeId ?? 0, // Dynamic Type
           costPrice: double.tryParse(_costCtrl.text) ?? 0.0,

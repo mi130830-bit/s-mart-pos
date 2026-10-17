@@ -8,9 +8,64 @@ import 'package:pos_desktop/screens/products/stock_in/models/stock_in_item.dart'
 import 'package:pos_desktop/screens/products/stock_in/pages/widgets/stock_in_table_row.dart';
 
 void main() {
+  testWidgets('PO barcode-less product opens its existing edit action',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controllers = List.generate(4, (_) => TextEditingController(text: '1'));
+    addTearDown(() {
+      for (final controller in controllers) {
+        controller.dispose();
+      }
+    });
+    var edits = 0;
+    final product = Product(
+      id: 42,
+      name: 'สินค้าใหม่รอบาร์โค้ด',
+      productType: 0,
+      costPrice: 0,
+      retailPrice: 15,
+      stockQuantity: 0,
+      points: 0,
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StockInTableRow(
+          item: StockInItem(product: product, quantity: 1, costPrice: 10),
+          index: 0,
+          unitName: 'ตัว',
+          poStatus: 'ORDERED',
+          isFromAi: true,
+          qtyCtrl: controllers[0],
+          costCtrl: controllers[1],
+          retailCtrl: controllers[2],
+          totalCtrl: controllers[3],
+          vatType: 2,
+          onEdit: () => edits++,
+          onDelete: () {},
+          onQtyChanged: (_) {},
+          onCostChanged: (_) {},
+          onRetailChanged: (_) {},
+          onTotalChanged: (_) {},
+        ),
+      ),
+    ));
+    await tester.tap(find.text('รอใส่บาร์โค้ด • กดเพื่อเพิ่ม'));
+    expect(edits, 1);
+    expect(product.id, 42);
+    expect(product.barcode, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'StockInTableRow accepts controllers and triggers onChanged callbacks',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     // 1. Create mock model data
     final product = Product(
       id: 1,

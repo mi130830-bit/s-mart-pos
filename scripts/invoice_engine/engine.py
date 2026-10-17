@@ -234,7 +234,8 @@ def create_purchase_order_from_invoice(draft_id):
         try:
             update_invoice_draft_status(draft_id, 'PO_CREATED',
                 {'poId': result['po_id'], 'created_items': result['created_items']})
-            for item, product_id in zip(draft['items'], result['item_product_ids']):
+            received_items = [item for item in draft['items'] if not item.get('skipped')]
+            for item, product_id in zip(received_items, result['item_product_ids']):
                 if item.get('name'):
                     save_supplier_learned_mapping(draft['supplierId'], item['name'], product_id,
                         item.get('quantity_factor', 1),item.get('invoice_unit',item.get('unit','')),item.get('code',''))

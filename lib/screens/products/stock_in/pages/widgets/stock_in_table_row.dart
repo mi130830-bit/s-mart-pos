@@ -125,11 +125,22 @@ class _StockInTableRowState extends State<StockInTableRow> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        widget.item.product.barcode ?? '-',
-                        style:
-                            const TextStyle(fontSize: 13, color: Colors.grey),
-                        overflow: TextOverflow.ellipsis,
+                      child: InkWell(
+                        onTap: (widget.item.product.barcode ?? '').trim().isEmpty
+                            ? widget.onEdit
+                            : null,
+                        child: Text(
+                          (widget.item.product.barcode ?? '').trim().isEmpty
+                              ? 'รอใส่บาร์โค้ด • กดเพื่อเพิ่ม'
+                              : widget.item.product.barcode!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: (widget.item.product.barcode ?? '').trim().isEmpty
+                                ? Colors.orange.shade800
+                                : Colors.grey,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
