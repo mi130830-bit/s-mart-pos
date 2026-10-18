@@ -31,6 +31,12 @@
   - บิลด์ตัวติดตั้งใหม่ตามคำสั่งพี่ติ: อัปเกรดเวอร์ชันระบบเป็น v2.0.3 (ทั้งใน pubspec.yaml และ pos_desktop.iss) พร้อมคอมไพล์ตัวติดตั้ง `S_MartPOS_Setup_v2.0.3.exe` (ขนาด 28.6 MB) นำไปจัดเก็บไว้ที่โฟลเดอร์ `Desktop\SmartPOS_Builds` และซิงค์ไปยัง OneDrive Desktop สำเร็จเรียบร้อย
 
 ### เจนนี่ Telegram: ตรวจ PO ทีละรายการและสินค้าใหม่รอใส่บาร์โค้ด
+- อัปเดตต่อเนื่อง [2026-10-18] — แก้ความปลอดภัยการสร้าง PO ตามผล audit: พี่ติเลือกจำนวนรับเข้าไม่เกิน 2 ตำแหน่ง; เจนนี่หยุดให้แก้จำนวน/ตัวคูณก่อนยืนยัน ไม่ปัดเอง และตรวจซ้ำก่อนเริ่ม SQL transaction
+- เพิ่มตรวจวันครบกำหนดจริงและแปลงปี พ.ศ. ทั้ง DD/MM/YYYY และ YYYY-MM-DD; ปฏิเสธวันผิดรูปแบบ/วันไม่มีจริงและเครดิตติดลบหรือไม่เป็นจำนวนเต็มก่อนเชื่อม SQL; เพิ่มเมนูแก้วันครบกำหนดและเครดิตใน Telegram พร้อมแสดงในสรุปและตรวจปุ่มเก่า
+- กันใบซ้ำข้าม POS/Telegram ด้วย InnoDB po_document_guard และ trigger INSERT/UPDATE/DELETE ทั้ง 3 ตัว ใช้ผู้ขาย+เลขเอกสารที่ trim แล้วตาม collation เดิม; เก็บประวัติซ้ำเดิม 3 กลุ่มครบ ไม่ลบหรือแก้รายการเก่า เลขว่างยังใช้กับ draft ได้ และ guard ย้อนกลับพร้อม transaction
+- Backup local ผ่าน rotate_backups.ps1 ก่อนแก้; production สำรอง source/drafts/uploads และ snapshot purchase_order ก่อนเพิ่ม schema ที่ /opt/smartpos_ai/backups/2026-10-18/jenny_po_safety_8087b7ed พร้อม rollback_guard.sql; deploy ผ่าน scripts/deploy_jenny_po_safety.py ตรวจ baseline hash และมี rollback
+- Verification: 47 workflow tests ผ่านทั้ง local/server; MySQL integration ในฐานข้อมูลชั่วคราวผ่าน migration lock, concurrent duplicate, rollback, rename, supplier changes, blank numbers และ legacy duplicates; ฐานข้อมูลทดสอบถูกลบหลังจบ ไม่มีการสร้าง PO ทดสอบในฐานจริง
+- เปิดใช้ครบแล้ว 2026-10-18: source hash ทั้ง 3 ไฟล์ตรงชุดทดสอบ, guard reconciliation ผ่าน, trigger ครบ 3, service active/running, NRestarts=0, ExecMainStatus=0 และ error markers 0 ในช่วงตรวจล่าสุด; ไม่มีการ build แอป
 - ต่อยอด workflow: /po รวบรวมรูปและหมายเหตุก่อนกด “ส่งรูปครบแล้ว”; เก็บสถานะอัปโหลดข้าม restart, กันภาพ/ชุดเอกสารซ้ำแม้สลับลำดับ, จำกัด 20 หน้า และให้ลองอ่านใหม่ได้เมื่อ AI ล้มเหลว
 - เพิ่มแก้ผู้ขาย เลขที่/วันที่เอกสาร VAT ยอดรวม จำนวนและยอดรายบรรทัด ราคาขายสินค้าใหม่; ค้น SQL พร้อมเตือนรุ่น/ขนาดไม่ตรง และตรวจ header signature กันปุ่มเก่าเขียนทับข้อมูลใหม่
 - เพิ่ม /po_pending และ “งานค้าง” แบ่งหน้าเฉพาะเจ้าของในห้องเดิม; สลับงานแล้วพักการรับรูป/ตรวจบิลเดิม ลดข้อความเข้าผิดงาน พร้อมคำสั่ง “แก้รายการ N”

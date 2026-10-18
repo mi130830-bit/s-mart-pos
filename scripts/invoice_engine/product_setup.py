@@ -8,7 +8,7 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from .catalog import normalized
 from .review_editing import ReviewEditing, header_snapshot, numeric_text
-from .receiving import money, number, validate_draft, review_signature, is_reviewed
+from .receiving import money, number, validate_draft, review_signature, is_reviewed, stock_quantity
 
 LOG = logging.getLogger(__name__)
 TEXT_STAGES = ('search', 'newname', 'retail', 'factor', 'quantity', 'header',
@@ -38,7 +38,7 @@ def search_products(query, products):
 def converted_item(item, factor, quantity):
     factor = number(factor, 'จำนวนต่อหน่วยในบิล', True)
     quantity = number(quantity, 'จำนวนในบิล', True)
-    qty = quantity * factor
+    qty = stock_quantity(quantity * factor)
     amount = number(item['amount'], 'ยอดรายการ')
     cost = (amount / qty).quantize(Decimal('0.0001'))
     if qty != qty.quantize(Decimal('0.0001')) or money(qty * cost) != money(amount):
@@ -243,6 +243,7 @@ class InvoiceReview(ReviewEditing):
                 buttons, error = [], f'\nยังสร้าง PO ไม่ได้: {exc}'
             self.send(draft, f"บิล {draft.get('invoiceNo', '')} • {draft.get('supplierName', '')}\n"
                 f"วันที่บิล: {draft.get('invoiceDate') or 'ยังไม่ระบุ'}\n"
+                f"เครดิต: {draft.get('creditDays', 0)} วัน • ครบกำหนด: {draft.get('dueDate') or 'ไม่ระบุ'}\n"
                 f"VAT บวกเพิ่ม: {draft.get('vat', 0):,.2f} บาท\n"
                 f"รวม {draft['grandTotal']:,.2f} บาท\nสินค้าใหม่เริ่มสต็อก 0 และเว้นบาร์โค้ดไว้เติมใน PO"
                 + (f'\nคำอธิบายจากผู้ส่ง: {notes}' if notes else '')

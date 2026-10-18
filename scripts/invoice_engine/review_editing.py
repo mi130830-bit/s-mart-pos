@@ -1,10 +1,10 @@
 """Explicit draft corrections; no SQL writes or inferred transaction values."""
-from datetime import date
 import re
-from .receiving import money, number
+from .receiving import money, number, parse_invoice_date
 
 HEADER_FIELDS = {
     'invoiceNo': 'เลขที่บิล', 'invoiceDate': 'วันที่บิล',
+    'dueDate': 'วันครบกำหนด (พิมพ์ - หากไม่มี)', 'creditDays': 'จำนวนวันเครดิต',
     'grandTotal': 'ยอดสุทธิรวม VAT', 'vat': 'VAT ที่บวกเพิ่มจากยอดรายการ',
 }
 
@@ -14,18 +14,7 @@ def header_snapshot(draft):
 
 
 def parse_date(text):
-    parts = re.split(r'[-/]', text.strip())
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
-        raise ValueError('ระบุวันที่ เช่น 17/10/2569 หรือ 2026-10-17 ค่ะ')
-    if len(parts[0]) == 4:
-        year, month, day = map(int, parts)
-    elif len(parts[2]) == 4:
-        day, month, year = map(int, parts)
-    else:
-        raise ValueError('กรุณาระบุปี 4 หลักค่ะ')
-    if year >= 2400:
-        year -= 543
-    return date(year, month, day).isoformat()
+    return parse_invoice_date(text)
 
 
 def numeric_text(text):
@@ -106,8 +95,13 @@ class ReviewEditing:
             key = state['field']
             if key in ('grandTotal', 'vat'):
                 value = float(money(number(numeric_text(text), HEADER_FIELDS[key])))
-            elif key == 'invoiceDate':
-                value = parse_date(text)
+            elif key in ('invoiceDate', 'dueDate'):
+                value = '' if key == 'dueDate' and text.strip() == '-' else parse_date(text)
+            elif key == 'creditDays':
+                days = number(numeric_text(text), 'วันเครดิต')
+                if days != days.to_integral_value() or days > 2147483647:
+                    raise ValueError('วันเครดิตต้องเป็นจำนวนเต็มที่ไม่ติดลบค่ะ')
+                value = int(days)
             else:
                 if not text or len(text) > 100:
                     raise ValueError('เลขที่บิลต้องมี 1–100 ตัวอักษรค่ะ')

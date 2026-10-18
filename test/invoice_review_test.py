@@ -259,6 +259,34 @@ class ReviewTests(unittest.TestCase):
         self.reply('31/02/2569')
         self.assertEqual(self.current()['reviewFlow']['stage'], 'header')
 
+    def test_due_date_and_credit_can_be_corrected_or_explicitly_cleared(self):
+        self.new_product()
+        self.click('editmenu')
+        self.click('field.dueDate')
+        self.reply('2569-10-31')
+        self.assertEqual(self.current()['dueDate'], '2026-10-31')
+        self.click('field.creditDays')
+        self.reply('2.5')
+        self.assertEqual(self.current()['reviewFlow']['stage'], 'header')
+        self.reply('30')
+        self.assertEqual(self.current()['creditDays'], 30)
+        self.click('field.dueDate')
+        self.reply('-')
+        self.assertEqual(self.current()['dueDate'], '')
+
+    def test_fractional_stock_quantity_stops_without_rounding(self):
+        self.engine.drafts[self.key]['items'][0].update(
+            product_id=3, qty=.125, cost_price=960)
+        self.start()
+        self.assertEqual(self.current()['items'][0]['qty'], .125)
+        self.assertIn('2', self.bot.messages[-1][1])
+        self.assertFalse(any(b.callback_data.endswith(':confirm')
+            for b in self.bot.messages[-1][2]['reply_markup'].buttons))
+        self.click('quantity')
+        self.reply('0.12')
+        self.click('confirm')
+        self.assertEqual(self.current()['items'][0]['qty'], .12)
+
     def test_edit_amount_requires_reconfirmation_and_total_check(self):
         self.new_product()
         self.click('line_amount')
@@ -368,6 +396,57 @@ class Connection:
 
 
 class ReceivingTests(unittest.TestCase):
+    def test_invalid_terms_rejected_before_database_connection(self):
+        for changes in ({'dueDate': 'not-a-date'}, {'dueDate': '2026-02-31'},
+                        {'creditDays': -1}, {'creditDays': 2.5}):
+            data = draft()
+            data.update(changes)
+            data['items'][0]['product_id'] = 3
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                receiving.create_receiving(data, lambda: self.fail('Must reject before SQL'))
+
+    def test_buddhist_due_dates_normalize_and_absence_stays_null(self):
+        for raw, expected in [('2569-10-31', '2026-10-31'),
+                              ('31/10/2569', '2026-10-31'),
+                              ('2026-10-31', '2026-10-31'), ('', None)]:
+            data, conn = draft(), Connection()
+            data.update(dueDate=raw, creditDays=30)
+            data['items'][0]['product_id'] = 3
+            receiving.create_receiving(data, lambda: conn)
+            args = next(a for s, a in conn.calls if s.startswith('INSERT INTO purchase_order '))
+            self.assertEqual(args[-1], expected)
+            self.assertEqual(args[-2], 30)
+
+    def test_three_decimal_quantity_cannot_bypass_review(self):
+        data = draft()
+        data['items'][0].update(product_id=3, qty=.125, cost_price=960)
+        with self.assertRaisesRegex(ValueError, '2'):
+            receiving.create_receiving(data, lambda: self.fail('Must reject before SQL'))
+        self.assertEqual(data['items'][0]['qty'], .125)
+        # A fractional invoice unit is valid when its conversion yields exact stock units.
+        self.assertEqual(flow.converted_item(data['items'][0], 8, .125)['qty'], 1)
+
+    def test_database_duplicate_rolls_back_with_actionable_message(self):
+        data, conn = draft(), Connection()
+        data['items'][0]['product_id'] = 3
+        execute = conn.execute
+        def fail_insert(sql, args=()):
+            if sql.strip().startswith('INSERT INTO purchase_order\n'):
+                raise Exception(1062, 'Duplicate entry for po_document_guard.PRIMARY')
+            return execute(sql, args)
+        conn.execute = fail_insert
+        with self.assertRaisesRegex(ValueError, 'POS'):
+            receiving.create_receiving(data, lambda: conn)
+        self.assertEqual((conn.commits, conn.rollbacks), (0, 1))
+
+    def test_document_number_is_trimmed_for_lookup_and_write(self):
+        data, conn = draft(), Connection()
+        data['invoiceNo'] = ' TEST-1 '
+        data['items'][0]['product_id'] = 3
+        receiving.create_receiving(data, lambda: conn)
+        self.assertEqual(next(a[1] for s, a in conn.calls if 'FROM purchase_order WHERE' in s), 'TEST-1')
+        self.assertEqual(next(a[0] for s, a in conn.calls if s.startswith('INSERT INTO purchase_order ')), 'TEST-1')
+
     def test_skipped_gift_is_note_and_not_received(self):
         data, conn = draft(), Connection()
         data['items'][0]['product_id'] = 3

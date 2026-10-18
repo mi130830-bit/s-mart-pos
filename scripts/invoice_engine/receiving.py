@@ -2,6 +2,7 @@ import re
 import hashlib
 import json
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import date
 
 
 def number(value, label, positive=False):
@@ -16,6 +17,43 @@ def number(value, label, positive=False):
 
 def money(value):
     return value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def parse_invoice_date(value):
+    parts = re.split(r'[-/]', str(value).strip())
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        raise ValueError('ระบุวันที่ เช่น 17/10/2569 หรือ 2026-10-17 ค่ะ')
+    if len(parts[0]) == 4:
+        year, month, day = map(int, parts)
+    elif len(parts[2]) == 4:
+        day, month, year = map(int, parts)
+    else:
+        raise ValueError('กรุณาระบุปี 4 หลักค่ะ')
+    if year >= 2400:
+        year -= 543
+    try:
+        result = date(year, month, day)
+        if year < 1000:
+            raise ValueError()
+        return result.isoformat()
+    except ValueError as exc:
+        raise ValueError('วันที่ไม่มีอยู่จริง กรุณาตรวจวัน เดือน และปีค่ะ') from exc
+
+
+def payment_terms(draft):
+    days = number(draft.get('creditDays', draft.get('credit_days')) or 0, 'วันเครดิต')
+    if days != days.to_integral_value() or days > 2147483647:
+        raise ValueError('วันเครดิตต้องเป็นจำนวนเต็มที่ไม่ติดลบค่ะ')
+    raw = draft.get('dueDate', draft.get('due_date'))
+    due = parse_invoice_date(raw) if raw is not None and str(raw).strip() else None
+    return int(days), due
+
+
+def stock_quantity(value):
+    qty = number(value, 'จำนวนสินค้า', True)
+    if qty != qty.quantize(Decimal('0.01')):
+        raise ValueError('จำนวนหน่วยรับเข้าเกิน 2 ตำแหน่ง กรุณาตรวจจำนวนและตัวคูณหน่วย เจนนี่จะไม่ปัดเองค่ะ')
+    return qty
 
 
 def review_signature(item):
@@ -37,13 +75,16 @@ def validate_draft(draft):
         raise ValueError('ต้องมีเลขที่บิลและซัพพลายเออร์')
     if not any(not item.get('skipped') for item in draft.get('items', [])):
         raise ValueError('บิลไม่มีสินค้า')
+    payment_terms(draft)
+    if len(str(draft['invoiceNo']).strip()) > 100:
+        raise ValueError('เลขที่บิลต้องไม่เกิน 100 ตัวอักษรค่ะ')
     total = Decimal(0)
     for index, item in enumerate(draft['items'], 1):
         if item.get('skipped'):
             continue
         if draft.get('guidedReview') and not is_reviewed(item):
             raise ValueError(f'รายการ {index}: กรุณาตรวจและยืนยันรายการก่อน')
-        qty = number(item.get('qty'), f'จำนวนรายการ {index}', True)
+        qty = stock_quantity(item.get('qty'))
         cost = number(item.get('cost_price'), f'ทุนรายการ {index}')
         amount = number(item.get('amount'), f'ยอดรายการ {index}')
         if money(qty * cost) != money(amount):
@@ -77,8 +118,8 @@ def create_receiving(draft, connection_fn):
             cur.execute('SELECT id FROM supplier WHERE id=%s', (draft['supplierId'],))
             if not cur.fetchone():
                 raise ValueError('ไม่พบซัพพลายเออร์')
-            cur.execute('SELECT id FROM purchase_order WHERE supplierId=%s AND documentNo=%s LIMIT 1',
-                        (draft['supplierId'], draft['invoiceNo']))
+            cur.execute('SELECT id FROM purchase_order WHERE supplierId=%s AND TRIM(documentNo)=%s LIMIT 1',
+                        (draft['supplierId'], draft['invoiceNo'].strip()))
             if cur.fetchone():
                 raise ValueError('เลขที่บิลนี้มีใน POS แล้ว กรุณาตรวจใบเดิม')
             rows = []
@@ -133,19 +174,7 @@ def create_receiving(draft, connection_fn):
                         raise ValueError('รวมสินค้าเดิมหลายบรรทัดแล้วทุนไม่ตรงยอด กรุณาตรวจบิล')
                     combined.update(qty=float(qty), total=float(total), cost=float(cost))
             rows = list(grouped.values())
-            credit_days = int(draft.get('creditDays') or draft.get('credit_days') or 0)
-            due_date_str = draft.get('dueDate') or draft.get('due_date') or None
-            due_date = None
-            if due_date_str:
-                m = re.search(r'(\d{4})[-/](\d{1,2})[-/](\d{1,2})', str(due_date_str))
-                if m:
-                    due_date = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
-                else:
-                    m2 = re.search(r'(\d{1,2})[-/](\d{1,2})[-/](\d{4})', str(due_date_str))
-                    if m2:
-                        y = int(m2.group(3))
-                        if y > 2400: y -= 543
-                        due_date = f"{y:04d}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}"
+            credit_days, due_date = payment_terms(draft)
 
             review_note = (' | ข้อสังเกต AI: ' + '; '.join(draft['reviewIssues'])) if draft.get('reviewIssues') else ''
             gift_note = (' | ของแถม: ' + '; '.join(skipped_notes)) if skipped_notes else ''
@@ -159,7 +188,7 @@ def create_receiving(draft, connection_fn):
             cur.execute('''INSERT INTO purchase_order
                 (documentNo,supplierId,branchId,totalAmount,status,userId,note,vatType,creditDays,dueDate,isPaid,createdAt)
                 VALUES (%s,%s,1,%s,'ORDERED',1,%s,%s,%s,%s,0,NOW())''',
-                (draft['invoiceNo'], draft['supplierId'], draft['grandTotal'], note,
+                (draft['invoiceNo'].strip(), draft['supplierId'], draft['grandTotal'], note,
                  1 if number(draft.get('vat', 0), 'VAT') > 0 else 2,
                  credit_days, due_date))
             po_id = cur.lastrowid
@@ -170,8 +199,10 @@ def create_receiving(draft, connection_fn):
                     (po_id,row['id'],row['name'],row['qty'],row['cost'],row['total'],row['retail']))
             conn.commit()
             return {'success': True, 'po_id': po_id, 'created_items': rows, 'item_product_ids': item_product_ids, 'draft': draft}
-    except Exception:
+    except Exception as exc:
         conn.rollback()
+        if getattr(exc, 'args', ()) and exc.args[0] == 1062 and 'po_document_guard' in str(exc):
+            raise ValueError('เลขที่บิลนี้มีใน POS แล้ว กรุณาตรวจใบเดิม') from exc
         raise
     finally:
         if locked:
