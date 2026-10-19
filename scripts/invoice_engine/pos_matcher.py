@@ -57,6 +57,9 @@ def match_items_against_pos(items_raw,supplier_profile,db_connection_fn):
     results=[];changes=[];found=0
     for raw in items_raw:
         item=dict(raw);row=None;factor=1;reason='unresolved'
+        source = item.get('source_line') or {}
+        if not item.get('is_free') and (source.get('amount') is None and not item.get('amount')):
+            item['requires_price_review'] = True
         for key in memory_keys(item.get('name',''),item.get('code',''),item.get('unit','')):
             record=learned.get(key)
             if isinstance(record,dict) and record.get('verified'):
@@ -89,6 +92,11 @@ def match_items_against_pos(items_raw,supplier_profile,db_connection_fn):
             item.update(invoice_qty=item['qty'],quantity_factor=factor,qty=float(qty),
                         cost_price=float((Decimal(str(item['amount']))/qty).quantize(Decimal('0.0001'))),
                         invoice_unit=item.get('unit',''),unit=row.get('unit_name') or item.get('unit',''))
+            found+=1
+        elif item.get('is_free') is True:
+            item.update(invoice_qty=item.get('qty', 1), quantity_factor=1, qty=float(item.get('qty', 1)),
+                        cost_price=0.0, amount=0.0, skipped=True, promo_note='(🎁 ของแถม ไม่ลงสต็อก)')
+            reason='free_promo_gift'
             found+=1
         old=float(row['costPrice'] or 0) if row else float(item['cost_price'])
         diff=round(float(item['cost_price'])-old,4)

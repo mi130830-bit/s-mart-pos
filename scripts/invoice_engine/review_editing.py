@@ -113,6 +113,7 @@ class ReviewEditing:
             from .product_setup import converted_item
             item = dict(draft['items'][state['index']])
             item['amount'] = float(money(number(numeric_text(text), 'ยอดรายการ')))
+            item['requires_price_review'] = False
             item.update(converted_item(item, state['factor'], state['quantity']))
             item.pop('review_confirmed', None)
             draft['items'][state['index']] = item

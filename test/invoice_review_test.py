@@ -252,6 +252,35 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.current()['invoiceNo'], 'INV-NEW')
         self.assertEqual(self.current()['invoiceDate'], '2026-10-17')
 
+    def test_arithmetic_failure_shows_item_and_escape_controls(self):
+        self.engine.drafts[self.key]['items'][0].update(name='รวมจำนวนฟุต', qty=2600, amount=3200)
+        self.new_product()
+        self.reply('1')
+        self.assertEqual(self.current()['reviewFlow']['stage'], 'review')
+        text = self.bot.messages[-1][1]
+        self.assertIn('รวมจำนวนฟุต', text)
+        self.assertIn('3,200.00', text)
+        actions = self.current()['reviewFlow']['actions']
+        self.assertIn('line_amount', actions)
+        self.assertIn('quantity', actions)
+        self.assertNotIn('confirm', actions)
+
+    def test_force_reply_keeps_product_and_question_context(self):
+        self.start()
+        self.click('search')
+        self.assertIn('Unknown', self.bot.messages[-1][1])
+        self.assertIn('120.00', self.bot.messages[-1][1])
+        self.assertIn('ชื่อ', self.bot.messages[-1][1])
+
+    def test_missing_price_requires_explicit_amount(self):
+        self.engine.drafts[self.key]['items'][0].update(product_id=3, requires_price_review=True, amount=0)
+        self.start()
+        self.assertNotIn('confirm', self.current()['reviewFlow']['actions'])
+        self.click('line_amount')
+        self.reply('120')
+        self.assertFalse(self.current()['items'][0]['requires_price_review'])
+        self.assertIn('confirm', self.current()['reviewFlow']['actions'])
+
     def test_invalid_date_does_not_advance(self):
         self.new_product()
         self.click('editmenu')
@@ -393,6 +422,22 @@ class Connection:
 
     def close(self):
         pass
+
+
+class MatchingSafetyTests(unittest.TestCase):
+    def test_missing_price_is_not_free_but_explicit_gift_remains_skipped(self):
+        from unittest.mock import MagicMock
+        matcher = importlib.import_module(pkg.__name__ + '.pos_matcher')
+        conn = MagicMock()
+        conn.cursor.return_value.__enter__.return_value.fetchall.return_value = []
+        rows = [dict(name='sheet', qty=100, amount=0, cost_price=0, is_free=False,
+                     source_line={'amount': None}),
+                dict(name='gift', qty=1, amount=0, cost_price=0, is_free=True)]
+        with patch.object(matcher, 'get_supplier_synonyms', return_value={}):
+            result = matcher.match_items_against_pos(rows, {'id': 1}, lambda: conn)[0]
+        self.assertFalse(result[0].get('skipped'))
+        self.assertTrue(result[0]['requires_price_review'])
+        self.assertTrue(result[1]['skipped'])
 
 
 class ReceivingTests(unittest.TestCase):

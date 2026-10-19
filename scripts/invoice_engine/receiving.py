@@ -59,7 +59,7 @@ def stock_quantity(value):
 def review_signature(item):
     """Invalidate confirmation if another handler changes a reviewed line."""
     fields = ('name', 'product_id', 'pos_name', 'new_product', 'qty', 'cost_price',
-              'amount', 'invoice_qty', 'quantity_factor', 'unit', 'retail_price')
+              'requires_price_review', 'amount', 'invoice_qty', 'quantity_factor', 'unit', 'retail_price')
     payload = {key: item.get(key) for key in fields}
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -84,6 +84,8 @@ def validate_draft(draft):
             continue
         if draft.get('guidedReview') and not is_reviewed(item):
             raise ValueError(f'รายการ {index}: กรุณาตรวจและยืนยันรายการก่อน')
+        if item.get('requires_price_review'):
+            raise ValueError(f'รายการ {index}: ยังไม่มียอดเงินที่ยืนยัน กรุณาแก้ยอดรายการจากบิล')
         qty = stock_quantity(item.get('qty'))
         cost = number(item.get('cost_price'), f'ทุนรายการ {index}')
         amount = number(item.get('amount'), f'ยอดรายการ {index}')

@@ -36,13 +36,16 @@ def search_products(query, products):
 
 
 def converted_item(item, factor, quantity):
+    if item.get('requires_price_review'):
+        raise ValueError('ยังอ่านยอดเงินของรายการนี้ไม่ได้ กรุณากดแก้ยอดเงินรายการ ไม่ถือว่าเป็นของแถมค่ะ')
     factor = number(factor, 'จำนวนต่อหน่วยในบิล', True)
     quantity = number(quantity, 'จำนวนในบิล', True)
     qty = stock_quantity(quantity * factor)
     amount = number(item['amount'], 'ยอดรายการ')
     cost = (amount / qty).quantize(Decimal('0.0001'))
     if qty != qty.quantize(Decimal('0.0001')) or money(qty * cost) != money(amount):
-        raise ValueError('จำนวน × ทุนไม่ตรงยอดบิล กรุณาตรวจจำนวนและหน่วยอีกครั้ง')
+        raise ValueError(f'จำนวนรับ {qty:g} × ทุนที่เก็บได้ {cost:,.4f} = {money(qty * cost):,.2f} บาท '
+                         f'แต่ยอดรายการคือ {money(amount):,.2f} บาท\nกรุณาตรวจยอดเงิน จำนวน และหน่วยจากแถวนี้ในบิลค่ะ')
     return dict(invoice_qty=float(quantity), quantity_factor=float(factor),
                 qty=float(qty), cost_price=float(cost))
 
@@ -159,7 +162,7 @@ class InvoiceReview(ReviewEditing):
         self.save(draft)
         self.message(draft['ownerChatId'], text, reply_markup=markup, parse_mode=None)
         if prompt:
-            msg = self.message(draft['ownerChatId'], 'ตอบกลับข้อความนี้ได้เลยค่ะ',
+            msg = self.message(draft['ownerChatId'], text + '\n\nตอบกลับข้อความนี้ได้เลยค่ะ',
                 reply_markup=self.types.ForceReply(selective=False), parse_mode=None)
             state['prompt'] = msg.message_id
             self.save(draft)
@@ -171,7 +174,10 @@ class InvoiceReview(ReviewEditing):
         stage = state['stage']
         index = state.get('index', 0)
         item = draft['items'][index]
-        head = f"รายการ {index+1}/{len(draft['items'])} • ในบิล: {item.get('name', '')}\n"
+        head = (f"บิล {draft.get('invoiceNo', '')} • รายการ {index+1}/{len(draft['items'])}\n"
+                f"ในบิล: {item.get('name', '')}\n"
+                f"จำนวนเดิม {item.get('invoice_qty', item.get('qty'))} {item.get('invoice_unit') or item.get('unit') or ''}"
+                f" • ยอดรายการ {item.get('amount', 0):,.2f} บาท\n")
         if stage == 'candidate':
             rows = state['candidates']
             buttons = [('พิมพ์ค้นใหม่', 'search'), ('ไม่มีในรายการ / สร้างใหม่', 'newname')]
@@ -502,11 +508,15 @@ class InvoiceReview(ReviewEditing):
                     value = float(number(numeric_text(text), 'จำนวน', True))
                     factor = value if stage == 'factor' else state['factor']
                     quantity = value if stage == 'quantity' else state['quantity']
-                    converted_item(draft['items'][state['index']], factor, quantity)
+                    # Keep the explicit answer in review state even if arithmetic needs correction.
                     state.update(factor=factor, quantity=quantity, stage='review')
                 self.render(draft)
         except ValueError as exc:
-            self.message(message.chat.id, f'{exc}\nตอบคำถามเดิมเพื่อลองใหม่ค่ะ', parse_mode=None)
+            self.message(message.chat.id, str(exc), parse_mode=None)
+            with self.engine.DRAFT_LOCK:
+                current = self.active_reply(message)
+                if current:
+                    self.render(current)
         except Exception:
             LOG.exception('Invoice review answer failed')
             self.message(message.chat.id, 'ยังบันทึกคำตอบไม่ได้ค่ะ กรุณาตอบคำถามเดิมอีกครั้ง', parse_mode=None)
