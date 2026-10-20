@@ -8,31 +8,23 @@ from core.config import PAINT_DRAFTS_FILE, logger, get_db_connection
 from ai_engine.llm_client import call_gemini_vision
 
 def get_paint_drafts():
-    if os.path.exists(PAINT_DRAFTS_FILE):
-        try:
-            with open(PAINT_DRAFTS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+    from . import draft_store
+    with draft_store.locked(PAINT_DRAFTS_FILE):
+        return draft_store.read(PAINT_DRAFTS_FILE)
 
 def save_paint_draft(draft_id, data):
-    drafts = get_paint_drafts()
-    drafts[draft_id] = data
-    with open(PAINT_DRAFTS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(drafts, f, ensure_ascii=False, indent=2)
+    from . import draft_store
+    return draft_store.update(PAINT_DRAFTS_FILE, draft_id, lambda _: data)
 
 def update_paint_draft_status(draft_id, status, extra=None):
-    drafts = get_paint_drafts()
-    if draft_id in drafts:
-        drafts[draft_id]['status'] = status
-        drafts[draft_id]['updated_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
-        if extra:
-            drafts[draft_id].update(extra)
-        with open(PAINT_DRAFTS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(drafts, f, ensure_ascii=False, indent=2)
+    from . import draft_store
+    with draft_store.locked(PAINT_DRAFTS_FILE):
+        data = draft_store.read(PAINT_DRAFTS_FILE)
+        if draft_id not in data: return False
+        data[draft_id].update(status=status, updated_at=time.strftime('%Y-%m-%d %H:%M:%S'))
+        if extra: data[draft_id].update(extra)
+        draft_store.write(PAINT_DRAFTS_FILE, data)
         return True
-    return False
 
 COLORANT_ID_MAP = {
     1: (4776, 'แม่สี1'),

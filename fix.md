@@ -1,5 +1,18 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-10-20]
+
+### เจนนี่ / S-Link: ตรวจสูตรสีพร้อมรูปต้นฉบับ
+- ใช้ flow ร่วมผ่าน paint_engine/review_flow.py: เก็บภาพต้นฉบับแยกตาม UUID และส่งรูปเข้า Telegram ก่อนเรียก OCR; แม้อ่านไม่ได้ยังมีการ์ดรอยืนยันและแก้เฉด/ขนาด/เบส/ราคา/แม่สีจากรูปได้ พร้อม /paint_pending สำหรับงานค้าง
+- API รับรูปตอบ PENDING_APPROVAL พร้อม draftId ทันที จึงใช้กับ S-Link ปัจจุบันได้; ยกเลิกเส้นทาง auto-pass ที่เดิมเทียบเฉพาะราคาแล้วเขียน BOM ทับเอง รูปส่งไม่ครบจะไม่มีปุ่มอนุมัติและกดส่งรูปอีกครั้งได้
+- รองรับเบส 1/4 GL (0.9L), 1 GL (3.5L), 2.5 GL (9L) ตามที่พี่ติระบุ; ไม่เดาเบส/เฉด/ขนาดจากค่าเริ่มต้น และไม่ข้ามแม่สีที่ไม่รู้จัก; แม่สี 1 กระป๋อง = 1 ลิตร จึงใช้ ml/1000 โดยคงทศนิยมและแสดงหน่วยกระป๋อง
+- เทียบราคาปัดลงเต็มบาทและส่วนผสมจริงทั้งเบส/ปริมาณแม่สี: เหมือนเดิมไม่ UPDATE; เปลี่ยนต้องยืนยันจากการ์ดก่อนเขียน transaction เดียว ใช้ DB lock และ snapshot กันข้อมูล SQL เปลี่ยนระหว่างตรวจ; สูตรใหม่เริ่ม stockQuantity=0 เพราะหน้าสินค้าคำนวณจำนวนทำได้จาก BOM อยู่แล้ว ไม่จำลองรับสต็อก
+- JSON draft เขียน atomic และใช้ file lock ข้าม API/Telegram; ผูกห้อง/ผู้เริ่มตรวจ/token และไม่อนุมัติซ้ำเมื่อปิดงานแล้ว; ปุ่มสูตรรุ่นเก่าถูกบล็อกให้ส่งรูปตรวจใหม่ ไม่ให้ผ่าน legacy writer
+- Deploy แบบตรวจ source hash และสำรองที่ /opt/smartpos_ai/backups/2026-10-20/paint_review_20448c8d; patch เฉพาะ API สูตรสีและฟังก์ชันรับภาพใน bot เพื่อเก็บโค้ด production ส่วนอื่นไว้ ไม่แก้ S-Link/backend Dart และไม่ build แอป
+- Verification: 21 offline tests ผ่าน local/server รวม 0.9/9L, OCR ว่าง, แม่สีผิด, ml conversion, ราคา/สูตรเปลี่ยนแยกกัน, ภาพมาก่อน OCR, OCR ล้มเหลว, ส่งรูปไม่ครบ, manual edit ระหว่าง OCR, owner/stale button, SQL rollback/no-op/replay และ S-Link upload response; hash ทั้ง 7 ไฟล์ตรง staging, ทั้งสอง service active/running NRestarts=0 ExecMainStatus=0, status API ตอบ 404 ตามคาดสำหรับ draft ทดสอบที่ไม่มีอยู่
+- ข้อจำกัดหลัง restart: face API มี non-fatal Mem0/Qdrant memory_db lock warning 1 รายการจากการโหลดโมดูลร่วมกับ bot; bot ไม่มี error ในช่วงตรวจ และไม่มีการใช้ memory ในสูตรสีใหม่นี้; ยังไม่ได้ส่งรูปจริง/ข้อความทดสอบหรือสร้างสินค้าใน production
+
+
 ## [2026-10-17]
 
 ### 📈 ปรับปรุงความถูกต้องของรายงานการเงิน (Financial Report) และระบบบันทึกวันจ่ายเงินสั่งซื้อสินค้า (PO Payment Date Tracking)

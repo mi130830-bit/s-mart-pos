@@ -201,6 +201,8 @@ def detect_topic(text):
 
 from invoice_engine.product_setup import install as install_invoice_product_setup
 invoice_review = install_invoice_product_setup(bot, types)
+from paint_engine.review_flow import install as install_paint_review
+paint_review = install_paint_review(bot, types)
 from invoice_engine.photo_intake import install as install_invoice_photo_intake
 invoice_intake = install_invoice_photo_intake(bot, types,
     lambda chat, paths, caption, user, digest: process_invoice_photo(
@@ -1596,143 +1598,9 @@ def handle_callback_query(call):
             bot.answer_callback_query(call.id, f"âŒ à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”: {e}", show_alert=True)
 
 def process_buffered_photos(chat_id):
-    if chat_id not in PHOTO_BATCH_BUFFERS:
-        return
-    photos = PHOTO_BATCH_BUFFERS[chat_id].get('photos', [])
-    if not photos:
-        return
-    del PHOTO_BATCH_BUFFERS[chat_id]
-    
-    try:
-        bot.send_chat_action(chat_id, 'typing')
-        parsed = parse_paint_screens(photos)
-        if not parsed or not parsed.get('color_code'):
-            bot.send_message(chat_id, "âš ï¸ <i>à¸™à¹‰à¸­à¸‡à¹€à¸ˆà¸™à¸™à¸µà¹ˆà¸­à¹ˆà¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸ˆà¸²à¸à¸«à¸™à¹‰à¸²à¸ˆà¸­à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸œà¸ªà¸¡à¸ªà¸µà¹„à¸¡à¹ˆà¸Šà¸±à¸”à¹€à¸ˆà¸™ à¸£à¸šà¸à¸§à¸™à¸žà¸µà¹ˆà¸•à¸´à¸¥à¸­à¸‡à¸–à¹ˆà¸²à¸¢à¸¡à¸¸à¸¡à¸•à¸£à¸‡à¹ƒà¸«à¹‰à¹€à¸«à¹‡à¸™à¸«à¸±à¸§à¸‚à¹‰à¸­à¹à¸¥à¸°à¸£à¸²à¸„à¸²à¸Šà¸±à¸”à¹† à¸­à¸µà¸à¸„à¸£à¸±à¹‰à¸‡à¸™à¸°à¸„à¸° ðŸ™</i>", parse_mode="HTML")
-            return
-            
-        # Check existing product and compare price
-        conn = get_db_connection()
-        base_stock = 0.0
-        existing_prod = None
-        try:
-            with conn.cursor() as cur:
-                # 1. Base Stock
-                cur.execute("SELECT stockQuantity FROM product WHERE id = %s", (parsed['base_id'],))
-                row = cur.fetchone()
-                if row:
-                    base_stock = float(row['stockQuantity'] or 0)
-                    
-                # 2. Check Existing Mixed Paint Product
-                cur.execute("""
-                    SELECT id, barcode, name, retailPrice, costPrice, stockQuantity
-                    FROM product
-                    WHERE name = %s AND isActive = 1 AND deletedAt IS NULL
-                """, (parsed['prod_name'],))
-                existing_prod = cur.fetchone()
-        finally:
-            conn.close()
-            
-        parsed['base_stock'] = base_stock
-        parsed['existing_prod'] = existing_prod
-        draft_id = f"PAINT-{time.strftime('%Y%m%d%H%M%S')}-{random.randint(100, 999)}"
-        PENDING_PAINTS[draft_id] = parsed
-        
-        # Colorant list string
-        col_items_text = ""
-        if parsed.get('recipe_items'):
-            col_lines = [f"  - {it['name']} ({it['code']}): {it['qty']:.4f} à¸à¸¥. ({it['ml']:.1f} ml)" for it in parsed['recipe_items']]
-            col_items_text = f"\nâ€¢ ðŸ§ª <b>à¸ªà¸¹à¸•à¸£à¸•à¸±à¸”à¸ªà¸•à¹‡à¸­à¸à¹à¸¡à¹ˆà¸ªà¸µ:</b>\n" + "\n".join(col_lines)
-            
-        # Determine Card UI according to price change status
-        markup = types.InlineKeyboardMarkup()
-        if existing_prod:
-            old_price = float(existing_prod['retailPrice'] or 0)
-            new_price = float(parsed['total_price'])
-            price_diff = new_price - old_price
-            
-            if abs(price_diff) > 0.01:
-                diff_sign = "+" if price_diff > 0 else ""
-                header_icon = "âš ï¸"
-                header_title = "<b>à¸•à¸£à¸§à¸ˆà¸žà¸šà¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸”à¸´à¸¡à¹ƒà¸™à¸£à¸°à¸šà¸š â€” [à¸£à¸²à¸„à¸²à¸‚à¸²à¸¢à¸¡à¸µà¸à¸²à¸£à¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™à¹à¸›à¸¥à¸‡!]</b>"
-                price_line = f"â€¢ ðŸ’µ <b>à¸£à¸²à¸„à¸²à¹€à¸”à¸´à¸¡à¹ƒà¸™ POS:</b> <s>à¸¿{old_price:,.2f}</s> âž” <b>à¸£à¸²à¸„à¸²à¹ƒà¸«à¸¡à¹ˆ:</b> <b>à¸¿{new_price:,.2f}</b> (<i>{diff_sign}à¸¿{price_diff:,.2f}</i>)"
-                btn_text = "ðŸ”„ à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´à¸­à¸±à¸›à¹€à¸”à¸•à¸£à¸²à¸„à¸² & à¸ªà¸¹à¸•à¸£à¹ƒà¸™ POS"
-            else:
-                header_icon = "â„¹ï¸"
-                header_title = "<b>à¸•à¸£à¸§à¸ˆà¸žà¸šà¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸”à¸´à¸¡à¹ƒà¸™à¸£à¸°à¸šà¸š â€” [à¸£à¸²à¸„à¸²à¸•à¸£à¸‡à¸à¸±à¸™ à¹„à¸¡à¹ˆà¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™à¹à¸›à¸¥à¸‡]</b>"
-                price_line = f"â€¢ ðŸ’µ <b>à¸£à¸²à¸„à¸²à¸‚à¸²à¸¢à¸›à¸±à¸ˆà¸ˆà¸¸à¸šà¸±à¸™:</b> <b>à¸¿{old_price:,.2f}</b> (<i>à¸•à¸£à¸‡à¸à¸±à¸šà¸«à¸™à¹‰à¸²à¸ˆà¸­à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸œà¸ªà¸¡à¸ªà¸µ</i>)"
-                btn_text = "âœ… à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´à¸‹à¸´à¸‡à¸„à¹Œà¸ªà¸¹à¸•à¸£à¸•à¸±à¸”à¸ªà¸•à¹‡à¸­à¸à¸¥à¹ˆà¸²à¸ªà¸¸à¸”"
-                
-            btn_approve = types.InlineKeyboardButton(btn_text, callback_data=f"approve_paint:{draft_id}")
-            btn_cancel = types.InlineKeyboardButton("âŒ à¸›à¸´à¸”à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡", callback_data=f"cancel_paint:{draft_id}")
-            markup.row(btn_approve)
-            markup.row(btn_cancel)
-            
-            card_text = (
-                f"{header_icon} {header_title} âœ¨\n"
-                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
-                f"â€¢ ðŸ†” <b>à¸£à¸«à¸±à¸ªà¹€à¸”à¸´à¸¡:</b> <code>{existing_prod['id']}</code> | <b>à¸šà¸²à¸£à¹Œà¹‚à¸„à¹‰à¸”:</b> <code>{existing_prod['barcode']}</code>\n"
-                f"â€¢ ðŸ“ <b>à¸Šà¸·à¹ˆà¸­à¸ªà¸´à¸™à¸„à¹‰à¸²:</b> <code>{parsed['prod_name']}</code>\n"
-                f"â€¢ ðŸª£ <b>à¸‚à¸™à¸²à¸”à¸à¸£à¸°à¸›à¹‹à¸­à¸‡:</b> <b>{parsed['size_display']}</b> ({parsed['can_size']})\n"
-                f"{price_line}\n"
-                f"â€¢ ðŸ”— <b>à¸ªà¸¹à¸•à¸£à¸•à¸±à¸”à¸ªà¸•à¹‡à¸­à¸à¸ªà¸µà¹€à¸šà¸ª:</b> <b>[{parsed['base_id']}] {parsed['base_name']}</b> (1 à¸à¸£à¸°à¸›à¹‹à¸­à¸‡ | à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­: <b>{base_stock:.0f}</b> à¸à¸¥.){col_items_text}\n"
-                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
-                f"à¸žà¸µà¹ˆà¸•à¸´à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¹à¸¥à¹‰à¸§à¸à¸”à¸›à¸¸à¹ˆà¸¡à¸”à¹‰à¸²à¸™à¸¥à¹ˆà¸²à¸‡à¹€à¸žà¸·à¹ˆà¸­à¸”à¸³à¹€à¸™à¸´à¸™à¸à¸²à¸£à¹„à¸”à¹‰à¹€à¸¥à¸¢à¸™à¸°à¸„à¸° ðŸ‘‡ðŸ’–"
-            )
-        else:
-            header_icon = "âœ¨"
-            header_title = "<b>à¸•à¸£à¸§à¸ˆà¸žà¸šà¸ªà¸´à¸™à¸„à¹‰à¸²à¹ƒà¸«à¸¡à¹ˆ â€” [à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸¡à¸µà¹ƒà¸™à¸£à¸°à¸šà¸š POS]</b>"
-            btn_approve = types.InlineKeyboardButton("âž• à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´à¸ªà¸£à¹‰à¸²à¸‡à¸£à¸²à¸¢à¸à¸²à¸£à¹ƒà¸«à¸¡à¹ˆà¹ƒà¸™ POS", callback_data=f"approve_paint:{draft_id}")
-            btn_cancel = types.InlineKeyboardButton("âŒ à¸¢à¸à¹€à¸¥à¸´à¸", callback_data=f"cancel_paint:{draft_id}")
-            markup.row(btn_approve, btn_cancel)
-            
-            card_text = (
-                f"{header_icon} {header_title} âœ¨\n"
-                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
-                f"â€¢ ðŸ·ï¸ <b>à¸£à¸«à¸±à¸ªà¹€à¸‰à¸”à¸ªà¸µ:</b> <b>{parsed['color_code']}</b>\n"
-                f"â€¢ ðŸª£ <b>à¸‚à¸™à¸²à¸”à¸à¸£à¸°à¸›à¹‹à¸­à¸‡:</b> <b>{parsed['size_display']}</b> ({parsed['can_size']})\n"
-                f"â€¢ ðŸ“ <b>à¸Šà¸·à¹ˆà¸­à¸ªà¸´à¸™à¸„à¹‰à¸²à¸¡à¸²à¸•à¸£à¸à¸²à¸™:</b> <code>{parsed['prod_name']}</code>\n"
-                f"â€¢ ðŸ’° <b>à¸£à¸²à¸„à¸²à¸‚à¸²à¸¢à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™:</b> <b>à¸¿{parsed['total_price']:,.2f}</b> <i>(à¹€à¸šà¸ª à¸¿{parsed['base_price']:,.2f} + à¹à¸¡à¹ˆà¸ªà¸µ à¸¿{parsed['col_price']:,.2f} + VAT)</i>\n"
-                f"â€¢ ðŸ”— <b>à¸ªà¸¹à¸•à¸£à¸•à¸±à¸”à¸ªà¸•à¹‡à¸­à¸à¸ªà¸µà¹€à¸šà¸ª:</b> <b>[{parsed['base_id']}] {parsed['base_name']}</b> (1 à¸à¸£à¸°à¸›à¹‹à¸­à¸‡ | à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­: <b>{base_stock:.0f}</b> à¸à¸¥.){col_items_text}\n"
-                f"â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n"
-                f"à¸žà¸µà¹ˆà¸•à¸´à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸„à¸§à¸²à¸¡à¸–à¸¹à¸à¸•à¹‰à¸­à¸‡à¹à¸¥à¹‰à¸§à¸à¸” <b>'à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´à¸ªà¸£à¹‰à¸²à¸‡à¸£à¸²à¸¢à¸à¸²à¸£à¹ƒà¸«à¸¡à¹ˆà¹ƒà¸™ POS'</b> à¸”à¹‰à¸²à¸™à¸¥à¹ˆà¸²à¸‡à¹€à¸žà¸·à¹ˆà¸­à¸ªà¹ˆà¸‡à¹€à¸‚à¹‰à¸²à¸£à¸°à¸šà¸šà¹„à¸”à¹‰à¹€à¸¥à¸¢à¸™à¸°à¸„à¸° ðŸ‘‡ðŸ’–"
-            )
-            
-        # Send photo(s) along with card to let user verify against the real machine screen
-        photo_sent = False
-        if photos:
-            valid_photos = [p for p in photos if isinstance(p, str) and os.path.exists(p)]
-            if valid_photos:
-                try:
-                    if len(valid_photos) == 1:
-                        if len(card_text) <= 1024:
-                            with open(valid_photos[0], 'rb') as pf:
-                                bot.send_photo(chat_id, pf, caption=card_text, parse_mode="HTML", reply_markup=markup)
-                            photo_sent = True
-                        else:
-                            with open(valid_photos[0], 'rb') as pf:
-                                bot.send_photo(chat_id, pf, caption="ðŸ“¸ <b>à¸ à¸²à¸žà¸«à¸™à¹‰à¸²à¸ˆà¸­à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸œà¸ªà¸¡à¸ªà¸µà¸—à¸µà¹ˆà¸–à¹ˆà¸²à¸¢à¸¡à¸²à¸„à¹ˆà¸°</b> ðŸ‘‡", parse_mode="HTML")
-                    else:
-                        media = []
-                        opened_files = []
-                        for idx, p in enumerate(valid_photos):
-                            f = open(p, 'rb')
-                            opened_files.append(f)
-                            cap = "ðŸ“¸ <b>à¸ à¸²à¸žà¸«à¸™à¹‰à¸²à¸ˆà¸­à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸œà¸ªà¸¡à¸ªà¸µà¸—à¸µà¹ˆà¸–à¹ˆà¸²à¸¢à¸¡à¸²à¸„à¹ˆà¸°</b>" if idx == 0 else None
-                            media.append(types.InputMediaPhoto(f, caption=cap, parse_mode="HTML"))
-                        try:
-                            bot.send_media_group(chat_id, media)
-                        finally:
-                            for f in opened_files:
-                                try: f.close()
-                                except Exception: pass
-                except Exception as pe:
-                    logger.error(f"Error sending paint photo: {pe}")
-
-        if not photo_sent:
-            bot.send_message(chat_id, card_text, parse_mode="HTML", reply_markup=markup)
-    except Exception as e:
-        logger.error(f"Error in process_buffered_photos: {e}")
-        bot.send_message(chat_id, f"âŒ à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¹ƒà¸™à¸à¸²à¸£à¸›à¸£à¸°à¸¡à¸§à¸¥à¸œà¸¥à¸£à¸¹à¸›à¸ à¸²à¸ž: {e}")
+    batch = PHOTO_BATCH_BUFFERS.pop(chat_id, None)
+    if batch and batch.get('photos'):
+        paint_review.begin(batch['photos'], [chat_id])
 
 INVOICE_BATCH_BUFFERS = {}
 
