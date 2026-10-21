@@ -6932,3 +6932,13 @@ manual refresh completion before reporting success.
   already-linked customers still require review. Recompiled/deployed the
   backend to the active runtime; health passed 200, membership tests passed
   13/13, and backend `dart analyze` remained clean.
+## [2026-10-21]
+### เงินเข้าจาก LINE: สถานะการดักจับและการส่งถึง POS
+- S-Link ตรวจสถานะ NotificationListener จริง พร้อมปุ่มเชื่อมใหม่และ requestRebind เมื่อ listener หลุด; กลับจากหน้าสิทธิ์แล้วรีเฟรชสถานะ
+- เหลือคำแนะนำ LINE แทนตัวเลือกแอปธนาคารที่ listener ไม่ได้ใช้ แสดงเวลาเห็น LINE ล่าสุด และผลส่งแยกจากผลดักจับ; reload SharedPreferences เพื่ออ่านค่าจาก native
+- ส่ง webhook สูงสุด 3 ครั้งเมื่อเครือข่าย/HTTP 5xx ขัดข้องภายในช่วง dedup 60 วินาที ตรวจ JSON response ไม่ถือ HTTP 200 ignored เป็นสำเร็จ; ไม่มี durable queue หลัง process ถูกปิด
+- แก้ปุ่มทดสอบเป็น LINE payload และต้องได้ status ok; อธิบายว่าทดสอบส่งถึง POS/Telegram และลงประวัติ ไม่ได้ทดสอบการดัก LINE จริง
+- รองรับ EXTRA_TEXT_LINES, กรอง package LINE ตรงชื่อ; native debounce ใช้ข้อความแทนยอดอย่างเดียว (server ยัง dedup แบบเดิม)
+- ปิด stream subscription/timer เมื่อออกหน้าตั้งค่า และไม่พิมพ์ข้อความธนาคารลง log ใหม่
+- Verification: Dart analyze 2 files: No issues found; Kotlin listener compiler validation passed against Android 36; git diff --check passed. ตัวอย่าง Krungsri Simple 275.00 บาทผ่าน regex เดิม
+- Backup: backup_archive/2026-10-21/payment-line; ไม่ deploy backend, ไม่ส่ง webhook จริง, ยังไม่ build APK/ติดตั้ง/ทดสอบ end-to-end บนมือถือ
