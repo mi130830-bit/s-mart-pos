@@ -1,5 +1,31 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-10-21]
+
+### 🧹 สุขภาพเซิร์ฟเวอร์, เคลียร์ไฟล์ขยะ และบิลด์ S-Link AAB (Build 149 - Admin-Only Force Update)
+- **ตรวจสอบสุขภาพเซิร์ฟเวอร์และระบบสำรองข้อมูล (Server Health & Backup Audit)**:
+  - ตรวจสอบโฮสต์ Proxmox VE 9.x (`192.168.1.200`) และ LXC Containers ทั้ง 7 โหนด (`mysql-db`, `backend-api`, `cloudflare-tunnel`, `local-ai`, `n8n-hub`, `game-db`, `smart-vault`): สถานะ Uptime ต่อเนื่อง 16 วัน 6 ชม., CPU Load ต่ำ (<0.1), RAM และพื้นที่ดิสก์เหลือว่างกว่า 70-95%
+  - ตรวจสอบ SMART NVMe SSD บน Proxmox: สถานะ PASSED, ความร้อน 44°C, สึกหรอ 0%, 0 Critical Warnings
+  - ตรวจสอบการสำรองข้อมูล MySQL อัตโนมัติบน LXC 100 (`/backup`): รอบเวลาทุก 6 ชม. สมบูรณ์ 100%, ไฟล์ล่าสุด `sorborikan_20261019_120001.sql.gz`
+  - รันซิงค์จุดเซฟฐานข้อมูลล่าสุดเข้าเครื่องสแตนด์บายหน้าร้าน (`c:\pos_desktop\backup_standby\sorborikan_latest.sql.gz`) สำเร็จ 100%
+- **เคลียร์ไฟล์ขยะและจัดระเบียบไฟล์สำรอง (Cleanup & Archiving)**:
+  - ลบโฟลเดอร์ขยะตกค้าง `c:\s_link\build\windows` (ของเก่าจาก ก.ย. 2026) คืนพื้นที่ไดรฟ์ C: ให้เครื่องหน้าร้านได้ **16 GB** (พื้นที่ว่างเพิ่มเป็น 273 GB)
+  - บนเซิร์ฟเวอร์ LXC 101: ย้ายไฟล์สำรองตกค้างในโค้ดทั้งหมด (27 ไฟล์ รวมทั้ง `server_bin.bak*`, `server.exe`, `.bak` ใน `lib/` และ `public/`) ไปจัดเก็บใน `/opt/pos_backend/backup_archive/2026-10-21/` ให้ตรงตามกฎความปลอดภัย
+  - รันคำสั่งลดขนาด systemd journal บน LXC 101 (`journalctl --vacuum-size=100M`) คืนพื้นที่ดิสก์ได้ **579.6 MB**
+- **บิลด์ S-Link AAB เลขใหม่ (v5.1.10 Build 149) และตั้งค่านโยบายบังคับอัปเดตเฉพาะแอดมิน**:
+  - ปรับเลขเวอร์ชันใน `c:\s_link\pubspec.yaml` เป็น `version: 5.1.10+149`
+  - อัปเดตการตั้งค่าใน Google Firestore (`config/mobile_app` และ `app_settings/version_control`):
+    - `latest_version`: `5.1.10`
+    - `latest_build_number`: `149`
+    - `min_admin_version`: `149` และ `min_admin_build_number`: `149` (บังคับเฉพาะแอดมิน)
+    - `min_required_build_number`: `148` (เกณฑ์ขั้นต่ำส่วนกลางคงเดิมที่ 148)
+    - `force_update_all`: `false` (ไม่บังคับอัปเดตทุกบทบาท)
+    - บทบาทอื่น (Driver, Requester, HR, Gas Station) คงเกณฑ์ไว้ที่ `148` ตามเดิม ไม่ถูกขัดจังหวะการทำงาน
+  - รัน Static Analysis (`flutter analyze`) ผ่านฉลุย 100% (No issues found!) และรัน Unit Test (`app_version_policy_test.dart`) ผ่านครบทุกกรณี
+  - บิลด์ไฟล์ AAB Release: `flutter build appbundle --release` สำเร็จสมบูรณ์ (112.9 MB)
+  - จัดเก็บไฟล์บิลด์สำเร็จไว้ที่ `Desktop\SmartPOS_Builds\S_Link_v5.1.10_149.aab` ตามกฎของทีม
+
+
 ## [2026-10-20]
 
 ### เจนนี่ / S-Link: ตรวจสูตรสีพร้อมรูปต้นฉบับ

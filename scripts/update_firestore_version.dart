@@ -60,13 +60,13 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.9 (Build 148) - Force Update All...');
+        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.10 (Build 149) - Force Update Admin Only...');
         final fieldsUpdate = {
-          'latest_version': {'stringValue': '5.1.9'},
-          'latest_build_number': {'integerValue': '148'},
+          'latest_version': {'stringValue': '5.1.10'},
+          'latest_build_number': {'integerValue': '149'},
           'min_required_build_number': {'integerValue': '148'},
-          'min_admin_version': {'integerValue': '148'},
-          'min_admin_build_number': {'integerValue': '148'},
+          'min_admin_version': {'integerValue': '149'},
+          'min_admin_build_number': {'integerValue': '149'},
           'min_requester_version': {'integerValue': '148'},
           'min_requester_build_number': {'integerValue': '148'},
           'min_driver_version': {'integerValue': '148'},
@@ -75,7 +75,7 @@ Future<void> main() async {
           'min_hr_build_number': {'integerValue': '148'},
           'min_gas_station_version': {'integerValue': '148'},
           'min_gas_station_build_number': {'integerValue': '148'},
-          'force_update_all': {'booleanValue': true},
+          'force_update_all': {'booleanValue': false},
           'play_store_url': {'stringValue': 'https://play.google.com/store/apps/details?id=com.sorbolikan.slink'},
         };
 
