@@ -1,6 +1,6 @@
 """Paint facts and comparison rules. Unknown image fields never become defaults."""
 import re
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 
 BASE_IDS = {'1/4 GL': dict(A=1767, B=1766, C=1765, D=1764),
             '1 GL': dict(A=344, B=343, C=342, D=341),
@@ -53,7 +53,10 @@ def recipe(raw):
     base_price = amount(raw.get('price_base'), 'ราคาเบส')
     tint_price = amount(raw.get('price_colorant'), 'ราคาแม่สี', zero=True)
     total = amount(raw.get('price_total'), 'ราคาสุทธิ')
-    if abs(total - ((base_price + tint_price) * Decimal('1.07')).quantize(Decimal('.01'))) > Decimal('.01'):
+    computed = (base_price + tint_price) * Decimal('1.07')
+    # Beger displays whole-baht totals (e.g. 662.9613 -> 663.00).
+    rounded_baht = computed.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    if total != rounded_baht and abs(total - computed.quantize(Decimal('.01'))) > Decimal('.01'):
         raise ValueError('ราคาเบส + แม่สี + VAT 7% ไม่ตรงราคาสุทธิ กรุณาตรวจภาพ')
     entries = raw.get('colorants')
     if not isinstance(entries, list) or not entries:
@@ -62,6 +65,11 @@ def recipe(raw):
     seen = set()
     for entry in entries:
         num = entry.get('number')
+        # Extract an explicit numeric prefix, never invent a missing colorant code.
+        if num is None:
+            code_match = re.fullmatch(r'(\d{1,2})[A-Za-z]{1,3}', str(entry.get('code') or '').strip())
+            if code_match:
+                num = int(code_match[1])
         if isinstance(num, bool) or str(num) not in {str(i) for i in range(1, 13)}:
             raise ValueError('หมายเลขแม่สีต้องอยู่ระหว่าง 1–12 ห้ามข้ามแม่สีที่อ่านไม่ออก')
         num = int(num)

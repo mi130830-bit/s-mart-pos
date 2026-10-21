@@ -6968,3 +6968,9 @@ manual refresh completion before reporting success.
 - ปิด stream subscription/timer เมื่อออกหน้าตั้งค่า และไม่พิมพ์ข้อความธนาคารลง log ใหม่
 - Verification: Dart analyze 2 files: No issues found; Kotlin listener compiler validation passed against Android 36; git diff --check passed. ตัวอย่าง Krungsri Simple 275.00 บาทผ่าน regex เดิม
 - Backup: backup_archive/2026-10-21/payment-line; ไม่ deploy backend, ไม่ส่ง webhook จริง, ยังไม่ build APK/ติดตั้ง/ทดสอบ end-to-end บนมือถือ
+### สูตรสี: ปลดบล็อกราคาที่หน้าจอ Beger ปัดเต็มบาท
+- สูตร P2-ffe312d386aa4472a9d9: รูปจริงแสดง 576 + 43.59 + VAT = 663.00; คำนวณละเอียด 662.9613 จึงถูกเกณฑ์เดิม 0.01 บาทบล็อก
+- รองรับผลปัดเต็มบาทแบบ HALF_UP ที่ตรงผลคำนวณเท่านั้น ยังคงตรวจยอดทศนิยมและบล็อกยอดผิด เช่น 662, 664, 662.90
+- แยกหมายเลขจากรหัสแม่สีชัดเจน 2RA/5YA/11KA เมื่อ OCR number=null; รหัสไม่ชัด/ขัดแย้งยังบล็อก
+- Offline tests 23 ผ่าน; สำรอง production ที่ /opt/smartpos_ai/backups/2026-10-21/paint-rounding และ local backup_archive/2026-10-21/recipe_rules.py.bak; deploy เฉพาะ recipe_rules.py และ restart bot/API active
+- คงฉบับร่าง PENDING ให้ผู้ใช้เปิด /paint_pending แล้วตรวจยืนยันเอง ไม่บันทึกราคา/สูตรแทนผู้ใช้

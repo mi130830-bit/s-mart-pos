@@ -30,6 +30,24 @@ def raw():
 
 
 class RuleTests(unittest.TestCase):
+    def test_beger_140_3_photo_total_and_explicit_colorant_codes(self):
+        d=rules.normalize(raw())
+        d.update(price_base=576, price_colorant=43.59, price_total=663,
+                 colorants=[dict(code=c, number=None, ml=m) for c,m in
+                            [('2RA',1.26),('5YA',3.66),('11KA',35.52)]])
+        result=rules.recipe(d)
+        self.assertEqual(result['total_price'],663)
+        self.assertEqual([r['id'] for r in result['recipe_items']],[4777,4780,4786])
+        self.assertEqual([r['qty'] for r in result['recipe_items']],[.00126,.00366,.03552])
+        for wrong in (662,664,662.90):
+            d['price_total']=wrong
+            with self.assertRaises(ValueError):rules.recipe(d)
+
+    def test_unknown_colorant_code_still_blocks(self):
+        for code in ('RA','13RA','2RA?',''):
+            d=rules.normalize(raw());d['colorants']=[dict(code=code,number=None,ml=1)]
+            with self.assertRaises(ValueError):rules.recipe(d)
+
     def test_exact_sizes(self):
         for val,result in [('0.9 L','1/4 GL'),('9 L','2.5 GL'),('3.5 L','1 GL'),('18 L',None),('19 L',None),('5 GL',None)]:
             with self.subTest(val=val):self.assertEqual(rules.size(val),result)
