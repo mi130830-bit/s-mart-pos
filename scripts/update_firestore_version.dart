@@ -60,7 +60,7 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.10 (Build 149) - Force Update Admin Only...');
+        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.10 (Build 149) - Force Update Admin & HR...');
         final fieldsUpdate = {
           'latest_version': {'stringValue': '5.1.10'},
           'latest_build_number': {'integerValue': '149'},
@@ -71,8 +71,8 @@ Future<void> main() async {
           'min_requester_build_number': {'integerValue': '148'},
           'min_driver_version': {'integerValue': '148'},
           'min_driver_build_number': {'integerValue': '148'},
-          'min_hr_version': {'integerValue': '148'},
-          'min_hr_build_number': {'integerValue': '148'},
+          'min_hr_version': {'integerValue': '149'},
+          'min_hr_build_number': {'integerValue': '149'},
           'min_gas_station_version': {'integerValue': '148'},
           'min_gas_station_build_number': {'integerValue': '148'},
           'force_update_all': {'booleanValue': false},

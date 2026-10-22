@@ -24,6 +24,11 @@
   - รัน Static Analysis (`flutter analyze`) ผ่านฉลุย 100% (No issues found!) และรัน Unit Test (`app_version_policy_test.dart`) ผ่านครบทุกกรณี
   - บิลด์ไฟล์ AAB Release: `flutter build appbundle --release` สำเร็จสมบูรณ์ (112.9 MB)
   - จัดเก็บไฟล์บิลด์สำเร็จไว้ที่ `Desktop\SmartPOS_Builds\S_Link_v5.1.10_149.aab` ตามกฎของทีม
+  - **อัปเดตต่อเนื่อง [2026-10-22] (บังคับ Admin & HR อัปเดตตัวล่าสุด)**:
+    - ตามคำสั่งของพี่ติ ได้ปรับปรุงการตั้งค่าใน Firestore ทั้ง `config/mobile_app` และ `app_settings/version_control`:
+      - กำหนด `min_hr_version: 149` และ `min_hr_build_number: 149` เพิ่มเติมเคียงข้างกับ Admin
+      - ทำให้ทั้ง Admin และ HR ต้องใช้งาน Build 149 ล่าสุดเท่านั้น ส่วนบทบาทอื่น (Driver, Requester, Gas Station) ยังคงรันบน Build 148 ได้ตามปกติ ไม่ถูกขัดจังหวะการทำงาน
+    - รัน Unit Test (`app_version_policy_test.dart`) ยืนยันพฤติกรรมผ่านฉลุย 100%
 
 
 ## [2026-10-20]
@@ -6985,3 +6990,10 @@ manual refresh completion before reporting success.
 - Verification: Linux staging dart test hr_workflows_test + employee_directory_test รวม 13 tests ผ่าน; Dart analyze 3 files ไม่มีปัญหา; compile Linux AOT สำเร็จ; deployment binary hash ตรง staging, service active ExecMainStatus=0 NRestarts=0, health OK
 - ไม่มีการสร้างใบลา เงินเบิก หรือ attendance จำลองลงฐานจริง; ยังต้องยืนยันการใช้งานจากมือถือจริง
 - Backup binary/controllers: /opt/pos_backend/backups/2026-10-22/hr-update; local backup_archive/2026-10-22/hr-update; staging /opt/hr-update-20261022. รอบแรก shell trap ติด CRLF และ rollback สำเร็จ จากนั้น deploy ด้วย Python และตรวจ binary hash ผ่าน
+### S-Link release 5.1.11+150 (AAB only)
+- เพิ่มจาก 5.1.10+149 เป็น 5.1.11+150; ยกเลิก APK ตามคำขอล่าสุดและ build appbundle --release สำเร็จ
+- ส่งมอบ Desktop/SmartPOS_Builds/S_Link_v5.1.11_150.aab ขนาด 118346114 bytes; SHA256 27a20b8ad30e34a535826d81d283c6dbec54ca7d8c56533aaf8e0efc5e4cd05c
+- ตรวจ ZIP integrity และ protobuf manifest ยืนยัน package com.sorbolikan.slink/versionName 5.1.11/versionCode 150; jarsigner รายงาน jar verified (self-signed/no timestamp และ JarInputStream ordering warnings)
+- เตรียม releases/5.1.11_150/firestore-update-patch.json เพิ่ม floor เฉพาะ ADMIN/HR=150 และ force_update_all=false; ไม่แตะ global/role อื่น
+- ทดสอบ app_version_policy 5 tests ผ่าน; ยังไม่ใช้ patch กับ Firestore ต้องรอ Google Play แจก build 150 ได้จริงก่อน เพื่อไม่บล็อกผู้ใช้ระหว่างรอ release
+- สำรอง pubspec ที่ backup_archive/2026-10-22/s_link_pubspec.yaml.bak; build warnings ระบุ Gradle/AGP/Kotlin จะหมดช่วงรองรับในอนาคต ไม่มีการอัปเกรด toolchain ในงานนี้
