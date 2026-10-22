@@ -150,6 +150,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     required int poId,
     required double totalAmount,
     required List<Map<String, dynamic>> items,
+    int? supplierId,
     String? documentNo,
     String? note,
     String status = 'ORDERED',
@@ -171,27 +172,35 @@ extension PurchaseOrderCommandExtension on StockRepository {
       try {
         await _lockMutablePurchaseOrder(poId);
 
+        final supplierUpdateClause =
+            supplierId != null ? 'supplierId = :supplierId,' : '';
+        final params = <String, dynamic>{
+          'total': totalAmount,
+          'docNo': documentNo,
+          'note': note,
+          'status': status,
+          'vat': vatType,
+          'creditDays': creditDays,
+          'dueDate': dueDate?.toIso8601String().split('T').first,
+          'paid': isPaid ? 1 : 0,
+          'paidAt': paidAtStr,
+          'id': poId,
+        };
+        if (supplierId != null) {
+          params['supplierId'] = supplierId;
+        }
+
         await _dbService.execute(
           '''
         UPDATE purchase_order 
         SET totalAmount = :total, documentNo = :docNo, note = :note, status = :status, vatType = :vat,
             creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid,
             paidAt = :paidAt,
+            $supplierUpdateClause
             updatedAt = NOW()
         WHERE id = :id
         ''',
-          {
-            'total': totalAmount,
-            'docNo': documentNo,
-            'note': note,
-            'status': status,
-            'vat': vatType,
-            'creditDays': creditDays,
-            'dueDate': dueDate?.toIso8601String().split('T').first,
-            'paid': isPaid ? 1 : 0,
-            'paidAt': paidAtStr,
-            'id': poId,
-          },
+          params,
         );
 
         await _dbService.execute(
@@ -234,6 +243,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           payload: {
             'status': status,
             'totalAmount': totalAmount,
+            if (supplierId != null) 'supplierId': supplierId,
             'items': items
           },
         );

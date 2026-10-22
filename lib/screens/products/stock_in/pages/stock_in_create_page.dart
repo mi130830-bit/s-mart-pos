@@ -604,6 +604,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       if (widget.existingPoId != null) {
         await _stockRepo.updatePurchaseOrder(
           poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
           totalAmount: _totalCost,
           items: itemsMap,
           documentNo: _docNoCtrl.text,
@@ -685,6 +686,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
       await _stockRepo.updatePurchaseOrder(
         poId: widget.existingPoId!,
+        supplierId: _selectedSupplierId,
         totalAmount: _totalCost,
         items: itemsMap,
         documentNo: _docNoCtrl.text,
@@ -745,6 +747,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
           .toList();
       await _stockRepo.updatePurchaseOrder(
         poId: widget.existingPoId!,
+        supplierId: _selectedSupplierId,
         totalAmount: _totalCost,
         items: itemsMap,
         documentNo: _docNoCtrl.text,

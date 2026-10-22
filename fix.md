@@ -1,4 +1,32 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+
+## [2026-10-22]
+
+### 🧾 แก้ไขข้อผิดพลาดระบบบันทึกผู้ขายในใบสั่งซื้อ (PO Supplier ID Persistence) & เสริมองค์ความรู้ AI อ่านบิลร้านอรุโณทัย (LXC 104)
+- **โจทย์และปัญหาที่พบ (Issue Analysis)**:
+  - พี่ติแจ้งข้อผิดพลาด: *"บิลของอรุโณทัย ตอนสร้างใบpo ก็ใส่แล้วนะ แต่ทำไมไม่ขึ้นผู้ขาย"*
+  - จากการตรวจสอบข้อมูลและระบบ:
+    1. **ในฐานข้อมูล MySQL (LXC 100)**: ใบสั่งซื้อเลขที่ `IV-23419` (PO `#383`) มียอดรวม ฿7,722.40 ถูกบันทึกเป็น `supplierId = 74` (`ไม่ระบุผู้ขาย`) เนื่องจากบิลฉบับนี้พิมพ์โลโก้บ้านสัญลักษณ์ `[ อ ]` ที่หัวบิล ส่วนชื่อ `(หจก.อรุโณทัยอลูมินั่ม)` พิมพ์ตัวเล็กอยู่ด้านล่างท้ายกระดาษ ทำให้ระบบ Vision AI ไม่สามารถระบุผู้ขายได้ในตอนแรก
+    2. **ในโค้ด POS Desktop**: เมื่อผู้ใช้เข้าไปแก้ไข PO ในหน้า `StockInCreatePage` และเลือกผู้ขายเป็น "อรุโณทัย" (ID 52) แล้วกดบันทึก พบว่าฟังก์ชัน `updatePurchaseOrder()` ใน `lib/repositories/stock/purchase_order_command_extension.dart` ไม่มีพารามิเตอร์ `supplierId` และไม่มีคำสั่ง `SET supplierId = :supplierId` ใน SQL UPDATE ส่งผลให้การแก้ไขผู้ขายถูกละเลยและค่า `supplierId` ในฐานข้อมูลยังคงเป็น 74 เช่นเดิม
+- **การดำเนินการและแก้ไขระบบ (Implementation Details)**:
+  1. **แก้ไขข้อมูลในฐานข้อมูล MySQL (LXC 100)**:
+     - อัปเดต `purchase_order` ID 383 ให้ผูกกับ `supplierId = 52` (`อรุโณทัย`) สำเร็จเรียบร้อย แสดงชื่อผู้ขายถูกต้องทันที
+  2. **แก้ไขระบบ POS Desktop (Core Code Fix)**:
+     - `lib/repositories/stock/purchase_order_command_extension.dart`:
+       - เพิ่มพารามิเตอร์ `int? supplierId` ในฟังก์ชัน `updatePurchaseOrder()`
+       - เพิ่มคำสั่งอัปเดต `supplierId` ลงใน SQL `UPDATE purchase_order` แบบไดนามิกเมื่อมีการส่งค่าเข้ามา
+       - บันทึก `supplierId` ลงใน Idempotency Audit Payload เพื่อความโปร่งใส
+     - `lib/screens/products/stock_in/pages/stock_in_create_page.dart`:
+       - ส่ง `supplierId: _selectedSupplierId` เข้าไปยังคำสั่ง `_stockRepo.updatePurchaseOrder()` ทั้ง 3 จุด (บันทึกปกติ, รับของคงเหลือทั้งหมด, รับของบางส่วน)
+     - สร้างไฟล์สำรอง `.bak` ไว้ใน `backup_archive/2026-10-22/` ตามกฎความปลอดภัย
+     - ตรวจสอบความถูกต้องด้วย `flutter analyze` ผ่านฉลุย 100% (0 errors, 0 warnings ใน `lib/`)
+  3. **เสริมสมองและความฉลาดให้น้องเจนนี่ AI บน LXC 104 (`scripts/invoice_engine/`)**:
+     - เพิ่มโปรไฟล์คู่ค้า `ARUNOTHAI` (ID 52: `หจก. อรุโณทัยอลูมินั่ม`) ใน `supplier_profiles.py` กำหนดคำพ้องและคีย์เวิร์ดตรวจจับ: `อรุโณทัย`, `อรุโณทัยอลูมินั่ม`, `อรุณทัย`, `arunothai`, `อึ้งเป้งเฮง` (ขนส่งประจำ), `โลโก้ อ`, `บิลส่งของชั่วคราว`, พร้อมหมวดสินค้า `ตัวซี`, `ตัวยู`, `แปรกัลวาไนซ์`, `พ่นแดง`
+     - ปรับปรุง `catalog.py` ให้จับคู่บิลขนส่ง "อึ้งเป้งเฮง" และ "อรุโณทัยอลูมินั่ม" เข้ากับซัพพลายเออร์ "อรุโณทัย" ได้โดยอัตโนมัติ
+     - ซิงค์และสำรองไฟล์เดิมไว้ที่ `/opt/smartpos_ai/invoice_engine/*.bak_20261022_arunothai` บน LXC 104
+     - ผ่านการคอมไพล์ไวยากรณ์ Python (`py_compile`) และทดสอบฟังก์ชัน `detect_supplier_profile` ได้ผลลัพธ์ ID 52 ถูกต้องแม่นยำ 100%
+     - รีสตาร์ทเซอร์วิส `smartpos-telegram-ai.service` เรียบร้อย พร้อมจดจำบิลอรุโณทัยในครั้งต่อไปทันที
+
 
 ## [2026-10-21]
 

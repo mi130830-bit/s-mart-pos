@@ -49,7 +49,7 @@ SUPPLIER_PROFILES = {
         "tax_id": "0665554000051",
         "aliases": [
             "สุรสิทธิ์", "กุลภัทร์", "ส.วัสดุ", "0665554000051", "0665549000051", 
-            "ชมชีระเวช", "ทับคล้อ", "พิจิตร", "siv69", "iv69", "surasit", "kulaphat"
+            "ชมชีระเวช", "รวมฐีระเวช", "ทับคล้อ", "พิจิตร", "siv69", "iv69", "bi69", "06655543000051", "surasit", "kulaphat"
         ],
         "core_categories": ["ปูนซีเมนต์", "ไฟเบอร์ซีเมนต์", "ฝ้าเพดาน", "สมาร์ทบอร์ด", "ไม้ฝา"],
         "core_keywords": [
@@ -147,7 +147,7 @@ SUPPLIER_PROFILES = {
         "vat_mode": "none",
     },
     "BEGER": {
-        "id": 5,
+        "id": 20,
         "key": "BEGER",
         "name": "บริษัท เบเยอร์ จำกัด (Beger)",
         "short_name": "เบเยอร์ (Beger)",
@@ -180,6 +180,23 @@ SUPPLIER_PROFILES = {
         "default_terms": "เครดิต 30 วัน",
         "vat_mode": "none",
     },
+    "TN": {
+        "id": 14,
+        "key": "TN",
+        "name": "ร้าน T.N. เทรดดิ้ง (TN)",
+        "short_name": "T.N. เทรดดิ้ง",
+        "tax_id": "",
+        "aliases": [
+            "t.n.", "tn", "ที.เอ็น.", "ทีเอ็น", "เทรดดิ้ง", "t.n. เทรดดิ้ง", "tn เทรดดิ้ง", "iv27", "หล่มสัก ขนส่ง"
+        ],
+        "core_categories": ["สแลนกรองแสง", "ตาข่ายพลาสติก", "สายยาง", "กาวร้อน", "ฮาร์ดแวร์ทั่วไป"],
+        "core_keywords": [
+            "กรองแสง", "สแลน", "ตาข่าย", "ตาข่ายพลาสติก", "สายยาง", "สายยางใส", "กาวร้อน", "ฉลาม", "ตราฉลาม"
+        ],
+        "parser_type": "standard",
+        "default_terms": "เงินสด / โอน",
+        "vat_mode": "none",
+    },
     "ATTA": {
         "id": 35,
         "key": "ATTA",
@@ -196,6 +213,56 @@ SUPPLIER_PROFILES = {
         ],
         "parser_type": "standard",
         "default_terms": "เครดิต 30 วัน",
+        "vat_mode": "none",
+    },
+    "SAHAPLEUM": {
+        "id": 26,
+        "key": "SAHAPLEUM",
+        "name": "สหปลื้ม",
+        "short_name": "สหปลื้ม",
+        "tax_id": "",
+        "aliases": [
+            "สหปลื้ม", "สุริยภัณฑ์", "สหอารีย์", "สหอารี", "สุริยภัณฑ์ สตีลไพพ์",
+            "สหอารีอินดัสทรี", "สหอารีย์อินดัสทรี", "dsai", "lucky", "690026", "sahapleum", "sahapluem"
+        ],
+        "core_categories": ["ท่อและข้อต่อ", "PVC", "วาล์ว", "อุปกรณ์ยึดท่อ"],
+        "core_keywords": ["dsai", "lucky", "ข้องอ", "ต่อตรง", "ฝาครอบ", "บอลวาล์ว", "กิ๊ป", "กิ๊ปรัดท่อ", "แค้มป์"],
+        "parser_type": "standard",
+        "default_terms": "เครดิต 30 วัน",
+        "vat_mode": "exclusive",
+    },
+    "CHANAYON": {
+        "id": 61,
+        "key": "CHANAYON",
+        "name": "ร้านชนะยนต์ (ดงขุย ชนแดน เพชรบูรณ์)",
+        "short_name": "ชนะยนต์",
+        "tax_id": "",
+        "aliases": [
+            "ชนะยนต์", "ร้านชนะยนต์", "chanayon", "056-769349", "056769349", "271 ม.2", "ดงขุย"
+        ],
+        "core_categories": ["เหล็กรูปพรรณ", "เหล็กกล่อง", "เหล็กฉาก", "เหล็กเพลา", "เหล็กแบน"],
+        "core_keywords": ["เหล็ก", "กล่อง", "ฉาก", "เพลา", "เพลาขาว", "แบน", "เส้น", "กก."],
+        "parser_type": "simple",
+        "default_terms": "เงินสด / ส่งถึงร้าน",
+        "vat_mode": "none",
+    },
+    "ARUNOTHAI": {
+        "id": 52,
+        "key": "ARUNOTHAI",
+        "name": "หจก. อรุโณทัยอลูมินั่ม (อรุโณทัย)",
+        "short_name": "อรุโณทัย",
+        "tax_id": "",
+        "aliases": [
+            "อรุโณทัย", "อรุโณทัยอลูมินั่ม", "อรุณทัย", "arunothai",
+            "อึ้งเป้งเฮง", "โลโก้ อ", "บิลส่งของชั่วคราว"
+        ],
+        "core_categories": ["โครงผนังเบา", "แปรหลังคา", "กัลวาไนซ์", "ฝ้าเพดาน"],
+        "core_keywords": [
+            "ตัวซี", "ตัวยู", "ตัว ซี", "ตัว ยู", "แปรกัลวาไนซ์", "พ่นแดง",
+            "โครงผนังเบา", "กัลวาไนซ์", "ซีผนัง", "ยูผนัง"
+        ],
+        "parser_type": "standard",
+        "default_terms": "เงินสด",
         "vat_mode": "none",
     },
 }
@@ -232,10 +299,18 @@ def detect_supplier_profile(text: str, image_path: str = "") -> dict:
         return SUPPLIER_PROFILES[best_key]
 
     # Fallback to SURASIT if common keywords found, else INCOSOURCE
+    if "ชนะยนต์" in text or "chanayon" in text_lower or "056-769349" in text or "056769349" in text:
+        return SUPPLIER_PROFILES["CHANAYON"]
+    if "สหปลื้ม" in text or "สุริยภัณฑ์" in text or "สหอารี" in text or "sahapleum" in text_lower or "dsai" in text_lower or "690026" in text_lower:
+        return SUPPLIER_PROFILES["SAHAPLEUM"]
+    if "t.n." in text_lower or "เทรดดิ้ง" in text or "tn " in text_lower or " iv27" in text_lower:
+        return SUPPLIER_PROFILES["TN"]
     if "วงแหวน" in text or "atta" in text_lower or "asiatic" in text_lower:
         return SUPPLIER_PROFILES["ATTA"]
     if "กุล" in text or "ส.วัสดุ" in text or "ปูน" in text:
         return SUPPLIER_PROFILES["SURASIT"]
+    if "อรุโณทัย" in text or "arunothai" in text_lower or "อึ้งเป้งเฮง" in text or "ตัว ซี" in text or "ตัว ยู" in text:
+        return SUPPLIER_PROFILES["ARUNOTHAI"]
     if "wurth" in text_lower or "เวือร์ท" in text:
         return SUPPLIER_PROFILES["WURTH"]
         
