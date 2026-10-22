@@ -9,6 +9,9 @@ import '../services/employee_identity.dart';
 /// HR APIs used by S-Link.  MySQL is the source of truth for the POS and the
 /// mobile app; Firebase must not be used as a second HR database.
 class HrController {
+  HrController({Future<dynamic> Function()? connectionFactory})
+      : _connectionFactory = connectionFactory ?? (() => DbConfig().connection);
+  final Future<dynamic> Function() _connectionFactory;
   Router get router {
     final router = Router();
     router.get('/leaves', _listLeaves);
@@ -22,7 +25,7 @@ class HrController {
 
   Future<Response> _listLeaves(Request request) async {
     try {
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final rows = await conn.execute('''
         SELECT l.*, COALESCE(NULLIF(e.firebase_uid, ''), CAST(e.user_id AS CHAR)) AS user_id,
                COALESCE(e.display_name, u.displayName) AS employee_name
@@ -61,7 +64,7 @@ class HrController {
   Future<Response> _createLeave(Request request) async {
     try {
       final data = await _body(request);
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final employeeId = await _employeeId(conn, data['user_id']);
       if (employeeId == null) {
         return Response.badRequest(body: 'Unknown employee');
@@ -73,6 +76,14 @@ class HrController {
       final startStr = data['start_date']?.toString();
       final endStr = data['end_date']?.toString();
       double days = (data['total_days'] as num?)?.toDouble() ?? 1.0;
+      final start = DateTime.tryParse(startStr ?? '');
+      final end = DateTime.tryParse(endStr ?? '');
+      if (start == null || end == null || end.isBefore(start) ||
+          !days.isFinite || days <= 0 ||
+          !{'FULL_DAY', 'HALF_DAY_MORNING', 'HALF_DAY_AFTERNOON',
+            'HALF_MORNING', 'HALF_AFTERNOON', 'HOURLY'}.contains(format)) {
+        return Response.badRequest(body: 'Invalid leave dates, format, or duration');
+      }
 
       if (format == 'HALF_DAY_MORNING' || format == 'HALF_DAY_AFTERNOON' || format == 'HALF_MORNING' || format == 'HALF_AFTERNOON') {
         days = 0.5;
@@ -110,22 +121,23 @@ class HrController {
   }
 
   Future<Response> _updateLeaveStatus(Request request, String id) async {
+    if (!_isHr(request)) return Response.forbidden('HR access required');
     try {
       final data = await _body(request);
       final status = data['status']?.toString().toUpperCase();
       if (status != 'APPROVED' && status != 'REJECTED') {
         return Response.badRequest(body: 'Invalid leave status');
       }
-      final conn = await DbConfig().connection;
-      await conn.execute(
+      final conn = await _connectionFactory();
+      final result = await conn.execute(
         '''
         UPDATE leave_request
         SET status = :status, approved_at = IF(:status = 'APPROVED', NOW(), approved_at)
-        WHERE id = :id
+        WHERE id = :id AND status = 'PENDING'
       ''',
         {'id': id, 'status': status},
       );
-      return _ok({'status': 'success'});
+      return await _statusResult(conn, 'leave_request', id, status!, result);
     } catch (e) {
       return _error(e);
     }
@@ -133,7 +145,7 @@ class HrController {
 
   Future<Response> _listAdvances(Request request) async {
     try {
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final rows = await conn.execute('''
         SELECT a.*, COALESCE(NULLIF(e.firebase_uid, ''), CAST(e.user_id AS CHAR)) AS user_id,
                COALESCE(e.display_name, u.displayName) AS employee_name
@@ -170,13 +182,21 @@ class HrController {
   Future<Response> _createAdvance(Request request) async {
     try {
       final data = await _body(request);
-      final conn = await DbConfig().connection;
+      final conn = await _connectionFactory();
       final employeeId = await _employeeId(conn, data['user_id']);
       if (employeeId == null) {
         return Response.badRequest(body: 'Unknown employee');
       }
       if (!_canManageEmployee(request, employeeId)) {
         return Response.forbidden('Cannot create advance for another employee');
+      }
+      final amount = num.tryParse('${data['amount']}');
+      final installment = data['installment_amount'] == null
+          ? null : num.tryParse('${data['installment_amount']}');
+      if (amount == null || !amount.isFinite || amount <= 0 ||
+          (data['installment_amount'] != null &&
+           (installment == null || !installment.isFinite || installment <= 0 || installment > amount))) {
+        return Response.badRequest(body: 'Invalid advance amount or installment');
       }
       await conn.execute(
         '''
@@ -198,24 +218,25 @@ class HrController {
   }
 
   Future<Response> _updateAdvanceStatus(Request request, String id) async {
+    if (!_isHr(request)) return Response.forbidden('HR access required');
     try {
       final data = await _body(request);
       final status = data['status']?.toString().toUpperCase();
       if (status != 'APPROVED' && status != 'REJECTED') {
         return Response.badRequest(body: 'Invalid advance status');
       }
-      final conn = await DbConfig().connection;
-      await conn.execute(
+      final conn = await _connectionFactory();
+      final result = await conn.execute(
         '''
         UPDATE advance_payment
         SET status = :status,
             approved_at = IF(:status = 'APPROVED', NOW(), approved_at),
             remaining_amount = IF(:status = 'APPROVED', amount, remaining_amount)
-        WHERE id = :id
+        WHERE id = :id AND status = 'PENDING'
       ''',
         {'id': id, 'status': status},
       );
-      return _ok({'status': 'success'});
+      return await _statusResult(conn, 'advance_payment', id, status!, result);
     } catch (e) {
       return _error(e);
     }
@@ -225,6 +246,24 @@ class HrController {
       Map<String, dynamic>.from(
         jsonDecode(await request.readAsString()) as Map,
       );
+
+  // A single conditional UPDATE owns the transition, including concurrent retries.
+  Future<Response> _statusResult(dynamic conn, String table, String id,
+      String status, dynamic result) async {
+    if (result.affectedRows > BigInt.zero) return _ok({'status': 'success'});
+    final rows = await conn.execute('SELECT status FROM $table WHERE id = :id', {'id': id});
+    if (rows.rows.isEmpty) return Response.notFound('Request not found');
+    if (rows.rows.first.colByName('status') == status) {
+      return _ok({'status': 'success', 'unchanged': true});
+    }
+    return Response(409, body: 'Request already processed; refresh before continuing');
+  }
+
+  bool _isHr(Request request) {
+    final user = request.context['user'];
+    final role = user is Map ? user['role']?.toString().toUpperCase() : '';
+    return role == 'ADMIN' || role == 'HR';
+  }
 
   bool _canManageEmployee(Request request, int employeeId) {
     final user = request.context['user'];

@@ -6974,3 +6974,14 @@ manual refresh completion before reporting success.
 - แยกหมายเลขจากรหัสแม่สีชัดเจน 2RA/5YA/11KA เมื่อ OCR number=null; รหัสไม่ชัด/ขัดแย้งยังบล็อก
 - Offline tests 23 ผ่าน; สำรอง production ที่ /opt/smartpos_ai/backups/2026-10-21/paint-rounding และ local backup_archive/2026-10-21/recipe_rules.py.bak; deploy เฉพาะ recipe_rules.py และ restart bot/API active
 - คงฉบับร่าง PENDING ให้ผู้ใช้เปิด /paint_pending แล้วตรวจยืนยันเอง ไม่บันทึกราคา/สูตรแทนผู้ใช้
+## [2026-10-22]
+### S-Link HR: ใบลา/เบิกเงิน/ลงเวลาแทนใช้ employee identity ตรงกัน
+- พบ production HrController/AttendanceController ยังเป็นรุ่นเก่า แม้ hr-directory ส่ง employee:<id> แล้ว ทำให้ใบลา/เบิกเงิน 400 และ HR override 403
+- Deploy controller ทั้งสองจาก local ที่ตรวจ diff กับ production แล้ว พร้อม employee_identity.dart; คงรหัสบัญชี/Firebase เดิม และตรวจ explicit employee active
+- ลงเวลาแทน ADMIN/HR บันทึกให้พนักงานเป้าหมาย; user ทั่วไปทำแทนไม่ได้; attendance list คืน employee_id ให้ UI จับคู่รายชื่อได้
+- HrController เพิ่ม injectable DB สำหรับ tests; จำกัดอนุมัติ/ปฏิเสธ ADMIN/HR; conditional UPDATE เฉพาะ PENDING ป้องกันกดซ้ำ/concurrent reset ยอดเงินเบิกที่ชำระคืนแล้ว; status เดิมคืน unchanged และสถานะขัดแย้งตอบ 409
+- ตรวจจำนวนเงินเบิก/งวดเป็นบวก finite และงวดไม่เกินยอด; ใบลาตรวจวันเรียงถูก รูปแบบและจำนวนวันถูกต้อง
+- ตรวจ POS advance repository พบมี PENDING guard อยู่แล้ว ไม่ต้องแก้ซ้ำ; S-Link ใช้ directory และ sync acknowledgement อยู่แล้ว ไม่ต้อง build APK สำหรับการแก้ HR นี้
+- Verification: Linux staging dart test hr_workflows_test + employee_directory_test รวม 13 tests ผ่าน; Dart analyze 3 files ไม่มีปัญหา; compile Linux AOT สำเร็จ; deployment binary hash ตรง staging, service active ExecMainStatus=0 NRestarts=0, health OK
+- ไม่มีการสร้างใบลา เงินเบิก หรือ attendance จำลองลงฐานจริง; ยังต้องยืนยันการใช้งานจากมือถือจริง
+- Backup binary/controllers: /opt/pos_backend/backups/2026-10-22/hr-update; local backup_archive/2026-10-22/hr-update; staging /opt/hr-update-20261022. รอบแรก shell trap ติด CRLF และ rollback สำเร็จ จากนั้น deploy ด้วย Python และตรวจ binary hash ผ่าน
