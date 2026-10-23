@@ -174,8 +174,10 @@ class InvoiceReview(ReviewEditing):
         stage = state['stage']
         index = state.get('index', 0)
         item = draft['items'][index]
-        head = (f"บิล {draft.get('invoiceNo', '')} • รายการ {index+1}/{len(draft['items'])}\n"
-                f"ในบิล: {item.get('name', '')}\n"
+        chosen = state.get('selected') or state.get('new') or {}
+        display_name = chosen.get('name') or item.get('name', '')
+        head = (f"บิล {draft.get('invoiceNo', '')} • รายการที่ {index+1}/{len(draft['items'])}\n"
+                f"สินค้า: {display_name}\n"
                 f"จำนวนเดิม {item.get('invoice_qty', item.get('qty'))} {item.get('invoice_unit') or item.get('unit') or ''}"
                 f" • ยอดรายการ {item.get('amount', 0):,.2f} บาท\n")
         invoice_unit = item.get('invoice_unit') or item.get('unit') or 'หน่วยในบิล'
@@ -225,7 +227,7 @@ class InvoiceReview(ReviewEditing):
             selected = state.get('selected')
             row = selected or state['new']
             retail = row.get('retailPrice', row.get('retail_price', 0))
-            self.send(draft, head + f"ใช้สินค้า: {row['name']}\n"
+            self.send(draft, head
                 + (f"รหัส {selected['id']}\n" if selected else 'สินค้าใหม่ • รอใส่บาร์โค้ดใน PO\n')
                 + f"จำนวนที่ซื้อ {state['quantity']:g} {invoice_unit} • 1 {invoice_unit} = {state['factor']:g} {stock_unit}\n"
                 f"รับ {values['qty']:g} {row.get('unit_name') or ''} × ทุน {values['cost_price']:,.4f}\n"

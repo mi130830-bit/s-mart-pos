@@ -258,7 +258,9 @@ class ReviewTests(unittest.TestCase):
         self.reply('1')
         self.assertEqual(self.current()['reviewFlow']['stage'], 'review')
         text = self.bot.messages[-1][1]
-        self.assertIn('รวมจำนวนฟุต', text)
+        self.assertIn('New fitting 20 mm', text)
+        self.assertNotIn('รวมจำนวนฟุต', text)
+        self.assertIn('รายการที่ 1/1', text)
         self.assertIn('3,200.00', text)
         actions = self.current()['reviewFlow']['actions']
         self.assertIn('line_amount', actions)

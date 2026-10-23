@@ -7045,3 +7045,4 @@ manual refresh completion before reporting success.
 - คำถามแสดง 1 ลังมีกี่ชิ้นพร้อมตัวอย่าง และแจ้งว่าจำนวนซื้อ/ยอดรายการเดิม; สรุปแสดงจำนวนที่ซื้อและ 1 ลัง = 50 ชิ้นแทนคำว่าตัวคูณ
 - คง action factor และวิธีคำนวณเดิม; invoice_review_test 51 tests ผ่าน, syntax/diff checks ผ่าน
 - สำรอง local backup_archive/2026-10-23/product_setup.py.bak และ production /opt/smartpos_ai/backups/2026-10-23/po-unit-label; deploy เฉพาะ product_setup.py และ restart Telegram bot active
+- ต่อเนื่อง: หลังเลือกสินค้าที่ถูกต้อง แสดงรายการที่ x/y และชื่อที่เลือกเพียงชื่อเดียวในหัวข้อความ/สรุป แทนชื่อ OCR เดิม; เก็บข้อมูลต้นฉบับไว้ใน draft; ปรับ regression expectation ตาม UX ใหม่และผ่าน 51 tests; backup production po-selected-name และ deploy bot active
