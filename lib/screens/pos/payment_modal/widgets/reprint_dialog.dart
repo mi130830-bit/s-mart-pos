@@ -97,6 +97,42 @@ class ReprintDialog extends StatelessWidget {
     Navigator.pop(ctx);
   }
 
+  Future<String?> _confirmDocChoice(BuildContext ctx, String? invoiceNum) async {
+    return showDialog<String>(
+      context: ctx,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.print, color: Colors.indigo),
+            SizedBox(width: 8),
+            Text('เลือกรูปแบบใบกำกับภาษี'),
+          ],
+        ),
+        content: Text(
+          'บิลนี้ออกใบกำกับภาษีเลขที่ ${invoiceNum ?? "-"} ไปแล้ว\n'
+          'คุณต้องการพิมพ์แบบใด?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, 'CANCEL'),
+            child: const Text('ยกเลิก'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(c, 'COPY'),
+            child: const Text('[ สำเนา / COPY ]'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
+            onPressed: () => Navigator.pop(c, 'ORIGINAL'),
+            child: const Text('[ ต้นฉบับ / ORIGINAL ]',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _printTaxInvoiceA4(BuildContext ctx) async {
     final effectiveCustomer = customer ??
         Customer(
@@ -108,7 +144,35 @@ class ReprintDialog extends StatelessWidget {
 
     final taxInv = await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
     final String? invoiceNum = taxInv?.invoiceNumber;
-    final bool isCopy = taxInv != null;
+    bool isCopy = taxInv != null;
+
+    if (isCopy) {
+      if (!ctx.mounted) return;
+      final docChoice = await _confirmDocChoice(ctx, invoiceNum);
+      if (docChoice == null || docChoice == 'CANCEL') return;
+      isCopy = (docChoice == 'COPY');
+    }
+
+    Customer effCustomer = effectiveCustomer;
+    if (taxInv != null) {
+      effCustomer = effCustomer.copyWith(
+        firstName: taxInv.customerName.isNotEmpty
+            ? taxInv.customerName
+            : effCustomer.firstName,
+        taxId: (effCustomer.taxId?.trim().isNotEmpty == true)
+            ? effCustomer.taxId
+            : taxInv.customerTaxId,
+        address: (effCustomer.address?.trim().isNotEmpty == true)
+            ? effCustomer.address
+            : taxInv.customerAddress,
+        branch: taxInv.customerBranch.isNotEmpty
+            ? taxInv.customerBranch
+            : effCustomer.branch,
+        phone: (effCustomer.phone?.trim().isNotEmpty == true)
+            ? effCustomer.phone
+            : taxInv.customerPhone,
+      );
+    }
 
     receiptService.printTaxInvoice(
       orderId: orderId,
@@ -117,7 +181,7 @@ class ReprintDialog extends StatelessWidget {
       discount: discount,
       grandTotal: grandTotal,
       vatRate: 7.0,
-      customer: effectiveCustomer,
+      customer: effCustomer,
       pageFormatOverride: PdfPageFormat.a4,
       cashierName: cashierName,
       remark: remark,
@@ -138,7 +202,35 @@ class ReprintDialog extends StatelessWidget {
 
     final taxInv = await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
     final String? invoiceNum = taxInv?.invoiceNumber;
-    final bool isCopy = taxInv != null;
+    bool isCopy = taxInv != null;
+
+    if (isCopy) {
+      if (!ctx.mounted) return;
+      final docChoice = await _confirmDocChoice(ctx, invoiceNum);
+      if (docChoice == null || docChoice == 'CANCEL') return;
+      isCopy = (docChoice == 'COPY');
+    }
+
+    Customer effCustomer = effectiveCustomer;
+    if (taxInv != null) {
+      effCustomer = effCustomer.copyWith(
+        firstName: taxInv.customerName.isNotEmpty
+            ? taxInv.customerName
+            : effCustomer.firstName,
+        taxId: (effCustomer.taxId?.trim().isNotEmpty == true)
+            ? effCustomer.taxId
+            : taxInv.customerTaxId,
+        address: (effCustomer.address?.trim().isNotEmpty == true)
+            ? effCustomer.address
+            : taxInv.customerAddress,
+        branch: taxInv.customerBranch.isNotEmpty
+            ? taxInv.customerBranch
+            : effCustomer.branch,
+        phone: (effCustomer.phone?.trim().isNotEmpty == true)
+            ? effCustomer.phone
+            : taxInv.customerPhone,
+      );
+    }
 
     receiptService.printTaxInvoice(
       orderId: orderId,
@@ -147,7 +239,7 @@ class ReprintDialog extends StatelessWidget {
       discount: discount,
       grandTotal: grandTotal,
       vatRate: 7.0,
-      customer: effectiveCustomer,
+      customer: effCustomer,
       pageFormatOverride: const PdfPageFormat(
         148 * PdfPageFormat.mm,
         210 * PdfPageFormat.mm,

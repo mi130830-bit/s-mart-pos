@@ -172,7 +172,68 @@ Future<void> showReprintOrderDialog({
     }
 
     final String? invoiceNum = taxInv?.invoiceNumber;
-    final bool isCopy = taxInv != null && taxInv.status == 'COMPLETED';
+    bool isCopy = taxInv != null && taxInv.status == 'COMPLETED';
+
+    if (isCopy) {
+      if (!context.mounted) return;
+      final docChoice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.print, color: Colors.indigo),
+              SizedBox(width: 8),
+              Text('เลือกรูปแบบใบกำกับภาษี'),
+            ],
+          ),
+          content: Text(
+            'บิลนี้ออกใบกำกับภาษีเลขที่ $invoiceNum ไปแล้ว\n'
+            'คุณต้องการพิมพ์แบบใด?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'CANCEL'),
+              child: const Text('ยกเลิก'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, 'COPY'),
+              child: const Text('[ สำเนา / COPY ]'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
+              onPressed: () => Navigator.pop(ctx, 'ORIGINAL'),
+              child: const Text('[ ต้นฉบับ / ORIGINAL ]',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+
+      if (docChoice == null || docChoice == 'CANCEL') return;
+      isCopy = (docChoice == 'COPY');
+    }
+
+    if (taxInv != null) {
+      customer = customer.copyWith(
+        firstName: taxInv.customerName.isNotEmpty
+            ? taxInv.customerName
+            : customer.firstName,
+        taxId: (customer.taxId?.trim().isNotEmpty == true)
+            ? customer.taxId
+            : taxInv.customerTaxId,
+        address: (customer.address?.trim().isNotEmpty == true)
+            ? customer.address
+            : taxInv.customerAddress,
+        branch: taxInv.customerBranch.isNotEmpty
+            ? taxInv.customerBranch
+            : customer.branch,
+        phone: (customer.phone?.trim().isNotEmpty == true)
+            ? customer.phone
+            : taxInv.customerPhone,
+      );
+    }
 
     if (choice == 'TAX_INVOICE_A4') {
       await ReceiptService().printTaxInvoice(

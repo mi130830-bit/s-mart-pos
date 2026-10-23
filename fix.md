@@ -1,4 +1,4 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-10-22]
 
@@ -7025,3 +7025,11 @@ manual refresh completion before reporting success.
 - เตรียม releases/5.1.11_150/firestore-update-patch.json เพิ่ม floor เฉพาะ ADMIN/HR=150 และ force_update_all=false; ไม่แตะ global/role อื่น
 - ทดสอบ app_version_policy 5 tests ผ่าน; ยังไม่ใช้ patch กับ Firestore ต้องรอ Google Play แจก build 150 ได้จริงก่อน เพื่อไม่บล็อกผู้ใช้ระหว่างรอ release
 - สำรอง pubspec ที่ backup_archive/2026-10-22/s_link_pubspec.yaml.bak; build warnings ระบุ Gradle/AGP/Kotlin จะหมดช่วงรองรับในอนาคต ไม่มีการอัปเกรด toolchain ในงานนี้
+
+## [2026-10-23]
+### ใบกำกับภาษีเต็มรูป: ปรับปรุงข้อความหมายเหตุและตัวเลือกพิมพ์ซ้ำ [ต้นฉบับ / สำเนา]
+- ลบข้อความดอกจัน `* ราคาสินค้ารวมภาษีมูลค่าเพิ่ม 7% เรียบร้อยแล้ว` ออกจาก Layout PDF ใบกำกับภาษีเต็มรูป (`tax_invoice_pdf.dart`) เพื่อไม่ให้ขัดแย้งกับตารางราคาในกรณีบิลคิดแยกภาษี (VAT Exclusive / Add VAT) และตรงตามข้อกำหนดมาตรา 86/4 แห่งประมวลรัษฎากร
+- อัปเดตข้อมูลที่อยู่ในตาราง `tax_invoices` (บิล 05-004) ให้มีรหัสไปรษณีย์ 11000 ตรงตามตาราง `customer`
+- ปรับปรุง Dialog พิมพ์ซ้ำทั้งในหน้าแดชบอร์ด (`dashboard_reprint_dialog.dart`) และหน้าขาย (`reprint_dialog.dart`) ให้ผู้ใช้สามารถเลือกได้ว่าจะพิมพ์เป็น `[ ต้นฉบับ / ORIGINAL ]` หรือ `[ สำเนา / COPY ]` พร้อมดึงข้อมูลภาษีล่าสุดของลูกค้ามาใช้อัตโนมัติ
+- Verification: `dart analyze` ผ่านเรียบร้อย (No issues found) ทั้ง 3 ไฟล์
+- Backup: สำรองไฟล์ไว้ที่ `c:\pos_desktop\backup_archive\2026-10-23\` และหมุนเวียน backup ผ่าน `rotate_backups.ps1` เรียบร้อย
