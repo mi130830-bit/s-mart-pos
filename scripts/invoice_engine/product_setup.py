@@ -178,6 +178,9 @@ class InvoiceReview(ReviewEditing):
                 f"ในบิล: {item.get('name', '')}\n"
                 f"จำนวนเดิม {item.get('invoice_qty', item.get('qty'))} {item.get('invoice_unit') or item.get('unit') or ''}"
                 f" • ยอดรายการ {item.get('amount', 0):,.2f} บาท\n")
+        invoice_unit = item.get('invoice_unit') or item.get('unit') or 'หน่วยในบิล'
+        stock_unit = (state.get('selected') or state.get('new') or {}).get('unit_name') or 'หน่วยรับเข้า'
+        factor_label = f'แก้จำนวน{stock_unit}ต่อ{invoice_unit}'
         if stage == 'candidate':
             rows = state['candidates']
             buttons = [('พิมพ์ค้นใหม่', 'search'), ('ไม่มีในรายการ / สร้างใหม่', 'newname')]
@@ -192,13 +195,13 @@ class InvoiceReview(ReviewEditing):
             else:
                 self.send(draft, head + f"ยังไม่พบสินค้าที่ใกล้เคียงกับ “{state['query']}” ค่ะ", buttons)
         elif stage in ('search', 'newname', 'retail', 'factor', 'quantity'):
-            unit = state.get('selected', {}).get('unit_name') or state.get('new', {}).get('unit_name') or 'หน่วยขาย'
             prompts = {
                 'search': 'พิมพ์ชื่อ รุ่น ขนาด หรือบาร์โค้ดเพื่อค้นสินค้าค่ะ',
                 'newname': 'พิมพ์ชื่อสินค้าใหม่ให้ครบรุ่นและขนาดค่ะ (ยังไม่ต้องใส่บาร์โค้ด)',
                 'retail': 'ราคาขายต่อหน่วยกี่บาทคะ? พิมพ์ตัวเลขค่ะ',
-                'factor': f"1 {item.get('invoice_unit') or item.get('unit') or 'หน่วยในบิล'} เท่ากับกี่ {unit} คะ?\n"
-                          'เช่น 1 กล่องมี 12 ตัว ให้พิมพ์ 12 (หน่วยเดียวกันพิมพ์ 1)',
+                'factor': f"1 {invoice_unit} มีกี่ {stock_unit} คะ?\n"
+                          f'เช่น 1 {invoice_unit} มี 50 {stock_unit} ให้พิมพ์ 50\n'
+                          'แก้เฉพาะจำนวนต่อหน่วย จำนวนที่ซื้อและยอดเงินรายการยังเท่าเดิมค่ะ (หน่วยเดียวกันพิมพ์ 1)',
                 'quantity': 'จำนวนตามบิลเท่าไรคะ? พิมพ์ตัวเลข (ยอดเงินรายการยังคงเดิม)',
             }
             self.send(draft, head + prompts[stage], [('กลับไปเลือกรายการ', 'restart')], prompt=True)
@@ -216,7 +219,7 @@ class InvoiceReview(ReviewEditing):
                 values = converted_item(item, state['factor'], state['quantity'])
             except ValueError as exc:
                 self.send(draft, head + str(exc), [('แก้จำนวนในบิล', 'quantity'),
-                    ('แก้ยอดเงินรายการ', 'line_amount'), ('แก้การแปลงหน่วย', 'factor'),
+                    ('แก้ยอดเงินรายการ', 'line_amount'), (factor_label, 'factor'),
                     ('แก้ข้อมูลบิล', 'editmenu')])
                 return
             selected = state.get('selected')
@@ -224,12 +227,12 @@ class InvoiceReview(ReviewEditing):
             retail = row.get('retailPrice', row.get('retail_price', 0))
             self.send(draft, head + f"ใช้สินค้า: {row['name']}\n"
                 + (f"รหัส {selected['id']}\n" if selected else 'สินค้าใหม่ • รอใส่บาร์โค้ดใน PO\n')
-                + f"จำนวนในบิล {state['quantity']:g} × ตัวคูณ {state['factor']:g}\n"
+                + f"จำนวนที่ซื้อ {state['quantity']:g} {invoice_unit} • 1 {invoice_unit} = {state['factor']:g} {stock_unit}\n"
                 f"รับ {values['qty']:g} {row.get('unit_name') or ''} × ทุน {values['cost_price']:,.4f}\n"
                 f"ยอดรายการ {item['amount']:,.2f} บาท • ราคาขาย {retail:,.2f} บาท\nตรวจตรงกับบิลแล้วหรือยังคะ?",
                 [('ถูกต้อง / รายการถัดไป', 'confirm'), ('เลือกสินค้าใหม่', 'search'),
                  ('แก้จำนวนในบิล', 'quantity'), ('แก้ยอดเงินรายการ', 'line_amount'),
-                 ('แก้การแปลงหน่วย', 'factor'), ('แก้ข้อมูลบิล / เลือกแถว', 'editmenu'),
+                 (factor_label, 'factor'), ('แก้ข้อมูลบิล / เลือกแถว', 'editmenu'),
                  ('ย้อนรายการก่อน', 'previous')]
                 + ([('แก้ราคาขายสินค้าใหม่', 'new_retail')] if not selected else []))
         elif stage == 'summary':

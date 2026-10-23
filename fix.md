@@ -7038,3 +7038,10 @@ manual refresh completion before reporting success.
 - เพิ่มเวอร์ชันจาก 2.0.3 เป็น 2.0.4 ใน `pubspec.yaml` และ `pos_desktop.iss`
 - คอมไพล์ Flutter Windows Release (`flutter build windows --release`) และแพ็กเกจด้วย Inno Setup 6 สำเร็จ
 - ส่งมอบตัวติดตั้งสำเร็จที่ `Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.4.exe` ขนาด 28,652,638 bytes (ซิงค์สำเนาไปยัง OneDrive Desktop เรียบร้อย)
+
+## [2026-10-23]
+### เจนนี่ PO: ชื่อปุ่มจำนวนต่อหน่วยให้ชัดเจน
+- เปลี่ยนแก้การแปลงหน่วยเป็นข้อความตามหน่วยจริง เช่น แก้จำนวนชิ้นต่อลัง ทั้งหน้าทบทวนและหน้าที่ข้อมูลผิด
+- คำถามแสดง 1 ลังมีกี่ชิ้นพร้อมตัวอย่าง และแจ้งว่าจำนวนซื้อ/ยอดรายการเดิม; สรุปแสดงจำนวนที่ซื้อและ 1 ลัง = 50 ชิ้นแทนคำว่าตัวคูณ
+- คง action factor และวิธีคำนวณเดิม; invoice_review_test 51 tests ผ่าน, syntax/diff checks ผ่าน
+- สำรอง local backup_archive/2026-10-23/product_setup.py.bak และ production /opt/smartpos_ai/backups/2026-10-23/po-unit-label; deploy เฉพาะ product_setup.py และ restart Telegram bot active
