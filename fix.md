@@ -7033,3 +7033,8 @@ manual refresh completion before reporting success.
 - ปรับปรุง Dialog พิมพ์ซ้ำทั้งในหน้าแดชบอร์ด (`dashboard_reprint_dialog.dart`) และหน้าขาย (`reprint_dialog.dart`) ให้ผู้ใช้สามารถเลือกได้ว่าจะพิมพ์เป็น `[ ต้นฉบับ / ORIGINAL ]` หรือ `[ สำเนา / COPY ]` พร้อมดึงข้อมูลภาษีล่าสุดของลูกค้ามาใช้อัตโนมัติ
 - Verification: `dart analyze` ผ่านเรียบร้อย (No issues found) ทั้ง 3 ไฟล์
 - Backup: สำรองไฟล์ไว้ที่ `c:\pos_desktop\backup_archive\2026-10-23\` และหมุนเวียน backup ผ่าน `rotate_backups.ps1` เรียบร้อย
+
+### POS Desktop release 2.0.4 (Windows Setup Installer)
+- เพิ่มเวอร์ชันจาก 2.0.3 เป็น 2.0.4 ใน `pubspec.yaml` และ `pos_desktop.iss`
+- คอมไพล์ Flutter Windows Release (`flutter build windows --release`) และแพ็กเกจด้วย Inno Setup 6 สำเร็จ
+- ส่งมอบตัวติดตั้งสำเร็จที่ `Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.4.exe` ขนาด 28,652,638 bytes (ซิงค์สำเนาไปยัง OneDrive Desktop เรียบร้อย)
