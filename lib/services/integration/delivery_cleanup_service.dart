@@ -315,13 +315,14 @@ class DeliveryCleanupService {
             if (distanceKm == 0.0) {
               final dLat = destinationLat ?? 0.0;
               final dLng = destinationLng ?? 0.0;
-              if (shopLat != 0.0 && shopLng != 0.0 && dLat != 0.0 && dLng != 0.0) {
+              if (shopLat != 0.0 && shopLng != 0.0 && dLat != 0.0 && dLng != 0.0 &&
+                  DeliveryDistanceService.isValidCoordinate(dLat, dLng)) {
                 distanceKm = await _distanceService.getRoadDistanceRoundTrip(shopLat, shopLng, dLat, dLng);
                 fuelCostEstimate = (distanceKm / efficiency) * fuelPrice;
                 LoggerService.info('DeliveryCleanup', 'Road Distance (RT): ${distanceKm.toStringAsFixed(2)} km | Fuel: ฿${fuelCostEstimate.toStringAsFixed(2)} (Price: $fuelPrice, Eff: $efficiency)');
                 
                 // ✅ Auto-Save ระยะทางกลับไปที่ข้อมูลลูกค้า เพื่อใช้ในรอบถัดไป
-                if (distanceKm > 0.0 && customerName.isNotEmpty && customerName != 'ลูกค้าทั่วไป') {
+                if (distanceKm > 0.0 && distanceKm <= 100.0 && customerName.isNotEmpty && customerName != 'ลูกค้าทั่วไป') {
                   try {
                     await _dbService.execute(
                       'UPDATE customer SET distanceKm = :d WHERE (firstName LIKE :cname OR CONCAT(firstName, " ", IFNULL(lastName, "")) LIKE :cname) AND distanceKm = 0',

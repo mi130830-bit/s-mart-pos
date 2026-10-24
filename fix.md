@@ -7046,3 +7046,20 @@ manual refresh completion before reporting success.
 - คง action factor และวิธีคำนวณเดิม; invoice_review_test 51 tests ผ่าน, syntax/diff checks ผ่าน
 - สำรอง local backup_archive/2026-10-23/product_setup.py.bak และ production /opt/smartpos_ai/backups/2026-10-23/po-unit-label; deploy เฉพาะ product_setup.py และ restart Telegram bot active
 - ต่อเนื่อง: หลังเลือกสินค้าที่ถูกต้อง แสดงรายการที่ x/y และชื่อที่เลือกเพียงชื่อเดียวในหัวข้อความ/สรุป แทนชื่อ OCR เดิม; เก็บข้อมูลต้นฉบับไว้ใน draft; ปรับ regression expectation ตาม UX ใหม่และผ่าน 51 tests; backup production po-selected-name และ deploy bot active
+
+## [2026-10-24]
+### ระบบขนส่งและค่าน้ำมัน: แก้ไขยอดค่าน้ำมันบิล 13279 และเพิ่มระบบป้องกันพิกัด GPS หลุดโลก (Guardrail)
+- **ปัญหา**: บิลจัดส่ง #13279 (ลูกค้า แตม กุฏิพระ) ในหน้าสรุปค่าน้ำมันขึ้นยอดสูงผิดปกติถึง 170,643.07 บาท (ระยะทาง 27,817.92 กม.) ส่งผลให้ยอดค่าน้ำมันรวมเดือนตุลาคมพุ่งสูงเกินจริงเป็น 173,730.63 บาท
+- **สาเหตุ**: พิกัด GPS ที่ปิดงานบันทึกเข้ามาเป็น 37.4220009, -122.0840607 ซึ่งเป็นพิกัดสำนักงานใหญ่ Google (Googleplex, Mountain View, CA) ที่เป็น Default Mock Location ของ Android Emulator / ระบบ Android กรณีที่ GPS ยังไม่ Fix พิกัด ทำให้ระบบคำนวณระยะทางไป-กลับข้ามโลก และ Auto-save ระยะทาง 27,817.92 กม. เข้าตาราง customer
+- **การแก้ไขข้อมูลใน Database (MySQL LXC 100)**:
+  - สำรองข้อมูลเดิมเก็บไว้ที่ c:\pos_desktop\backup_archive\2026-10-24\fuel_fix_13279_backup.json
+  - ปรับแก้ข้อมูลบิล 13279 ใน delivery_history ให้เป็นระยะทางจริงของโซนกุฏิพระ (ระยะทาง 6.30 กม., ค่าน้ำมัน 38.64 บาท) และเคลียร์พิกัด Mountain View ทิ้ง (destinationLat = NULL, destinationLng = NULL, locationUrl = NULL)
+  - ปรับแก้ระยะทางของลูกค้า แตม กุฏิพระ (ID 1068) ในตาราง customer ให้เป็น 6.30 กม.
+  - ยอดสรุปค่าน้ำมันรวมเดือนตุลาคม 2026 กลับสู่ยอดจริงที่ถูกต้อง: 3,263.29 บาท (43 เที่ยว, 535.74 กม.)
+- **การเพิ่มระบบป้องกันในโค้ด (Safety Guardrails)**:
+  - **S-Link Mobile (complete_job_form.dart)**: เพิ่มฟังก์ชัน _isValidThailandLocation(lat, lng) ตรวจสอบพิกัด GPS ต้องอยู่ในขอบเขตประเทศไทย (Lat 5.0 - 21.0, Lon 97.0 - 106.0) และไม่ใช่ (0,0) ป้องกันการนำ Default Mock Location ของ Android มาบันทึกเป็นพิกัดจริง
+  - **POS Desktop (delivery_distance_service.dart)**: เพิ่ม DeliveryDistanceService.isValidCoordinate(lat, lon) ตรวจสอบพิกัดทั้งต้นทางและปลายทางก่อนคำนวณ หากอยู่นอกประเทศไทยให้คืนค่า 0.0 กม. และกำหนดเพดานระยะทางไป-กลับสูงสุดไม่เกิน 300.0 กม.
+  - **POS Desktop (delivery_cleanup_service.dart)**: ตรวจสอบความถูกต้องของพิกัดก่อนส่งคำนวณ และจำกัดเงื่อนไข Auto-save ระยะทางลงตาราง customer ต้องไม่เกิน 100.0 กม. เท่านั้น (distanceKm <= 100.0)
+- **Verification**:
+  - dart analyze ผ่านเรียบร้อย (No issues found) ทั้งบน pos_desktop และ s_link
+  - ยืนยันข้อมูลใน MySQL อัปเดตถูกต้อง 100%
