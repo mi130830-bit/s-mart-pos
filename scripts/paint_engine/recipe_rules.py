@@ -1,6 +1,6 @@
 """Paint facts and comparison rules. Unknown image fields never become defaults."""
 import re
-from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
 
 BASE_IDS = {'1/4 GL': dict(A=1767, B=1766, C=1765, D=1764),
             '1 GL': dict(A=344, B=343, C=342, D=341),
@@ -50,20 +50,14 @@ def recipe(raw):
     series = str(raw.get('product_series') or '').lower().replace(' ', '')
     if not any(k in series for k in ('cool', 'เบเยอร์คูล', 'bc2in1')):
         raise ValueError('ยืนยันรุ่นเบสก่อน: รองรับเบเยอร์คูลตามรายการ SQL ที่กำหนด')
-    base_price = amount(raw.get('price_base'), 'ราคาเบส')
-    tint_price = amount(raw.get('price_colorant'), 'ราคาแม่สี', zero=True)
     total = amount(raw.get('price_total'), 'ราคาสุทธิ')
-    computed = (base_price + tint_price) * Decimal('1.07')
-    # Beger displays whole-baht totals (e.g. 662.9613 -> 663.00).
-    rounded_baht = computed.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-    if total != rounded_baht and abs(total - computed.quantize(Decimal('.01'))) > Decimal('.01'):
-        raise ValueError('ราคาเบส + แม่สี + VAT 7% ไม่ตรงราคาสุทธิ กรุณาตรวจภาพ')
     entries = raw.get('colorants')
     if not isinstance(entries, list) or not entries:
         raise ValueError('สูตรแม่สีรอยืนยัน กรุณากรอกหมายเลขและ ml จากภาพ')
     result = []
     seen = set()
     for entry in entries:
+        if not isinstance(entry, dict):raise ValueError('แม่สีอ่านไม่ชัด กรุณาระบุเบอร์และปริมาณ ml')
         num = entry.get('number')
         # Extract an explicit numeric prefix, never invent a missing colorant code.
         if num is None:
@@ -88,7 +82,6 @@ def recipe(raw):
             f'สีผสม Beger Cool 2in1 (กึ่งเงา) {code} {can.replace("GL", "กล.")}')
     return dict(color_code=code, can_size=can, prod_name=name, base_id=BASE_IDS[can][base],
                 base_letter=base, total_price=float(total.to_integral_value(rounding=ROUND_DOWN)),
-                cost_price=float((base_price*Decimal('.7')+tint_price).quantize(Decimal('.01'))),
                 recipe_items=sorted(result, key=lambda r:r['id']))
 
 

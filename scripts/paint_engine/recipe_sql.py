@@ -2,11 +2,12 @@
 import hashlib
 import json
 import uuid
-from .recipe_rules import components, compare
+from .recipe_rules import components, compare, amount
+from decimal import Decimal
 
 
 def snapshot(cur, parsed, lock=False):
-    cur.execute('SELECT id,name,barcode,retailPrice,productType FROM product WHERE name=%s AND isActive=1 AND deletedAt IS NULL' + (' FOR UPDATE' if lock else ''), (parsed['prod_name'],))
+    cur.execute('SELECT id,name,barcode,retailPrice,costPrice,productType FROM product WHERE name=%s AND isActive=1 AND deletedAt IS NULL' + (' FOR UPDATE' if lock else ''), (parsed['prod_name'],))
     rows = cur.fetchall()
     if len(rows) > 1:
         raise ValueError('พบชื่อสินค้าซ้ำหลายตัว กรุณาจัดการใน POS ก่อน')
@@ -21,7 +22,7 @@ def snapshot(cur, parsed, lock=False):
     return existing, rows, digest
 
 
-def save(parsed, expected, connection_fn):
+def save(parsed, expected, connection_fn, keep_price=False):
     conn = connection_fn()
     locked = False
     try:
@@ -33,17 +34,26 @@ def save(parsed, expected, connection_fn):
             existing, rows, digest = snapshot(cur, parsed, lock=True)
             if digest != expected:
                 raise ValueError('สูตรหรือราคาใน POS เปลี่ยนแล้ว กดดูสรุปล่าสุดก่อนยืนยันอีกครั้ง')
+            parsed = dict(parsed)
+            if keep_price:
+                if not existing:raise ValueError('ไม่พบราคาเดิม กรุณาดูสรุปใหม่')
+                parsed['total_price'] = float(existing['retailPrice'])
             wanted = components(parsed)
-            cur.execute('SELECT id,name FROM product WHERE id IN (' + ','.join(['%s']*len(wanted)) + ') AND isActive=1 AND deletedAt IS NULL FOR UPDATE', tuple(wanted))
-            found = {r['id']: r['name'] for r in cur.fetchall()}
+            cur.execute('SELECT id,name,costPrice FROM product WHERE id IN (' + ','.join(['%s']*len(wanted)) + ') AND isActive=1 AND deletedAt IS NULL FOR UPDATE', tuple(wanted))
+            found = {r['id']: r for r in cur.fetchall()}
             if set(found) != set(wanted):raise ValueError('เบสหรือแม่สีบางตัวถูกปิดใช้งาน')
             for item in parsed['recipe_items']:
-                if found[item['id']].replace(' ', '') != item['name']:
+                if found[item['id']]['name'].replace(' ', '') != item['name']:
                     raise ValueError('รหัสแม่สีใน SQL ไม่ตรงชื่อ กรุณาตรวจรายการ')
+            # Same component-cost calculation as POS; never infer costs from the photo.
+            cost = sum((amount(found[pid]['costPrice'], 'ทุนสินค้าใน POS', zero=True) * qty
+                        for pid, qty in wanted.items()), Decimal(0)).quantize(Decimal('.01'))
+            parsed['cost_price'] = float(cost)
             price_changed, formula_changed = compare(parsed, existing, rows)
-            if existing and not price_changed and not formula_changed:
+            if existing and not price_changed and not formula_changed and Decimal(str(existing['costPrice'])) == cost:
                 conn.commit()
-                return dict(productId=existing['id'], barcode=existing['barcode'], unchanged=True)
+                return dict(productId=existing['id'], barcode=existing['barcode'], unchanged=True,
+                            retailPrice=parsed['total_price'])
             if existing:
                 pid, barcode = existing['id'], existing['barcode']
                 cur.execute('UPDATE product SET retailPrice=%s,costPrice=%s,updatedAt=NOW() WHERE id=%s',
@@ -61,7 +71,7 @@ def save(parsed, expected, connection_fn):
                 for child, qty in wanted.items():
                     cur.execute('INSERT INTO product_components (parent_product_id,child_product_id,quantity) VALUES (%s,%s,%s)', (pid,child,qty))
             conn.commit()
-            return dict(productId=pid, barcode=barcode, unchanged=False)
+            return dict(productId=pid, barcode=barcode, unchanged=False, retailPrice=parsed['total_price'])
     except Exception:
         conn.rollback()
         raise
