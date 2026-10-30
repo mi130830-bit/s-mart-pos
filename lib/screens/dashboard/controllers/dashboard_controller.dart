@@ -150,15 +150,13 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
       int tempTodayOrderCount = 0;
       for (var o in orders) {
         final double amount = double.tryParse(o['amount'].toString()) ?? 0.0;
-        final String paymentMethod = o['paymentMethod']?.toString().toLowerCase() ?? '';
         
         if (o['type']?.toString() == 'ORDER') {
-          if (o['status'] == 'COMPLETED' && paymentMethod != 'credit') {
+          if (['COMPLETED', 'UNPAID', 'PAID'].contains(o['status'])) {
             tempTodaySales += amount;
           }
-          tempTodayOrderCount++;
-        } else if (o['type']?.toString() == 'DEBT_PAYMENT') {
-          tempTodaySales += amount;
+          if (['COMPLETED', 'UNPAID', 'PAID'].contains(o['status'])) tempTodayOrderCount++;
+
         }
       }
       _processTimeStats(orders);
@@ -261,9 +259,7 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
     final Map<int, double> hourlySales = {};
     Map<String, double> timeOfDaySales = {'Morning': 0.0, 'Afternoon': 0.0};
     for (var o in orders) {
-      if (o['type'] != 'ORDER' && o['type'] != 'DEBT_PAYMENT') continue;
-      final String paymentMethod = o['paymentMethod']?.toString().toLowerCase() ?? '';
-      if (o['type'] == 'ORDER' && (o['status'] != 'COMPLETED' || paymentMethod == 'credit')) continue;
+      if (o['type'] != 'ORDER' || !['COMPLETED', 'UNPAID', 'PAID'].contains(o['status'])) continue;
       
       final date = DateTime.tryParse(o['createdAt'].toString());
       if (date == null) continue;
@@ -356,7 +352,7 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
       for (var s in state.filteredStats) {
         double sales = double.tryParse(s['totalSales'].toString()) ?? 0;
         double cost = double.tryParse(s['totalCost'].toString()) ?? 0;
-        csv += '${s['label']},$sales,$cost,${sales - cost}\n';
+        csv += '${s['label']},$sales,${cost.isFinite ? cost : 'ไม่ทราบทุนย้อนหลัง'},${cost.isFinite ? sales - cost : 'คำนวณกำไรไม่ได้'}\n';
       }
       csv += '\nสินค้าขายดี 5 อันดับ:\n$topStr';
       csv += '\nช่วงเช้า: ฿${state.timeOfDaySales['Morning']}';

@@ -44,7 +44,7 @@ class DashboardStatCard extends StatelessWidget {
                 Text(title,
                     style:
                         TextStyle(color: Colors.grey.shade600, fontSize: 14)),
-                Text(value,
+                Text(value.replaceAll('NaN', 'ทุนไม่ครบ'),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 24)),
                 if (subtitle != null) ...[
@@ -130,7 +130,7 @@ class DashboardRangeSummaryCards extends StatelessWidget {
         const SizedBox(width: 12),
         _RangeSmallCard(
             title: 'กำไรช่วงนี้',
-            value: '฿${format.format(rangeProfit)}',
+            value: rangeProfit.isFinite ? '฿${format.format(rangeProfit)}' : 'ทุนไม่ครบ',
             color: Colors.teal),
         const SizedBox(width: 12),
         _RangeSmallCard(
@@ -167,7 +167,7 @@ class _RangeSmallCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: TextStyle(color: color, fontSize: 12)),
-            Text(value,
+            Text(value.replaceAll('NaN', 'ทุนไม่ครบ'),
                 style: TextStyle(
                     color: color, fontSize: 18, fontWeight: FontWeight.bold)),
           ],

@@ -1,6 +1,34 @@
 part of '../sales_repository.dart';
 
 extension SalesAnalyticsExtension on SalesRepository {
+  // A missing historical cost must not be silently replaced by today's cost.
+  Future<String> reportItemCostSql() async {
+    final exists = await _dbService.query("SHOW TABLES LIKE 'order_item_audit_snapshot'");
+    final snapshot = exists.isEmpty ? 'NULL' : '''(SELECT s.cost_amount
+      FROM order_item_audit_snapshot s WHERE s.order_item_id = oi.id
+      AND s.quantity = oi.quantity AND s.line_total = oi.total
+      AND s.conversion_factor = COALESCE(oi.conversionFactor, 1))''';
+    return '''COALESCE($snapshot, CASE
+      WHEN oi.costPrice > 0 THEN oi.costPrice * oi.quantity * COALESCE(oi.conversionFactor, 1)
+      WHEN oi.productId <= 0 THEN 0 ELSE NULL END)''';
+  }
+
+  Future<double> getCashReceiptsByDateRange(DateTime start, DateTime end) async {
+    final orders = await PaymentTotalsService(_dbService).byOrder(start, end, strictLegacy: true);
+    double total = 0;
+    for (final order in orders) {
+      final tenders = order['totals'] as Map<String, double>;
+      if ((tenders['UNKNOWN'] ?? 0).abs() > 0.001) {
+        throw StateError('บิล #${order['id']} ไม่ระบุวิธีรับเงิน ตรวจยอดรับเงินจริงก่อน');
+      }
+      total += (tenders['CASH'] ?? 0) + (tenders['TRANSFER'] ?? 0);
+    }
+    final debt = await _dbService.query('''SELECT COALESCE(SUM(-amount), 0) AS total
+      FROM debtor_transaction WHERE createdAt BETWEEN :start AND :end
+      AND transactionType IN ('DEBT_PAYMENT', 'PAYMENT') AND COALESCE(isDeleted, 0) = 0''',
+      {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+    return total + (double.tryParse('${debt.first['total']}') ?? 0);
+  }
   // --- 7. Analytics & Schema ---
 
   // ✅ New Method for Credit Sales Summary
@@ -9,10 +37,10 @@ extension SalesAnalyticsExtension on SalesRepository {
     if (!_dbService.isConnected()) await _dbService.connect();
     try {
       const sql = '''
-        SELECT SUM(grandTotal) as totalAmount, COUNT(id) as billCount
+        SELECT SUM(GREATEST(grandTotal - COALESCE(received, 0), 0)) as totalAmount, COUNT(id) as billCount
         FROM `order`
         WHERE createdAt BETWEEN :start AND :end
-          AND status IN ('UNPAID') -- Count only currently unpaid bills
+          AND status = 'UNPAID' AND grandTotal - COALESCE(received, 0) > 0.01
       ''';
       final res = await _dbService.query(sql, {
         'start': start.toIso8601String(),
@@ -40,43 +68,26 @@ extension SalesAnalyticsExtension on SalesRepository {
           ? '%Y-%m-%d'
           : (periodType == 'MONTHLY' ? '%Y-%m' : '%Y');
 
-      // 1. Sales Query (Cash-Basis) - Count sales only for COMPLETED and DEBT_PAYMENT
-      final sqlSales = '''
-        SELECT label, SUM(sales) as totalSales, SUM(orders) as orderCount FROM (
-          SELECT DATE_FORMAT(createdAt, '$groupByFormat') as label, 
-                 CASE WHEN status = 'COMPLETED' AND LOWER(paymentMethod) != 'credit' THEN grandTotal ELSE 0 END as sales,
-                 1 as orders
-          FROM `order`
-          WHERE createdAt BETWEEN :start AND :end AND status IN ('COMPLETED', 'UNPAID')
-          
-          UNION ALL
-          
-          SELECT DATE_FORMAT(createdAt, '$groupByFormat') as label, 
-                 ABS(amount) as sales,
-                 0 as orders
-          FROM debtor_transaction
-          WHERE createdAt BETWEEN :start AND :end 
-            AND transactionType = 'DEBT_PAYMENT' 
-            AND (isDeleted = 0 OR isDeleted IS NULL)
-        ) combined
-        GROUP BY label ORDER BY label ASC;
-      ''';
+      final sqlSales = """
+        SELECT DATE_FORMAT(createdAt, '$groupByFormat') AS label,
+          SUM(grandTotal) AS totalSales, COUNT(*) AS orderCount
+        FROM `order` WHERE createdAt BETWEEN :start AND :end
+          AND status IN ('COMPLETED', 'UNPAID', 'PAID')
+        GROUP BY label ORDER BY label
+      """;
       final salesRes = await _dbService.query(sqlSales,
           {'start': start.toIso8601String(), 'end': end.toIso8601String()});
 
-      // 2. Cost Query (From Items) - Correct calculation of Cost with Fallback to Current Product Cost
-      final sqlCost = '''
-        SELECT DATE_FORMAT(o.createdAt, '$groupByFormat') as label, 
-               SUM(
-                 (CASE WHEN oi.costPrice > 0 THEN oi.costPrice ELSE COALESCE(p.costPrice, 0) END) 
-                 * oi.quantity
-               ) as totalCost
-        FROM `order` o 
-        JOIN orderitem oi ON o.id = oi.orderId
-        LEFT JOIN product p ON oi.productId = p.id
-        WHERE o.createdAt BETWEEN :start AND :end AND o.status IN ('COMPLETED', 'UNPAID')
-        GROUP BY label ORDER BY label ASC;
-      ''';
+      final itemCost = await reportItemCostSql();
+      final sqlCost = """
+        SELECT DATE_FORMAT(o.createdAt, '$groupByFormat') AS label,
+          SUM($itemCost) AS totalCost,
+          SUM(CASE WHEN $itemCost IS NULL THEN 1 ELSE 0 END) AS missingCostCount
+        FROM `order` o JOIN orderitem oi ON oi.orderId = o.id
+        WHERE o.createdAt BETWEEN :start AND :end
+          AND o.status IN ('COMPLETED', 'UNPAID', 'PAID')
+        GROUP BY label ORDER BY label
+      """;
       final costRes = await _dbService.query(sqlCost,
           {'start': start.toIso8601String(), 'end': end.toIso8601String()});
 
@@ -95,9 +106,11 @@ extension SalesAnalyticsExtension on SalesRepository {
 
       for (var row in costRes) {
         String label = row['label'].toString();
-        double cost = double.tryParse(row['totalCost'].toString()) ?? 0.0;
+        final missing = int.tryParse('${row['missingCostCount']}') ?? 0;
+        double cost = missing > 0 ? double.nan : (double.tryParse('${row['totalCost']}') ?? 0.0);
         if (merged.containsKey(label)) {
           merged[label]!['totalCost'] = cost;
+          merged[label]!['missingCostCount'] = missing;
         } else {
           // If there's cost but no sales (unlikely but possible if logic changes), default sales to 0
           merged[label] = {
@@ -112,7 +125,7 @@ extension SalesAnalyticsExtension on SalesRepository {
       return merged.values.toList();
     } catch (e) {
       LoggerService.error('SalesRepository', 'Error getting sales stats', e);
-      return [];
+      rethrow;
     }
   }
 

@@ -23,14 +23,8 @@ Future<void> showDashboardOrderDetailDialog({
   final moneyFormat = NumberFormat('#,##0.00');
 
   double grandTotal = double.tryParse(order['grandTotal'].toString()) ?? 0.0;
-  double totalCost = 0.0;
-  for (var item in items) {
-    totalCost += item.costPrice.toDouble() * item.quantity.toDouble();
-  }
-  for (var item in returns) {
-    totalCost += item.costPrice.toDouble() * item.quantity.toDouble();
-  }
-  double profit = grandTotal - totalCost;
+  final totalCost = double.tryParse('${order['reportCost']}') ?? double.nan;
+    double profit = grandTotal - totalCost;
 
   if (!context.mounted) return;
   final container = ProviderScope.containerOf(context, listen: false);
@@ -70,9 +64,9 @@ Future<void> showDashboardOrderDetailDialog({
                       child: Text(
                         [
                           if (canViewCost)
-                            'ทุน: ฿${moneyFormat.format(totalCost)}',
+                            'ทุน: ฿${totalCost.isFinite ? moneyFormat.format(totalCost) : 'ไม่ทราบทุนย้อนหลัง'}',
                           if (canViewProfit)
-                            'กำไร: ฿${moneyFormat.format(profit)}',
+                            'กำไร: ฿${profit.isFinite ? moneyFormat.format(profit) : 'ทุนไม่ครบ'}',
                         ].join(' | '),
                         style: TextStyle(
                           fontSize: 12,

@@ -5,11 +5,12 @@ extension SalesQueryExtension on SalesRepository {
   Future<List<Map<String, dynamic>>> getOrdersByDateRange(
     DateTime start,
     DateTime end, {
-    int limit = 500,
+    int? limit,
     int offset = 0,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     try {
+      final costSql = await reportItemCostSql();
       final sql = '''
         (SELECT 
           o.id, 
@@ -22,14 +23,14 @@ extension SalesQueryExtension on SalesRepository {
           o.status,
           c.firstName as customerName,
           (SELECT COUNT(*) FROM orderitem WHERE orderId = o.id) as itemCount,
-          (SELECT COALESCE(SUM(p.costPrice * oi.quantity), 0) FROM orderitem oi LEFT JOIN product p ON oi.productId = p.id WHERE oi.orderId = o.id) as totalCost,
+          (SELECT CASE WHEN COUNT(*) = COUNT($costSql) THEN COALESCE(SUM($costSql), 0) ELSE NULL END FROM orderitem oi WHERE oi.orderId = o.id) as totalCost,
           o.id as refId,
           o.note,
           'ORDER' as type
         FROM `order` o
         LEFT JOIN customer c ON o.customerId = c.id
         WHERE o.createdAt BETWEEN :start AND :end
-          AND o.status IN ('COMPLETED', 'HELD', 'UNPAID'))
+          AND o.status IN ('COMPLETED', 'HELD', 'UNPAID', 'PAID'))
 
         UNION ALL
 
@@ -51,11 +52,11 @@ extension SalesQueryExtension on SalesRepository {
         FROM debtor_transaction dt
         JOIN customer c ON dt.customerId = c.id
         WHERE dt.createdAt BETWEEN :start AND :end
-          AND dt.transactionType = 'DEBT_PAYMENT'
+          AND dt.transactionType IN ('DEBT_PAYMENT', 'PAYMENT')
           AND (dt.isDeleted = 0 OR dt.isDeleted IS NULL))
 
         ORDER BY createdAt DESC
-        LIMIT $limit OFFSET $offset;
+        ${limit == null ? '' : 'LIMIT $limit OFFSET $offset'};
       ''';
       return await _dbService.query(sql, {
         'start': start.toIso8601String(),
@@ -82,9 +83,10 @@ extension SalesQueryExtension on SalesRepository {
       if (orderRes.isEmpty) return null;
 
       final orderData = orderRes.first;
+      final costSql = await reportItemCostSql();
       final itemsRes = await _dbService.query(
         '''
-        SELECT oi.*, COALESCE(p.costPrice, oi.costPrice) as costPrice 
+        SELECT oi.*, $costSql AS reportCost
         FROM orderitem oi 
         LEFT JOIN product p ON oi.productId = p.id 
         WHERE oi.orderId = :id ORDER BY oi.id ASC
@@ -92,6 +94,8 @@ extension SalesQueryExtension on SalesRepository {
         {'id': orderId},
       );
 
+      orderData['reportCost'] = itemsRes.any((r) => r['reportCost'] == null)
+          ? null : itemsRes.fold<double>(0, (sum, r) => sum + (double.tryParse('${r['reportCost']}') ?? 0));
       final List<OrderItem> items = [];
       final List<OrderItem> returns = [];
       final Map<int, double> returnedMap = {};
@@ -232,7 +236,8 @@ extension SalesQueryExtension on SalesRepository {
       final queryId = isNum ? int.parse(cleanQuery) : -1;
       final searchPattern = '%$cleanQuery%';
 
-      const sql = '''
+      final costSql = await reportItemCostSql();
+      final sql = '''
         (SELECT 
           o.id, 
           o.grandTotal as amount, 
@@ -242,7 +247,7 @@ extension SalesQueryExtension on SalesRepository {
           o.status,
           c.firstName as customerName,
           (SELECT COUNT(*) FROM orderitem WHERE orderId = o.id) as itemCount,
-          (SELECT COALESCE(SUM(p.costPrice * oi.quantity), 0) FROM orderitem oi LEFT JOIN product p ON oi.productId = p.id WHERE oi.orderId = o.id) as totalCost,
+          (SELECT CASE WHEN COUNT(*) = COUNT($costSql) THEN COALESCE(SUM($costSql), 0) ELSE NULL END FROM orderitem oi WHERE oi.orderId = o.id) as totalCost,
           o.id as refId,
           '' as note,
           'ORDER' as type
@@ -252,7 +257,7 @@ extension SalesQueryExtension on SalesRepository {
                OR c.firstName LIKE :pattern 
                OR c.lastName LIKE :pattern 
                OR c.phone LIKE :pattern)
-          AND o.status IN ('COMPLETED', 'HELD', 'UNPAID', 'VOID', 'CANCELLED'))
+          AND o.status IN ('COMPLETED', 'HELD', 'UNPAID', 'PAID', 'VOID', 'CANCELLED'))
 
         UNION ALL
 
@@ -276,7 +281,7 @@ extension SalesQueryExtension on SalesRepository {
                OR c.firstName LIKE :pattern 
                OR c.lastName LIKE :pattern 
                OR c.phone LIKE :pattern)
-          AND dt.transactionType = 'DEBT_PAYMENT'
+          AND dt.transactionType IN ('DEBT_PAYMENT', 'PAYMENT')
           AND (dt.isDeleted = 0 OR dt.isDeleted IS NULL))
 
         ORDER BY createdAt DESC

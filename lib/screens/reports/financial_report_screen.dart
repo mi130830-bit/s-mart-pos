@@ -21,6 +21,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   final ProductRepository _productRepo = ProductRepository();
 
   bool _isLoading = false;
+  int _loadGeneration = 0;
 
   // Filters
   int _selectedYear = DateTime.now().year;
@@ -28,6 +29,9 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   String _viewMode = 'MONTHLY'; // 'MONTHLY', 'YEARLY'
 
   // Data
+  double _cashReceipts = 0.0;
+  String? _cashError;
+  String? _loadError;
   double _totalSales = 0.0;
   double _totalCost = 0.0;
   double _totalExpenses = 0.0;
@@ -46,7 +50,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+    final generation = ++_loadGeneration;
+    setState(() { _isLoading = true; _loadError = null; });
     try {
       DateTime start, end;
 
@@ -69,6 +74,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
         cost += double.tryParse(s['totalCost'].toString()) ?? 0.0;
       }
 
+      double cashReceipts = double.nan;
+      String? cashError;
+      try {
+        cashReceipts = await _salesRepo.getCashReceiptsByDateRange(start, end);
+      } catch (e) { cashError = '$e'; }
+
       // 2. Fetch Expenses & Income
       final expenses =
           await _expenseRepo.getTotalExpensesByDateRange(start, end);
@@ -83,8 +94,10 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
       // 4. Fetch Inventory Valuation
       final inventoryValuation = await _productRepo.getInventoryValuation();
 
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
+          _cashReceipts = cashReceipts;
+          _cashError = cashError;
           _totalSales = sales;
           _totalCost = cost;
           _totalExpenses = expenses;
@@ -97,7 +110,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && generation == _loadGeneration) setState(() { _isLoading = false; _loadError = 'โหลดรายงานไม่สำเร็จ: $e'; });
     }
   }
 
@@ -107,7 +120,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   double get _netProfit => _grossProfit + _totalIncome - _totalExpenses;
   // กระแสเงินสด = (เงินสดรับจริงจากการขาย + รายรับอื่น) - ยอดจ่ายค่าของจริง - ค่าใช้จ่ายร้านค้า
   double get _cashProfit =>
-      (_totalSales + _totalIncome) - _totalPurchasesPaid - _totalExpenses;
+      (_cashReceipts + _totalIncome) - _totalPurchasesPaid - _totalExpenses;
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +190,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
+                  if (_loadError != null) Text(_loadError!, style: const TextStyle(color: Colors.red)),
+                  if (!_totalPurchasesPaid.isFinite) const Text('มี PO จ่ายแล้วแต่ไม่มีวันที่จ่าย จึงยังยืนยันรายจ่ายรวมและกระแสเงินสดไม่ได้', style: TextStyle(color: Colors.orange)),
+                  if (_cashError != null) Text('ยอดรับเงินจริงยังตรวจไม่ครบ: $_cashError', style: const TextStyle(color: Colors.orange)),
+                  if (!_totalCost.isFinite) const Text('ทุนย้อนหลังบางรายการไม่มีหลักฐาน จึงยังไม่แสดงกำไร ห้ามใช้ทุนปัจจุบันแทนบิลเก่า', style: TextStyle(color: Colors.orange)),
+                  const Text('ยอดขายตามวันออกบิล รวมขายเชื่อและหักบิลคืน • รับชำระหนี้นับเฉพาะเงินรับ ไม่ใช่ยอดขายใหม่\nยอดตามบิลรวมภาษี (ถ้ามี); รายการคืนแบบเก่าที่แก้บิลเดิมอาจกระทบยอดย้อนหลัง'),
                   // Summary Cards Row
                   Row(
                     children: [
@@ -185,10 +203,10 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               _totalSales, Colors.blue, Icons.monetization_on)),
                       const SizedBox(width: 16),
                       Expanded(
-                          child: _buildSummaryCard('กำไรขั้นต้น (Gross)',
+                          child: _buildSummaryCard('ส่วนต่างยอดบิล−ทุน',
                               _grossProfit, Colors.green, Icons.trending_up,
                               subtitle:
-                                  '${((_grossProfit / (_totalSales == 0 ? 1 : _totalSales)) * 100).toStringAsFixed(1)}% margin')),
+                                  _totalSales > 0 && _grossProfit.isFinite ? '${(_grossProfit / _totalSales * 100).toStringAsFixed(1)}% margin' : 'คำนวณ margin ไม่ได้')),
                       const SizedBox(width: 16),
                       Expanded(
                           child: _buildSummaryCard(
@@ -197,7 +215,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               Colors.red,
                               Icons.money_off,
                               subtitle:
-                                  'จ่ายของ: ${_f(_totalPurchasesPaid)} (รับเข้า: ${_f(_totalPurchases)}) / ร้าน: ${_f(_totalExpenses)}')),
+                                  'จ่ายของ: ${_f(_totalPurchasesPaid)} (PO ตามวันสร้าง: ${_f(_totalPurchases)}) / ร้าน: ${_f(_totalExpenses)}')),
                       const SizedBox(width: 16),
                       Expanded(
                           child: _buildSummaryCard('รายรับอื่นๆ', _totalIncome,
@@ -219,11 +237,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                           ),
                           child: Column(
                             children: [
-                              Text('กำไรสุทธิ (Net Profit)', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
+                              Text('ส่วนต่างหลังค่าใช้จ่าย (ยอดบิลรวมภาษี)', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
                               const SizedBox(height: 8),
                               Text('฿${_f(_netProfit)}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _netProfit >= 0 ? Colors.teal.shade800 : Colors.red.shade800)),
                               const SizedBox(height: 8),
-                              Text('(กำไรขั้นต้น + รายรับอื่น - ค่าใช้จ่ายร้าน)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              Text('(ยอดบิล − ทุน + รายรับอื่น − ค่าใช้จ่าย; ยังไม่แยก VAT)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                             ],
                           ),
                         ),
@@ -242,9 +260,9 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                             children: [
                               Text('กระแสเงินสด (Cash Flow)', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
                               const SizedBox(height: 8),
-                              Text('฿${_f(_cashProfit)}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _cashProfit >= 0 ? Colors.blue.shade800 : Colors.orange.shade800)),
+                              Text(_cashProfit.isFinite ? '฿${_f(_cashProfit)}' : 'ข้อมูลรับ–จ่ายไม่ครบ', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: _cashProfit >= 0 ? Colors.blue.shade800 : Colors.orange.shade800)),
                               const SizedBox(height: 8),
-                              Text('(เงินสดรับจริง - จ่ายค่าของ - ค่าใช้จ่ายร้าน)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              Text('(รับสุทธิจากขาย/ชำระหนี้ + รายรับอื่น − จ่ายค่าของ − ค่าใช้จ่าย)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                             ],
                           ),
                         ),
@@ -261,7 +279,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                           ),
                           child: Column(
                             children: [
-                              Text('มูลค่าสินค้าคงเหลือ (Stock Value)', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
+                              Text('มูลค่าสต็อกปัจจุบัน (ไม่ใช่ยอดสิ้นงวด)', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
                               const SizedBox(height: 8),
                               Text('฿${_f(_inventoryValuation)}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.purple.shade800)),
                               const SizedBox(height: 8),
@@ -426,7 +444,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                   color: Colors.blue,
                   width: 10,
                   borderRadius: BorderRadius.circular(4)),
-              BarChartRodData(
+              if (profit.isFinite) BarChartRodData(
                   toY: profit,
                   color: Colors.green,
                   width: 10,
@@ -439,6 +457,6 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   String _f(double value) {
-    return NumberFormat('#,##0.00').format(value);
+    return value.isFinite ? NumberFormat('#,##0.00').format(value) : '— (ข้อมูลไม่ครบ)';
   }
 }

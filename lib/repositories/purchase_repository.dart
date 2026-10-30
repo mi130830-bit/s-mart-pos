@@ -173,12 +173,14 @@ class PurchaseRepository {
   /// ใช้สำหรับคิดกระแสเงินสดจริง (Cash Flow) และรายจ่ายเงินสดจริง
   Future<double> getTotalPurchasesPaidByDateRange(
       DateTime start, DateTime end) async {
+    final undated = await _db.query("SELECT COUNT(*) AS n FROM purchase_order WHERE isPaid = 1 AND paidAt IS NULL AND status <> 'CANCELLED'");
+    if ((int.tryParse('${undated.first['n']}') ?? 0) > 0) return double.nan;
     final result = await _db.query('''
       SELECT SUM(totalAmount) as total 
       FROM purchase_order 
       WHERE isPaid = 1 
-      AND COALESCE(paidAt, createdAt) BETWEEN :start AND :end
-      AND status IN ('RECEIVED', 'COMPLETED')
+      AND paidAt BETWEEN :start AND :end
+      AND status <> 'CANCELLED'
     ''', {
       'start': start.toIso8601String(),
       'end': end.toIso8601String(),

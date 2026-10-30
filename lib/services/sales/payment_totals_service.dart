@@ -9,7 +9,7 @@ class PaymentTotalsService {
     final key = value.trim().toUpperCase();
     if (key == 'CASH' || key == 'เงินสด') return 'CASH';
     if (key == 'CREDIT' || key == 'เงินเชื่อ') return 'CREDIT';
-    if (['QR', 'TRANSFER', 'CARD', 'โอน', 'โอนเงิน', 'บัตรเครดิต']
+    if (['QR', 'PROMPTPAY', 'TRANSFER', 'CARD', 'โอน', 'โอนเงิน', 'บัตรเครดิต']
         .contains(key)) {
       return 'TRANSFER';
     }
@@ -43,10 +43,10 @@ class PaymentTotalsService {
   }
 
   Future<List<Map<String, dynamic>>> byOrder(
-      DateTime start, DateTime end) async {
+      DateTime start, DateTime end, {bool strictLegacy = false}) async {
     if (!db.isConnected()) await db.connect();
     final rows = await db.query('''
-      SELECT o.id, o.grandTotal, o.received, o.changeAmount, o.paymentMethod,
+      SELECT o.id, o.grandTotal, o.received, o.changeAmount, o.paymentMethod, o.status,
              op.id AS paymentId, op.paymentMethod AS tenderMethod, op.amount
       FROM `order` o LEFT JOIN order_payment op ON op.orderId = o.id
       WHERE o.createdAt BETWEEN :start AND :end
@@ -69,7 +69,11 @@ class PaymentTotalsService {
       final Map<String, double> totals;
       if (tenders.isEmpty) {
         // Legacy single-method bills remain readable; mixed bills need review.
-        totals = {method('${first['paymentMethod']}'): grand};
+        final legacyMethod = method('${first['paymentMethod']}');
+        if (strictLegacy && first['status'] == 'UNPAID' && legacyMethod != 'CREDIT') {
+          throw StateError('บิล #${first['id']} ค้างชำระและไม่มีรายละเอียดรับเงิน');
+        }
+        totals = {legacyMethod: grand};
       } else {
         totals = netPayments(tenders, number(first['changeAmount']), grand);
       }

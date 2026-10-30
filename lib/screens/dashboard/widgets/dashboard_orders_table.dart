@@ -163,7 +163,7 @@ class DashboardOrdersTable extends StatelessWidget {
     final timeStr = DateFormat('HH:mm').format(date);
     final amount = double.tryParse(o['amount'].toString()) ?? 0.0;
     final totalCost =
-        double.tryParse(o['totalCost']?.toString() ?? '0.0') ?? 0.0;
+        double.tryParse(o['totalCost']?.toString() ?? '') ?? double.nan;
     final profit = amount - totalCost;
     final received = double.tryParse(o['received'].toString()) ?? 0.0;
     final type = o['type'];
@@ -272,8 +272,8 @@ class DashboardOrdersTable extends StatelessWidget {
           if ((canViewCost || canViewProfit) && type == 'ORDER')
             Text(
               [
-                if (canViewCost) 'ทุน: ${moneyFormat.format(totalCost)}',
-                if (canViewProfit) 'กำไร: ${moneyFormat.format(profit)}',
+                if (canViewCost) 'ทุน: ${totalCost.isFinite ? moneyFormat.format(totalCost) : 'ไม่ทราบทุนย้อนหลัง'}',
+                if (canViewProfit) 'กำไร: ${profit.isFinite ? moneyFormat.format(profit) : 'ทุนไม่ครบ'}',
               ].join(' | '),
               style: TextStyle(
                 fontSize: 11,

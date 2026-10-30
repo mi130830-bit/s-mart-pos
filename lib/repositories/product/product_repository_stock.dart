@@ -44,8 +44,10 @@ extension ProductRepositoryStock on ProductRepository {
     if (!_dbService.isConnected()) await _dbService.connect();
     final sql = '''
       SELECT SUM(stockQuantity * costPrice) as totalValuation 
-      FROM product 
+      FROM product p
       WHERE isActive = 1 AND stockQuantity > 0 AND trackStock = 1
+        AND deletedAt IS NULL
+        AND NOT EXISTS (SELECT 1 FROM product_components pc WHERE pc.parent_product_id = p.id)
     ''';
     final result = await _dbService.query(sql);
     if (result.isNotEmpty && result.first['totalValuation'] != null) {
