@@ -28,6 +28,7 @@ import 'controllers/paint_controller.dart';
 import 'controllers/chat_controller.dart';
 import 'controllers/cashier_feed_controller.dart';
 import 'controllers/vehicle_controller.dart';
+import 'controllers/stock_audit_controller.dart';
 import 'package:shelf/shelf.dart';
 import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
@@ -106,6 +107,10 @@ class ApiRouter {
     router.mount(
       '/stock',
       securedPipeline.addHandler(StockController().router.call),
+    );
+    router.mount(
+      '/stock-audit',
+      securedPipeline.addHandler(StockAuditController().router.call),
     );
     router.mount(
       '/purchase-orders',

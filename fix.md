@@ -1,4 +1,4 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-10-30]
 
@@ -80,7 +80,7 @@
     - `force_update_all`: `false` (ไม่บังคับอัปเดตทุกบทบาท)
     - บทบาทอื่น (Driver, Requester, HR, Gas Station) คงเกณฑ์ไว้ที่ `148` ตามเดิม ไม่ถูกขัดจังหวะการทำงาน
   - รัน Static Analysis (`flutter analyze`) ผ่านฉลุย 100% (No issues found!) และรัน Unit Test (`app_version_policy_test.dart`) ผ่านครบทุกกรณี
-  - บิลด์ไฟล์ AAB Release: `flutter build appbundle --release` สำเร็จสมบูรณ์ (112.9 MB)
+  - บิลด์ไฟล์ AAB Release: `fflutter build appbundle --release` สำเร็จสมบูรณ์ (112.9 MB)
   - จัดเก็บไฟล์บิลด์สำเร็จไว้ที่ `Desktop\SmartPOS_Builds\S_Link_v5.1.10_149.aab` ตามกฎของทีม
   - **อัปเดตต่อเนื่อง [2026-10-22] (บังคับ Admin & HR อัปเดตตัวล่าสุด)**:
     - ตามคำสั่งของพี่ติ ได้ปรับปรุงการตั้งค่าใน Firestore ทั้ง `config/mobile_app` และ `app_settings/version_control`:
@@ -472,7 +472,7 @@
 - **การดำเนินการตามคำขอของผู้ใช้ (พี่ติ)**:
   - กำหนดเวอร์ชันระบบคงเดิมที่ **`2.0.2`** ใน `pubspec.yaml` และ `pos_desktop.iss` ตามคำสั่ง *"ขอไฟล์ ใหม่เลขเดิมหน่อย"* และ *"บิ้วเลย 2.0.2"*
   - รัน `flutter analyze --no-fatal-infos` ผ่านฉลุย No issues found!
-  - คอมไพล์โปรแกรม Windows Release (`flutter build windows --release`) ได้ไฟล์ไบนารี `build\windows\x64\runner\Release\pos_desktop.exe`
+  - คอมไพล์โปรแกรม Windows Release (`fflutter build windows --release`) ได้ไฟล์ไบนารี `build\windows\x64\runner\Release\pos_desktop.exe`
   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup Compiler 6 (`ISCC.exe`) ได้ไฟล์:
     - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.2.exe`
     - 📦 **ขนาดไฟล์**: 17.47 MB (17,474,564 bytes)
@@ -564,8 +564,8 @@
 - **จุดเซฟและการสำรองไฟล์ (Backup Checkpoint)**:
   - สำรองไฟล์เดิมไว้ที่ c:\pos_desktop\backup_archive\2026-10-15\cart_screen.dart.bak และ shop_menu_screen.dart.bak
 - **Verification**:
-  - lutter analyze lib\features\pos\screens\cart_screen.dart: No issues found! (Clean 100%)
-  - lutter analyze lib\features\pos\screens\shop_menu_screen.dart: No issues found! (Clean 100%)
+  - lutter analyze lib\features\pos\screens\cart_screen.dart: No issues found! (Clean 100%)
+  - lutter analyze lib\features\pos\screens\shop_menu_screen.dart: No issues found! (Clean 100%)
   - Zero Regression: ระบบตะกร้าสินค้า, การคำนวณราคา, เลือกลูกค้า, และขั้นตอนการชำระเงิน (Checkout) ยังคงทำงานสมบูรณ์ 100%
 
 ### ⚙️ ปรับปรุงความปลอดภัยและความคลีนของหน้าตั้งค่า (Settings) & ตรวจสอบระบบ QR PromptPay สำหรับคนขับและหน้าร้าน
@@ -589,7 +589,7 @@
 - **จุดเซฟและการสำรองไฟล์ (Backup Checkpoint)**:
   - สำรองไฟล์เดิมไว้ที่ c:\pos_desktop\backup_archive\2026-10-15\ (data_reports_section.dart.bak, connection_settings_section.dart.bak, pos_config_screen.dart.bak, payment_screen.dart.bak)
 - **Verification**:
-  - lutter analyze: No issues found! (Clean 100% ทั้ง 4 ไฟล์)
+  - lutter analyze: No issues found! (Clean 100% ทั้ง 4 ไฟล์)
 
 ### 🚀 บิลด์ Release Build Artifacts: POS Desktop Setup v2.0.2 & S-Link AAB (v5.1.9+148)
 - **การปรับเปลี่ยนเลขเวอร์ชันตามคำสั่งผู้ใช้ (พี่ติ)**:
@@ -597,10 +597,10 @@
   - **S-Link Mobile**: อัปเกรดเวอร์ชันจาก `5.1.8+147` เป็น **`5.1.9+148`** (ใน `pubspec.yaml`)
 - **ผลการคอมไพล์และบิลด์ (Release Build Artifacts)**:
   - **POS Desktop Setup v2.0.2**:
-    - บิลด์ `flutter build windows --release` สำเร็จ
+    - บิลด์ `fflutter build windows --release` สำเร็จ
     - คอมไพล์ตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์: `S_MartPOS_Setup_v2.0.2.exe` (ขนาด 28.65 MB / 28,649,836 bytes)
   - **S-Link Mobile App Bundle (v5.1.9+148)**:
-    - บิลด์ `flutter build appbundle --release` สำเร็จ
+    - บิลด์ `fflutter build appbundle --release` สำเร็จ
     - ได้ไฟล์: `S_Link_v5.1.9_148.aab` (ขนาด 112.9 MB / 118,386,378 bytes)
 - **ตำแหน่งจัดเก็บไฟล์บิลด์สำเร็จ (Build Artifacts Destination)**:
   - จัดเก็บไฟล์ทั้งสองไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\` ตามกฎเหล็กความปลอดภัยเรียบร้อย 100%
@@ -646,7 +646,7 @@ estoreTransaction: กู้คืนรายการชำระหนี้
      - สอดรับกับ Model Job.isPaid ที่ตรวจสอบทั้ง paymentMethod == 'paid' และ details.contains('ชำระเงินแล้ว')
      - ป้ายสถานะเปลี่ยนเป็นสีเขียว "จ่ายแล้ว" ทันทีทั้งใน Firestore Stream และ SQLite Local Cache โดยไม่ต้องเก็บเงินซ้ำซ้อน
 - **Verification**:
-  - lutter analyze (c:\pos_desktop): 0 issues found! (Clean 100%)
+  - lutter analyze (c:\pos_desktop): 0 issues found! (Clean 100%)
   - dart analyze (c:\pos_desktop\backend): 0 issues found! (Clean 100%)
   - systemctl status smartpos-backend: Active (running) บน LXC 101
   - Zero Regression: ฟังก์ชันการขายปกติ, การส่งของปกติ, และการพิมพ์ใบเสร็จยังคงทำงานสมบูรณ์ 100%
@@ -658,12 +658,12 @@ estoreTransaction: กู้คืนรายการชำระหนี้
     - min_required_build_number: 147
     - ขั้นต่ำแยกทุก Role (dmin, 
 equester, driver, hr, gas_station): 147
-    - **orce_update_all: 	rue**: บังคับให้ผู้ใช้งานทุกคนทุกเครื่องที่ยังเป็นเวอร์ชันต่ำกว่า 147 ต้องอัปเดตผ่าน Google Play ทันที ไม่สามารถข้ามได้
+    - **orce_update_all: 	rue**: บังคับให้ผู้ใช้งานทุกคนทุกเครื่องที่ยังเป็นเวอร์ชันต่ำกว่า 147 ต้องอัปเดตผ่าน Google Play ทันที ไม่สามารถข้ามได้
     - รักษาข้อมูลพิกัดร้าน (store_lat, store_lng, max_checkin_distance) ใน Firestore ไว้อย่างปลอดภัย 100%
 - **การคอมไพล์และบิลด์โปรแกรม Release Build Artifacts (ใช้เลขเวอร์ชันเดิมตามคำสั่ง)**:
-  - **POS Desktop Setup v2.0.1**: บิลด์ lutter build windows --release และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง S_MartPOS_Setup_v2.0.1.exe (ขนาด 28.65 MB / 28,650,099 bytes)
-  - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ lutter build apk --release ได้ไฟล์ S_Link_v5.1.8_147.apk (ขนาด 124.4 MB / 130,439,417 bytes)
-  - **S-Link Mobile AAB (v5.1.8+147)**: บิลด์ lutter build appbundle --release ได้ไฟล์ S_Link_v5.1.8_147.aab (ขนาด 112.9 MB / 118,416,983 bytes)
+  - **POS Desktop Setup v2.0.1**: บิลด์ flutter build windows --release และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง S_MartPOS_Setup_v2.0.1.exe (ขนาด 28.65 MB / 28,650,099 bytes)
+  - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ flutter build apk --release ได้ไฟล์ S_Link_v5.1.8_147.apk (ขนาด 124.4 MB / 130,439,417 bytes)
+  - **S-Link Mobile AAB (v5.1.8+147)**: บิลด์ flutter build appbundle --release ได้ไฟล์ S_Link_v5.1.8_147.aab (ขนาด 112.9 MB / 118,416,983 bytes)
   - **ตำแหน่งจัดเก็บ**: ไฟล์ทั้งหมดจัดเก็บไว้ที่ C:\Users\msiri\Desktop\SmartPOS_Builds\ ตามกฎเหล็กความปลอดภัยเรียบร้อย
 
 ## [2026-10-13]
@@ -721,9 +721,9 @@ equester, driver, hr, gas_station): 147
   - **เคเบิ้ลไทด์4" ขาวWurth (ID 996)**: บาร์โค้ดหลัก `4099618703119`, บาร์โค้ดพ่วง `4062856121045` (15 บาท / 1 ถุง)
   - รองรับการยิงค้นหา/ขายได้ทั้ง 2 รหัส ตัดสต็อกเดียวกันเป๊ะ
 - **การคอมไพล์และบิลด์โปรแกรม Release Build Artifacts**:
-  - **POS Desktop Setup v2.0.1**: บิลด์ `flutter build windows --release` และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง `S_MartPOS_Setup_v2.0.1.exe` (ขนาด 28.60 MB / 28,607,450 bytes)
-  - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ `flutter build apk --release` ได้ไฟล์ `S_Link_v5.1.8_147.apk` (ขนาด 124.4 MB / 130,439,417 bytes)
-  - **S-Link Mobile AAB (v5.1.8+147)**: บิลด์ `flutter build appbundle --release` ได้ไฟล์ `S_Link_v5.1.8_147.aab` (ขนาด 112.9 MB / 118,416,983 bytes)
+  - **POS Desktop Setup v2.0.1**: บิลด์ `fflutter build windows --release` และคอมไพล์ผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้ง `S_MartPOS_Setup_v2.0.1.exe` (ขนาด 28.60 MB / 28,607,450 bytes)
+  - **S-Link Mobile APK (v5.1.8+147)**: บิลด์ `fflutter build apk --release` ได้ไฟล์ `S_Link_v5.1.8_147.apk` (ขนาด 124.4 MB / 130,439,417 bytes)
+  - **S-Link Mobile AAB (v5.1.8+147)**: บิลด์ `fflutter build appbundle --release` ได้ไฟล์ `S_Link_v5.1.8_147.aab` (ขนาด 112.9 MB / 118,416,983 bytes)
   - จัดเก็บไฟล์ Artifacts ทั้งหมดไว้ในโฟลเดอร์ `C:\Users\msiri\Desktop\SmartPOS_Builds` ตามกฎเหล็กความปลอดภัยเรียบร้อย
 
 ### ระบบคืนสินค้า Phase 3-4 (ต่อเนื่องจาก Safe Linked Returns วันที่ 2026-10-12)
@@ -820,7 +820,7 @@ equester, driver, hr, gas_station): 147
 - **การตรวจสอบและการบิลด์**:
   - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (No issues found!)**
   - ผ่านชุดทดสอบทั้งหมด 36/36 tests: **100% Pass**
-  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - คอมไพล์โค้ด Release: `fflutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.1.0.exe`** (ขนาด 27.28 MB / 28,607,453 bytes)
   - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.1.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย พร้อมนำไปติดตั้งอัปเดตเครื่องหน้าร้านได้ทันที
 
@@ -860,7 +860,7 @@ equester, driver, hr, gas_station): 147
 - **วัตถุประสงค์**: คอมไพล์โปรแกรมและแพ็กเกจไฟล์ตัวติดตั้ง Setup Installer ใหม่ (`v2.0.0`) ตามคำสั่งพี่ติหลังอัปเกรดระบบคืนของ/ซื้อของหักลบในบิลเดียว, ตัดลดยอดหนี้สะสมอัตโนมัติเมื่อคืนของ, และแก้ไข Error 1061 Duplicate Key ใน HR Advance
 - **การตรวจสอบและการบิลด์**:
   - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (100% Pass)**
-  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - คอมไพล์โค้ด Release: `fflutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 27.23 MB / 28,550,998 bytes)
   - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย พร้อมนำไปติดตั้งอัปเดตเครื่องหน้าร้านได้ทันที
 
@@ -1065,7 +1065,7 @@ equester, driver, hr, gas_station): 147
 - **วัตถุประสงค์**: คอมไพล์โปรแกรมและสร้างไฟล์ตัวติดตั้ง Inno Setup Installer ใหม่ ตามคำสั่งพี่ติหลังปรับแต่งโค้ดปฏิทินฝ่ายบุคคล (`hr_summary_tab.dart`, `hr_attendance_calendar.dart`, `hr_attendance_overview_calendar.dart`)
 - **การตรวจสอบและการบิลด์**:
   - ผ่านการตรวจเช็ค `flutter analyze lib`: **0 issues found! (100% Pass)**
-  - คอมไพล์โค้ด Release: `flutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
+  - คอมไพล์โค้ด Release: `fflutter build windows --release` สำเร็จสมบูรณ์ (`pos_desktop.exe`)
   - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.49 MB)
   - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยเรียบร้อย
 
@@ -1132,7 +1132,7 @@ equester, driver, hr, gas_station): 147
 - ตรวจ static analysis รอบ 2026-10-12: flutter analyze --no-pub เฉพาะ 4 ไฟล์โค้ด/ทดสอบที่แก้ ได้ No issues found!
 - อัปเดต 2026-10-12: เอาบรรทัดยอดรวมมา/ขาด/ลาออกจากปฏิทินทั้งภาพรวมและรายบุคคลตามคำขอ เก็บการสรุปไว้ใน Excel; เปลี่ยนหัวข้อเอกสารเป็น จำนวนวันที่มาทำงาน / จำนวนวันที่ขาดงาน / จำนวนวันลา ระบุหน่วยวันในคอลัมน์ประเภทลา และอธิบาย 0.5 วัน = ครึ่งวัน โดยคงเซลล์ยอดเป็นตัวเลขและไม่เปลี่ยนกฎคำนวณ/ยกเว้นเจ้าของ สำรองก่อนแก้ผ่าน rotate_backups (.bak_20261012_calendar_labels); tests ปฏิทิน/รายงานผ่าน 11 ข้อ รวมตรวจว่าไม่มียอดรวมบนหน้าจอและหัวข้อ Excel ใหม่ คงข้อความเตือนวันเริ่มงานไว้ ไม่ build ตามคำสั่งให้รอรวมงานใหญ่รอบหน้า
 - อัปเดต 2026-10-11 (เจ้าของร้าน): ยืนยันจาก employee_profile แบบอ่านอย่างเดียวว่า ติ = ID 22 และ กิ๊ก = ID 23 แล้วเพิ่มข้อยกเว้นเฉพาะสอง ID ใน AttendanceReportService ไม่ใช้ชื่อหรือเหมารวม role ADMIN/HR; ไม่สร้างวันมาเทียม ไม่แก้ attendance log/schema/เงินเดือน และยังนับวันมา/วันลาจริงตามเดิม
-- ตามคำสั่งให้บิลด์ต่อ: flutter analyze --no-pub ทั้งโปรเจกต์ผ่าน, flutter build windows --release --no-pub สำเร็จ และ Inno Setup compile สำเร็จ ได้ `C:/Users/msiri/Desktop/SmartPOS_Builds/S_MartPOS_Setup_v2.0.0_20261011_owner_attendance.exe` ขนาด 28,550,942 bytes แยกจากตัวติดตั้งเดิม; ไม่ได้รันตัวติดตั้งหรือทดสอบหน้าจอ Windows กับข้อมูลจริง มีคำเตือนเดิมจาก Inno เรื่อง architecture x64 deprecated แต่ไม่ขัดขวาง build
+- ตามคำสั่งให้บิลด์ต่อ: flutter analyze --no-pub ทั้งโปรเจกต์ผ่าน, fflutter build windows --release --no-pub สำเร็จ และ Inno Setup compile สำเร็จ ได้ `C:/Users/msiri/Desktop/SmartPOS_Builds/S_MartPOS_Setup_v2.0.0_20261011_owner_attendance.exe` ขนาด 28,550,942 bytes แยกจากตัวติดตั้งเดิม; ไม่ได้รันตัวติดตั้งหรือทดสอบหน้าจอ Windows กับข้อมูลจริง มีคำเตือนเดิมจาก Inno เรื่อง architecture x64 deprecated แต่ไม่ขัดขวาง build
 - รายละเอียดรายวันแสดงสถานะยกเว้นลงเวลาและ Excel มีหมายเหตุเจ้าของร้าน ยอดขาดเป็นศูนย์ทั้งรายเดือน/รายปี; ไม่เตือนให้ตรวจยอดขาดย้อนหลังเพราะขาด hireDate สำหรับสองคนนี้ สำรองก่อนแก้ผ่าน rotate_backups (.bak_20261011_owners); widget/report/Excel tests ผ่าน 11 ข้อ รวมทดสอบว่า ADMIN รหัสอื่นยังนับขาดและเจ้าของยังมีวันลา/วันมาได้
 - อัปเดต 2026-10-11: เปิดปฏิทินเป็นทุกคนทันที แสดงชื่อกับจุดสีประจำคนและสถานะขาด/ลาแยกชัดเจน; วันละเกิน 4 คนมีจำนวนเพิ่มเติม กดวันเปิดรายชื่อทั้งหมดและรายละเอียดรายคน; ช่องเลือกใช้เจาะดูเฉพาะบุคคลและเลือกกลับทุกคนได้ ยอดภาพรวมใช้หน่วยคน-วัน เมนู Excel เฉพาะคนแสดงเมื่อเลือกคนเท่านั้น โดยไม่เปลี่ยนกฎวันอาทิตย์/วันหยุด/การนับวันเดิม
 - ตรวจซ้ำ 2026-10-11: widget/report/Excel 10 tests ผ่าน และ targeted flutter analyze ผ่าน; สำรอง calendar, summary tab, test และ fix.md ผ่าน rotate_backups ก่อนแก้ ไม่ build และยังไม่ได้ลองหน้าจอ Windows กับฐานข้อมูลจริง
@@ -1159,7 +1159,7 @@ equester, driver, hr, gas_station): 147
 
 ### 📦 บิลด์ตัวติดตั้ง Setup Installer POS (v2.0.0 เลขเดิมตามคำสั่งพี่ติ)
 - ผ่านการตรวจสอบโค้ด `flutter analyze lib`: **No issues found! 100% (0 errors, 0 warnings)**
-- คอมไพล์โปรแกรม Flutter Windows Release (`flutter build windows --release`) สำเร็จสมบูรณ์ ได้ `build\windows\x64\runner\Release\pos_desktop.exe`
+- คอมไพล์โปรแกรม Flutter Windows Release (`fflutter build windows --release`) สำเร็จสมบูรณ์ ได้ `build\windows\x64\runner\Release\pos_desktop.exe`
 - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 สำเร็จสมบูรณ์ ได้ไฟล์ตัวติดตั้ง **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.48 MB)
 - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** เรียบร้อยสมบูรณ์ 100%
 
@@ -1178,7 +1178,7 @@ equester, driver, hr, gas_station): 147
 6. **ทดสอบ**: backend 15 เคส (token/สิทธิ์/connection background และ regression สมาชิก), relay Node 5 เคส, Flutter 5 เคส ผ่าน; analyzer backend และไฟล์ S-Link ที่แก้ผ่าน ไม่มี error/warning; Google dry-run 5 tokens รับได้ 4 และหมดอายุ 1 โดยไม่ได้ส่งแจ้งเตือนจริงหรือสร้างข้อความพนักงาน
 7. **Deploy**: Cloud Function ใหม่และ Dart backend ขึ้นจริง 2026-10-09; service active/running, public health 200, chat ไม่มี auth ตอบ 401; binary SHA-256 42d310e8262174cb81657c369d9614814651145c6214f65e67f11c19e27b11e1; ไม่มีการแก้ schema และไม่ได้ deploy Functions เดิม
 8. **สถานะมือถือ**: พี่ติสั่งสร้าง AAB และให้อัปโหลด Google Play แล้ว; สร้างและตรวจ AAB 5.1.6 (145) สำเร็จ เก็บ Desktop/SmartPOS_Builds/S_Link_v5.1.6_145.aab ขนาด 118396329 bytes SHA256 5364b8996d25f56fac6b29d020c7ac441ea30eca22ba9e41de643b2efd7ce3f3; bundletool validate/manifest ผ่าน, jarsigner verified (มีคำเตือน certificate self-signed/no timestamp และ ZIP manifest ordering), Flutter tests 9 ผ่านและ analyzer ไม่พบปัญหา; S-Link checkpoint 09f835b; ปรับเป็น 5.1.6+145 พร้อม global/role minimum ที่ไม่วนบังคับรุ่นล่าสุด, ยกเลิก immediate update แล้วยังต้องผ่านหน้าบังคับ และ complete flexible update หลังสำเร็จ; สำรอง slink145_before.bak.zip และ mobile_app_before.bak.json ผ่านระบบหมุนเวียนแล้ว; เตรียม patch ทุก role เป็น 145 แต่ยังไม่เปลี่ยน config จริงจน Play พร้อมดาวน์โหลดสำหรับพนักงานทุกคน; เครื่องมือควบคุมเบราว์เซอร์เสีย (sandbox helper setup failed) จึงยังไม่ได้อัปโหลด; การยืนยันเสียง/หน้าจอล็อก/แตะเปิดห้องบนเครื่องจริงยังต้องทดสอบหลังติดตั้ง รุ่นเดิมที่ token ใช้ได้สามารถรับ push จาก backend ใหม่ได้ แต่พฤติกรรม lifecycle/dedup/tap ต้องใช้รุ่นอัปเดต
-9. **บิลด์ Release AAB เลขเวอร์ชันใหม่ 5.1.7 (146) ตามคำสั่งพี่ติ**: อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` เป็น `5.1.7+146`, ผ่านการตรวจ `flutter analyze lib` 100% (0 errors, 0 warnings); บิลด์ `flutter build appbundle --release` สำเร็จได้ไฟล์ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.7_146.aab` (ขนาด 118.4 MB); ผ่านการตรวจสอบลายเซ็น `jarsigner -verify` เรียบร้อยสมบูรณ์ 100%; บันทึก Git Commit `b8b6003` ใน S-Link เรียบร้อย พร้อมสำหรับการนำขึ้น Google Play Console
+9. **บิลด์ Release AAB เลขเวอร์ชันใหม่ 5.1.7 (146) ตามคำสั่งพี่ติ**: อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` เป็น `5.1.7+146`, ผ่านการตรวจ `flutter analyze lib` 100% (0 errors, 0 warnings); บิลด์ `fflutter build appbundle --release` สำเร็จได้ไฟล์ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.7_146.aab` (ขนาด 118.4 MB); ผ่านการตรวจสอบลายเซ็น `jarsigner -verify` เรียบร้อยสมบูรณ์ 100%; บันทึก Git Commit `b8b6003` ใน S-Link เรียบร้อย พร้อมสำหรับการนำขึ้น Google Play Console
 
 
 
@@ -1205,7 +1205,7 @@ equester, driver, hr, gas_station): 147
 5. **✅ ตรวจสอบความถูกต้องของโค้ด**:
    - รัน `flutter analyze lib`: **No issues found! 100% (0 errors, 0 warnings)**
 6. **📦 บิลด์ตัวติดตั้ง Setup Installer POS (v2.0.0 เลขเดิมตามคำสั่งพี่ติ)**:
-   - คอมไพล์โปรแกรม `flutter build windows --release` รวม UI หน้าติดตามงานส่งแบบใหม่ (ตัดแผนที่ออก, รวมงานค้างและงานเสร็จสิ้น, การ์ดสรุปยอด 5 ใบ) สำเร็จสมบูรณ์
+   - คอมไพล์โปรแกรม `fflutter build windows --release` รวม UI หน้าติดตามงานส่งแบบใหม่ (ตัดแผนที่ออก, รวมงานค้างและงานเสร็จสิ้น, การ์ดสรุปยอด 5 ใบ) สำเร็จสมบูรณ์
    - แพ็กเกจผ่าน Inno Setup 6 ได้ไฟล์ตัวติดตั้งสำเร็จ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.47 MB)
    - จัดเก็บไฟล์ไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** เรียบร้อยสมบูรณ์ 100%
 
@@ -1236,7 +1236,7 @@ equester, driver, hr, gas_station): 147
 5. **📦 บิลด์ตัวติดตั้งโปรแกรม Setup Installer ใหม่ (v2.0.0 เลขใหม่ตามคำสั่งพี่ติ)**:
    - อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น **`2.0.0`** (ก้าวสู่เวอร์ชัน 2.0 หลัง 1.9.9)
    - ผ่านการตรวจสอบความถูกต้องโค้ด `flutter analyze lib`: **No issues found! 100% (0 errors, 0 warnings)**
-   - คอมไพล์โปรแกรม Flutter Windows Release (`flutter build windows --release`) สำเร็จสมบูรณ์
+   - คอมไพล์โปรแกรม Flutter Windows Release (`fflutter build windows --release`) สำเร็จสมบูรณ์
    - แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v2.0.0.exe`** (ขนาด 28.47 MB)
    - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.0.exe`** ตามกฎเหล็กความปลอดภัยสูงสุดของทีมเรียบร้อย 100%
 
@@ -1282,7 +1282,7 @@ equester, driver, hr, gas_station): 147
 
 4. **📦 บิลด์และจัดส่งไฟล์ Release APK v1.2.1 (`Desktop\SmartPOS_Builds\CheckRakha_v1.2.1.apk`)**:
    - อัปเกรดเวอร์ชันแอปเป็น `v1.2.1+4` ใน `pubspec.yaml`
-   - รันคำสั่งคอมไพล์ `flutter build apk --release` สำเร็จเรียบร้อย (ขนาด 71.9 MB)
+   - รันคำสั่งคอมไพล์ `fflutter build apk --release` สำเร็จเรียบร้อย (ขนาด 71.9 MB)
    - คัดลอกไฟล์ติดตั้งส่งมอบไปที่ **`C:\Users\msiri\Desktop\SmartPOS_Builds\CheckRakha_v1.2.1.apk`** พร้อมใช้งาน AI สแกนบิลได้ทันที 100% ตามกฎเหล็กความปลอดภัยเรียบร้อย
 
 ---
@@ -1391,7 +1391,7 @@ equester, driver, hr, gas_station): 147
      - อัปเกรดเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น **`1.9.9`**
      - ฝังระบบแปลงตัวเลขเป็นคำอ่านภาษาไทยตัวหนังสือ (`ThaiBahtText`) เพื่อให้อ่านออกเสียงยอดเงินถูกต้องเป็นธรรมชาติ เช่น 1,200 ➔ *"หนึ่งพันสองร้อยบาท"* (ไม่อ่านเรียงตัวเลขอีกต่อไป)
      - ผ่านการตรวจสอบโค้ด `dart analyze`: **No issues found! 100% (0 errors, 0 warnings)**
-     - คอมไพล์โปรแกรม Flutter Windows Release (`flutter build windows --release`) และแพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v1.9.9.exe`** (ขนาด 28.47 MB)
+     - คอมไพล์โปรแกรม Flutter Windows Release (`fflutter build windows --release`) และแพ็กเกจตัวติดตั้งผ่าน Inno Setup 6 ได้ไฟล์ **`S_MartPOS_Setup_v1.9.9.exe`** (ขนาด 28.47 MB)
      - จัดเก็บไฟล์ตัวติดตั้งสำเร็จไว้ที่โฟลเดอร์หลัก **`C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.9.exe`** ตามกฎเหล็กความปลอดภัยสูงสุดของทีมเรียบร้อย 100%
 
 ---
@@ -1420,7 +1420,7 @@ equester, driver, hr, gas_station): 147
    - กำหนดชื่อแสดงผลแอปบนมือถือเป็น **"ช่วยกันเช็คราคา"** ใน `AndroidManifest.xml`
 
 5. **📦 บิลด์ไฟล์ติดตั้ง Android Release APK (ตามคำสั่งพี่ติ)**:
-   - รันคำสั่งบิลด์ `flutter build apk --release` ผ่านฉลุย 100%
+   - รันคำสั่งบิลด์ `fflutter build apk --release` ผ่านฉลุย 100%
    - จัดเก็บไฟล์ติดตั้งไว้ที่โฟลเดอร์กลาง: `Desktop\SmartPOS_Builds\CheckRakha_v1.1.0.apk` และอัปเดตไฟล์หลัก `CheckRakha_v1.0.0.apk`
 
 ---
@@ -1830,7 +1830,7 @@ equester, driver, hr, gas_station): 147
 
 6. **📦 บิลด์ไฟล์ติดตั้งตัวเต็ม (Full Setup Installer v1.9.6)**:
    - อัปเกรดเวอร์ชันระบบจาก `1.9.5` เป็น **`1.9.6`** ใน `pubspec.yaml` และ `pos_desktop.iss`
-   - คอมไพล์โปรแกรม Release สำหรับ Windows x64 ผ่าน `flutter build windows --release`
+   - คอมไพล์โปรแกรม Release สำหรับ Windows x64 ผ่าน `fflutter build windows --release`
    - คอมไพล์ไฟล์ติดตั้งผ่าน Inno Setup ได้ไฟล์ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.6.exe` ตามกฎความปลอดภัยสูงสุดของทีม
 
 ---
@@ -1907,7 +1907,7 @@ equester, driver, hr, gas_station): 147
    - ตรวจสอบโค้ดด้วย `flutter analyze`: **No issues found (0 warnings, 0 errors)**
 
 6. **📦 บิลด์ไฟล์ติดตั้ง Android APK (ตามคำสั่งพี่ติ) & ปรับแต่งความคลีนตามคำขอ**:
-   - รันคำสั่งบิลด์ `flutter build apk --release` สำเร็จเรียบร้อย (ขนาดไฟล์ 53.6 MB)
+   - รันคำสั่งบิลด์ `fflutter build apk --release` สำเร็จเรียบร้อย (ขนาดไฟล์ 53.6 MB)
    - จัดเก็บไฟล์ติดตั้งไว้ที่: `Desktop\SmartPOS_Builds\CheckRakha_v1.0.0.apk` ตามกฎเหล็กความปลอดภัยของทีม
    - **ปรับแต่งความเรียบง่าย (Minimalist Refinement)**: ปรับหน้าแรกให้โล่งโปร่ง 100% มีเพียงช่องค้นหา ไม่เลือกสินค้าตัวอย่างค้างไว้ และนำกล่องคำแนะนำเริ่มต้นออก เพื่อให้เห็นหน้าว่างๆ สบายตา โดยการ์ดคำแนะนำจะแสดงขึ้นมาเฉพาะตอนที่แตะค้นหา/เลือกสินค้าเท่านั้น
    - **ลบข้อมูลตัวอย่างออกทั้งหมด**: อัปเกรดฐานข้อมูลเป็น DB Version 2 เคลียร์สินค้าและประวัติราคาตัวอย่างออกหมดเกลี้ยง เหลือเฉพาะรายชื่อห้างยอดนิยม เพื่อให้พี่ติเริ่มทดสอบยิงบาร์โค้ดและจดรายการจริงได้ด้วยตัวเองอย่างอิสระ
@@ -2076,7 +2076,7 @@ equester, driver, hr, gas_station): 147
 
 8. **📱 บิลด์ Release APK แอปมือถือ S-Link (Mobile S-Link Release APK Build)**:
    - ตรวจสอบความถูกต้องของโค้ดด้วย `flutter analyze`: ผ่านฉลุย **No issues found!**
-   - รันคำสั่งคอมไพล์ Release APK ตามคำขอของผู้ใช้: `flutter build apk --release` (เวอร์ชัน `5.1.4+143`)
+   - รันคำสั่งคอมไพล์ Release APK ตามคำขอของผู้ใช้: `fflutter build apk --release` (เวอร์ชัน `5.1.4+143`)
    - ขนาดไฟล์: **124.2 MB** (`c:\s_link\build\app\outputs\flutter-apk\app-release.apk`)
    - คัดลอกไฟล์ไปยังหน้า Desktop ให้พร้อมติดตั้งทันที:
      - `C:\Users\msiri\Desktop\SLink_v5.1.4_143.apk`
@@ -2564,7 +2564,7 @@ equester, driver, hr, gas_station): 147
    - ตรวจสอบความถูกต้องของโค้ด (`dart analyze`): ผ่าน 100% ปราศจาก Error (`No issues found!`)
 
 2. **🔨 คอมไพล์และสร้างไฟล์ติดตั้ง (Windows Release & Inno Setup)**:
-   - บิลด์ไฟล์รันหลัก Release: `flutter build windows --release` สำเร็จ (`build\windows\x64\runner\Release\pos_desktop.exe`)
+   - บิลด์ไฟล์รันหลัก Release: `fflutter build windows --release` สำเร็จ (`build\windows\x64\runner\Release\pos_desktop.exe`)
    - คอมไพล์ตัวติดตั้งด้วย Inno Setup Compiler 6 (`ISCC.exe`)
    - ไฟล์ติดตั้งถูกส่งตรงไปที่หน้าจอ Desktop ของเครื่องผู้บริหารเรียบร้อย:
      - 📁 **พาธไฟล์**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.4.exe`
@@ -2849,7 +2849,7 @@ equester, driver, hr, gas_station): 147
 4. **🚀 การปล่อยเวอร์ชันและการบิลด์ AAB (Release v5.1.1+140)**:
    - อัปเกรดเวอร์ชันเป็น **`5.1.1+140`** ใน `c:\s_link\pubspec.yaml`
    - อัปเดต Fallback Build Number เป็น **`140`** ใน `c:\s_link\lib\core\services\version_check_service.dart` ครบทุก Role
-   - ดำเนินการคอมไพล์และบิลด์ไฟล์ **`app-release.aab`** (Android App Bundle) ผ่าน `flutter build appbundle --release` (ขนาด 112.4 MB / 117,844,684 ไบต์) สำเร็จ Exit 0
+   - ดำเนินการคอมไพล์และบิลด์ไฟล์ **`app-release.aab`** (Android App Bundle) ผ่าน `fflutter build appbundle --release` (ขนาด 112.4 MB / 117,844,684 ไบต์) สำเร็จ Exit 0
    - คัดลอกไฟล์ไปยังโฟลเดอร์ปลายทางบน Desktop:
      - `C:\Users\msiri\Desktop\SmartPOS_Builds\s_link-v5.1.1+140-release.aab`
      - `C:\Users\msiri\Desktop\SmartPOS_Builds\app-release.aab`
@@ -3356,7 +3356,7 @@ equester, driver, hr, gas_station): 147
 - **คอมไพล์และจัดแพ็กเกจตัวติดตั้งใหม่ S-Mart POS Desktop v1.9.2:**
   - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `1.9.2`
   - ตรวจเช็คโค้ดผ่าน `flutter analyze` ผลลัพธ์: **No issues found (0 errors / 0 warnings)**
-  - บิลด์ `flutter build windows --release` สำเร็จ 100%
+  - บิลด์ `fflutter build windows --release` สำเร็จ 100%
   - รัน Inno Setup คอมไพล์ได้ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.9.2.exe` (ขนาด 28.38 MB) และซิงค์เข้า OneDrive Desktop (`C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\`) เรียบร้อยพร้อมติดตั้งใช้งาน
 - **ระบบบันทึก Audit Log การกดยืนยันเงินโอนผ่านจอ ESP32 & ซ่อนแท็กไม่ให้ออกใบเสร็จ 100%:**
   - **สร้างตารางบันทึกใน MySQL Master (`cashier_payment_confirm_logs`):**
@@ -3555,7 +3555,7 @@ equester, driver, hr, gas_station): 147
 
 5. **📦 คอมไพล์และสร้างตัวติดตั้ง POS Desktop Windows Release (v1.8.13):**
    - ปรับเลขเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` จาก `v1.8.12` เป็น **`v1.8.13`** ตามคำสั่งพี่ติ
-   - ดำเนินการ `flutter pub get` และคอมไพล์ `flutter build windows --release` สำเร็จสมบูรณ์ (สร้าง `pos_desktop.exe` Release ใน 69.7 วินาที)
+   - ดำเนินการ `flutter pub get` และคอมไพล์ `fflutter build windows --release` สำเร็จสมบูรณ์ (สร้าง `pos_desktop.exe` Release ใน 69.7 วินาที)
    - แพ็กเกจตัวติดตั้งด้วย Inno Setup Compiler (`ISCC.exe`):
      - ไฟล์ตัวติดตั้ง: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v1.8.13.exe` (ขนาด 27.05 MB)
      - สำเนาซิงค์อัตโนมัติไปยัง `C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\` พร้อมใช้งานติดตั้งบนเครื่องหน้าร้านทันที
@@ -3727,12 +3727,12 @@ equester, driver, hr, gas_station): 147
    - **ปรับค่า Fallback ในซอร์สโค้ด S-Link (`lib/core/services/version_check_service.dart`):**
      - ปรับค่า Default Fallback กรณีเชื่อมต่อ Firestore ไม่ได้ ให้เป็น Build `137` (เวอร์ชัน `5.1.0`)
    - **คอมไพล์และสำเนาชุดติดตั้ง AAB สำหรับเผยแพร่บน Google Play Console:**
-     - รันคำสั่ง `flutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 137, ขนาด 112.35 MB)
+     - รันคำสั่ง `fflutter build appbundle --release` สำเร็จ (`app-release.aab` versionCode 137, ขนาด 112.35 MB)
      - สำเนาไฟล์ `SLink_v5.1.0+137.aab` ไปวางไว้ที่โฟลเดอร์กลาง `C:\Users\msiri\Desktop\SmartPOS_Builds\` และ OneDrive Desktop พร้อมอัปโหลดขึ้น Play Console ทันที
 
 10. **คอมไพล์และสร้างชุดติดตั้ง POS Desktop Windows Release (v1.8.12):**
     - ปรับเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `v1.8.12`
-    - รันคำสั่งคอมไพล์ Native Windows AOT Release Binary: `flutter build windows --release` สำเร็จ (132.5 วินาที)
+    - รันคำสั่งคอมไพล์ Native Windows AOT Release Binary: `fflutter build windows --release` สำเร็จ (132.5 วินาที)
     - รวบรวมฟีเจอร์และตัวแก้บั๊กล่าสุดทั้งหมด:
       - สูตรคำนวณกำไรใบรับสินค้า (Stock In) หักภาษี VAT เฉพาะโหมดราคาไม่รวม VAT
       - โหมดคำนวณปูนฉาบสำเร็จรูป vs ผสมทรายเอง
@@ -3856,11 +3856,11 @@ equester, driver, hr, gas_station): 147
    - **S-Link Mobile App (`v5.0.15+133`):**
      - ปรับเวอร์ชันใน `pubspec.yaml` และ `version_check_service.dart` เป็น `5.0.15+133`
      - ซิงค์อัปเดตเวอร์ชันขั้นต่ำใน Firestore (`config/mobile_app`) ทุก Role เป็น `5.0.15` และ Build `133` สำเร็จ (HTTP 200 OK)
-     - รันคำสั่งบิลด์ `flutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
+     - รันคำสั่งบิลด์ `fflutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
      - คัดลอกไฟล์ไปยัง Desktop: `C:\Users\msiri\Desktop\SLink_v5.0.15+133.aab`
    - **POS Desktop (`v1.8.11`):**
      - คงเวอร์ชันเดิม `v1.8.11` ตามคำสั่ง
-     - รันคำสั่งบิลด์ `flutter build windows --release`
+     - รันคำสั่งบิลด์ `fflutter build windows --release`
      - คอมไพล์ตัวติดตั้งผ่าน Inno Setup สำเร็จ: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.11.exe` (27 MB)
      - ซิงค์ไฟล์พร้อมใช้งานบน Desktop ทั้งในเครื่องและ OneDrive ทันที
 
@@ -3937,7 +3937,7 @@ equester, driver, hr, gas_station): 147
       - ลบประวัติคำขอลางานทดสอบของวันนี้ทั้งหมด (`id IN (56, 57, 58, 59, 60)`) ออกจากตาราง `leave_request` สะอาดเอี่ยม
     - **S-Link Mobile App (`v5.0.16+134`):**
       - ปรับเลขเวอร์ชันใน `pubspec.yaml` เป็น `v5.0.16+134`
-      - คอมไพล์ด้วยคำสั่ง `flutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
+      - คอมไพล์ด้วยคำสั่ง `fflutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
       - คัดลอกไฟล์ AAB ขนาด 112.3 MB ไปยัง Desktop และ OneDrive Desktop:
         - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
         - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
@@ -4052,11 +4052,11 @@ equester, driver, hr, gas_station): 147
    - **S-Link Mobile App (`v5.0.15+133`):**
      - ปรับเวอร์ชันใน `pubspec.yaml` และ `version_check_service.dart` เป็น `5.0.15+133`
      - ซิงค์อัปเดตเวอร์ชันขั้นต่ำใน Firestore (`config/mobile_app`) ทุก Role เป็น `5.0.15` และ Build `133` สำเร็จ (HTTP 200 OK)
-     - รันคำสั่งบิลด์ `flutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
+     - รันคำสั่งบิลด์ `fflutter build appbundle --release` (AAB สำหรับ Google Play / InAppUpdate) ขนาด 112.3 MB
      - คัดลอกไฟล์ไปยัง Desktop: `C:\Users\msiri\Desktop\SLink_v5.0.15+133.aab`
    - **POS Desktop (`v1.8.11`):**
      - คงเวอร์ชันเดิม `v1.8.11` ตามคำสั่ง
-     - รันคำสั่งบิลด์ `flutter build windows --release`
+     - รันคำสั่งบิลด์ `fflutter build windows --release`
      - คอมไพล์ตัวติดตั้งผ่าน Inno Setup สำเร็จ: `C:\Users\msiri\Desktop\S_MartPOS_Setup_v1.8.11.exe` (27 MB)
      - ซิงค์ไฟล์พร้อมใช้งานบน Desktop ทั้งในเครื่องและ OneDrive ทันที
 
@@ -4133,7 +4133,7 @@ equester, driver, hr, gas_station): 147
       - ลบประวัติคำขอลางานทดสอบของวันนี้ทั้งหมด (`id IN (56, 57, 58, 59, 60)`) ออกจากตาราง `leave_request` สะอาดเอี่ยม
     - **S-Link Mobile App (`v5.0.16+134`):**
       - ปรับเลขเวอร์ชันใน `pubspec.yaml` เป็น `5.0.16+134`
-      - คอมไพล์ด้วยคำสั่ง `flutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
+      - คอมไพล์ด้วยคำสั่ง `fflutter build appbundle --release` ผ่านฉลุย 100% (Build time 69.7s)
       - คัดลอกไฟล์ AAB ขนาด 112.3 MB ไปยัง Desktop และ OneDrive Desktop:
         - `C:\Users\msiri\Desktop\SLink_v5.0.16+134.aab`
         - `C:\Users\msiri\OneDrive\Desktop\SLink_v5.0.16+134.aab`
@@ -4705,13 +4705,13 @@ equester, driver, hr, gas_station): 147
    - 🟠 **Safe Job Deletion:** ปรับปรุง 
 econcileActiveJobs ใน local_job_repository.dart ไม่ให้ลบงานออฟไลน์เมื่อ Firestore ถูกล้างแคช
    - 🟠 **Missing customerId in sync_queue:** เพิ่มคอลัมน์ customerId ในตาราง sync_queue และเพิ่ม SQLite migration v6 ใน local_db_service.dart
-   - 🟠 **Windows ProcessSignal.sigkill:** ปรับปรุง stop() ใน ace_receptionist_service.dart ให้ใช้ kill() และ 	askkill ปลอดภัยบน Windows
+   - 🟠 **Windows ProcessSignal.sigkill:** ปรับปรุง stop() ใน ace_receptionist_service.dart ให้ใช้ kill() และ 	askkill ปลอดภัยบน Windows
 4. **แก้ไขข้อบกพร่องระดับ Medium & Improvement (6 รายการ):**
    - 🟡 **Timer Re-entrancy Protection:** ใส่ตัวแปร Flag _isProcessing / _isPolling ใน print_bridge_service.dart และ command_service.dart
    - 🟡 **Stock Decimal Preservation:** ยกเลิกการใช้ .toInt() ใน product_controller.dart เพื่อรองรับทศนิยมของปูน/ทราย/สี
    - 🟡 **Duplicate Column Update SQL:** แก้ไข else if (data.containsKey('price')) ใน product_controller.dart
    - 🟡 **Search Filter isActive = 1:** เพิ่มตัวกรองสินค้าที่ยังใช้งานอยู่ในการค้นหา _searchProducts
-   - 🟡 **Fuel Date Substring RangeError:** ตรวจสอบความยาวสตริงก่อน .substring(0, 10) ใน uel_price_repository.dart
+   - 🟡 **Fuel Date Substring RangeError:** ตรวจสอบความยาวสตริงก่อน .substring(0, 10) ใน uel_price_repository.dart
    - 🔵 **Number Parsers Comma Sanitization:** ทำ .replaceAll(',', '').trim() ใน order_item.dart
 5. **อัปเกรดระบบสมองกล AI "น้องเจนนี่" และคู่มือคำนวณต้นทุนวัสดุก่อสร้าง (Nong Jennie & Construction Knowledge Base):**
    - สร้างไฟล์คู่มือคลังความรู้วัสดุก่อสร้างประจำร้าน docs/construction_materials_knowledge.md บันทึกสูตรอัตราส่วนการผลิต: **แกนเสารั้วสำเร็จรูป 15 มัด ผลิตเสารั้วได้ประมาณ 420 - 440 ต้น** (เฉลี่ย ~28 - 29.33 ต้น/มัด หรือ ~0.035 มัด/ต้น) พร้อมสูตรคำนวณต้นทุนต่อต้น
@@ -4973,7 +4973,7 @@ otes ของบิลเก่ามาพิมพ์ด้วยทุกค
     - เพิ่ม Emoji ประจำหมวดหมู่สินค้าให้อัตโนมัติ (เช่น 🎨 สี, 🪨 หินทราย, 🏗️ เหล็ก, 🚿 ท่อPVC, 💡 อุปกรณ์ไฟฟ้า, 🔧 อุปกรณ์ช่าง ฯลฯ)
     - ปรับเงื่อนไขการค้นหาและโหลดสินค้าให้เชื่อมโยงผ่าน p.productType ทำให้คลิกเลือกหมวดแล้วแสดงสินค้าตรงหมวดทันที
 
-13. **ปรับเปลี่ยนแท็บแรกเป็น ⭐ สินค้าแนะนำ พร้อมคัดเลือก 10 สินค้ามูลค่าสูง (High-Ticket Items) (eatured_config.json, index.html, shop.js, dmin.js):**
+13. **ปรับเปลี่ยนแท็บแรกเป็น ⭐ สินค้าแนะนำ พร้อมคัดเลือก 10 สินค้ามูลค่าสูง (High-Ticket Items) (eatured_config.json, index.html, shop.js, dmin.js):**
     - เปลี่ยนชื่อและไอคอนหมวดหมู่แรกจาก 📦 ทั้งหมด ➡️ **⭐ สินค้าแนะนำ** ทั้งในหน้าเว็บหน้าร้าน (shop/index.html, shop.js) และระบบจัดการ (shop/admin/admin.js)
     - คัดเลือกสินค้าเด่นมูลค่าสูงที่มีสต็อกจริง 10 รายการขึ้นแสดงเป็นอันดับแรก:
       1. แท้งค์น้ำ 2,000 ลิตร (ID #2947 - ฿5,650)
@@ -5067,7 +5067,7 @@ otes from order records to ensure notes persist across all reprint actions.
 
 13. **Storefront Featured Recommendations Tab & 10 Curated High-Ticket Items:**
     - Renamed the primary storefront & admin category tab from 📦 All to ⭐ Featured Recommendations (สินค้าแนะนำ).
-    - Curated 10 high-value, in-stock hardware and tool items at the top of eatured_config.json (2000L Water Tanks, MIG Welders, Wurth Cutters, Air Compressors, Nailers, WPC Doors, Rotary Drills, Glass Windows, Pressure Washers, and Modern Toilets).
+    - Curated 10 high-value, in-stock hardware and tool items at the top of eatured_config.json (2000L Water Tanks, MIG Welders, Wurth Cutters, Air Compressors, Nailers, WPC Doors, Rotary Drills, Glass Windows, Pressure Washers, and Modern Toilets).
 
 14. **Dynamic Shop Info Integration from POS Database & Cache Buster Update:**
     - Implemented GET /api/v1/shop/info endpoint querying store identity (Shop Name: *ร้าน ส.บริการ ท่าข้าม*, Tagline, Phone, Address, Coordinates, Tax ID) directly from system_settings table in MySQL.
@@ -6180,7 +6180,7 @@ silently marked as synchronized.
 **ปัญหา:** สแกนลายนิ้วมือที่ POS Desktop แล้วเวลาไม่ไปขึ้นที่แอป S-Link (Mobile)
 **สาเหตุ:** FirestoreRestService เรียกใช้ PATCH พร้อมระบุ updateMask เมื่อพยายามสร้างเอกสารที่ยังไม่มีอยู่ ทำให้ Firebase API แจ้งกลับมาเป็น 404 Not Found (พนักงานยังไม่เคยเช็คอินในวันนั้น)
 **วิธีแก้:**
-1. สร้าง setDocumentFull ใน irestore_rest_core.dart และ irestore_rest_service.dart ซึ่งจะทำงานเป็น PATCH แบบไม่ระบุ updateMask (Full Upsert)
+1. สร้าง setDocumentFull ใน irestore_rest_core.dart และ irestore_rest_service.dart ซึ่งจะทำงานเป็น PATCH แบบไม่ระบุ updateMask (Full Upsert)
 2. เปลี่ยน AttendanceSyncService ให้เรียกใช้ setDocumentFull แทน updateDocument เพื่อสร้าง/เขียนทับ log ได้สมบูรณ์โดยไม่เกิด Error 404
 3. Build S_MartPOS_Setup_v1.7.10.exe และ S-Link version 3.4.15+98 เรียบร้อยแล้ว
 ## 2026-08-04 — แก้ปุ่มลบในหน้าติดตามงานส่ง / Fix delivery tracking delete action
@@ -6517,9 +6517,9 @@ manual refresh completion before reporting success.
  
  4 .   * * E x a c t   M a t c h   R e q u i r e m e n t * * :   R e m o v e d   \ e l s e   i f   ( m a t c h e s . i s N o t E m p t y ) \   f r o m   \ p o s _ c a r t _ m i x i n . d a r t \   t o   s t r i c t l y   e n f o r c e   e x a c t   p r i m a r y / u n i t   b a r c o d e   m a t c h . 
  
- 5 .   * * P r o d u c t   F o r m   S u p p o r t * * :   I n j e c t e d   \  u t o f o c u s :   t r u e \   a n d   \  i x T h a i I n p u t ( ) \   n o r m a l i z a t i o n   i n   \ p r o d u c t _ f o r m _ l e f t _ c o l u m n . d a r t \   a n d   \ p r o d u c t _ u n i t _ b a r c o d e _ t a b . d a r t \ . 
+ 5 .   * * P r o d u c t   F o r m   S u p p o r t * * :   I n j e c t e d   \  u t o f o c u s :   t r u e \   a n d   \  i x T h a i I n p u t ( ) \   n o r m a l i z a t i o n   i n   \ p r o d u c t _ f o r m _ l e f t _ c o l u m n . d a r t \   a n d   \ p r o d u c t _ u n i t _ b a r c o d e _ t a b . d a r t \ . 
  
- 6 .   * * O f f l i n e   U n i t   B a r c o d e   S y n c * * :   A d d e d   \ P r o d u c t B a r c o d e C o l l e c t i o n \   t o   I s a r .   M o d i f i e d   \ P r o d u c t R e p o s i t o r y . g e t A l l P r o d u c t s ( ) \   t o   s y n c   \ p r o d u c t _ b a r c o d e \   a n d   \  i n d P r o d u c t B a r c o d e ( ) \   t o   f a l l b a c k   t o   I s a r   w h e n   o f f l i n e . 
+ 6 .   * * O f f l i n e   U n i t   B a r c o d e   S y n c * * :   A d d e d   \ P r o d u c t B a r c o d e C o l l e c t i o n \   t o   I s a r .   M o d i f i e d   \ P r o d u c t R e p o s i t o r y . g e t A l l P r o d u c t s ( ) \   t o   s y n c   \ p r o d u c t _ b a r c o d e \   a n d   \  i n d P r o d u c t B a r c o d e ( ) \   t o   f a l l b a c k   t o   I s a r   w h e n   o f f l i n e . 
  
  7 .   * * S e t t i n g s   U I   U p d a t e * * :   E n h a n c e d   \  a r c o d e _ s e t t i n g s _ s c r e e n . d a r t \   w i t h   a   S u f f i x   D r o p d o w n   ( \ E n t e r \   o r   \ T a b \ )   a n d   a   ' T e s t   S c a n '   i n t e r a c t i v e   d i a l o g   t o   p r e v i e w   m a p p e d   o u t p u t s . 
  
@@ -7066,7 +7066,7 @@ manual refresh completion before reporting success.
 
 ### POS Desktop release 2.0.4 (Windows Setup Installer)
 - เพิ่มเวอร์ชันจาก 2.0.3 เป็น 2.0.4 ใน `pubspec.yaml` และ `pos_desktop.iss`
-- คอมไพล์ Flutter Windows Release (`flutter build windows --release`) และแพ็กเกจด้วย Inno Setup 6 สำเร็จ
+- คอมไพล์ Flutter Windows Release (`fflutter build windows --release`) และแพ็กเกจด้วย Inno Setup 6 สำเร็จ
 - ส่งมอบตัวติดตั้งสำเร็จที่ `Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.4.exe` ขนาด 28,652,638 bytes (ซิงค์สำเนาไปยัง OneDrive Desktop เรียบร้อย)
 
 ## [2026-10-23]
@@ -7093,3 +7093,71 @@ manual refresh completion before reporting success.
 - **Verification**:
   - dart analyze ผ่านเรียบร้อย (No issues found) ทั้งบน pos_desktop และ s_link
   - ยืนยันข้อมูลใน MySQL อัปเดตถูกต้อง 100%
+## [2026-11-02]
+### การเตรียมโครงสร้างพื้นฐานข้อมูลภาษีและบัญชี (Tax Data Bridge & Read-Only Access)
+- **วัตถุประสงค์**: เพื่อเชื่อมต่อข้อมูลยอดขาย, ยอดสั่งซื้อ, และข้อมูลพนักงานจากระบบ POS ส.บริการ ท่าข้าม ไปยังโปรเจกต์ภาษี/บัญชีใหม่และ AI Assistant ได้อย่างปลอดภัย 100% โดยไม่กระทบต่อระบบ POS หน้าร้าน
+- **การตั้งค่าความปลอดภัย MySQL (LXC 100)**:
+  - สร้าง User ใหม่ 	ax_reader รหัสผ่าน TaxAi_Read2026! จำกัดสิทธิ์เฉพาะคำสั่ง SELECT ในฐานข้อมูล sorborikan เท่านั้น (ทดสอบสิทธิ์ Deny คำสั่ง DELETE/INSERT/UPDATE สำเร็จ 100%)
+- **การสร้าง SQL Views เฉพาะกิจสำหรับงานภาษี (Smart Tax Views)**:
+  - sorborikan.v_tax_monthly_sales_2026: รวมยอดขายจริงแยกรายเดือน, จำนวนบิล, ถอดภาษีขาย (Output VAT 7%), และรายได้สุทธิก่อน VAT
+  - sorborikan.v_tax_monthly_purchases_2026: รวมยอดใบสั่งซื้อสินค้า (PO) แยกรายเดือน และภาษีซื้อประมาณการ
+  - sorborikan.v_tax_active_staff: รายชื่อพนักงานปฏิบัติการจริง 7 คน (คัดกรองตัด Admin, HR, ลุงอู๊ด ออกตามคำสั่งผู้บริหาร) พร้อมสูตรคำนวณเงินหักประกันสังคม 100/120 บาทต่อสัปดาห์ และยอดเงินส่วนต่างที่ร้านออกสมทบให้เป็นสวัสดิการ
+- **การจัดทำชุดข้อมูล Data Bridge สำหรับโปรเจกต์ใหม่**:
+  - จัดเตรียมโฟลเดอร์ที่ C:\Users\msiri\Desktop\Tax_Vault_สบริการ\data_bridge\
+  - ส่งออกไฟล์ Snapshot ล่าสุด: monthly_sales_2026.json, monthly_purchases_2026.json, ctive_staff_tax_profile.json, executive_family_payroll.json
+  - สร้างไฟล์ Config สำหรับเชื่อมต่อ: connection_config.env และคู่มือการเชื่อมต่อ README_TAX_INTEGRATION.md
+- **Verification**:
+  - ทดสอบเชื่อมต่อผ่าน User 	ax_reader จากไคลเอนต์ภายนอกสำเร็จ Query ข้อมูลผ่าน View ทั้ง 3 ตัวได้รวดเร็ว ครบถ้วน ถูกต้อง 100%
+
+### ตรวจสอบสต็อกไม่เคลื่อนไหว (Dead Stock Audit) เพื่อเตรียมปรับปรุงสต็อกและเปลี่ยนผ่านสู่ SME
+- **วัตถุประสงค์**: ตรวจสอบและคัดกรองสต็อกสินค้าที่ไม่มีการเคลื่อนไหวเลย (ยอดขายใน orderitem และ stockledger เป็น 0) เพื่อเตรียมทำความสะอาดฐานข้อมูล (Data Cleansing) ก่อนเปลี่ยนผ่านจากบุคคลธรรมดาไปเป็นบริษัท SME
+- **ผลการวิเคราะห์ข้อมูลสินค้าคงเหลือ (MySQL sorborikan บน LXC 100)**:
+  - สินค้าทั้งหมดที่มีสต็อกคงเหลือบวก (stockQuantity > 0): 5,181 รายการ (มูลค่าต้นทุนรวม 10,659,633.50 บาท)
+  - สินค้าที่มีการขายจริง (Active): 2,802 รายการ (มูลค่าต้นทุน 6,787,211.40 บาท)
+  - สินค้าไม่เคลื่อนไหวเลยตั้งแต่วันแรกและมียอดสต็อกค้าง: 2,379 รายการ รวมมูลค่าต้นทุน 3,874,784.00 บาท แบ่งออกเป็น 2 กลุ่ม:
+    1. สต็อกทิพย์ (ไม่มีประวัติในระบบเลย/ยกยอดตั้งต้น): 2,168 รายการ (มูลค่าต้นทุน 3,386,284.27 บาท) — เป็นรายการที่ไม่มีประวัติรับเข้าหรือขายออกใน stockledger เลย มักเป็นตัวเลขเมคกลมๆ (เช่น 100, 200, 500, 2166) ตอนเริ่มต้นระบบ
+    2. สินค้าตาย (เคยรับเข้าแต่ไม่เคยขายได้เลย): 211 รายการ (มูลค่าต้นทุน 488,499.73 บาท) — มีประวัติรับเข้าหรือปรับสต็อกแต่ยอดขายเป็น 0
+- **การส่งออกรายงานตรวจนับสต็อก (Stock Audit Sheet)**:
+  - ส่งออกไฟล์ CSV พร้อมเข้ารหัส UTF-8 BOM ที่ C:\Users\msiri\Desktop\Taxplaning\สต็อกสินค้าไม่เคลื่อนไหว_สำหรับตรวจนับก่อนปรับเป็น0.csv
+  - ประกอบด้วย 2,379 รายการ พร้อมคอลัมน์สำคัญ: รหัสสินค้า, บาร์โค้ด, ชื่อสินค้า, หมวดหมู่, หน่วยนับ, จำนวนในระบบ, ต้นทุนต่อหน่วย, มูลค่าต้นทุนรวม, ราคาขายปลีก, สถานะระบบ, และเพิ่มช่องว่างสำหรับให้ทีมงานเดินตรวจนับหน้าร้านจริง (ผลตรวจนับ (มีจริง/ไม่มีแล้ว/ชำรุด), จำนวนที่นับได้จริง, หมายเหตุ)
+- **เครื่องมือและสคริปต์**: c:\pos_desktop\scripts\export_dead_stock.py- **Phase 1: โครงสร้างฐานข้อมูล & Backend API สำหรับภารกิจตรวจนับสต็อก (Stock Audit Mission)**:
+  - **สร้างตารางเฉพาะกิจใน MySQL (LXC 100)**: sorborikan.stock_audit_checklist
+    - คอลัมน์สำคัญ: id, productId, barcode, productName, categoryName, unitName, systemStock, costPrice (Snapshot ราคาทุน ณ วันตรวจ ตามคำแนะนำคุณแอริค), retailPrice, movementStatus, actualStock, auditStatus (PENDING, GHOST_ZERO, COUNTED, DAMAGED), countedBy, countedAt, photoUrl, notes, isApproved, approvedBy, approvedAt, batchName
+    - นำเข้าสินค้าไม่เคลื่อนไหว 2,379 รายการตั้งต้น (มูลค่ารวม 3,874,751.60 บาท) พร้อมสร้าง Index ครบถ้วน
+  - **พัฒนา Shelf Backend API Controller (LXC 101)**: backend/lib/controllers/stock_audit_controller.dart
+    - GET /api/v1/stock-audit/summary: สรุปภาพรวม ความคืบหน้า จำนวนนับแล้ว/ค้างนับ มูลค่าตัดทิ้ง/คงเหลือ
+    - GET /api/v1/stock-audit/categories: สรุปยอดแยกตามหมวดหมู่เพื่อแบ่งงานให้พนักงานเดินตรวจตามโซน
+    - GET /api/v1/stock-audit/items: ดึงรายการสินค้าตามหมวดหมู่ รองรับค้นหาและตัวกรองสถานะ
+    - POST /api/v1/stock-audit/submit-item: บันทึกผลตรวจนับรายชิ้นแบบ Real-time Auto-Save
+    - POST /api/v1/stock-audit/upload-photo: อัปโหลดรูปภาพหลักฐานตามระเบียบสรรพากร ป.79/2541
+    - POST /api/v1/stock-audit/approve: ระบบ 2-Step สำหรับ Admin/ผู้บริหาร อนุมัติและซิงค์ยอดเข้าสต็อก POS จริงผ่าน LinkedStockService
+    - GET /api/v1/stock-audit/report-data: ข้อมูลสำหรับพิมพ์ใบรายงานผลการตรวจนับ A4 PDF พร้อมช่องลายเซ็น 2 ฝ่าย
+  - **Verification & Deployment**:
+    - dart analyze ผ่าน 100% (No issues found!)
+    - Deploy และคอมไพล์ Native Dart AOT binary บน LXC 101 (smartpos-backend.service) ทำงานสมบูรณ์
+    - ทดสอบเรียก API ผ่าน JWT Token สำเร็จทุก Endpoint ตอบกลับข้อมูลถูกต้องระดับสตางค์ 100%
+- **Phase 2: หน้าจอและฟีเจอร์ตรวจนับบน S-Link Mobile (Staff App)**:
+  - **การจำกัดสิทธิ์การมองเห็น**: แสดงเฉพาะ admin, hr, และ requester เท่านั้น (ซ่อนไม่ให้ driver และ gas_station เห็น ตามคำสั่งผู้บริหาร)
+  - **การ์ดภารกิจบน Dashboard**:
+    - main_dashboard.dart: เพิ่มการ์ด 📋 ภารกิจตรวจนับสต็อก (เช็คสต็อกตาย เคลียร์ก่อนตั้ง SME)
+    - shop_menu_screen.dart: เพิ่มปุ่มเมนู ภารกิจตรวจนับสต็อก (SME Audit)
+  - **หน้าจอโมบายล์ใหม่ (Modular & Decoupled)**:
+    - StockAuditCategoryScreen: แสดงความคืบหน้าภาพรวมร้าน (Progress bar, มูลค่าตัดทิ้ง, มูลค่าคงเหลือ) และรายชื่อหมวดหมู่ให้พนักงานเลือกเดินตรวจตามโซน
+    - StockAuditCountScreen: หน้ารายการตรวจนับรายชิ้น พร้อมตัวกรอง (ทั้งหมด / ยังไม่ได้ตรวจ / ตรวจแล้ว), ช่องค้นหาชื่อ/บาร์โค้ด, และปุ่มเปิดกล้องสแกนบาร์โค้ด
+    - StockAuditItemCard: การ์ดสินค้าตัวโต แสดงยอดเดิมในระบบ, ราคาทุน, มูลค่าจม, สถานะตรวจนับ, พร้อมปุ่ม One-Tap:
+      - 🔴 [ไม่มีของ (0)]: บันทึกยอดจริงเป็น 0 ทันทีในแตะเดียว
+      - 🟢 [มีของจริง]: เปิดหน้าต่างกรอกตัวเลขจริงที่นับได้
+      - 🟡 [ชำรุด]: บันทึกสินค้าชำรุดเสียหาย (ป.79/2541)
+      - 📷 [ถ่ายรูป]: ถ่ายรูปกล่อง/ชั้นวาง อัปโหลดตรงเข้าเซิร์ฟเวอร์
+    - StockAuditCountDialog: หน้าต่างกรอกตัวเลขยอดจริง พร้อมปุ่มลัด (+1, +5, +10, +50, ล้างเป็น 0)
+  - **การจำลองและทดสอบการทำงานจริง (Full-Flow End-to-End Simulation Test)**:
+    - ทดสอบดึงหมวดหมู่ (59 หมวด) -> ดึงรายการในหมวด PVC -> ส่งยอด [ไม่มีของ (0)] -> อัปโหลดรูปภาพหลักฐาน -> อัปเดตยอดจริง -> ตรวจสอบหน้าสรุปภาพรวม -> ตรวจสอบข้อมูลใบรายงาน A4 -> คืนค่าตัวอย่างกลับเป็น PENDING
+    - ผลการทดสอบ: ผ่านฉลุย 100% ไม่มี Error
+    - Static Analysis: flutter analyze บน s_link ผ่านเรียบร้อย (No issues found!)
+- **Phase 3: บิลด์และจัดเก็บไฟล์ Release Artifacts (APK & AAB v5.1.12+151)**:
+  - **อัปเกรดเวอร์ชัน**: c:\s_link\pubspec.yaml เป็น version: 5.1.12+151
+  - **Build Release APK**: คำสั่ง flutter build apk --release สำเร็จ (103.5s)
+    - ไฟล์ปลายทาง: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.apk (ขนาด 124.6 MB / 130,619,665 bytes)
+  - **Build Release App Bundle (AAB)**: คำสั่ง flutter build appbundle --release สำเร็จ (46.4s)
+    - ไฟล์ปลายทาง: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.aab (ขนาด 113.0 MB / 118,502,411 bytes)
+  - **ความปลอดภัยและการจัดเก็บ**: รันและจัดเก็บไว้ในโฟลเดอร์กลาง Desktop\SmartPOS_Builds\ ตามระเบียบข้อ 4 เคร่งครัด 100%
