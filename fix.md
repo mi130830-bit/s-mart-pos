@@ -7186,3 +7186,17 @@ manual refresh completion before reporting success.
   - **Build Release App Bundle (AAB)**: คำสั่ง flutter build appbundle --release สำเร็จ (46.4s)
     - ไฟล์ปลายทาง: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.aab (ขนาด 113.0 MB / 118,502,411 bytes)
   - **ความปลอดภัยและการจัดเก็บ**: รันและจัดเก็บไว้ในโฟลเดอร์กลาง Desktop\SmartPOS_Builds\ ตามระเบียบข้อ 4 เคร่งครัด 100%
+
+- **Phase 4: ยกระดับ UX แป้นพิมพ์ตัวเลข On-Screen Numpad 0-9 สำหรับเดินนับสต็อก (v5.1.12+152)**:
+  - **ปรับปรุงปุ่มบนการ์ด (stock_audit_item_card.dart)**:
+    - สถานะยังไม่ตรวจ: เปลี่ยนปุ่มเป็น [ 🟢 มีของ (กดนับ) ] พร้อมไอคอน Dialpad
+    - สถานะตรวจแล้ว: แสดงยอดจริงทันที [ 🟢 นับได้: X <unit> ]
+  - **สร้าง Custom In-Dialog Numpad 0-9 (stock_audit_count_dialog.dart)**:
+    - หน้าต่างป๊อปอัปฝังแป้นพิมพ์ตัวเลข 0-9, จุดทศนิยม ., และปุ่ม Backspace ⌫ ขนาดใหญ่ ไม่ต้องพึ่ง OS Software Keyboard เพื่อป้องกันแป้นพิมพ์มือถือเด้งบังจอ
+    - แสดงกล่องตัวเลขตัวโตความชัดเจนสูง (High-contrast 36pt)
+    - เพิ่มปุ่มลัดระดับแตะเดียว: [ เท่าระบบเดิม ($systemStock) ], [ +1 ], [ +5 ], [ +10 ], [ ล้าง (0) ]
+    - ปุ่มยืนยันด้านล่าง: [ ✅ บันทึกยอดจริง (X <unit>) ]
+  - **การสำรองไฟล์และการตรวจสอบ**:
+    - สำรองไฟล์เดิมผ่าน rotate_backups.ps1 เข้าโฟลเดอร์ c:\pos_desktop\backup_archive\2026-11-02\
+    - ตรวจสอบความถูกต้อง: flutter analyze ผ่าน 100% (No issues found!) และ Unit Test ผ่านครบถ้วน
+    - บันทึกจุดเซฟถาวร (Git Commit): 3213c6c บน c:\s_link (version: 5.1.12+152)
