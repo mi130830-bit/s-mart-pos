@@ -213,15 +213,267 @@ class _PurchaseOrderHistoryTabState
 
   Future<void> _togglePaymentStatus(BuildContext context,
       PurchaseOrderHistoryController controller, Map<String, dynamic> order) async {
-    final newStatus = await controller.togglePaymentStatus(order);
-    
-    if (context.mounted && ref.read(purchaseOrderHistoryProvider).errorMessage == null) {
+    final isCurrentlyPaid =
+        (int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 1;
+
+    if (isCurrentlyPaid) {
+      final docRef = order['documentNo']?.toString() ?? '#${order['id']}';
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+              SizedBox(width: 8),
+              Text('ยืนยันยกเลิกสถานะจ่ายเงิน'),
+            ],
+          ),
+          content: Text(
+            'ต้องการเปลี่ยนสถานะบิล $docRef กลับเป็น "ค้างจ่าย" ใช่หรือไม่?\n\n* ยอดจ่ายเงินจะถูกนำออกจากงบกระแสเงินสด',
+            style: const TextStyle(fontSize: 14),
+          ),
+          actions: [
+            CustomButton(
+              label: 'ยกเลิก',
+              type: ButtonType.secondary,
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            CustomButton(
+              label: 'ยืนยันเป็นค้างจ่าย',
+              backgroundColor: Colors.orange,
+              foregroundColor: Colors.white,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+
+      await controller.togglePaymentStatus(order);
+      if (context.mounted &&
+          ref.read(purchaseOrderHistoryProvider).errorMessage == null) {
+        AlertService.show(
+          context: context,
+          message: '⚠️ ทำเครื่องหมาย "ค้างจ่าย" เรียบร้อย',
+          type: 'warning',
+        );
+      }
+      return;
+    }
+
+    // เมื่อต้องการบันทึกเป็น "จ่ายแล้ว" -> ให้เลือกวันที่จ่ายเงินจริง
+    final billDateStr = order['createdAt']?.toString();
+    final billDate = billDateStr != null
+        ? DateTime.tryParse(billDateStr) ?? DateTime.now()
+        : DateTime.now();
+    DateTime selectedDate = DateTime.now();
+
+    final result = await showDialog<DateTime>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final totalAmt =
+              double.tryParse(order['totalAmount']?.toString() ?? '0') ?? 0.0;
+          final docNo =
+              order['documentNo']?.toString() ?? '#${order['id']}';
+          final supplierName = order['supplierName']?.toString() ?? '-';
+
+          return AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.payment, color: Colors.green, size: 24),
+                ),
+                const SizedBox(width: 12),
+                const Text('บันทึกการชำระเงินค่าสินค้า',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('เลขที่บิล: $docNo',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text('฿${NumberFormat('#,##0.00').format(totalAmt)}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: Colors.green)),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text('ซัพพลายเออร์: $supplierName',
+                            style: TextStyle(
+                                fontSize: 13, color: Colors.grey.shade700)),
+                        Text(
+                            'วันที่รับของในบิล: ${DateFormat('dd/MM/yyyy HH:mm').format(billDate)}',
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade600)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('เลือกวันที่จ่ายเงินจริง (ตามสลิปโอนเงิน):',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  const SizedBox(height: 8),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: selectedDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          selectedDate = DateTime(
+                            picked.year,
+                            picked.month,
+                            picked.day,
+                            selectedDate.hour,
+                            selectedDate.minute,
+                          );
+                        });
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        border:
+                            Border.all(color: Colors.teal.shade300, width: 1.5),
+                        borderRadius: BorderRadius.circular(10),
+                        color: Colors.teal.shade50.withValues(alpha: 0.3),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.calendar_today,
+                              color: Colors.teal, size: 20),
+                          const SizedBox(width: 10),
+                          Text(
+                            DateFormat('dd MMMM yyyy (วันEEEE)', 'th')
+                                .format(selectedDate),
+                            style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.teal),
+                          ),
+                          const Spacer(),
+                          const Text('เปลี่ยนวันที่',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.teal,
+                                  decoration: TextDecoration.underline)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar:
+                            const Icon(Icons.today, size: 16, color: Colors.blue),
+                        label:
+                            const Text('วันนี้', style: TextStyle(fontSize: 12)),
+                        onPressed: () {
+                          setDialogState(() => selectedDate = DateTime.now());
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.receipt_long,
+                            size: 16, color: Colors.indigo),
+                        label: const Text('วันเดียวกับบิล',
+                            style: TextStyle(fontSize: 12)),
+                        onPressed: () {
+                          setDialogState(() => selectedDate = billDate);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade200),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline,
+                            size: 16, color: Colors.amber.shade800),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'วันที่จ่ายเงินจริงจะถูกบันทึกลง "งบกระแสเงินสด" ในเดือนที่โอนเงิน โดยไม่กระทบยอดซื้อสินค้าในงบบัญชีของเดือนที่ออกบิล',
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.amber.shade900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              CustomButton(
+                label: 'ยกเลิก',
+                type: ButtonType.secondary,
+                onPressed: () => Navigator.pop(ctx, null),
+              ),
+              CustomButton(
+                label: 'บันทึกจ่ายเงิน',
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+                onPressed: () => Navigator.pop(ctx, selectedDate),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (result == null) return;
+
+    await controller.togglePaymentStatus(order, paidAt: result);
+    if (context.mounted &&
+        ref.read(purchaseOrderHistoryProvider).errorMessage == null) {
       AlertService.show(
         context: context,
-        message: newStatus
-            ? '✅ ทำเครื่องหมาย "จ่ายแล้ว" เรียบร้อย'
-            : '⚠️ ทำเครื่องหมาย "ค้างจ่าย" เรียบร้อย',
-        type: newStatus ? 'success' : 'warning',
+        message:
+            '✅ บันทึก "จ่ายแล้ว" วันที่ ${DateFormat('dd/MM/yyyy').format(result)} เรียบร้อย',
+        type: 'success',
       );
     }
   }
