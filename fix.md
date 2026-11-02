@@ -7219,3 +7219,7 @@ manual refresh completion before reporting success.
     - สำรองไฟล์เดิมผ่าน rotate_backups.ps1 เข้าโฟลเดอร์ c:\pos_desktop\backup_archive\2026-11-02\
     - ตรวจสอบความถูกต้อง: flutter analyze ผ่าน 100% (No issues found!) และ Unit Test ผ่านครบถ้วน
     - บันทึกจุดเซฟถาวร (Git Commit): 3213c6c บน c:\s_link (version: 5.1.12+152)
+  - **Rebuild Release Artifacts (APK & AAB v5.1.12+151 with On-Screen Numpad)**:
+    - คงเลขเวอร์ชันเดิมตามคำสั่ง: v5.1.12+151
+    - APK: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.apk (124.6 MB)
+    - AAB: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.aab (113.0 MB)
