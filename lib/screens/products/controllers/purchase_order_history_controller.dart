@@ -1,4 +1,4 @@
-import '../../../../repositories/shortage_repository.dart';
+﻿import '../../../../repositories/shortage_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../models/supplier.dart';
@@ -257,6 +257,37 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
       LoggerService.error('POHistory', 'Failed to toggle payment $poId', e, stackTrace);
       state = state.copyWith(errorMessage: 'เกิดข้อผิดพลาดในการเปลี่ยนสถานะการจ่ายเงิน: $e');
       return currentStatus;
+    }
+  }
+
+  Future<bool> updateBatchPaymentStatus(
+    List<int> poIds, {
+    required bool isPaid,
+    DateTime? paidAt,
+    String? paymentMethod,
+    String? paymentBank,
+    String? slipImageUrl,
+    String? paymentNote,
+  }) async {
+    if (poIds.isEmpty) return false;
+    try {
+      await _stockRepo.updateBatchPaymentStatus(
+        poIds,
+        isPaid,
+        paidAt: paidAt,
+        paymentMethod: paymentMethod,
+        paymentBank: paymentBank,
+        slipImageUrl: slipImageUrl,
+        paymentNote: paymentNote,
+      );
+      await loadData();
+      return true;
+    } catch (e, stackTrace) {
+      LoggerService.error('POHistory', 'Failed to update batch payment', e, stackTrace);
+      if (_mounted) {
+        state = state.copyWith(errorMessage: 'เกิดข้อผิดพลาดในการบันทึกจ่ายเงินกลุ่ม: $e');
+      }
+      return false;
     }
   }
   

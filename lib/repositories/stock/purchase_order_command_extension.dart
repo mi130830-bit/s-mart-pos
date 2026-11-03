@@ -318,6 +318,43 @@ extension PurchaseOrderCommandExtension on StockRepository {
     );
   }
 
+  Future<void> updateBatchPaymentStatus(
+    List<int> poIds,
+    bool isPaid, {
+    DateTime? paidAt,
+    String? paymentMethod,
+    String? paymentBank,
+    String? slipImageUrl,
+    String? paymentNote,
+  }) async {
+    if (poIds.isEmpty) return;
+    if (!_dbService.isConnected()) await _dbService.connect();
+    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
+    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+    for (final id in poIds) {
+      await _dbService.execute(
+        '''UPDATE purchase_order 
+           SET isPaid = :paid, 
+               paidAt = :paidAt, 
+               paymentMethod = :method,
+               paymentBank = :bank,
+               slipImageUrl = :slip,
+               paymentNote = :note,
+               updatedAt = NOW() 
+           WHERE id = :id''',
+        {
+          'paid': isPaid ? 1 : 0,
+          'paidAt': paidAtStr,
+          'method': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
+          'bank': isPaid ? paymentBank : null,
+          'slip': isPaid ? slipImageUrl : null,
+          'note': isPaid ? paymentNote : null,
+          'id': id,
+        },
+      );
+    }
+  }
+
   Future<void> _lockMutablePurchaseOrder(int poId) async {
     final headers = await _dbService.query('''
       SELECT id, status FROM purchase_order WHERE id = :id FOR UPDATE
