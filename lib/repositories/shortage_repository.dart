@@ -280,4 +280,56 @@ class ShortageRepository {
       return [];
     }
   }
+
+  /// อัปเดตรายการของขาด (shortage_logs) ที่สถานะ 'open' 
+  /// และมีชื่อตรงกับสินค้าที่สั่งซื้อหรือรับเข้า ให้เปลี่ยนเป็น 'ordered' อัตโนมัติ (Option A)
+  /// คืนค่ารายชื่อสินค้าที่ถูกตัดสถานะเรียบร้อย
+  Future<List<String>> autoMarkShortagesAsOrdered(List<String> productNames) async {
+    if (productNames.isEmpty) return [];
+
+    final resolvedNames = <String>[];
+    try {
+      final openAlerts = await getOpenShortages();
+      if (openAlerts.isEmpty) return [];
+
+      for (final alert in openAlerts) {
+        final alertClean = alert.itemName
+            .replaceAll(RegExp(r'\s*\(คงเหลือ:.*?\)'), '')
+            .replaceAll(RegExp(r'[\s\-_*]+'), '')
+            .toLowerCase();
+
+        if (alertClean.isEmpty) continue;
+
+        // ตรวจสอบว่ามีชื่อสินค้าใดในบิลที่ตรงกัน (Exact หรือ Contains)
+        final isMatched = productNames.any((prodName) {
+          final prodClean = prodName
+              .replaceAll(RegExp(r'\s*\(คงเหลือ:.*?\)'), '')
+              .replaceAll(RegExp(r'[\s\-_*]+'), '')
+              .toLowerCase();
+
+          if (prodClean.isEmpty) return false;
+
+          // 1. ตรงกัน 100%
+          if (prodClean == alertClean) return true;
+
+          // 2. ถ้าชื่อที่แจ้งของขาดยาวพอ (>= 3 ตัวอักษร) แล้วมีในชื่อสินค้า หรือชื่อสินค้ามีในชื่อของขาด
+          if (alertClean.length >= 3 &&
+              (prodClean.contains(alertClean) || alertClean.contains(prodClean))) {
+            return true;
+          }
+
+          return false;
+        });
+
+        if (isMatched) {
+          await markAsOrdered(alert.id);
+          resolvedNames.add(alert.itemName);
+          debugPrint('🔄 [Auto-Shortage] Auto-marked alert #${alert.id} ("${alert.itemName}") as ordered.');
+        }
+      }
+    } catch (e) {
+      debugPrint('Error autoMarkShortagesAsOrdered: $e');
+    }
+    return resolvedNames;
+  }
 }

@@ -1,3 +1,4 @@
+import '../../../../repositories/shortage_repository.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -637,12 +638,24 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         }
       }
 
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = _stockInItems.map((e) => e.product.name).toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
       if (mounted) {
         setState(() => _isLoading = false);
+        final shortageNotice = resolvedShortages.isNotEmpty
+            ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+            : '';
         AlertService.show(
           context: context,
           message:
-              'บันทึก ${targetStatus == 'ORDERED' ? 'ใบสั่งซื้อ' : 'รับสินค้า'} เรียบร้อยแล้ว',
+              'บันทึก ${targetStatus == 'ORDERED' ? 'ใบสั่งซื้อ' : 'รับสินค้า'} เรียบร้อยแล้ว$shortageNotice',
           type: 'success',
         );
         Navigator.pop(context, targetStatus);
@@ -701,11 +714,24 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         operationKey: _fullReceiptOperationKey!,
       );
       _fullReceiptOperationKey = null;
+
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = _stockInItems.map((e) => e.product.name).toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
       if (!mounted) return;
       setState(() => _isLoading = false);
+      final shortageNotice = resolvedShortages.isNotEmpty
+          ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+          : '';
       AlertService.show(
         context: context,
-        message: '✅ รับสินค้าคงเหลือเข้าสต็อกเรียบร้อยแล้ว',
+        message: '✅ รับสินค้าคงเหลือเข้าสต็อกเรียบร้อยแล้ว$shortageNotice',
         type: 'success',
       );
       Navigator.of(context).pop('RECEIVED');
@@ -764,11 +790,26 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       );
       _partialReceiptOperationKey = null;
 
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = selectedItems
+            .map((e) => e['productName']?.toString() ?? '')
+            .where((n) => n.isNotEmpty)
+            .toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
       if (mounted) {
         setState(() => _isLoading = false);
+        final shortageNotice = resolvedShortages.isNotEmpty
+            ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+            : '';
         AlertService.show(
           context: context,
-          message: '✅ บันทึกยอดรับสินค้าเรียบร้อยแล้ว (Updated Received Qty)',
+          message: '✅ บันทึกยอดรับสินค้าเรียบร้อยแล้ว (Updated Received Qty)$shortageNotice',
           type: 'success',
         );
 

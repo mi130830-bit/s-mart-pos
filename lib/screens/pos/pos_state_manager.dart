@@ -534,6 +534,21 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
       cart.fold(Decimal.zero, (sum, item) => sum + item.total).toDouble();
   double get total => subtotalBeforeDiscount; // backward compat
 
+  /// ยอดรวมเฉพาะสินค้าซื้อใหม่ (quantity > 0) ก่อนหักส่วนลด
+  double get grossPositiveTotal => cart
+      .where((item) => item.quantity > Decimal.zero)
+      .fold(Decimal.zero, (sum, item) => sum + item.total)
+      .toDouble();
+
+  /// ยอดรวมสินค้าคืน (quantity < 0) แบบบวก (Absolute value)
+  double get returnItemsTotal => cart
+      .where((item) => item.quantity < Decimal.zero)
+      .fold(Decimal.zero, (sum, item) => sum + (item.price * item.quantity.abs()))
+      .toDouble();
+
+  /// ตรวจสอบว่าในตะกร้ามีรายการคืนสินค้าหรือไม่
+  bool get hasReturnItems => cart.any((item) => item.quantity < Decimal.zero);
+
   VatType _vatType = VatType.none;
   VatType get vatType => _vatType;
 }

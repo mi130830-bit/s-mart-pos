@@ -169,4 +169,12 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
     await _repo.markAsDone(id);
     loadShortages(silent: true);
   }
+
+  Future<List<String>> autoMarkShortagesAsOrdered(List<String> productNames) async {
+    final resolved = await _repo.autoMarkShortagesAsOrdered(productNames);
+    if (resolved.isNotEmpty) {
+      loadShortages(silent: true);
+    }
+    return resolved;
+  }
 }

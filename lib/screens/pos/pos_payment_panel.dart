@@ -1,7 +1,6 @@
 //import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:decimal/decimal.dart';
 import 'pos_state_manager.dart';
 import 'payment_modal.dart';
 import 'widgets/held_bills_dialog.dart';
@@ -108,17 +107,15 @@ class PosPaymentPanel extends ConsumerWidget {
                 children: [
                   // ✅ Extracted Display Box Widgets
                   DisplayBox(
-                    label: 'รวมเป็นเงิน',
-                    val: posState.total,
+                    label: posState.hasReturnItems ? 'รวมยอดซื้อใหม่' : 'รวมเป็นเงิน',
+                    val: posState.hasReturnItems ? posState.grossPositiveTotal : posState.total,
                     color: Colors.blue,
                   ),
                   const SizedBox(height: 4),
-                  if (posState.cart.any((i) => i.quantity < Decimal.zero)) ...[
+                  if (posState.hasReturnItems) ...[
                     DisplayBox(
                       label: 'หักยอดคืนสินค้า',
-                      val: -posState.cart
-                          .where((i) => i.quantity < Decimal.zero)
-                          .fold(0.0, (sum, i) => sum + (i.price.toDouble() * i.quantity.toDouble().abs())),
+                      val: -posState.returnItemsTotal,
                       color: Colors.deepOrange,
                       icon: Icons.remove_circle_outline,
                     ),

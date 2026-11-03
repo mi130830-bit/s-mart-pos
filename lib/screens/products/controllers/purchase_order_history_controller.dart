@@ -1,3 +1,4 @@
+import '../../../../repositories/shortage_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../models/supplier.dart';
@@ -305,6 +306,12 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
         userName: userName,
       );
       await loadData();
+      try {
+        final productNames = items.map((e) => e['productName']?.toString() ?? '').where((n) => n.isNotEmpty).toList();
+        await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        LoggerService.error('POHistory', 'Error auto-marking shortages in updateReceivedOrder', e);
+      }
       return true;
     } catch (e, stackTrace) {
       LoggerService.error('POHistory', 'Failed to update received PO', e, stackTrace);
