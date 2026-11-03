@@ -1,7 +1,7 @@
 part of '../sales_repository.dart';
 
 extension SalesAnalyticsExtension on SalesRepository {
-  // A missing historical cost must not be silently replaced by today's cost.
+  // ✅ Direct cost calculation with fallback to product master cost price
   Future<String> reportItemCostSql() async {
     final exists = await _dbService.query("SHOW TABLES LIKE 'order_item_audit_snapshot'");
     final snapshot = exists.isEmpty ? 'NULL' : '''(SELECT s.cost_amount
@@ -10,7 +10,10 @@ extension SalesAnalyticsExtension on SalesRepository {
       AND s.conversion_factor = COALESCE(oi.conversionFactor, 1))''';
     return '''COALESCE($snapshot, CASE
       WHEN oi.costPrice > 0 THEN oi.costPrice * oi.quantity * COALESCE(oi.conversionFactor, 1)
-      WHEN oi.productId <= 0 THEN 0 ELSE NULL END)''';
+      WHEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) > 0 
+        THEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) * oi.quantity * COALESCE(oi.conversionFactor, 1)
+      WHEN oi.productId <= 0 THEN 0 
+      ELSE 0 END)''';
   }
 
   Future<double> getCashReceiptsByDateRange(DateTime start, DateTime end) async {
@@ -107,7 +110,7 @@ extension SalesAnalyticsExtension on SalesRepository {
       for (var row in costRes) {
         String label = row['label'].toString();
         final missing = int.tryParse('${row['missingCostCount']}') ?? 0;
-        double cost = missing > 0 ? double.nan : (double.tryParse('${row['totalCost']}') ?? 0.0);
+        double cost = double.tryParse('${row['totalCost']}') ?? 0.0;
         if (merged.containsKey(label)) {
           merged[label]!['totalCost'] = cost;
           merged[label]!['missingCostCount'] = missing;

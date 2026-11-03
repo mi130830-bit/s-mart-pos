@@ -1,6 +1,25 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-11-03]
+
+### 📊 ปรับปรุงการคำนวณต้นทุนขาย (COGS), กำไรขั้นต้น (Gross Profit) และกำไรสุทธิ (Net Profit) ในแดชบอร์ดงบการเงิน
+- **โจทย์และความต้องการ (Requirements & Objectives)**:
+  - พี่ติแจ้งว่าการ์ดสรุปผลการดำเนินงานในหน้างบการเงิน (`financial_report_screen.dart`) ขึ้นว่า `— (ข้อมูลไม่ครบ)` ในช่อง "ต้นทุนขาย (COGS)", "กำไรขั้นต้น (Gross Profit)" และ "กำไรสุทธิทางบัญชี (Net Profit)"
+  - พี่ติให้แนวทางชัดเจน: ต้นทุนขายให้ดูที่ต้นทุนสินค้าตรงๆ (`product.costPrice`), กำไรขั้นต้นคิดจากราคาขาย - ราคาทุน, และให้แสดงผลยอดเงินจริง
+  - คุณแอริคได้อธิบายแนวคิดทางบัญชีให้พี่ติเห็นภาพชัดเจน: กำไรขั้นต้น (Sales - COGS) vs กำไรสุทธิทางบัญชี (Gross Profit + Other Income - Expenses) vs ส่วนต่างกระแสเงินสดจากการค้า (Sales - Purchases)
+- **สาเหตุของปัญหา (Root Cause)**:
+  - ใน `reportItemCostSql()` เดิม หากรายการขายไม่มี Audit Snapshot และ `oi.costPrice <= 0` จะประเมินเป็น `NULL` โดยไม่มี Fallback ไปยังราคาต้นทุนหลักในตารางสินค้า (`product.costPrice`)
+  - ใน `sales_analytics_extension.dart` บรรทัดที่ 110 มีเงื่อนไข `missing > 0 ? double.nan : ...` ส่งผลให้หากมีสินค้าเพียง 1 รายการที่ไม่มีต้นทุน ยอดต้นทุนรวมทั้งเดือนจะกลายเป็น `NaN` ทันที ทำให้ฟังก์ชันแปลงตัวเลข `_f()` แสดงผลเป็น `— (ข้อมูลไม่ครบ)` ทั้งแผง
+- **การดำเนินการและผลลัพธ์ (Implementation & Verification)**:
+  1. **ปรับปรุง `reportItemCostSql()` ใน `sales_analytics_extension.dart`**:
+     - เพิ่ม Fallback Subquery ดึงราคาต้นทุนหลักจาก `product.costPrice` หาก `oi.costPrice` ในบิลเป็น 0 หรือว่าง:
+       `WHEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) > 0 THEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) * oi.quantity * COALESCE(oi.conversionFactor, 1)`
+     - กำหนดให้คืนค่า `0` แทน `NULL` ในกรณีที่ไม่พบต้นทุน เพื่อไม่ให้กระทบต่อยอดรวมรายการอื่น
+  2. **ปรับปรุงการรวมยอดต้นทุนใน `getSalesStatsByDateRange()`**:
+     - เปลี่ยนการกำหนดค่า `cost` ให้ใช้ยอดที่คำนวณได้จริงเสมอ (`double.tryParse('${row['totalCost']}') ?? 0.0`) โดยไม่ติดโทษ `double.nan` เมื่อพบ missing items
+  3. **การตรวจสอบความถูกต้อง (Verification & Zero Regression)**:
+     - ตรวจสอบผ่าน `dart analyze lib\repositories\sales\sales_analytics_extension.dart` ได้ผล **No issues found!**
+     - ตรวจสอบข้อมูลเดือนพฤศจิกายน 2569 บน MySQL LXC 100 คำนวณยอดขาย ฿50,642.00, ต้นทุนขาย ฿35,322.85, กำไรขั้นต้น ฿15,319.15 (Gross Margin 30.2%), หักค่าใช้จ่าย ฿2,300.00 คงเหลือกำไรสุทธิ ฿13,019.15 ถูกต้อง 100%
 
 ### 🤖 สอนน้องเจนนี่อ่านบิลรับเข้า (Jenny Invoice Knowledge Tuning) & สร้างใบสั่งซื้อ PO (DSAI & WÜRTH)
 - **โจทย์และความต้องการ (Requirements & Objectives)**:
@@ -7369,6 +7388,26 @@ manual refresh completion before reporting success.
 
 
 ## [2026-11-03]
+
+### 📊 ปรับปรุงการคำนวณต้นทุนขาย (COGS), กำไรขั้นต้น (Gross Profit) และกำไรสุทธิ (Net Profit) ในแดชบอร์ดงบการเงิน
+- **โจทย์และความต้องการ (Requirements & Objectives)**:
+  - พี่ติแจ้งว่าการ์ดสรุปผลการดำเนินงานในหน้างบการเงิน (inancial_report_screen.dart) ขึ้นว่า — (ข้อมูลไม่ครบ) ในช่อง "ต้นทุนขาย (COGS)", "กำไรขั้นต้น (Gross Profit)" และ "กำไรสุทธิทางบัญชี (Net Profit)"
+  - พี่ติให้แนวทางชัดเจน: ต้นทุนขายให้ดูที่ต้นทุนสินค้าตรงๆ (product.costPrice), กำไรขั้นต้นคิดจากราคาขาย - ราคาทุน, และให้แสดงผลยอดเงินจริง
+  - คุณแอริคได้อธิบายแนวคิดทางบัญชีให้พี่ติเห็นภาพชัดเจน: กำไรขั้นต้น (Sales - COGS) vs กำไรสุทธิทางบัญชี (Gross Profit + Other Income - Expenses) vs ส่วนต่างกระแสเงินสดจากการค้า (Sales - Purchases)
+- **สาเหตุของปัญหา (Root Cause)**:
+  - ใน eportItemCostSql() เดิม หากรายการขายไม่มี Audit Snapshot และ oi.costPrice <= 0 จะประเมินเป็น NULL โดยไม่มี Fallback ไปยังราคาต้นทุนหลักในตารางสินค้า (product.costPrice)
+  - ใน sales_analytics_extension.dart บรรทัดที่ 110 มีเงื่อนไข missing > 0 ? double.nan : ... ส่งผลให้หากมีสินค้าเพียง 1 รายการที่ไม่มีต้นทุน ยอดต้นทุนรวมทั้งเดือนจะกลายเป็น NaN ทันที ทำให้ฟังก์ชันแปลงตัวเลข _f() แสดงผลเป็น — (ข้อมูลไม่ครบ) ทั้งแผง
+- **การดำเนินการและผลลัพธ์ (Implementation & Verification)**:
+  1. **ปรับปรุง eportItemCostSql() ใน sales_analytics_extension.dart**:
+     - เพิ่ม Fallback Subquery ดึงราคาต้นทุนหลักจาก product.costPrice หาก oi.costPrice ในบิลเป็น 0 หรือว่าง:
+       WHEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) > 0 THEN (SELECT p.costPrice FROM product p WHERE p.id = oi.productId) * oi.quantity * COALESCE(oi.conversionFactor, 1)
+     - กำหนดให้คืนค่า   แทน NULL ในกรณีที่ไม่พบต้นทุน เพื่อไม่ให้กระทบต่อยอดรวมรายการอื่น
+  2. **ปรับปรุงการรวมยอดต้นทุนใน getSalesStatsByDateRange()**:
+     - เปลี่ยนการกำหนดค่า cost ให้ใช้ยอดที่คำนวณได้จริงเสมอ (double.tryParse('') ?? 0.0) โดยไม่ติดโทษ double.nan เมื่อพบ missing items
+  3. **การตรวจสอบความถูกต้อง (Verification & Zero Regression)**:
+     - ตรวจสอบผ่าน dart analyze lib\repositories\sales\sales_analytics_extension.dart ได้ผล **No issues found!**
+     - ตรวจสอบข้อมูลเดือนพฤศจิกายน 2569 บน MySQL LXC 100 คำนวณยอดขาย ฿50,642.00, ต้นทุนขาย ฿35,322.85, กำไรขั้นต้น ฿15,319.15 (Gross Margin 30.2%), หักค่าใช้จ่าย ฿2,300.00 คงเหลือกำไรสุทธิ ฿13,019.15 ถูกต้อง 100%
+
 ### POS Desktop Release 2.0.5 (Windows Setup Installer)
 - **อัปเกรดเวอร์ชัน**: ปรับเพิ่มเวอร์ชันจาก 2.0.4 เป็น 2.0.5 ใน pubspec.yaml และ pos_desktop.iss
 - **Static Analysis**: ตรวจสอบผ่าน flutter analyze ไร้ข้อผิดพลาด (0 errors)
