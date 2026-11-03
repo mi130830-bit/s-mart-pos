@@ -16,6 +16,8 @@ class PurchaseRepository {
     required int? userId,
     required double totalAmount,
     String? note,
+    // ✅ [TAX-PHASE1] เลขที่ใบกำกับภาษีของผู้ขาย บังคับโดย ม.87(2)
+    String? supplierInvoiceNo,
     required List<Map<String, dynamic>> items,
   }) async {
     if (idempotencyKey.trim().isEmpty || idempotencyKey.length > 64) {
@@ -23,6 +25,9 @@ class PurchaseRepository {
           idempotencyKey, 'idempotencyKey', 'ต้องเป็นรหัส UUID ที่ถูกต้อง');
     }
     await _db.ensurePurchaseOrderColumns();
+    // ✅ Lazy migration: เพิ่มคอลัมน์ supplierInvoiceNo ถ้ายังไม่มี
+    await _db.ensureColumn(
+        'purchase_order', 'supplierInvoiceNo', 'VARCHAR(100) DEFAULT NULL COMMENT "เลขที่ใบกำกับภาษีจากผู้ขาย ม.87(2)"');
     final payloadHash = canonicalPayloadHash({
       'supplierId': supplierId,
       'branchId': branchId,
@@ -61,8 +66,10 @@ class PurchaseRepository {
           final res = await _db.execute('''
             INSERT INTO purchase_order
               (supplierId, branchId, totalAmount, status, userId, note,
+               supplierInvoiceNo,
                idempotencyKey, idempotencyPayloadHash, createdAt)
             VALUES (:sid, :bid, :total, 'DRAFT', :uid, :note,
+                    :supplierInvoiceNo,
                     :idempotencyKey, :payloadHash, NOW())
           ''', {
             'sid': supplierId,
@@ -70,6 +77,7 @@ class PurchaseRepository {
             'total': totalAmount,
             'uid': userId,
             'note': note,
+            'supplierInvoiceNo': supplierInvoiceNo,
             'idempotencyKey': idempotencyKey,
             'payloadHash': payloadHash,
           });

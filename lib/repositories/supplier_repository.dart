@@ -5,6 +5,13 @@ import '../models/supplier.dart';
 class SupplierRepository {
   final MySQLService _db = MySQLService();
 
+  // ✅ [TAX-PHASE1] Schema Migration: เพิ่ม taxId, taxBranch ใน supplier table (กรอกครั้งเดียว ใช้ตลอดชีวิต)
+  Future<void> ensureTaxColumns() async {
+    if (!_db.isConnected()) await _db.connect();
+    await _db.ensureColumn('supplier', 'taxId', 'VARCHAR(20) DEFAULT NULL COMMENT "เลขผู้เสียภาษี 13 หลัก"');
+    await _db.ensureColumn('supplier', 'taxBranch', 'VARCHAR(50) DEFAULT NULL COMMENT "สาขา: สำนักงานใหญ่/00000"');
+  }
+
   Future<List<Supplier>> getAllSuppliers() async {
     if (!_db.isConnected()) await _db.connect();
     try {
@@ -22,17 +29,18 @@ class SupplierRepository {
     try {
       if (s.id == 0) {
         const sql =
-            'INSERT INTO supplier (name, phone, address, saleName, saleLineId) VALUES (:name, :phone, :address, :saleName, :saleLineId)';
+            'INSERT INTO supplier (name, phone, address, saleName, saleLineId, taxId, taxBranch) VALUES (:name, :phone, :address, :saleName, :saleLineId, :taxId, :taxBranch)';
         final res = await _db.execute(sql, {
           'name': s.name,
           'phone': s.phone,
           'address': s.address,
           'saleName': s.saleName ?? '',
           'saleLineId': s.saleLineId ?? '',
+          'taxId': s.taxId,
+          'taxBranch': s.taxBranch,
         });
 
         if (res.affectedRows.toInt() > 0) {
-          // Return new supplier with ID
           return Supplier(
             id: res.lastInsertID.toInt(),
             name: s.name,
@@ -40,23 +48,27 @@ class SupplierRepository {
             address: s.address,
             saleName: s.saleName,
             saleLineId: s.saleLineId,
+            taxId: s.taxId,
+            taxBranch: s.taxBranch,
           );
         }
-        return null; // Update failed or no ID
+        return null;
       } else {
         const sql =
-            'UPDATE supplier SET name = :name, phone = :phone, address = :address, saleName = :saleName, saleLineId = :saleLineId WHERE id = :id';
+            'UPDATE supplier SET name = :name, phone = :phone, address = :address, saleName = :saleName, saleLineId = :saleLineId, taxId = :taxId, taxBranch = :taxBranch WHERE id = :id';
         final res = await _db.execute(sql, {
           'name': s.name,
           'phone': s.phone,
           'address': s.address,
           'saleName': s.saleName ?? '',
           'saleLineId': s.saleLineId ?? '',
+          'taxId': s.taxId,
+          'taxBranch': s.taxBranch,
           'id': s.id,
         });
 
         if (res.affectedRows.toInt() > 0) {
-          return s; // Return updated supplier
+          return s;
         }
         return null;
       }
@@ -81,10 +93,8 @@ class SupplierRepository {
   Future<int> getOrCreateSupplierId(String name) async {
     if (!_db.isConnected()) await _db.connect();
 
-    // Truncate name if too long (Assuming VARCHAR(100) or similar, safe to 100)
     String safeName = name.length > 100 ? name.substring(0, 100) : name;
 
-    // 1. Try to find existing
     try {
       final rows = await _db.query(
         'SELECT id FROM supplier WHERE name = :name LIMIT 1',
@@ -97,7 +107,6 @@ class SupplierRepository {
         return 0;
       }
 
-      // 2. Create new if not found
       final insertRes = await _db.execute(
         'INSERT INTO supplier (name, phone, address) VALUES (:name, "", "")',
         {'name': safeName},
@@ -108,7 +117,6 @@ class SupplierRepository {
         return insertRes.lastInsertID.toInt();
       }
 
-      // Fallback: Re-query just in case
       final newRows = await _db.query(
         'SELECT id FROM supplier WHERE name = :name LIMIT 1',
         {'name': safeName},
@@ -118,7 +126,7 @@ class SupplierRepository {
         if (val is int) return val;
         if (val is String) return int.tryParse(val) ?? 0;
       }
-      return 0; // Fail
+      return 0;
     } catch (e) {
       debugPrint('Error getOrCreateSupplierId: $e');
       return 0;
@@ -166,7 +174,6 @@ class SupplierRepository {
       final rows = await _db.query(sql, params);
       if (rows.isNotEmpty) {
         final val = rows.first['count'];
-        // Safe parsing
         if (val is int) return val;
         if (val is String) return int.tryParse(val) ?? 0;
         if (val is BigInt) return val.toInt();

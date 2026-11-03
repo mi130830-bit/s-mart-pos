@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../models/supplier.dart';
 import '../../repositories/supplier_repository.dart';
 import '../../widgets/common/custom_text_field.dart';
@@ -20,6 +21,9 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
   late TextEditingController _addrCtrl;
   late TextEditingController _saleNameCtrl;
   late TextEditingController _saleLineIdCtrl;
+  // ✅ [TAX-PHASE1] ข้อมูลภาษีซัพพลายเออร์
+  late TextEditingController _taxIdCtrl;
+  late TextEditingController _taxBranchCtrl;
   final SupplierRepository _repo = SupplierRepository();
 
   @override
@@ -32,6 +36,9 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
         TextEditingController(text: widget.supplier?.saleName ?? '');
     _saleLineIdCtrl =
         TextEditingController(text: widget.supplier?.saleLineId ?? '');
+    _taxIdCtrl = TextEditingController(text: widget.supplier?.taxId ?? '');
+    _taxBranchCtrl = TextEditingController(
+        text: widget.supplier?.taxBranch ?? 'สำนักงานใหญ่');
   }
 
   @override
@@ -41,6 +48,8 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
     _addrCtrl.dispose();
     _saleNameCtrl.dispose();
     _saleLineIdCtrl.dispose();
+    _taxIdCtrl.dispose();
+    _taxBranchCtrl.dispose();
     super.dispose();
   }
 
@@ -54,19 +63,36 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
       return;
     }
 
+    // ✅ ตรวจสอบเลข taxId ถ้ากรอกมา ต้องเป็น 13 หลักเท่านั้น
+    final taxIdRaw = _taxIdCtrl.text.trim().replaceAll('-', '');
+    if (taxIdRaw.isNotEmpty && taxIdRaw.length != 13) {
+      AlertService.show(
+        context: context,
+        message: 'เลขประจำตัวผู้เสียภาษีต้องมี 13 หลัก (ปัจจุบัน ${taxIdRaw.length} หลัก)',
+        type: 'warning',
+      );
+      return;
+    }
+
+    // Ensure columns exist (lazy migration)
+    await _repo.ensureTaxColumns();
+
     final sup = Supplier(
       id: widget.supplier?.id ?? 0,
-      name: _nameCtrl.text,
-      phone: _phoneCtrl.text,
-      address: _addrCtrl.text,
-      saleName: _saleNameCtrl.text,
-      saleLineId: _saleLineIdCtrl.text,
+      name: _nameCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
+      address: _addrCtrl.text.trim(),
+      saleName: _saleNameCtrl.text.trim(),
+      saleLineId: _saleLineIdCtrl.text.trim(),
+      taxId: taxIdRaw.isEmpty ? null : taxIdRaw,
+      taxBranch: _taxBranchCtrl.text.trim().isEmpty
+          ? null
+          : _taxBranchCtrl.text.trim(),
     );
 
     final newSupplier = await _repo.saveSupplier(sup);
     if (mounted) {
       if (newSupplier != null) {
-        // Return created/updated Supplier
         Navigator.pop(context, newSupplier);
       } else {
         AlertService.show(
@@ -83,10 +109,11 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
     return AlertDialog(
       title: Text(widget.supplier == null ? 'เพิ่มผู้ขาย' : 'แก้ไขผู้ขาย'),
       content: SizedBox(
-        width: 400,
+        width: 480,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               CustomTextField(
                 controller: _nameCtrl,
@@ -120,6 +147,63 @@ class _SupplierFormDialogState extends State<SupplierFormDialog> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 16),
+              // ✅ [TAX-PHASE1] ส่วนข้อมูลภาษี — กรอกครั้งเดียว ใช้ตลอดในรายงานภาษีซื้อ
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  border: Border.all(color: Colors.blue.shade200),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.receipt_long,
+                            size: 16, color: Colors.blue.shade700),
+                        const SizedBox(width: 6),
+                        Text(
+                          'ข้อมูลภาษี (สำหรับรายงานภาษีซื้อ ม.87)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue.shade700,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _taxIdCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
+                        hintText: 'เช่น 0105556057562',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        prefixIcon: Icon(Icons.numbers, size: 18),
+                      ),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(13),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _taxBranchCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'สาขา',
+                        hintText: 'เช่น สำนักงานใหญ่ หรือ 00001',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        prefixIcon: Icon(Icons.business, size: 18),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

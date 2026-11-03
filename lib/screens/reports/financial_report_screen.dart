@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:pasteboard/pasteboard.dart';
@@ -14,10 +14,12 @@ import '../../repositories/sales_repository.dart';
 import '../../repositories/expense_repository.dart';
 import '../../repositories/purchase_repository.dart';
 import '../../repositories/product_repository.dart';
+import 'accounting_export_tab.dart'; // [TAX-PHASE1] ศูนย์ส่งออกบัญชี
 
 class FinancialReportScreen extends StatefulWidget {
   final bool isEmbedded;
-  const FinancialReportScreen({super.key, this.isEmbedded = false});
+  final int initialTabIndex;
+  const FinancialReportScreen({super.key, this.isEmbedded = false, this.initialTabIndex = 0});
 
   @override
   State<FinancialReportScreen> createState() => _FinancialReportScreenState();
@@ -46,8 +48,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   double _totalCost = 0.0;
   double _totalExpenses = 0.0;
   double _totalIncome = 0.0;
-  double _totalPurchases = 0.0; // ยอดรับของเข้าสต็อก (PO Received ตามวันรับของ)
-  double _totalPurchasesPaid = 0.0; // ยอดจ่ายค่าของจริง (PO Paid ตามวันที่จ่ายจริง)
+  double _totalPurchases = 0.0; // à¸¢à¸­à¸”à¸£à¸±à¸šà¸‚à¸­à¸‡à¹€à¸‚à¹‰à¸²à¸ªà¸•à¹‡à¸­à¸ (PO Received à¸•à¸²à¸¡à¸§à¸±à¸™à¸£à¸±à¸šà¸‚à¸­à¸‡)
+  double _totalPurchasesPaid = 0.0; // à¸¢à¸­à¸”à¸ˆà¹ˆà¸²à¸¢à¸„à¹ˆà¸²à¸‚à¸­à¸‡à¸ˆà¸£à¸´à¸‡ (PO Paid à¸•à¸²à¸¡à¸§à¸±à¸™à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡)
   double _inventoryValuation = 0.0;
 
   // Charts Data
@@ -130,17 +132,17 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
       if (mounted && generation == _loadGeneration) {
         setState(() {
           _isLoading = false;
-          _loadError = 'โหลดรายงานไม่สำเร็จ: $e';
+          _loadError = 'à¹‚à¸«à¸¥à¸”à¸£à¸²à¸¢à¸‡à¸²à¸™à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ: $e';
         });
       }
     }
   }
 
-  // Accounting P&L (เกณฑ์คงค้าง)
+  // Accounting P&L (à¹€à¸à¸“à¸‘à¹Œà¸„à¸‡à¸„à¹‰à¸²à¸‡)
   double get _grossProfit => _totalSales - _totalCost;
   double get _netProfit => _grossProfit + _totalIncome - _totalExpenses;
 
-  // Cash Flow (เกณฑ์เงินสด)
+  // Cash Flow (à¹€à¸à¸“à¸‘à¹Œà¹€à¸‡à¸´à¸™à¸ªà¸”)
   double get _totalCashInflow => _cashReceipts + _totalIncome;
   double get _totalCashOutflow => _totalPurchasesPaid + _totalExpenses;
   double get _cashProfit => _totalCashInflow - _totalCashOutflow;
@@ -148,7 +150,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
+      initialIndex: widget.initialTabIndex,
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !widget.isEmbedded,
@@ -156,7 +159,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             children: [
               Icon(Icons.analytics_outlined, color: Colors.blueAccent),
               SizedBox(width: 8),
-              Text('สรุปบัญชีการเงิน & กระแสเงินสด',
+              Text('à¸ªà¸£à¸¸à¸›à¸šà¸±à¸à¸Šà¸µà¸à¸²à¸£à¹€à¸‡à¸´à¸™ & à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             ],
           ),
@@ -169,8 +172,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               value: _viewMode,
               underline: Container(),
               items: const [
-                DropdownMenuItem(value: 'MONTHLY', child: Text('รายเดือน')),
-                DropdownMenuItem(value: 'YEARLY', child: Text('รายปี')),
+                DropdownMenuItem(value: 'MONTHLY', child: Text('à¸£à¸²à¸¢à¹€à¸”à¸·à¸­à¸™')),
+                DropdownMenuItem(value: 'YEARLY', child: Text('à¸£à¸²à¸¢à¸›à¸µ')),
               ],
               onChanged: (v) {
                 if (v != null) {
@@ -224,15 +227,19 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             tabs: [
               Tab(
                 icon: Icon(Icons.assessment_outlined),
-                text: 'ผลประกอบการ (งบบัญชี P&L)',
+                text: 'à¸œà¸¥à¸›à¸£à¸°à¸à¸­à¸šà¸à¸²à¸£ (à¸‡à¸šà¸šà¸±à¸à¸Šà¸µ P&L)',
               ),
               Tab(
                 icon: Icon(Icons.account_balance_wallet_outlined),
-                text: 'งบกระแสเงินสดจริง (Cash Flow)',
+                text: 'à¸‡à¸šà¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¸£à¸´à¸‡ (Cash Flow)',
               ),
               Tab(
                 icon: Icon(Icons.verified_user_outlined),
-                text: '🛡️ ตรวจสอบเอกสารภาษี (Tax Audit Hub)',
+                text: 'ðŸ›¡ï¸ à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¹€à¸­à¸à¸ªà¸²à¸£à¸ à¸²à¸©à¸µ (Tax Audit Hub)',
+              ),
+              Tab(
+                icon: Icon(Icons.account_balance),
+                text: 'ส่งออกบัญชี & ภาษี',
               ),
             ],
           ),
@@ -244,6 +251,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                   _buildAccountingPLTab(),
                   _buildCashFlowTab(),
                   _buildTaxAuditTab(),
+                  const AccountingExportTab(), // [TAX-PHASE1] ส่งออกบัญชีและภาษี
                 ],
               ),
       ),
@@ -251,7 +259,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   // ==========================================
-  // 📑 TAB 1: ผลประกอบการ (งบบัญชี P&L - เกณฑ์คงค้าง)
+  // ðŸ“‘ TAB 1: à¸œà¸¥à¸›à¸£à¸°à¸à¸­à¸šà¸à¸²à¸£ (à¸‡à¸šà¸šà¸±à¸à¸Šà¸µ P&L - à¹€à¸à¸“à¸‘à¹Œà¸„à¸‡à¸„à¹‰à¸²à¸‡)
   // ==========================================
   Widget _buildAccountingPLTab() {
     return SingleChildScrollView(
@@ -263,7 +271,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             _buildAlertBanner(_loadError!, Colors.red.shade100, Colors.red.shade800),
           if (!_totalCost.isFinite)
             _buildAlertBanner(
-                'ทุนย้อนหลังบางรายการไม่มีหลักฐาน จึงยังไม่แสดงกำไร ห้ามใช้ทุนปัจจุบันแทนบิลเก่า',
+                'à¸—à¸¸à¸™à¸¢à¹‰à¸­à¸™à¸«à¸¥à¸±à¸‡à¸šà¸²à¸‡à¸£à¸²à¸¢à¸à¸²à¸£à¹„à¸¡à¹ˆà¸¡à¸µà¸«à¸¥à¸±à¸à¸à¸²à¸™ à¸ˆà¸¶à¸‡à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¹à¸ªà¸”à¸‡à¸à¸³à¹„à¸£ à¸«à¹‰à¸²à¸¡à¹ƒà¸Šà¹‰à¸—à¸¸à¸™à¸›à¸±à¸ˆà¸ˆà¸¸à¸šà¸±à¸™à¹à¸—à¸™à¸šà¸´à¸¥à¹€à¸à¹ˆà¸²',
                 Colors.orange.shade100,
                 Colors.orange.shade900),
 
@@ -285,7 +293,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'เกณฑ์คงค้าง (Accrual Basis) สำหรับลงบัญชีและคำนวณภาษีประจำเดือน/ปี',
+                        'à¹€à¸à¸“à¸‘à¹Œà¸„à¸‡à¸„à¹‰à¸²à¸‡ (Accrual Basis) à¸ªà¸³à¸«à¸£à¸±à¸šà¸¥à¸‡à¸šà¸±à¸à¸Šà¸µà¹à¸¥à¸°à¸„à¸³à¸™à¸§à¸“à¸ à¸²à¸©à¸µà¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™/à¸›à¸µ',
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
@@ -293,8 +301,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '• ยอดขายตามวันออกบิล (รวมบิลเงินสด + บิลขายเชื่อ และหักใบลดหนี้/บิลคืน)\n'
-                        '• ต้นทุนขาย (COGS) คิดตามสินค้าที่ขายจริงในบิล | ยอดซื้อสินค้าเข้าสต็อกแสดงตามวันตรวจรับของเข้าคลัง (PO Received)',
+                        'â€¢ à¸¢à¸­à¸”à¸‚à¸²à¸¢à¸•à¸²à¸¡à¸§à¸±à¸™à¸­à¸­à¸à¸šà¸´à¸¥ (à¸£à¸§à¸¡à¸šà¸´à¸¥à¹€à¸‡à¸´à¸™à¸ªà¸” + à¸šà¸´à¸¥à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­ à¹à¸¥à¸°à¸«à¸±à¸à¹ƒà¸šà¸¥à¸”à¸«à¸™à¸µà¹‰/à¸šà¸´à¸¥à¸„à¸·à¸™)\n'
+                        'â€¢ à¸•à¹‰à¸™à¸—à¸¸à¸™à¸‚à¸²à¸¢ (COGS) à¸„à¸´à¸”à¸•à¸²à¸¡à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸µà¹ˆà¸‚à¸²à¸¢à¸ˆà¸£à¸´à¸‡à¹ƒà¸™à¸šà¸´à¸¥ | à¸¢à¸­à¸”à¸‹à¸·à¹‰à¸­à¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸‚à¹‰à¸²à¸ªà¸•à¹‡à¸­à¸à¹à¸ªà¸”à¸‡à¸•à¸²à¸¡à¸§à¸±à¸™à¸•à¸£à¸§à¸ˆà¸£à¸±à¸šà¸‚à¸­à¸‡à¹€à¸‚à¹‰à¸²à¸„à¸¥à¸±à¸‡ (PO Received)',
                         style: TextStyle(fontSize: 12, color: Colors.blue.shade800),
                       ),
                     ],
@@ -310,43 +318,43 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             children: [
               Expanded(
                 child: _buildSummaryCard(
-                  'ยอดขายตามบิล (Sales)',
+                  'à¸¢à¸­à¸”à¸‚à¸²à¸¢à¸•à¸²à¸¡à¸šà¸´à¸¥ (Sales)',
                   _totalSales,
                   Colors.blue,
                   Icons.point_of_sale,
-                  subtitle: 'รวมขายสด + ขายเชื่อ (หักคืนบิล)',
+                  subtitle: 'à¸£à¸§à¸¡à¸‚à¸²à¸¢à¸ªà¸” + à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­ (à¸«à¸±à¸à¸„à¸·à¸™à¸šà¸´à¸¥)',
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: _buildSummaryCard(
-                  'ต้นทุนขาย (COGS)',
+                  'à¸•à¹‰à¸™à¸—à¸¸à¸™à¸‚à¸²à¸¢ (COGS)',
                   _totalCost,
                   Colors.orange.shade800,
                   Icons.inventory_2,
-                  subtitle: 'ต้นทุนของสินค้าที่ขายจริงในงวด',
+                  subtitle: 'à¸•à¹‰à¸™à¸—à¸¸à¸™à¸‚à¸­à¸‡à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸µà¹ˆà¸‚à¸²à¸¢à¸ˆà¸£à¸´à¸‡à¹ƒà¸™à¸‡à¸§à¸”',
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: _buildSummaryCard(
-                  'กำไรขั้นต้น (Gross Profit)',
+                  'à¸à¸³à¹„à¸£à¸‚à¸±à¹‰à¸™à¸•à¹‰à¸™ (Gross Profit)',
                   _grossProfit,
                   Colors.green,
                   Icons.trending_up,
                   subtitle: _totalSales > 0 && _grossProfit.isFinite
                       ? '${(_grossProfit / _totalSales * 100).toStringAsFixed(1)}% Gross Margin'
-                      : 'คำนวณ margin ไม่ได้',
+                      : 'à¸„à¸³à¸™à¸§à¸“ margin à¹„à¸¡à¹ˆà¹„à¸”à¹‰',
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: _buildSummaryCard(
-                  'ยอดซื้อสินค้าเข้าสต็อก',
+                  'à¸¢à¸­à¸”à¸‹à¸·à¹‰à¸­à¸ªà¸´à¸™à¸„à¹‰à¸²à¹€à¸‚à¹‰à¸²à¸ªà¸•à¹‡à¸­à¸',
                   _totalPurchases,
                   Colors.indigo,
                   Icons.shopping_bag_outlined,
-                  subtitle: 'รับเข้าสต็อกงวดนี้ (ตามวันรับของ PO)',
+                  subtitle: 'à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ªà¸•à¹‡à¸­à¸à¸‡à¸§à¸”à¸™à¸µà¹‰ (à¸•à¸²à¸¡à¸§à¸±à¸™à¸£à¸±à¸šà¸‚à¸­à¸‡ PO)',
                 ),
               ),
             ],
@@ -358,21 +366,21 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             children: [
               Expanded(
                 child: _buildSummaryCard(
-                  'ค่าใช้จ่ายร้านค้า (Expenses)',
+                  'à¸„à¹ˆà¸²à¹ƒà¸Šà¹‰à¸ˆà¹ˆà¸²à¸¢à¸£à¹‰à¸²à¸™à¸„à¹‰à¸² (Expenses)',
                   _totalExpenses,
                   Colors.red.shade700,
                   Icons.money_off,
-                  subtitle: 'ค่าน้ำ, ค่าไฟ, ค่าแรง, ค่าดำเนินงาน',
+                  subtitle: 'à¸„à¹ˆà¸²à¸™à¹‰à¸³, à¸„à¹ˆà¸²à¹„à¸Ÿ, à¸„à¹ˆà¸²à¹à¸£à¸‡, à¸„à¹ˆà¸²à¸”à¸³à¹€à¸™à¸´à¸™à¸‡à¸²à¸™',
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: _buildSummaryCard(
-                  'รายรับอื่นๆ (Other Income)',
+                  'à¸£à¸²à¸¢à¸£à¸±à¸šà¸­à¸·à¹ˆà¸™à¹† (Other Income)',
                   _totalIncome,
                   Colors.teal,
                   Icons.add_circle,
-                  subtitle: 'รายรับพิเศษนอกเหนือยอดขายสินค้า',
+                  subtitle: 'à¸£à¸²à¸¢à¸£à¸±à¸šà¸žà¸´à¹€à¸¨à¸©à¸™à¸­à¸à¹€à¸«à¸™à¸·à¸­à¸¢à¸­à¸”à¸‚à¸²à¸¢à¸ªà¸´à¸™à¸„à¹‰à¸²',
                 ),
               ),
               const SizedBox(width: 16),
@@ -408,7 +416,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'กำไรสุทธิทางบัญชี (Net Profit)',
+                              'à¸à¸³à¹„à¸£à¸ªà¸¸à¸—à¸˜à¸´à¸—à¸²à¸‡à¸šà¸±à¸à¸Šà¸µ (Net Profit)',
                               style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
@@ -422,7 +430,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '฿${_f(_netProfit)}',
+                        'à¸¿${_f(_netProfit)}',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
@@ -433,7 +441,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '(กำไรขั้นต้น + รายรับอื่น − ค่าใช้จ่าย)',
+                        '(à¸à¸³à¹„à¸£à¸‚à¸±à¹‰à¸™à¸•à¹‰à¸™ + à¸£à¸²à¸¢à¸£à¸±à¸šà¸­à¸·à¹ˆà¸™ âˆ’ à¸„à¹ˆà¸²à¹ƒà¸Šà¹‰à¸ˆà¹ˆà¸²à¸¢)',
                         style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                       ),
                     ],
@@ -465,7 +473,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'มูลค่าสต็อกสินค้าปัจจุบัน',
+                              'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸•à¹‡à¸­à¸à¸ªà¸´à¸™à¸„à¹‰à¸²à¸›à¸±à¸ˆà¸ˆà¸¸à¸šà¸±à¸™',
                               style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
@@ -477,7 +485,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '฿${_f(_inventoryValuation)}',
+                        'à¸¿${_f(_inventoryValuation)}',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
@@ -486,7 +494,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '(สต็อกคงเหลือ x ราคาทุน ณ ปัจจุบัน)',
+                        '(à¸ªà¸•à¹‡à¸­à¸à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­ x à¸£à¸²à¸„à¸²à¸—à¸¸à¸™ à¸“ à¸›à¸±à¸ˆà¸ˆà¸¸à¸šà¸±à¸™)',
                         style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                       ),
                     ],
@@ -517,7 +525,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 Row(
                   children: [
                     Text(
-                      'แนวโน้มยอดขายเทียบกำไร (${_viewMode == 'MONTHLY' ? 'รายวัน' : 'รายเดือน'})',
+                      'à¹à¸™à¸§à¹‚à¸™à¹‰à¸¡à¸¢à¸­à¸”à¸‚à¸²à¸¢à¹€à¸—à¸µà¸¢à¸šà¸à¸³à¹„à¸£ (${_viewMode == 'MONTHLY' ? 'à¸£à¸²à¸¢à¸§à¸±à¸™' : 'à¸£à¸²à¸¢à¹€à¸”à¸·à¸­à¸™'})',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 16),
                     ),
@@ -531,7 +539,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                                 color: Colors.blue,
                                 borderRadius: BorderRadius.circular(2))),
                         const SizedBox(width: 6),
-                        const Text('ยอดขาย', style: TextStyle(fontSize: 12)),
+                        const Text('à¸¢à¸­à¸”à¸‚à¸²à¸¢', style: TextStyle(fontSize: 12)),
                         const SizedBox(width: 14),
                         Container(
                             width: 12,
@@ -540,7 +548,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                                 color: Colors.green,
                                 borderRadius: BorderRadius.circular(2))),
                         const SizedBox(width: 6),
-                        const Text('กำไรขั้นต้น', style: TextStyle(fontSize: 12)),
+                        const Text('à¸à¸³à¹„à¸£à¸‚à¸±à¹‰à¸™à¸•à¹‰à¸™', style: TextStyle(fontSize: 12)),
                       ],
                     ),
                   ],
@@ -556,7 +564,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   // ==========================================
-  // 💰 TAB 2: งบกระแสเงินสดจริง (Cash Flow - เกณฑ์เงินสด)
+  // ðŸ’° TAB 2: à¸‡à¸šà¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¸£à¸´à¸‡ (Cash Flow - à¹€à¸à¸“à¸‘à¹Œà¹€à¸‡à¸´à¸™à¸ªà¸”)
   // ==========================================
   Widget _buildCashFlowTab() {
     final hasUndatedPO = !_totalPurchasesPaid.isFinite;
@@ -572,12 +580,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             _buildAlertBanner(_loadError!, Colors.red.shade100, Colors.red.shade800),
           if (hasUndatedPO)
             _buildAlertBanner(
-                '⚠️ มีบิลสั่งซื้อสินค้า (PO) ที่สถานะ "จ่ายแล้ว" แต่ยังไม่มีบันทึกวันที่จ่ายจริง จึงยังยืนยันยอดเงินจ่ายและกระแสเงินสดไม่ได้ (กรุณาใส่วันที่จ่ายในประวัติรับเข้าสินค้า)',
+                'âš ï¸ à¸¡à¸µà¸šà¸´à¸¥à¸ªà¸±à¹ˆà¸‡à¸‹à¸·à¹‰à¸­à¸ªà¸´à¸™à¸„à¹‰à¸² (PO) à¸—à¸µà¹ˆà¸ªà¸–à¸²à¸™à¸° "à¸ˆà¹ˆà¸²à¸¢à¹à¸¥à¹‰à¸§" à¹à¸•à¹ˆà¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸¡à¸µà¸šà¸±à¸™à¸—à¸¶à¸à¸§à¸±à¸™à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡ à¸ˆà¸¶à¸‡à¸¢à¸±à¸‡à¸¢à¸·à¸™à¸¢à¸±à¸™à¸¢à¸­à¸”à¹€à¸‡à¸´à¸™à¸ˆà¹ˆà¸²à¸¢à¹à¸¥à¸°à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¹„à¸¡à¹ˆà¹„à¸”à¹‰ (à¸à¸£à¸¸à¸“à¸²à¹ƒà¸ªà¹ˆà¸§à¸±à¸™à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢à¹ƒà¸™à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ªà¸´à¸™à¸„à¹‰à¸²)',
                 Colors.orange.shade100,
                 Colors.orange.shade900),
           if (_cashError != null)
             _buildAlertBanner(
-                '⚠️ ยอดรับเงินจริงยังตรวจไม่ครบ: $_cashError',
+                'âš ï¸ à¸¢à¸­à¸”à¸£à¸±à¸šà¹€à¸‡à¸´à¸™à¸ˆà¸£à¸´à¸‡à¸¢à¸±à¸‡à¸•à¸£à¸§à¸ˆà¹„à¸¡à¹ˆà¸„à¸£à¸š: $_cashError',
                 Colors.orange.shade100,
                 Colors.orange.shade900),
 
@@ -599,7 +607,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'เกณฑ์เงินสด (Cash Basis) สำหรับบริหารสภาพคล่องและเงินในบัญชีธนาคาร',
+                        'à¹€à¸à¸“à¸‘à¹Œà¹€à¸‡à¸´à¸™à¸ªà¸” (Cash Basis) à¸ªà¸³à¸«à¸£à¸±à¸šà¸šà¸£à¸´à¸«à¸²à¸£à¸ªà¸ à¸²à¸žà¸„à¸¥à¹ˆà¸­à¸‡à¹à¸¥à¸°à¹€à¸‡à¸´à¸™à¹ƒà¸™à¸šà¸±à¸à¸Šà¸µà¸˜à¸™à¸²à¸„à¸²à¸£',
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
@@ -607,9 +615,9 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '• บันทึกเฉพาะเงินสดที่ไหลเข้าและไหลออกจากร้านค้าจริง (ตรงกับ Bank Statement ของบริษัท)\n'
-                        '• เงินสดรับจริง: ขายสด + เงินโอน + ลูกหนี้มาชำระหนี้ (ไม่นับยอดขายเชื่อที่ยังไม่ได้เงิน)\n'
-                        '• เงินสดจ่ายจริง: เงินที่โอนชำระเจ้าหนี้ซัพพลายเออร์ (ตามวันที่จ่ายจริง paidAt) + ค่าใช้จ่ายเงินสดของร้าน',
+                        'â€¢ à¸šà¸±à¸™à¸—à¸¶à¸à¹€à¸‰à¸žà¸²à¸°à¹€à¸‡à¸´à¸™à¸ªà¸”à¸—à¸µà¹ˆà¹„à¸«à¸¥à¹€à¸‚à¹‰à¸²à¹à¸¥à¸°à¹„à¸«à¸¥à¸­à¸­à¸à¸ˆà¸²à¸à¸£à¹‰à¸²à¸™à¸„à¹‰à¸²à¸ˆà¸£à¸´à¸‡ (à¸•à¸£à¸‡à¸à¸±à¸š Bank Statement à¸‚à¸­à¸‡à¸šà¸£à¸´à¸©à¸±à¸—)\n'
+                        'â€¢ à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¸ˆà¸£à¸´à¸‡: à¸‚à¸²à¸¢à¸ªà¸” + à¹€à¸‡à¸´à¸™à¹‚à¸­à¸™ + à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸¡à¸²à¸Šà¸³à¸£à¸°à¸«à¸™à¸µà¹‰ (à¹„à¸¡à¹ˆà¸™à¸±à¸šà¸¢à¸­à¸”à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­à¸—à¸µà¹ˆà¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¹„à¸”à¹‰à¹€à¸‡à¸´à¸™)\n'
+                        'â€¢ à¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡: à¹€à¸‡à¸´à¸™à¸—à¸µà¹ˆà¹‚à¸­à¸™à¸Šà¸³à¸£à¸°à¹€à¸ˆà¹‰à¸²à¸«à¸™à¸µà¹‰à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ (à¸•à¸²à¸¡à¸§à¸±à¸™à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡ paidAt) + à¸„à¹ˆà¸²à¹ƒà¸Šà¹‰à¸ˆà¹ˆà¸²à¸¢à¹€à¸‡à¸´à¸™à¸ªà¸”à¸‚à¸­à¸‡à¸£à¹‰à¸²à¸™',
                         style: TextStyle(fontSize: 12, color: Colors.teal.shade800),
                       ),
                     ],
@@ -669,7 +677,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       Row(
                         children: [
                           Text(
-                            'กระแสเงินสดสุทธิ (Net Cash Flow)',
+                            'à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸ªà¸¸à¸—à¸˜à¸´ (Net Cash Flow)',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -684,7 +692,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
-                              _cashProfit >= 0 ? '🟢 สภาพคล่องเป็นบวก' : '🟠 เงินสดจ่ายออกมากกว่ารับเข้า',
+                              _cashProfit >= 0 ? 'ðŸŸ¢ à¸ªà¸ à¸²à¸žà¸„à¸¥à¹ˆà¸­à¸‡à¹€à¸›à¹‡à¸™à¸šà¸§à¸' : 'ðŸŸ  à¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¹ˆà¸²à¸¢à¸­à¸­à¸à¸¡à¸²à¸à¸à¸§à¹ˆà¸²à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -696,7 +704,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        _cashProfit.isFinite ? '฿${_f(_cashProfit)}' : 'ข้อมูลรับ–จ่ายไม่ครบ',
+                        _cashProfit.isFinite ? 'à¸¿${_f(_cashProfit)}' : 'à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸£à¸±à¸šâ€“à¸ˆà¹ˆà¸²à¸¢à¹„à¸¡à¹ˆà¸„à¸£à¸š',
                         style: TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
@@ -705,7 +713,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'สูตร: รวมเงินสดรับจริง ฿${_f(totalInflow)} − รวมเงินสดจ่ายจริง ฿${_f(totalOutflow)}',
+                        'à¸ªà¸¹à¸•à¸£: à¸£à¸§à¸¡à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¸ˆà¸£à¸´à¸‡ à¸¿${_f(totalInflow)} âˆ’ à¸£à¸§à¸¡à¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡ à¸¿${_f(totalOutflow)}',
                         style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                       ),
                     ],
@@ -720,7 +728,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Left Column: กระแสเงินสดรับ (Cash Inflows)
+              // Left Column: à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸š (Cash Inflows)
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.all(20),
@@ -754,10 +762,10 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'กระแสเงินสดรับเข้าจริง (Inflow)',
+                                  'à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ˆà¸£à¸´à¸‡ (Inflow)',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.teal),
                                 ),
-                                Text('รวม: ฿${_f(totalInflow)}',
+                                Text('à¸£à¸§à¸¡: à¸¿${_f(totalInflow)}',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.teal)),
                               ],
                             ),
@@ -768,18 +776,18 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       _buildCashFlowDetailItem(
                         icon: Icons.payments_outlined,
                         color: Colors.teal,
-                        title: 'เงินสดรับจากการขาย & เก็บหนี้ AR',
+                        title: 'à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¸ˆà¸²à¸à¸à¸²à¸£à¸‚à¸²à¸¢ & à¹€à¸à¹‡à¸šà¸«à¸™à¸µà¹‰ AR',
                         amount: _cashReceipts,
                         description:
-                            'เงินสดหน้าร้าน + โอน PromptPay + ลูกหนี้มาชำระหนี้ (ไม่นับยอดขายเชื่อที่ยังไม่ได้เงิน)',
+                            'à¹€à¸‡à¸´à¸™à¸ªà¸”à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™ + à¹‚à¸­à¸™ PromptPay + à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸¡à¸²à¸Šà¸³à¸£à¸°à¸«à¸™à¸µà¹‰ (à¹„à¸¡à¹ˆà¸™à¸±à¸šà¸¢à¸­à¸”à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­à¸—à¸µà¹ˆà¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¹„à¸”à¹‰à¹€à¸‡à¸´à¸™)',
                       ),
                       const SizedBox(height: 14),
                       _buildCashFlowDetailItem(
                         icon: Icons.add_card_outlined,
                         color: Colors.cyan.shade700,
-                        title: 'รายรับเงินสดอื่นๆ',
+                        title: 'à¸£à¸²à¸¢à¸£à¸±à¸šà¹€à¸‡à¸´à¸™à¸ªà¸”à¸­à¸·à¹ˆà¸™à¹†',
                         amount: _totalIncome,
-                        description: 'เงินสดรับเข้าจากรายการอื่นๆ นอกเหนือการขาย',
+                        description: 'à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ˆà¸²à¸à¸£à¸²à¸¢à¸à¸²à¸£à¸­à¸·à¹ˆà¸™à¹† à¸™à¸­à¸à¹€à¸«à¸™à¸·à¸­à¸à¸²à¸£à¸‚à¸²à¸¢',
                       ),
                     ],
                   ),
@@ -787,7 +795,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               ),
               const SizedBox(width: 20),
 
-              // Right Column: กระแสเงินสดจ่าย (Cash Outflows)
+              // Right Column: à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¹ˆà¸²à¸¢ (Cash Outflows)
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.all(20),
@@ -821,10 +829,10 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'กระแสเงินสดจ่ายออกจริง (Outflow)',
+                                  'à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¹ˆà¸²à¸¢à¸­à¸­à¸à¸ˆà¸£à¸´à¸‡ (Outflow)',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.red),
                                 ),
-                                Text('รวม: ฿${_f(totalOutflow)}',
+                                Text('à¸£à¸§à¸¡: à¸¿${_f(totalOutflow)}',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.red)),
                               ],
                             ),
@@ -835,18 +843,18 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       _buildCashFlowDetailItem(
                         icon: Icons.local_shipping_outlined,
                         color: Colors.red.shade700,
-                        title: 'จ่ายชำระเจ้าหนี้ซัพพลายเออร์',
+                        title: 'à¸ˆà¹ˆà¸²à¸¢à¸Šà¸³à¸£à¸°à¹€à¸ˆà¹‰à¸²à¸«à¸™à¸µà¹‰à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ',
                         amount: _totalPurchasesPaid,
                         description:
-                            'โอนเงินจ่ายค่าของจริงในงวดนี้ (ตาม paidAt) ไม่จำกัดว่างวดบิลสั่งของมาจากเดือนไหน',
+                            'à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™à¸ˆà¹ˆà¸²à¸¢à¸„à¹ˆà¸²à¸‚à¸­à¸‡à¸ˆà¸£à¸´à¸‡à¹ƒà¸™à¸‡à¸§à¸”à¸™à¸µà¹‰ (à¸•à¸²à¸¡ paidAt) à¹„à¸¡à¹ˆà¸ˆà¸³à¸à¸±à¸”à¸§à¹ˆà¸²à¸‡à¸§à¸”à¸šà¸´à¸¥à¸ªà¸±à¹ˆà¸‡à¸‚à¸­à¸‡à¸¡à¸²à¸ˆà¸²à¸à¹€à¸”à¸·à¸­à¸™à¹„à¸«à¸™',
                       ),
                       const SizedBox(height: 14),
                       _buildCashFlowDetailItem(
                         icon: Icons.receipt_long_outlined,
                         color: Colors.deepOrange,
-                        title: 'ค่าใช้จ่ายเงินสดร้านค้า',
+                        title: 'à¸„à¹ˆà¸²à¹ƒà¸Šà¹‰à¸ˆà¹ˆà¸²à¸¢à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¹‰à¸²à¸™à¸„à¹‰à¸²',
                         amount: _totalExpenses,
-                        description: 'ค่าน้ำมันรถขนส่ง, ค่าไฟ, ค่าแรงรายวัน, ค่าของใช้ในร้าน',
+                        description: 'à¸„à¹ˆà¸²à¸™à¹‰à¸³à¸¡à¸±à¸™à¸£à¸–à¸‚à¸™à¸ªà¹ˆà¸‡, à¸„à¹ˆà¸²à¹„à¸Ÿ, à¸„à¹ˆà¸²à¹à¸£à¸‡à¸£à¸²à¸¢à¸§à¸±à¸™, à¸„à¹ˆà¸²à¸‚à¸­à¸‡à¹ƒà¸Šà¹‰à¹ƒà¸™à¸£à¹‰à¸²à¸™',
                       ),
                     ],
                   ),
@@ -856,7 +864,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           ),
           const SizedBox(height: 24),
 
-          // CFO Advisor Box (คุณแอริค)
+          // CFO Advisor Box (à¸„à¸¸à¸“à¹à¸­à¸£à¸´à¸„)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -881,14 +889,14 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'คำแนะนำการบริหารเงินสดจาก คุณแอริค (CFO Co-Pilot):',
+                        'à¸„à¸³à¹à¸™à¸°à¸™à¸³à¸à¸²à¸£à¸šà¸£à¸´à¸«à¸²à¸£à¹€à¸‡à¸´à¸™à¸ªà¸”à¸ˆà¸²à¸ à¸„à¸¸à¸“à¹à¸­à¸£à¸´à¸„ (CFO Co-Pilot):',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E293B)),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '1. ตรวจสอบสเตทเมนต์: ยอดเงินสดรับจริง ฿${_f(totalInflow)} และจ่ายจริง ฿${_f(totalOutflow)} ควรสอดคล้องกับรายการเดินบัญชีธนาคาร (Bank Statement) ของบริษัท\n'
-                        '2. การบันทึกจ่ายเงิน: เมื่อโอนเงินจ่ายซัพพลายเออร์ ให้กดปุ่ม "จ่ายแล้ว" ในหน้าประวัติรับเข้าสินค้า พร้อมระบุวันที่โอนจริงทุกครั้ง เพื่อให้ยอดไหลเข้ากระแสเงินสดตรงเดือน\n'
-                        '3. ทำไมกำไรทางบัญชีถึงไม่เท่ากับเงินสดคงเหลือ? ร้านค้าอาจมี "กำไรทางบัญชี" จากการขายสินค้า แต่เงินสดยังไม่เข้ากระเป๋าเพราะลูกค้ายังค้างชำระ (ลูกหนี้การค้า) หรือร้านนำเงินสดไปซื้อสต็อกสินค้าตุนไว้ล่วงหน้า',
+                        '1. à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸ªà¹€à¸•à¸—à¹€à¸¡à¸™à¸•à¹Œ: à¸¢à¸­à¸”à¹€à¸‡à¸´à¸™à¸ªà¸”à¸£à¸±à¸šà¸ˆà¸£à¸´à¸‡ à¸¿${_f(totalInflow)} à¹à¸¥à¸°à¸ˆà¹ˆà¸²à¸¢à¸ˆà¸£à¸´à¸‡ à¸¿${_f(totalOutflow)} à¸„à¸§à¸£à¸ªà¸­à¸”à¸„à¸¥à¹‰à¸­à¸‡à¸à¸±à¸šà¸£à¸²à¸¢à¸à¸²à¸£à¹€à¸”à¸´à¸™à¸šà¸±à¸à¸Šà¸µà¸˜à¸™à¸²à¸„à¸²à¸£ (Bank Statement) à¸‚à¸­à¸‡à¸šà¸£à¸´à¸©à¸±à¸—\n'
+                        '2. à¸à¸²à¸£à¸šà¸±à¸™à¸—à¸¶à¸à¸ˆà¹ˆà¸²à¸¢à¹€à¸‡à¸´à¸™: à¹€à¸¡à¸·à¹ˆà¸­à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™à¸ˆà¹ˆà¸²à¸¢à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ à¹ƒà¸«à¹‰à¸à¸”à¸›à¸¸à¹ˆà¸¡ "à¸ˆà¹ˆà¸²à¸¢à¹à¸¥à¹‰à¸§" à¹ƒà¸™à¸«à¸™à¹‰à¸²à¸›à¸£à¸°à¸§à¸±à¸•à¸´à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ªà¸´à¸™à¸„à¹‰à¸² à¸žà¸£à¹‰à¸­à¸¡à¸£à¸°à¸šà¸¸à¸§à¸±à¸™à¸—à¸µà¹ˆà¹‚à¸­à¸™à¸ˆà¸£à¸´à¸‡à¸—à¸¸à¸à¸„à¸£à¸±à¹‰à¸‡ à¹€à¸žà¸·à¹ˆà¸­à¹ƒà¸«à¹‰à¸¢à¸­à¸”à¹„à¸«à¸¥à¹€à¸‚à¹‰à¸²à¸à¸£à¸°à¹à¸ªà¹€à¸‡à¸´à¸™à¸ªà¸”à¸•à¸£à¸‡à¹€à¸”à¸·à¸­à¸™\n'
+                        '3. à¸—à¸³à¹„à¸¡à¸à¸³à¹„à¸£à¸—à¸²à¸‡à¸šà¸±à¸à¸Šà¸µà¸–à¸¶à¸‡à¹„à¸¡à¹ˆà¹€à¸—à¹ˆà¸²à¸à¸±à¸šà¹€à¸‡à¸´à¸™à¸ªà¸”à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­? à¸£à¹‰à¸²à¸™à¸„à¹‰à¸²à¸­à¸²à¸ˆà¸¡à¸µ "à¸à¸³à¹„à¸£à¸—à¸²à¸‡à¸šà¸±à¸à¸Šà¸µ" à¸ˆà¸²à¸à¸à¸²à¸£à¸‚à¸²à¸¢à¸ªà¸´à¸™à¸„à¹‰à¸² à¹à¸•à¹ˆà¹€à¸‡à¸´à¸™à¸ªà¸”à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¹€à¸‚à¹‰à¸²à¸à¸£à¸°à¹€à¸›à¹‹à¸²à¹€à¸žà¸£à¸²à¸°à¸¥à¸¹à¸à¸„à¹‰à¸²à¸¢à¸±à¸‡à¸„à¹‰à¸²à¸‡à¸Šà¸³à¸£à¸° (à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸à¸²à¸£à¸„à¹‰à¸²) à¸«à¸£à¸·à¸­à¸£à¹‰à¸²à¸™à¸™à¸³à¹€à¸‡à¸´à¸™à¸ªà¸”à¹„à¸›à¸‹à¸·à¹‰à¸­à¸ªà¸•à¹‡à¸­à¸à¸ªà¸´à¸™à¸„à¹‰à¸²à¸•à¸¸à¸™à¹„à¸§à¹‰à¸¥à¹ˆà¸§à¸‡à¸«à¸™à¹‰à¸²',
                         style: const TextStyle(fontSize: 12, height: 1.5, color: Color(0xFF475569)),
                       ),
                     ],
@@ -931,7 +939,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 ),
               ),
               Text(
-                '฿${_f(amount)}',
+                'à¸¿${_f(amount)}',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: color),
               ),
             ],
@@ -1009,7 +1017,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   Widget _buildChart() {
-    if (_chartData.isEmpty) return const Center(child: Text('ไม่มีข้อมูล'));
+    if (_chartData.isEmpty) return const Center(child: Text('à¹„à¸¡à¹ˆà¸¡à¸µà¸‚à¹‰à¸­à¸¡à¸¹à¸¥'));
 
     return BarChart(
       BarChartData(
@@ -1087,11 +1095,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   String _f(double value) {
-    return value.isFinite ? NumberFormat('#,##0.00').format(value) : '— (ข้อมูลไม่ครบ)';
+    return value.isFinite ? NumberFormat('#,##0.00').format(value) : 'â€” (à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¹„à¸¡à¹ˆà¸„à¸£à¸š)';
   }
 
   // ==========================================
-  // 🛡️ TAB 3: ศูนย์ตรวจสอบเอกสารภาษี (Tax Audit Hub)
+  // ðŸ›¡ï¸ TAB 3: à¸¨à¸¹à¸™à¸¢à¹Œà¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¹€à¸­à¸à¸ªà¸²à¸£à¸ à¸²à¸©à¸µ (Tax Audit Hub)
   // ==========================================
   Widget _buildTaxAuditTab() {
     final paidWithSlip = _paidOrders.where((o) => (o['slipImageUrl']?.toString() ?? '').trim().isNotEmpty).length;
@@ -1100,7 +1108,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
 
     final periodTitle = _viewMode == 'MONTHLY'
         ? '${DateFormat('MMMM', 'th').format(DateTime(2022, _selectedMonth))} ${_selectedYear + 543}'
-        : 'ปี พ.ศ. ${_selectedYear + 543}';
+        : 'à¸›à¸µ à¸ž.à¸¨. ${_selectedYear + 543}';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1119,7 +1127,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           _buildFamilyTaxSection(periodTitle),
           const SizedBox(height: 28),
 
-          // 4. Section: Substitute Receipt Form บก.111
+          // 4. Section: Substitute Receipt Form à¸šà¸.111
           _buildSubstituteReceiptSection(periodTitle),
           const SizedBox(height: 28),
 
@@ -1164,7 +1172,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 const Row(
                   children: [
                     Text(
-                      '🛡️ เกราะป้องกันภาษี 3 ประสาน (ประมวลรัษฎากร ม.65 ตรี (18))',
+                      'ðŸ›¡ï¸ à¹€à¸à¸£à¸²à¸°à¸›à¹‰à¸­à¸‡à¸à¸±à¸™à¸ à¸²à¸©à¸µ 3 à¸›à¸£à¸°à¸ªà¸²à¸™ (à¸›à¸£à¸°à¸¡à¸§à¸¥à¸£à¸±à¸©à¸Žà¸²à¸à¸£ à¸¡.65 à¸•à¸£à¸µ (18))',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -1173,7 +1181,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     ),
                     SizedBox(width: 8),
                     Chip(
-                      label: Text('คุณแอริค CFO Co-Pilot', style: TextStyle(color: Colors.white, fontSize: 10)),
+                      label: Text('à¸„à¸¸à¸“à¹à¸­à¸£à¸´à¸„ CFO Co-Pilot', style: TextStyle(color: Colors.white, fontSize: 10)),
                       backgroundColor: Color(0xFF0284C7),
                       padding: EdgeInsets.zero,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1182,11 +1190,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'สรรพากรมีอำนาจตัดรายจ่ายที่ไม่สามารถพิสูจน์ตัวตนผู้รับเงินได้ทิ้งทันที และปรับภาษีนิติบุคคลย้อนหลัง 20% พร้อมเบี้ยปรับ!\n'
-                  'ร้าน ส.บริการ ท่าข้าม จำกัด ใช้ชุดหลักฐาน 3 ประสานป้องกัน 100%: '
-                  '1) ใบสำคัญรับเงิน / ใบแทนใบเสร็จ บก.111  '
-                  '2) สำเนาบัตร ปชช. เซ็นรับรอง  '
-                  '3) สลิปโอนเงินธนาคารที่มีชื่อผู้รับตรงกัน',
+                  'à¸ªà¸£à¸£à¸žà¸²à¸à¸£à¸¡à¸µà¸­à¸³à¸™à¸²à¸ˆà¸•à¸±à¸”à¸£à¸²à¸¢à¸ˆà¹ˆà¸²à¸¢à¸—à¸µà¹ˆà¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸žà¸´à¸ªà¸¹à¸ˆà¸™à¹Œà¸•à¸±à¸§à¸•à¸™à¸œà¸¹à¹‰à¸£à¸±à¸šà¹€à¸‡à¸´à¸™à¹„à¸”à¹‰à¸—à¸´à¹‰à¸‡à¸—à¸±à¸™à¸—à¸µ à¹à¸¥à¸°à¸›à¸£à¸±à¸šà¸ à¸²à¸©à¸µà¸™à¸´à¸•à¸´à¸šà¸¸à¸„à¸„à¸¥à¸¢à¹‰à¸­à¸™à¸«à¸¥à¸±à¸‡ 20% à¸žà¸£à¹‰à¸­à¸¡à¹€à¸šà¸µà¹‰à¸¢à¸›à¸£à¸±à¸š!\n'
+                  'à¸£à¹‰à¸²à¸™ à¸ª.à¸šà¸£à¸´à¸à¸²à¸£ à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸ˆà¸³à¸à¸±à¸” à¹ƒà¸Šà¹‰à¸Šà¸¸à¸”à¸«à¸¥à¸±à¸à¸à¸²à¸™ 3 à¸›à¸£à¸°à¸ªà¸²à¸™à¸›à¹‰à¸­à¸‡à¸à¸±à¸™ 100%: '
+                  '1) à¹ƒà¸šà¸ªà¸³à¸„à¸±à¸à¸£à¸±à¸šà¹€à¸‡à¸´à¸™ / à¹ƒà¸šà¹à¸—à¸™à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ à¸šà¸.111  '
+                  '2) à¸ªà¸³à¹€à¸™à¸²à¸šà¸±à¸•à¸£ à¸›à¸Šà¸Š. à¹€à¸‹à¹‡à¸™à¸£à¸±à¸šà¸£à¸­à¸‡  '
+                  '3) à¸ªà¸¥à¸´à¸›à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™à¸˜à¸™à¸²à¸„à¸²à¸£à¸—à¸µà¹ˆà¸¡à¸µà¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸£à¸±à¸šà¸•à¸£à¸‡à¸à¸±à¸™',
                   style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13, height: 1.4),
                 ),
               ],
@@ -1211,7 +1219,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           SizedBox(width: 14),
           Expanded(
             child: Text(
-              '🔔 การแจ้งเตือนกระทบยอดสิ้นปี: ทุกสิ้นปี ต้องรวบรวมเช็ค, ใบเสร็จรับเงิน, และสลิปโอนเงินทั้งหมด มากระทบยอด (Bank Reconciliation) กับ Bank Statement ธนาคาร และสมุดบัญชีรายวัน เพื่อเตรียมปิดงบส่งผู้สอบบัญชี (CPA)',
+              'ðŸ”” à¸à¸²à¸£à¹à¸ˆà¹‰à¸‡à¹€à¸•à¸·à¸­à¸™à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸”à¸ªà¸´à¹‰à¸™à¸›à¸µ: à¸—à¸¸à¸à¸ªà¸´à¹‰à¸™à¸›à¸µ à¸•à¹‰à¸­à¸‡à¸£à¸§à¸šà¸£à¸§à¸¡à¹€à¸Šà¹‡à¸„, à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™, à¹à¸¥à¸°à¸ªà¸¥à¸´à¸›à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸” à¸¡à¸²à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸” (Bank Reconciliation) à¸à¸±à¸š Bank Statement à¸˜à¸™à¸²à¸„à¸²à¸£ à¹à¸¥à¸°à¸ªà¸¡à¸¸à¸”à¸šà¸±à¸à¸Šà¸µà¸£à¸²à¸¢à¸§à¸±à¸™ à¹€à¸žà¸·à¹ˆà¸­à¹€à¸•à¸£à¸µà¸¢à¸¡à¸›à¸´à¸”à¸‡à¸šà¸ªà¹ˆà¸‡à¸œà¸¹à¹‰à¸ªà¸­à¸šà¸šà¸±à¸à¸Šà¸µ (CPA)',
               style: TextStyle(color: Color(0xFF92400E), fontSize: 12.5, fontWeight: FontWeight.w500),
             ),
           ),
@@ -1227,72 +1235,72 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
     return [
       {
         'id': 'father_rent',
-        'name': 'นายศิริศักดิ์ ศิริสถิตย์กุล',
-        'role': 'คุณพ่อ (เจ้าของกรรมสิทธิ์ที่ดินและโกดัง)',
+        'name': 'à¸™à¸²à¸¢à¸¨à¸´à¸£à¸´à¸¨à¸±à¸à¸”à¸´à¹Œ à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥',
+        'role': 'à¸„à¸¸à¸“à¸žà¹ˆà¸­ (à¹€à¸ˆà¹‰à¸²à¸‚à¸­à¸‡à¸à¸£à¸£à¸¡à¸ªà¸´à¸—à¸˜à¸´à¹Œà¸—à¸µà¹ˆà¸”à¸´à¸™à¹à¸¥à¸°à¹‚à¸à¸”à¸±à¸‡)',
         'idCard': '3-8404-00123-45-6',
-        'address': 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        'bankName': 'ธนาคารกสิกรไทย',
+        'address': 'à¸•.à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸­.à¸žà¸¸à¸™à¸žà¸´à¸™ à¸ˆ.à¸ªà¸¸à¸£à¸²à¸©à¸Žà¸£à¹Œà¸˜à¸²à¸™à¸µ',
+        'bankName': 'à¸˜à¸™à¸²à¸„à¸²à¸£à¸à¸ªà¸´à¸à¸£à¹„à¸—à¸¢',
         'bankAccountNo': 'XXX-X-XXXXX-X',
-        'type': 'ค่าเช่าที่ดินและอาคารโกดัง',
+        'type': 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¸—à¸µà¹ˆà¸”à¸´à¸™à¹à¸¥à¸°à¸­à¸²à¸„à¸²à¸£à¹‚à¸à¸”à¸±à¸‡',
         'grossAmount': 25000.0,
         'whtRate': 0.05,
-        'note': 'สัญญาเช่าโกดังและลานกองวัสดุ ประจำเดือน',
+        'note': 'à¸ªà¸±à¸à¸à¸²à¹€à¸Šà¹ˆà¸²à¹‚à¸à¸”à¸±à¸‡à¹à¸¥à¸°à¸¥à¸²à¸™à¸à¸­à¸‡à¸§à¸±à¸ªà¸”à¸¸ à¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™',
       },
       {
         'id': 'father_advisor',
-        'name': 'นายศิริศักดิ์ ศิริสถิตย์กุล',
-        'role': 'คุณพ่อ (ที่ปรึกษาอาวุโส อายุ 65+ ปี)',
+        'name': 'à¸™à¸²à¸¢à¸¨à¸´à¸£à¸´à¸¨à¸±à¸à¸”à¸´à¹Œ à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥',
+        'role': 'à¸„à¸¸à¸“à¸žà¹ˆà¸­ (à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸­à¸²à¸§à¸¸à¹‚à¸ª à¸­à¸²à¸¢à¸¸ 65+ à¸›à¸µ)',
         'idCard': '3-8404-00123-45-6',
-        'address': 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        'bankName': 'ธนาคารกสิกรไทย',
+        'address': 'à¸•.à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸­.à¸žà¸¸à¸™à¸žà¸´à¸™ à¸ˆ.à¸ªà¸¸à¸£à¸²à¸©à¸Žà¸£à¹Œà¸˜à¸²à¸™à¸µ',
+        'bankName': 'à¸˜à¸™à¸²à¸„à¸²à¸£à¸à¸ªà¸´à¸à¸£à¹„à¸—à¸¢',
         'bankAccountNo': 'XXX-X-XXXXX-X',
-        'type': 'ค่าที่ปรึกษาการบริหารจัดการทั่วไป',
+        'type': 'à¸„à¹ˆà¸²à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸à¸²à¸£à¸šà¸£à¸´à¸«à¸²à¸£à¸ˆà¸±à¸”à¸à¸²à¸£à¸—à¸±à¹ˆà¸§à¹„à¸›',
         'grossAmount': 20000.0,
         'whtRate': 0.0,
-        'note': 'ที่ปรึกษาการบริหารจัดการ ประจำเดือน (ยกเว้นภาษีผู้สูงอายุ 65+)',
+        'note': 'à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸à¸²à¸£à¸šà¸£à¸´à¸«à¸²à¸£à¸ˆà¸±à¸”à¸à¸²à¸£ à¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™ (à¸¢à¸à¹€à¸§à¹‰à¸™à¸ à¸²à¸©à¸µà¸œà¸¹à¹‰à¸ªà¸¹à¸‡à¸­à¸²à¸¢à¸¸ 65+)',
       },
       {
         'id': 'mother_advisor',
-        'name': 'นางกิ่งกาญจน์ ศิริสถิตย์กุล',
-        'role': 'คุณแม่ (ที่ปรึกษาฝ่ายการเงินและการค้า)',
+        'name': 'à¸™à¸²à¸‡à¸à¸´à¹ˆà¸‡à¸à¸²à¸à¸ˆà¸™à¹Œ à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥',
+        'role': 'à¸„à¸¸à¸“à¹à¸¡à¹ˆ (à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸à¹ˆà¸²à¸¢à¸à¸²à¸£à¹€à¸‡à¸´à¸™à¹à¸¥à¸°à¸à¸²à¸£à¸„à¹‰à¸²)',
         'idCard': '3-8404-00234-56-7',
-        'address': 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        'bankName': 'ธนาคารไทยพาณิชย์',
+        'address': 'à¸•.à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸­.à¸žà¸¸à¸™à¸žà¸´à¸™ à¸ˆ.à¸ªà¸¸à¸£à¸²à¸©à¸Žà¸£à¹Œà¸˜à¸²à¸™à¸µ',
+        'bankName': 'à¸˜à¸™à¸²à¸„à¸²à¸£à¹„à¸—à¸¢à¸žà¸²à¸“à¸´à¸Šà¸¢à¹Œ',
         'bankAccountNo': 'XXX-X-XXXXX-X',
-        'type': 'ค่าที่ปรึกษาฝ่ายการเงินและการค้า',
+        'type': 'à¸„à¹ˆà¸²à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸à¹ˆà¸²à¸¢à¸à¸²à¸£à¹€à¸‡à¸´à¸™à¹à¸¥à¸°à¸à¸²à¸£à¸„à¹‰à¸²',
         'grossAmount': 25000.0,
         'whtRate': 0.0,
-        'note': 'ที่ปรึกษาการเงินและจัดซื้อ ประจำเดือน',
+        'note': 'à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸à¸²à¸£à¹€à¸‡à¸´à¸™à¹à¸¥à¸°à¸ˆà¸±à¸”à¸‹à¸·à¹‰à¸­ à¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™',
       },
       {
         'id': 'miti_fleet',
-        'name': 'นายมิติ ศิริสถิตย์กุล',
-        'role': 'พี่ติ (เจ้าของกรรมสิทธิ์รถขนส่ง)',
+        'name': 'à¸™à¸²à¸¢à¸¡à¸´à¸•à¸´ à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥',
+        'role': 'à¸žà¸µà¹ˆà¸•à¸´ (à¹€à¸ˆà¹‰à¸²à¸‚à¸­à¸‡à¸à¸£à¸£à¸¡à¸ªà¸´à¸—à¸˜à¸´à¹Œà¸£à¸–à¸‚à¸™à¸ªà¹ˆà¸‡)',
         'idCard': '1-8499-00345-67-8',
-        'address': 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        'bankName': 'ธนาคารกรุงเทพ',
+        'address': 'à¸•.à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸­.à¸žà¸¸à¸™à¸žà¸´à¸™ à¸ˆ.à¸ªà¸¸à¸£à¸²à¸©à¸Žà¸£à¹Œà¸˜à¸²à¸™à¸µ',
+        'bankName': 'à¸˜à¸™à¸²à¸„à¸²à¸£à¸à¸£à¸¸à¸‡à¹€à¸—à¸ž',
         'bankAccountNo': 'XXX-X-XXXXX-X',
-        'type': 'ค่าเช่ารถขนส่ง 4 คัน (ดั้มใหญ่, เครน, ดั้มเล็ก, ปิคอัพ)',
+        'type': 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¸£à¸–à¸‚à¸™à¸ªà¹ˆà¸‡ 4 à¸„à¸±à¸™ (à¸”à¸±à¹‰à¸¡à¹ƒà¸«à¸à¹ˆ, à¹€à¸„à¸£à¸™, à¸”à¸±à¹‰à¸¡à¹€à¸¥à¹‡à¸, à¸›à¸´à¸„à¸­à¸±à¸ž)',
         'grossAmount': 29500.0,
         'whtRate': 0.05,
-        'note': 'ค่าเช่ารถยนต์และเครื่องจักรขนส่ง ประจำเดือน',
+        'note': 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¸£à¸–à¸¢à¸™à¸•à¹Œà¹à¸¥à¸°à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸ˆà¸±à¸à¸£à¸‚à¸™à¸ªà¹ˆà¸‡ à¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™',
       },
       {
         'id': 'sister_fleet_procure',
-        'name': 'น.ส.ศศิภา ศิริสถิตย์กุล',
-        'role': 'น้องสาว / คุณกิ๊ก (เช่าโฟล์คลิฟท์ & จัดซื้อ)',
+        'name': 'à¸™.à¸ª.à¸¨à¸¨à¸´à¸ à¸² à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥',
+        'role': 'à¸™à¹‰à¸­à¸‡à¸ªà¸²à¸§ / à¸„à¸¸à¸“à¸à¸´à¹Šà¸ (à¹€à¸Šà¹ˆà¸²à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œ & à¸ˆà¸±à¸”à¸‹à¸·à¹‰à¸­)',
         'idCard': '1-8499-00456-78-9',
-        'address': 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        'bankName': 'ธนาคารกสิกรไทย',
+        'address': 'à¸•.à¸—à¹ˆà¸²à¸‚à¹‰à¸²à¸¡ à¸­.à¸žà¸¸à¸™à¸žà¸´à¸™ à¸ˆ.à¸ªà¸¸à¸£à¸²à¸©à¸Žà¸£à¹Œà¸˜à¸²à¸™à¸µ',
+        'bankName': 'à¸˜à¸™à¸²à¸„à¸²à¸£à¸à¸ªà¸´à¸à¸£à¹„à¸—à¸¢',
         'bankAccountNo': 'XXX-X-XXXXX-X',
-        'type': 'ค่าเช่าโฟล์คลิฟท์ (15k WHT 5%) + ค่าที่ปรึกษาจัดซื้อ (20k WHT 3%)',
+        'type': 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œ (15k WHT 5%) + à¸„à¹ˆà¸²à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¸ˆà¸±à¸”à¸‹à¸·à¹‰à¸­ (20k WHT 3%)',
         'items': [
-          PaymentVoucherItem(description: 'ค่าเช่ารถโฟล์คลิฟท์ยกสินค้า', amount: 15000.0, whtRate: 0.05),
-          PaymentVoucherItem(description: 'ค่าที่ปรึกษาและประสานงานจัดซื้อ', amount: 20000.0, whtRate: 0.03),
+          PaymentVoucherItem(description: 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¸£à¸–à¹‚à¸Ÿà¸¥à¹Œà¸„à¸¥à¸´à¸Ÿà¸—à¹Œà¸¢à¸à¸ªà¸´à¸™à¸„à¹‰à¸²', amount: 15000.0, whtRate: 0.05),
+          PaymentVoucherItem(description: 'à¸„à¹ˆà¸²à¸—à¸µà¹ˆà¸›à¸£à¸¶à¸à¸©à¸²à¹à¸¥à¸°à¸›à¸£à¸°à¸ªà¸²à¸™à¸‡à¸²à¸™à¸ˆà¸±à¸”à¸‹à¸·à¹‰à¸­', amount: 20000.0, whtRate: 0.03),
         ],
         'grossAmount': 35000.0,
         'whtRate': 0.03857,
-        'note': 'ค่าเช่าเครื่องจักรและบริการประสานงานจัดซื้อ ประจำเดือน',
+        'note': 'à¸„à¹ˆà¸²à¹€à¸Šà¹ˆà¸²à¹€à¸„à¸£à¸·à¹ˆà¸­à¸‡à¸ˆà¸±à¸à¸£à¹à¸¥à¸°à¸šà¸£à¸´à¸à¸²à¸£à¸›à¸£à¸°à¸ªà¸²à¸™à¸‡à¸²à¸™à¸ˆà¸±à¸”à¸‹à¸·à¹‰à¸­ à¸›à¸£à¸°à¸ˆà¸³à¹€à¸”à¸·à¸­à¸™',
       },
     ];
   }
@@ -1320,21 +1328,21 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                         Icon(Icons.family_restroom, color: Colors.indigo, size: 24),
                         SizedBox(width: 8),
                         Text(
-                          'ชุดเอกสารดึงเงินเข้าครอบครัว 5 ท่าน (Family Tax Pack)',
+                          'à¸Šà¸¸à¸”à¹€à¸­à¸à¸ªà¸²à¸£à¸”à¸¶à¸‡à¹€à¸‡à¸´à¸™à¹€à¸‚à¹‰à¸²à¸„à¸£à¸­à¸šà¸„à¸£à¸±à¸§ 5 à¸—à¹ˆà¸²à¸™ (Family Tax Pack)',
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'รอบ: $periodTitle | ยอดเบิกจ่ายรวม: ${_f(totalMonthly)} บาท/เดือน (ปลอดภาษีบุคคล 100%)',
+                      'à¸£à¸­à¸š: $periodTitle | à¸¢à¸­à¸”à¹€à¸šà¸´à¸à¸ˆà¹ˆà¸²à¸¢à¸£à¸§à¸¡: ${_f(totalMonthly)} à¸šà¸²à¸—/à¹€à¸”à¸·à¸­à¸™ (à¸›à¸¥à¸­à¸”à¸ à¸²à¸©à¸µà¸šà¸¸à¸„à¸„à¸¥ 100%)',
                       style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
                     ),
                   ],
                 ),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.print, size: 18),
-                  label: const Text('🖨️ พิมพ์ชุดเอกสารครอบครัวทั้งหมด (5 ท่าน)'),
+                  label: const Text('ðŸ–¨ï¸ à¸žà¸´à¸¡à¸žà¹Œà¸Šà¸¸à¸”à¹€à¸­à¸à¸ªà¸²à¸£à¸„à¸£à¸­à¸šà¸„à¸£à¸±à¸§à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸” (5 à¸—à¹ˆà¸²à¸™)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.indigo,
                     foregroundColor: Colors.white,
@@ -1383,19 +1391,19 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text('ยอดเบิก: ${_f(gross)} บ.', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('à¸¢à¸­à¸”à¹€à¸šà¸´à¸: ${_f(gross)} à¸š.', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                           Text(
-                            whtAmount > 0 ? 'หัก ณ ที่จ่าย: -${_f(whtAmount)} บ.' : 'หัก ณ ที่จ่าย: 0.00 บ. (ยกเว้น)',
+                            whtAmount > 0 ? 'à¸«à¸±à¸ à¸“ à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢: -${_f(whtAmount)} à¸š.' : 'à¸«à¸±à¸ à¸“ à¸—à¸µà¹ˆà¸ˆà¹ˆà¸²à¸¢: 0.00 à¸š. (à¸¢à¸à¹€à¸§à¹‰à¸™)',
                             style: TextStyle(color: whtAmount > 0 ? Colors.red.shade700 : Colors.green.shade700, fontSize: 11),
                           ),
-                          Text('ยอดจ่ายสุทธิ: ${_f(net)} บ.', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo, fontSize: 12.5)),
+                          Text('à¸¢à¸­à¸”à¸ˆà¹ˆà¸²à¸¢à¸ªà¸¸à¸—à¸˜à¸´: ${_f(net)} à¸š.', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo, fontSize: 12.5)),
                         ],
                       ),
                     ),
                     const SizedBox(width: 16),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.print_outlined, size: 16),
-                      label: const Text('พิมพ์ใบสำคัญรับเงิน', style: TextStyle(fontSize: 12)),
+                      label: const Text('à¸žà¸´à¸¡à¸žà¹Œà¹ƒà¸šà¸ªà¸³à¸„à¸±à¸à¸£à¸±à¸šà¹€à¸‡à¸´à¸™', style: TextStyle(fontSize: 12)),
                       onPressed: () => _printSingleFamilyVoucher(p),
                     ),
                   ],
@@ -1440,12 +1448,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
       );
 
       await Printing.layoutPdf(
-        name: 'ใบสำคัญรับเงิน_${person['name']}.pdf',
+        name: 'à¹ƒà¸šà¸ªà¸³à¸„à¸±à¸à¸£à¸±à¸šà¹€à¸‡à¸´à¸™_${person['name']}.pdf',
         onLayout: (_) => pdfBytes,
       );
     } catch (e) {
       if (mounted) {
-        AlertService.show(context: context, message: 'พิมพ์เอกสารไม่สำเร็จ: $e', type: 'error');
+        AlertService.show(context: context, message: 'à¸žà¸´à¸¡à¸žà¹Œà¹€à¸­à¸à¸ªà¸²à¸£à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ: $e', type: 'error');
       }
     }
   }
@@ -1457,7 +1465,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   // ----------------------------------------------------
-  // Substitute Receipt Form (แบบ บก.111)
+  // Substitute Receipt Form (à¹à¸šà¸š à¸šà¸.111)
   // ----------------------------------------------------
   Widget _buildSubstituteReceiptSection(String periodTitle) {
     return Card(
@@ -1481,12 +1489,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'ใบรับรองแทนใบเสร็จรับเงิน (แบบ บก.111)',
+                    'à¹ƒà¸šà¸£à¸±à¸šà¸£à¸­à¸‡à¹à¸—à¸™à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™ (à¹à¸šà¸š à¸šà¸.111)',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'ใช้สำหรับรายจ่ายเบ็ดเตล็ดหน้าร้าน/ค่าแรงรายวัน ที่ร้านค้าหรือผู้รับจ้างไม่สามารถออกใบเสร็จรับเงินได้',
+                    'à¹ƒà¸Šà¹‰à¸ªà¸³à¸«à¸£à¸±à¸šà¸£à¸²à¸¢à¸ˆà¹ˆà¸²à¸¢à¹€à¸šà¹‡à¸”à¹€à¸•à¸¥à¹‡à¸”à¸«à¸™à¹‰à¸²à¸£à¹‰à¸²à¸™/à¸„à¹ˆà¸²à¹à¸£à¸‡à¸£à¸²à¸¢à¸§à¸±à¸™ à¸—à¸µà¹ˆà¸£à¹‰à¸²à¸™à¸„à¹‰à¸²à¸«à¸£à¸·à¸­à¸œà¸¹à¹‰à¸£à¸±à¸šà¸ˆà¹‰à¸²à¸‡à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸­à¸­à¸à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™à¹„à¸”à¹‰',
                     style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
                   ),
                 ],
@@ -1494,7 +1502,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             ),
             ElevatedButton.icon(
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('➕ สร้างและพิมพ์ใบแทนใบเสร็จ (บก.111)'),
+              label: const Text('âž• à¸ªà¸£à¹‰à¸²à¸‡à¹à¸¥à¸°à¸žà¸´à¸¡à¸žà¹Œà¹ƒà¸šà¹à¸—à¸™à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ (à¸šà¸.111)'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.amber.shade800,
                 foregroundColor: Colors.white,
@@ -1510,15 +1518,15 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
   }
 
   Future<void> _showSubstituteReceiptDialog() async {
-    final claimantController = TextEditingController(text: 'นายมิติ ศิริสถิตย์กุล');
-    final positionController = TextEditingController(text: 'กรรมการผู้จัดการ');
+    final claimantController = TextEditingController(text: 'à¸™à¸²à¸¢à¸¡à¸´à¸•à¸´ à¸¨à¸´à¸£à¸´à¸ªà¸–à¸´à¸•à¸¢à¹Œà¸à¸¸à¸¥');
+    final positionController = TextEditingController(text: 'à¸à¸£à¸£à¸¡à¸à¸²à¸£à¸œà¸¹à¹‰à¸ˆà¸±à¸”à¸à¸²à¸£');
     DateTime receiptDate = DateTime(_selectedYear, _selectedMonth, DateTime.now().day);
 
     List<Map<String, dynamic>> items = [
       {
-        'desc': TextEditingController(text: 'ค่าจ้างขนถ่ายวัสดุลงของชั่วคราว'),
+        'desc': TextEditingController(text: 'à¸„à¹ˆà¸²à¸ˆà¹‰à¸²à¸‡à¸‚à¸™à¸–à¹ˆà¸²à¸¢à¸§à¸±à¸ªà¸”à¸¸à¸¥à¸‡à¸‚à¸­à¸‡à¸Šà¸±à¹ˆà¸§à¸„à¸£à¸²à¸§'),
         'amount': TextEditingController(text: '500.00'),
-        'reason': TextEditingController(text: 'ผู้รับจ้างทั่วไปไม่มีใบเสร็จรับเงิน'),
+        'reason': TextEditingController(text: 'à¸œà¸¹à¹‰à¸£à¸±à¸šà¸ˆà¹‰à¸²à¸‡à¸—à¸±à¹ˆà¸§à¹„à¸›à¹„à¸¡à¹ˆà¸¡à¸µà¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™'),
       }
     ];
 
@@ -1536,7 +1544,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               children: [
                 Icon(Icons.receipt_long, color: Colors.amber),
                 SizedBox(width: 8),
-                Text('สร้างใบรับรองแทนใบเสร็จรับเงิน (แบบ บก.111)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text('à¸ªà¸£à¹‰à¸²à¸‡à¹ƒà¸šà¸£à¸±à¸šà¸£à¸­à¸‡à¹à¸—à¸™à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™ (à¹à¸šà¸š à¸šà¸.111)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
             ),
             content: SizedBox(
@@ -1551,14 +1559,14 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                         Expanded(
                           child: TextField(
                             controller: claimantController,
-                            decoration: const InputDecoration(labelText: 'ชื่อผู้เบิกจ่าย / ผู้รับรอง', border: OutlineInputBorder()),
+                            decoration: const InputDecoration(labelText: 'à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¹€à¸šà¸´à¸à¸ˆà¹ˆà¸²à¸¢ / à¸œà¸¹à¹‰à¸£à¸±à¸šà¸£à¸­à¸‡', border: OutlineInputBorder()),
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: TextField(
                             controller: positionController,
-                            decoration: const InputDecoration(labelText: 'ตำแหน่ง', border: OutlineInputBorder()),
+                            decoration: const InputDecoration(labelText: 'à¸•à¸³à¹à¸«à¸™à¹ˆà¸‡', border: OutlineInputBorder()),
                           ),
                         ),
                       ],
@@ -1567,16 +1575,16 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('รายการรายจ่ายที่ไม่มีใบเสร็จ:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        const Text('à¸£à¸²à¸¢à¸à¸²à¸£à¸£à¸²à¸¢à¸ˆà¹ˆà¸²à¸¢à¸—à¸µà¹ˆà¹„à¸¡à¹ˆà¸¡à¸µà¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                         TextButton.icon(
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('เพิ่มแถว'),
+                          label: const Text('à¹€à¸žà¸´à¹ˆà¸¡à¹à¸–à¸§'),
                           onPressed: () {
                             setDlgState(() {
                               items.add({
                                 'desc': TextEditingController(),
                                 'amount': TextEditingController(text: '0.00'),
-                                'reason': TextEditingController(text: 'ร้านค้าไม่มีใบเสร็จรับเงิน'),
+                                'reason': TextEditingController(text: 'à¸£à¹‰à¸²à¸™à¸„à¹‰à¸²à¹„à¸¡à¹ˆà¸¡à¸µà¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¸£à¸±à¸šà¹€à¸‡à¸´à¸™'),
                               });
                             });
                           },
@@ -1595,7 +1603,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               flex: 3,
                               child: TextField(
                                 controller: item['desc'],
-                                decoration: InputDecoration(labelText: 'รายการที่ ${i + 1}', border: const OutlineInputBorder(), isDense: true),
+                                decoration: InputDecoration(labelText: 'à¸£à¸²à¸¢à¸à¸²à¸£à¸—à¸µà¹ˆ ${i + 1}', border: const OutlineInputBorder(), isDense: true),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1604,7 +1612,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               child: TextField(
                                 controller: item['amount'],
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(labelText: 'จำนวนเงิน (บาท)', border: OutlineInputBorder(), isDense: true),
+                                decoration: const InputDecoration(labelText: 'à¸ˆà¸³à¸™à¸§à¸™à¹€à¸‡à¸´à¸™ (à¸šà¸²à¸—)', border: OutlineInputBorder(), isDense: true),
                                 onChanged: (_) => setDlgState(() {}),
                               ),
                             ),
@@ -1613,7 +1621,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                               flex: 3,
                               child: TextField(
                                 controller: item['reason'],
-                                decoration: const InputDecoration(labelText: 'เหตุผลที่ไม่มีใบเสร็จ', border: OutlineInputBorder(), isDense: true),
+                                decoration: const InputDecoration(labelText: 'à¹€à¸«à¸•à¸¸à¸œà¸¥à¸—à¸µà¹ˆà¹„à¸¡à¹ˆà¸¡à¸µà¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ', border: OutlineInputBorder(), isDense: true),
                               ),
                             ),
                             if (items.length > 1)
@@ -1637,8 +1645,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('รวมเงินทั้งสิ้น:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          Text('${_f(total)} บาท', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.indigo)),
+                          const Text('à¸£à¸§à¸¡à¹€à¸‡à¸´à¸™à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          Text('${_f(total)} à¸šà¸²à¸—', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.indigo)),
                         ],
                       ),
                     ),
@@ -1649,11 +1657,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('ยกเลิก'),
+                child: const Text('à¸¢à¸à¹€à¸¥à¸´à¸'),
               ),
               ElevatedButton.icon(
                 icon: const Icon(Icons.print, size: 16),
-                label: const Text('พิมพ์เอกสาร (A4)'),
+                label: const Text('à¸žà¸´à¸¡à¸žà¹Œà¹€à¸­à¸à¸ªà¸²à¸£ (A4)'),
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber.shade800, foregroundColor: Colors.white),
                 onPressed: () async {
                   Navigator.pop(ctx);
@@ -1663,13 +1671,13 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                     final rsn = (itm['reason'] as TextEditingController).text.trim();
                     return SubstituteReceiptItem(
                       date: receiptDate,
-                      description: desc.isNotEmpty ? desc : 'ค่าใช้จ่ายดำเนินงาน',
+                      description: desc.isNotEmpty ? desc : 'à¸„à¹ˆà¸²à¹ƒà¸Šà¹‰à¸ˆà¹ˆà¸²à¸¢à¸”à¸³à¹€à¸™à¸´à¸™à¸‡à¸²à¸™',
                       amount: amt,
-                      reasonNoReceipt: rsn.isNotEmpty ? rsn : 'ร้านค้าไม่สามารถออกใบเสร็จได้',
+                      reasonNoReceipt: rsn.isNotEmpty ? rsn : 'à¸£à¹‰à¸²à¸™à¸„à¹‰à¸²à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸­à¸­à¸à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆà¹„à¸”à¹‰',
                     );
                   }).toList();
 
-                  final docNo = 'บก111-$_selectedYear${_selectedMonth.toString().padLeft(2, '0')}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+                  final docNo = 'à¸šà¸111-$_selectedYear${_selectedMonth.toString().padLeft(2, '0')}-${DateTime.now().millisecondsSinceEpoch % 10000}';
 
                   final pdfBytes = await SubstituteReceiptPdfGenerator().generate(
                     documentNo: docNo,
@@ -1680,7 +1688,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                   );
 
                   await Printing.layoutPdf(
-                    name: 'ใบแทนใบเสร็จ_บก111_$docNo.pdf',
+                    name: 'à¹ƒà¸šà¹à¸—à¸™à¹ƒà¸šà¹€à¸ªà¸£à¹‡à¸ˆ_à¸šà¸111_$docNo.pdf',
                     onLayout: (_) => pdfBytes,
                   );
                 },
@@ -1709,12 +1717,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 const Icon(Icons.receipt, color: Colors.teal, size: 24),
                 const SizedBox(width: 8),
                 const Text(
-                  'ตรวจสอบสลิปการจ่ายเงินค่าสินค้า (PO Payment Slip Audit)',
+                  'à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸ªà¸¥à¸´à¸›à¸à¸²à¸£à¸ˆà¹ˆà¸²à¸¢à¹€à¸‡à¸´à¸™à¸„à¹ˆà¸²à¸ªà¸´à¸™à¸„à¹‰à¸² (PO Payment Slip Audit)',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const Spacer(),
                 Text(
-                  'บิลจ่ายแล้ว ${_paidOrders.length} บิล | รวม ${_f(totalPaidAmount)} บาท',
+                  'à¸šà¸´à¸¥à¸ˆà¹ˆà¸²à¸¢à¹à¸¥à¹‰à¸§ ${_paidOrders.length} à¸šà¸´à¸¥ | à¸£à¸§à¸¡ ${_f(totalPaidAmount)} à¸šà¸²à¸—',
                   style: TextStyle(color: Colors.grey.shade700, fontSize: 13, fontWeight: FontWeight.bold),
                 ),
               ],
@@ -1724,21 +1732,21 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               children: [
                 Expanded(
                   child: _buildSummaryCard(
-                    'สลิปครบถ้วน (พร้อมส่งภาษี)',
+                    'à¸ªà¸¥à¸´à¸›à¸„à¸£à¸šà¸–à¹‰à¸§à¸™ (à¸žà¸£à¹‰à¸­à¸¡à¸ªà¹ˆà¸‡à¸ à¸²à¸©à¸µ)',
                     paidWithSlip.toDouble(),
                     Colors.green,
                     Icons.check_circle_outline,
-                    subtitle: 'แนบสลิปโอนเงินเรียบร้อย',
+                    subtitle: 'à¹à¸™à¸šà¸ªà¸¥à¸´à¸›à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™à¹€à¸£à¸µà¸¢à¸šà¸£à¹‰à¸­à¸¢',
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildSummaryCard(
-                    'ขาดสลิป (ต้องติดตาม)',
+                    'à¸‚à¸²à¸”à¸ªà¸¥à¸´à¸› (à¸•à¹‰à¸­à¸‡à¸•à¸´à¸”à¸•à¸²à¸¡)',
                     paidWithoutSlip.toDouble(),
                     paidWithoutSlip > 0 ? Colors.orange.shade800 : Colors.grey,
                     Icons.warning_amber_rounded,
-                    subtitle: paidWithoutSlip > 0 ? '⚠️ เสี่ยงสรรพากรตัดเป็นรายจ่ายต้องห้าม' : 'ไม่มีบิลตกหล่น',
+                    subtitle: paidWithoutSlip > 0 ? 'âš ï¸ à¹€à¸ªà¸µà¹ˆà¸¢à¸‡à¸ªà¸£à¸£à¸žà¸²à¸à¸£à¸•à¸±à¸”à¹€à¸›à¹‡à¸™à¸£à¸²à¸¢à¸ˆà¹ˆà¸²à¸¢à¸•à¹‰à¸­à¸‡à¸«à¹‰à¸²à¸¡' : 'à¹„à¸¡à¹ˆà¸¡à¸µà¸šà¸´à¸¥à¸•à¸à¸«à¸¥à¹ˆà¸™',
                   ),
                 ),
               ],
@@ -1748,7 +1756,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24.0),
-                  child: Text('ไม่มีบิลสั่งซื้อที่บันทึกจ่ายเงินในรอบที่เลือก'),
+                  child: Text('à¹„à¸¡à¹ˆà¸¡à¸µà¸šà¸´à¸¥à¸ªà¸±à¹ˆà¸‡à¸‹à¸·à¹‰à¸­à¸—à¸µà¹ˆà¸šà¸±à¸™à¸—à¸¶à¸à¸ˆà¹ˆà¸²à¸¢à¹€à¸‡à¸´à¸™à¹ƒà¸™à¸£à¸­à¸šà¸—à¸µà¹ˆà¹€à¸¥à¸·à¸­à¸'),
                 ),
               )
             else
@@ -1760,12 +1768,12 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 itemBuilder: (context, index) {
                   final po = _paidOrders[index];
                   final docNo = po['documentNo']?.toString() ?? '-';
-                  final supplier = po['supplierName']?.toString() ?? 'ไม่ระบุซัพพลายเออร์';
+                  final supplier = po['supplierName']?.toString() ?? 'à¹„à¸¡à¹ˆà¸£à¸°à¸šà¸¸à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ';
                   final amount = double.tryParse(po['totalAmount']?.toString() ?? '0') ?? 0.0;
                   final paidAt = po['paidAt'] != null ? DateFormat('dd/MM/yyyy HH:mm').format(DateTime.parse(po['paidAt'].toString())) : '-';
                   final slipUrl = po['slipImageUrl']?.toString();
                   final hasSlip = slipUrl != null && slipUrl.trim().isNotEmpty;
-                  final payMethod = po['paymentMethod']?.toString() ?? 'โอนเงิน';
+                  final payMethod = po['paymentMethod']?.toString() ?? 'à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™';
 
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8.0),
@@ -1787,7 +1795,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(docNo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('จ่ายเมื่อ: $paidAt', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
+                              Text('à¸ˆà¹ˆà¸²à¸¢à¹€à¸¡à¸·à¹ˆà¸­: $paidAt', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
                             ],
                           ),
                         ),
@@ -1797,14 +1805,14 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(supplier, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('ช่องทาง: $payMethod', style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 11)),
+                              Text('à¸Šà¹ˆà¸­à¸‡à¸—à¸²à¸‡: $payMethod', style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 11)),
                             ],
                           ),
                         ),
                         Expanded(
                           flex: 2,
                           child: Text(
-                            '${_f(amount)} บ.',
+                            '${_f(amount)} à¸š.',
                             textAlign: TextAlign.end,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.blueAccent),
                           ),
@@ -1813,14 +1821,14 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                         if (hasSlip) ...[
                           OutlinedButton.icon(
                             icon: const Icon(Icons.receipt_outlined, size: 16, color: Colors.green),
-                            label: const Text('ดูสลิป', style: TextStyle(color: Colors.green, fontSize: 12)),
+                            label: const Text('à¸”à¸¹à¸ªà¸¥à¸´à¸›', style: TextStyle(color: Colors.green, fontSize: 12)),
                             onPressed: () => _showSlipPreviewDialog(slipUrl, docNo),
                           ),
                           const SizedBox(width: 8),
                         ],
                         ElevatedButton.icon(
                           icon: Icon(hasSlip ? Icons.edit_outlined : Icons.attach_file, size: 16),
-                          label: Text(hasSlip ? 'เปลี่ยน' : 'แนบสลิป', style: const TextStyle(fontSize: 12)),
+                          label: Text(hasSlip ? 'à¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™' : 'à¹à¸™à¸šà¸ªà¸¥à¸´à¸›', style: const TextStyle(fontSize: 12)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: hasSlip ? Colors.grey.shade200 : Colors.teal,
                             foregroundColor: hasSlip ? Colors.black87 : Colors.white,
@@ -1847,7 +1855,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
           children: [
             const Icon(Icons.receipt, color: Colors.teal),
             const SizedBox(width: 8),
-            Text('สลิปโอนเงิน: $docNo', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text('à¸ªà¸¥à¸´à¸›à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™: $docNo', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           ],
         ),
         content: SizedBox(
@@ -1858,14 +1866,14 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               if (File(slipUrl).existsSync())
                 Image.file(File(slipUrl), fit: BoxFit.contain)
               else if (slipUrl.startsWith('http'))
-                Image.network(slipUrl, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('ไม่สามารถโหลดรูปภาพได้'))
+                Image.network(slipUrl, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¹‚à¸«à¸¥à¸”à¸£à¸¹à¸›à¸ à¸²à¸žà¹„à¸”à¹‰'))
               else
-                Text('พาธไฟล์สลิป: $slipUrl', style: const TextStyle(fontSize: 12)),
+                Text('à¸žà¸²à¸˜à¹„à¸Ÿà¸¥à¹Œà¸ªà¸¥à¸´à¸›: $slipUrl', style: const TextStyle(fontSize: 12)),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ปิด')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('à¸›à¸´à¸”')),
         ],
       ),
     );
@@ -1886,7 +1894,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               children: [
                 const Icon(Icons.attach_file, color: Colors.teal),
                 const SizedBox(width: 8),
-                Text('แนบสลิปโอนเงิน: $docNo', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text('à¹à¸™à¸šà¸ªà¸¥à¸´à¸›à¹‚à¸­à¸™à¹€à¸‡à¸´à¸™: $docNo', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
             ),
             content: SizedBox(
@@ -1895,8 +1903,8 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('ซัพพลายเออร์: ${po['supplierName']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  Text('ยอดชำระ: ${_f(double.tryParse(po['totalAmount']?.toString() ?? '0') ?? 0.0)} บาท'),
+                  Text('à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ: ${po['supplierName']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text('à¸¢à¸­à¸”à¸Šà¸³à¸£à¸°: ${_f(double.tryParse(po['totalAmount']?.toString() ?? '0') ?? 0.0)} à¸šà¸²à¸—'),
                   const Divider(height: 20),
                   if (pickedBytes != null) ...[
                     Container(
@@ -1912,7 +1920,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text('ไฟล์ที่เลือก: $pickedName', style: const TextStyle(fontSize: 12, color: Colors.teal)),
+                    Text('à¹„à¸Ÿà¸¥à¹Œà¸—à¸µà¹ˆà¹€à¸¥à¸·à¸­à¸: $pickedName', style: const TextStyle(fontSize: 12, color: Colors.teal)),
                     const SizedBox(height: 12),
                   ] else ...[
                     Container(
@@ -1929,7 +1937,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                         children: [
                           Icon(Icons.cloud_upload_outlined, size: 36, color: Colors.grey.shade400),
                           const SizedBox(height: 6),
-                          const Text('กดปุ่มด้านล่าง หรือกด Ctrl+V เพื่อวางรูปสลิป', style: TextStyle(color: Colors.black54, fontSize: 12)),
+                          const Text('à¸à¸”à¸›à¸¸à¹ˆà¸¡à¸”à¹‰à¸²à¸™à¸¥à¹ˆà¸²à¸‡ à¸«à¸£à¸·à¸­à¸à¸” Ctrl+V à¹€à¸žà¸·à¹ˆà¸­à¸§à¸²à¸‡à¸£à¸¹à¸›à¸ªà¸¥à¸´à¸›', style: TextStyle(color: Colors.black54, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -1940,7 +1948,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       Expanded(
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.paste, size: 16, color: Colors.teal),
-                          label: const Text('วางรูป [Ctrl+V]', style: TextStyle(fontSize: 12)),
+                          label: const Text('à¸§à¸²à¸‡à¸£à¸¹à¸› [Ctrl+V]', style: TextStyle(fontSize: 12)),
                           onPressed: () async {
                             final bytes = await Pasteboard.image;
                             if (bytes != null && bytes.isNotEmpty) {
@@ -1956,7 +1964,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
                       Expanded(
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.file_upload_outlined, size: 16),
-                          label: const Text('เลือกไฟล์สลิป', style: TextStyle(fontSize: 12)),
+                          label: const Text('à¹€à¸¥à¸·à¸­à¸à¹„à¸Ÿà¸¥à¹Œà¸ªà¸¥à¸´à¸›', style: TextStyle(fontSize: 12)),
                           onPressed: () async {
                             final picked = await FilePicker.platform.pickFiles(
                               type: FileType.custom,
@@ -1981,11 +1989,11 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('ยกเลิก')),
+              TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('à¸¢à¸à¹€à¸¥à¸´à¸')),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
                 onPressed: pickedBytes != null ? () => Navigator.pop(ctx, pickedBytes) : null,
-                child: const Text('อัปโหลดและบันทึก'),
+                child: const Text('à¸­à¸±à¸›à¹‚à¸«à¸¥à¸”à¹à¸¥à¸°à¸šà¸±à¸™à¸—à¸¶à¸'),
               ),
             ],
           );
@@ -1997,7 +2005,7 @@ class _FinancialReportScreenState extends State<FinancialReportScreen> {
       final savedUrl = await SlipStorageService().processAndStoreSlip(result, docNo);
       await _purchaseRepo.updatePOSlip(poId, savedUrl);
       if (mounted) {
-        AlertService.show(context: context, message: '✅ แนบสลิปเรียบร้อย', type: 'success');
+        AlertService.show(context: context, message: 'âœ… à¹à¸™à¸šà¸ªà¸¥à¸´à¸›à¹€à¸£à¸µà¸¢à¸šà¸£à¹‰à¸­à¸¢', type: 'success');
         _loadData();
       }
     }

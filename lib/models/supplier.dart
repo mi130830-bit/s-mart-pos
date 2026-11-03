@@ -5,6 +5,9 @@ class Supplier {
   final String? address;
   final String? saleName;
   final String? saleLineId;
+  // ✅ [TAX-PHASE1] เพิ่มข้อมูลภาษีสำหรับรายงานภาษีซื้อ (ม.87) ตามประมวลรัษฎากร
+  final String? taxId;     // เลขประจำตัวผู้เสียภาษี 13 หลัก
+  final String? taxBranch; // สาขา เช่น "สำนักงานใหญ่" / "00000"
 
   Supplier({
     required this.id,
@@ -13,6 +16,8 @@ class Supplier {
     this.address,
     this.saleName,
     this.saleLineId,
+    this.taxId,
+    this.taxBranch,
   });
 
   factory Supplier.fromJson(Map<String, dynamic> json) {
@@ -31,6 +36,8 @@ class Supplier {
       address: json['address']?.toString(),
       saleName: json['saleName']?.toString(),
       saleLineId: json['saleLineId']?.toString(),
+      taxId: json['taxId']?.toString(),
+      taxBranch: json['taxBranch']?.toString(),
     );
   }
 
@@ -41,5 +48,7 @@ class Supplier {
         'address': address,
         'saleName': saleName,
         'saleLineId': saleLineId,
+        'taxId': taxId,
+        'taxBranch': taxBranch,
       };
 }

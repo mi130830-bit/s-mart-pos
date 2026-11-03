@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:decimal/decimal.dart'; // ✅ Import Decimal
+import 'package:decimal/decimal.dart'; // âœ… Import Decimal
 import 'package:uuid/uuid.dart';
 import '../../repositories/purchase_repository.dart';
 import '../../repositories/product_repository.dart';
@@ -29,10 +29,18 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
 
   bool _isLoading = false;
   String? _note;
+  // [TAX-PHASE1] เลขที่ใบกำกับภาษีจากผู้ขาย ม.87(2)
+  final TextEditingController _supplierInvoiceNoCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+  }
+
+  @override
+  void dispose() {
+    _supplierInvoiceNoCtrl.dispose();
+    super.dispose();
   }
 
   void _addItem(Product product) {
@@ -41,7 +49,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
       final index =
           _orderItems.indexWhere((item) => item['productId'] == product.id);
 
-      // ✅ Use Decimal for internal values
+      // âœ… Use Decimal for internal values
       final Decimal cost = Decimal.parse(product.costPrice.toString());
 
       if (index >= 0) {
@@ -56,7 +64,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
         _orderItems.add({
           'productId': product.id,
           'productName': product.name,
-          'quantity': Decimal.one, // ✅ 1.0 -> Decimal
+          'quantity': Decimal.one, // âœ… 1.0 -> Decimal
           'costPrice': cost,
           'total': cost, // 1 * cost
         });
@@ -64,7 +72,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
     });
   }
 
-  // ✅ Computed property using Decimal
+  // âœ… Computed property using Decimal
   Decimal get _totalAmount => _orderItems.fold(
       Decimal.zero, (sum, item) => sum + (item['total'] as Decimal));
 
@@ -72,7 +80,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
     if (_selectedSupplier == null) {
       AlertService.show(
         context: context,
-        message: 'กรุณาเลือกผู้จำหน่าย',
+        message: 'à¸à¸£à¸¸à¸“à¸²à¹€à¸¥à¸·à¸­à¸à¸œà¸¹à¹‰à¸ˆà¸³à¸«à¸™à¹ˆà¸²à¸¢',
         type: 'warning',
       );
       return;
@@ -80,7 +88,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
     if (_orderItems.isEmpty) {
       AlertService.show(
         context: context,
-        message: 'กรุณาเพิ่มรายการสินค้า',
+        message: 'à¸à¸£à¸¸à¸“à¸²à¹€à¸žà¸´à¹ˆà¸¡à¸£à¸²à¸¢à¸à¸²à¸£à¸ªà¸´à¸™à¸„à¹‰à¸²',
         type: 'warning',
       );
       return;
@@ -88,7 +96,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
 
     setState(() => _isLoading = true);
 
-    // ✅ Convert items back to double for Repository (API Contract)
+    // âœ… Convert items back to double for Repository (API Contract)
     final List<Map<String, dynamic>> itemsForRepo = _orderItems.map((item) {
       return {
         'productId': item['productId'],
@@ -105,8 +113,11 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
       branchId: 1, // Default. Future: Get from global state
       userId: null, // Future: Pass operator ID
       totalAmount:
-          _totalAmount.toDouble(), // ✅ Convert Decimal to Double for Repo
+          _totalAmount.toDouble(), // âœ… Convert Decimal to Double for Repo
       note: _note,
+      supplierInvoiceNo: _supplierInvoiceNoCtrl.text.trim().isEmpty
+          ? null
+          : _supplierInvoiceNoCtrl.text.trim(),
       items: itemsForRepo,
     );
 
@@ -117,7 +128,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
       if (mounted) {
         AlertService.show(
           context: context,
-          message: 'เกิดข้อผิดพลาดในการสร้างใบสั่งซื้อ',
+          message: 'à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¹ƒà¸™à¸à¸²à¸£à¸ªà¸£à¹‰à¸²à¸‡à¹ƒà¸šà¸ªà¸±à¹ˆà¸‡à¸‹à¸·à¹‰à¸­',
           type: 'error',
         );
       }
@@ -130,12 +141,12 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('สร้างใบสั่งซื้อใหม่'),
+        title: const Text('à¸ªà¸£à¹‰à¸²à¸‡à¹ƒà¸šà¸ªà¸±à¹ˆà¸‡à¸‹à¸·à¹‰à¸­à¹ƒà¸«à¸¡à¹ˆ'),
         actions: [
           CustomButton(
             onPressed: _isLoading ? null : _savePO,
             icon: Icons.save,
-            label: 'บันทึก PO',
+            label: 'à¸šà¸±à¸™à¸—à¸¶à¸ PO',
             type: ButtonType.primary,
           ),
         ],
@@ -164,7 +175,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                           },
                           child: InputDecorator(
                             decoration: const InputDecoration(
-                              labelText: 'ผู้จำหน่าย (Supplier)',
+                              labelText: 'à¸œà¸¹à¹‰à¸ˆà¸³à¸«à¸™à¹ˆà¸²à¸¢ (Supplier)',
                               border: OutlineInputBorder(),
                             ),
                             child: Row(
@@ -172,7 +183,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                               children: [
                                 Text(
                                   _selectedSupplier?.name ??
-                                      'คลิกเพื่อเลือกผู้จำหน่าย',
+                                      'à¸„à¸¥à¸´à¸à¹€à¸žà¸·à¹ˆà¸­à¹€à¸¥à¸·à¸­à¸à¸œà¸¹à¹‰à¸ˆà¸³à¸«à¸™à¹ˆà¸²à¸¢',
                                   style: TextStyle(
                                     color: _selectedSupplier == null
                                         ? Colors.grey
@@ -187,6 +198,20 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 1b. [TAX-PHASE1] เลขที่ใบกำกับภาษีจากผู้ขาย (บังคับตาม ม.87(2) สำหรับ Input VAT)
+                  TextField(
+                    controller: _supplierInvoiceNoCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'เลขที่ใบกำกับภาษีผู้ขาย (ม.87)',
+                      hintText: 'เช่น INV-2026-0001 (ระบุเพื่อใช้ในรายงานภาษีซื้อ)',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.receipt_long, color: Colors.indigo),
+                      helperText: 'ข้อมูลนี้จะใช้ใน Excel ภาษีซื้อที่ส่งสำนักงานบัญชีทุกเดือน',
+                      helperStyle: TextStyle(color: Colors.grey.shade600),
+                    ),
                   ),
                   const SizedBox(height: 16),
 
@@ -205,7 +230,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                             if (p != null) _addItem(p);
                           },
                           icon: Icons.search,
-                          label: 'ค้นหาและเพิ่มสินค้า',
+                          label: 'à¸„à¹‰à¸™à¸«à¸²à¹à¸¥à¸°à¹€à¸žà¸´à¹ˆà¸¡à¸ªà¸´à¸™à¸„à¹‰à¸²',
                           type: ButtonType.primary,
                           backgroundColor: Colors.indigo,
                         ),
@@ -222,7 +247,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                           borderRadius: BorderRadius.circular(8)),
                       child: _orderItems.isEmpty
                           ? const Center(
-                              child: Text('ยังไม่มีสินค้าในรายการ',
+                              child: Text('à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸¡à¸µà¸ªà¸´à¸™à¸„à¹‰à¸²à¹ƒà¸™à¸£à¸²à¸¢à¸à¸²à¸£',
                                   style: TextStyle(color: Colors.grey)))
                           : ListView.separated(
                               itemCount: _orderItems.length,
@@ -230,7 +255,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                   const Divider(height: 1),
                               itemBuilder: (context, i) {
                                 final item = _orderItems[i];
-                                // ✅ Extract as Decimals
+                                // âœ… Extract as Decimals
                                 final Decimal qty = item['quantity'] as Decimal;
                                 final Decimal cost =
                                     item['costPrice'] as Decimal;
@@ -239,7 +264,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                   title: Text(item['productName']),
                                   subtitle: Row(
                                     children: [
-                                      const Text('จำนวน: '),
+                                      const Text('à¸ˆà¸³à¸™à¸§à¸™: '),
                                       SizedBox(
                                         width: 60,
                                         child: CustomTextField(
@@ -248,7 +273,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                           keyboardType: TextInputType.number,
                                           onChanged: (val) {
                                             setState(() {
-                                              // ✅ Parse new qty
+                                              // âœ… Parse new qty
                                               final newQty =
                                                   Decimal.tryParse(val) ??
                                                       Decimal.zero;
@@ -261,7 +286,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                         ),
                                       ),
                                       const SizedBox(width: 16),
-                                      const Text('ต้นทุน: '),
+                                      const Text('à¸•à¹‰à¸™à¸—à¸¸à¸™: '),
                                       SizedBox(
                                         width: 80,
                                         child: CustomTextField(
@@ -269,7 +294,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                           keyboardType: TextInputType.number,
                                           onChanged: (val) {
                                             setState(() {
-                                              // ✅ Parse new cost
+                                              // âœ… Parse new cost
                                               final newCost =
                                                   Decimal.tryParse(val) ??
                                                       Decimal.zero;
@@ -287,7 +312,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                          '${nf.format((item['total'] as Decimal).toDouble())} ฿',
+                                          '${nf.format((item['total'] as Decimal).toDouble())} à¸¿',
                                           style: const TextStyle(
                                               fontWeight: FontWeight.bold)),
                                       IconButton(
@@ -313,11 +338,11 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('ยอดรวมทั้งหมด:',
+                          const Text('à¸¢à¸­à¸”à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸”:',
                               style: TextStyle(
                                   fontSize: 18, fontWeight: FontWeight.bold)),
                           Text(
-                              '${nf.format(_totalAmount.toDouble())} ฿', // ✅ Convert to Double for Display
+                              '${nf.format(_totalAmount.toDouble())} à¸¿', // âœ… Convert to Double for Display
                               style: const TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
