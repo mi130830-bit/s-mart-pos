@@ -366,6 +366,13 @@ class MySQLService {
           'purchase_order', 'idempotencyKey', 'VARCHAR(64) NULL');
       await ensureColumn(
           'purchase_order', 'idempotencyPayloadHash', 'CHAR(64) NULL');
+      // Ensure Credit & Payment Tracking Columns
+      await ensureColumn('purchase_order', 'creditDays', 'INT DEFAULT 0');
+      await ensureColumn('purchase_order', 'dueDate', 'DATETIME NULL');
+      await ensureColumn('purchase_order', 'paymentMethod', "VARCHAR(50) DEFAULT 'BANK_TRANSFER'");
+      await ensureColumn('purchase_order', 'paymentBank', 'VARCHAR(100) NULL');
+      await ensureColumn('purchase_order', 'slipImageUrl', 'TEXT NULL');
+      await ensureColumn('purchase_order', 'paymentNote', 'VARCHAR(255) NULL');
       await ensurePurchaseOrderReceiptOperationSchema();
       final poDuplicates = await query('''
         SELECT idempotencyKey FROM purchase_order

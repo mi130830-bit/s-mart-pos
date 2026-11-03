@@ -284,13 +284,37 @@ extension PurchaseOrderCommandExtension on StockRepository {
     });
   }
 
-  Future<void> updatePaymentStatus(int poId, bool isPaid, {DateTime? paidAt}) async {
+  Future<void> updatePaymentStatus(
+    int poId,
+    bool isPaid, {
+    DateTime? paidAt,
+    String? paymentMethod,
+    String? paymentBank,
+    String? slipImageUrl,
+    String? paymentNote,
+  }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     await _dbService.execute(
-      'UPDATE purchase_order SET isPaid = :paid, paidAt = :paidAt, updatedAt = NOW() WHERE id = :id',
-      {'paid': isPaid ? 1 : 0, 'paidAt': paidAtStr, 'id': poId},
+      '''UPDATE purchase_order 
+         SET isPaid = :paid, 
+             paidAt = :paidAt, 
+             paymentMethod = :method,
+             paymentBank = :bank,
+             slipImageUrl = :slip,
+             paymentNote = :note,
+             updatedAt = NOW() 
+         WHERE id = :id''',
+      {
+        'paid': isPaid ? 1 : 0,
+        'paidAt': paidAtStr,
+        'method': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
+        'bank': isPaid ? paymentBank : null,
+        'slip': isPaid ? slipImageUrl : null,
+        'note': isPaid ? paymentNote : null,
+        'id': poId,
+      },
     );
   }
 

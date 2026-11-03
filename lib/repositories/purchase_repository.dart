@@ -189,4 +189,35 @@ class PurchaseRepository {
     if (result.isEmpty || result.first['total'] == null) return 0.0;
     return double.tryParse(result.first['total'].toString()) ?? 0.0;
   }
+
+  /// ดึงรายการบิลสั่งซื้อที่จ่ายเงินแล้ว (isPaid = 1) ในช่วงวันที่จ่ายเงิน (paidAt)
+  /// ใช้สำหรับตรวจสอบความครบถ้วนของเอกสารภาษี และสลิปโอนเงิน (Tax Audit Hub)
+  Future<List<Map<String, dynamic>>> getPaidPOsByDateRange(
+      DateTime start, DateTime end) async {
+    return await _db.query('''
+      SELECT po.id, po.documentNo, po.totalAmount, po.paidAt, po.paymentMethod, po.paymentBank, po.slipImageUrl, po.paymentNote,
+             s.name as supplierName
+      FROM purchase_order po
+      LEFT JOIN supplier s ON po.supplierId = s.id
+      WHERE po.isPaid = 1 
+      AND po.paidAt BETWEEN :start AND :end
+      AND po.status <> 'CANCELLED'
+      ORDER BY po.paidAt DESC
+    ''', {
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+    });
+  }
+
+  /// อัปเดต URL สลิปโอนเงินของบิลสั่งซื้อ
+  Future<void> updatePOSlip(int poId, String slipUrl) async {
+    await _db.query('''
+      UPDATE purchase_order 
+      SET slipImageUrl = :slipUrl 
+      WHERE id = :id
+    ''', {
+      'slipUrl': slipUrl,
+      'id': poId,
+    });
+  }
 }

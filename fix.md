@@ -31,8 +31,33 @@
        - ฝั่งรับ (Cash Inflow): เงินสดรับจริงจากการขาย & เก็บหนี้ AR (`_cashReceipts`) + รายรับเงินสดอื่นๆ (`_totalIncome`)
        - ฝั่งจ่าย (Cash Outflow): เงินสดจ่ายชำระเจ้าหนี้ซัพพลายเออร์ (`_totalPurchasesPaid` ตาม `paidAt`) + ค่าใช้จ่ายเงินสดร้านค้า (`_totalExpenses`)
        - กล่องคำแนะนำจาก **คุณแอริค (CFO Co-Pilot)** อธิบายการสอบทาน Bank Statement, การบันทึกจ่ายเงิน และความแตกต่างระหว่างกำไรบัญชีกับเงินสดคงเหลือ
-  4. **การตรวจสอบความถูกต้อง (Verification & Rule 7 Karpathy)**:
-     - ตรวจสอบผ่าน `dart analyze` ได้ผล `No issues found!` 100%
+  4. **ระบบแนบสลิปโอนเงินค่าสินค้า (PO Payment Slip Attachment - Dual Storage & Clipboard)**:
+     - **โครงสร้างฐานข้อมูล MySQL (LXC 100)**: เพิ่มคอลัมน์ `creditDays`, `dueDate`, `paymentMethod`, `paymentBank`, `slipImageUrl`, `paymentNote` ในตาราง `purchase_order` ผ่าน `ensurePurchaseOrderColumns`
+     - **Service จัดเก็บสลิป (`SlipStorageService`)**:
+       - บันทึก Local Disk: `C:\pos_desktop\storage\payment_slips\slip_YYYYMMDD_HHmmss_<docNo>.jpg`
+       - ซิงค์ขึ้น Production Server (LXC 101): อัปโหลดแบบ Base64 ผ่าน `POST /jobs/upload` เพื่อเป็นจุดเซฟถาวรและ Backup อัตโนมัติทุก 6 ชม.
+     - **UI บันทึกและแนบสลิปใน `purchase_order_history_tab.dart`**:
+       - รองรับทั้งการเลือกไฟล์จากเครื่อง (File Picker: jpg, png, pdf) และ **กด `Ctrl+V` วางรูปสลิปจาก Clipboard ได้ทันที** (ผ่าน `pasteboard`)
+       - ในตารางประวัติ PO: แสดงปุ่ม `[ 🧾 ดูสลิป ]` สีเขียว (กดดูภาพขยายได้ทันที) และขึ้นป้ายเตือน `[ ⚠️ ยังไม่มีสลิป ]` สีส้ม สำหรับบิลที่จ่ายแล้วแต่ยังไม่ได้แนบหลักฐาน
+  5. **ศูนย์ตรวจสอบเอกสารภาษีใน POS Desktop (Tax Audit Hub - แท็บที่ 3 ใน `financial_report_screen.dart`)**:
+     - **เกราะป้องกันภาษี 3 ประสาน (ประมวลรัษฎากร ม.65 ตรี (18))**: กำกับโดย "คุณแอริค (Senior CFO Co-Pilot)" อธิบายข้อกฎหมายที่สรรพากรตัดเป็นรายจ่ายต้องห้ามหากพิสูจน์ผู้รับไม่ได้ ต้องมีหลักฐาน 3 ประสาน (ใบสำคัญรับเงิน/บก.111 + สำเนาบัตร ปชช. + สลิปโอนเงิน)
+     - **การแจ้งเตือนกระทบยอดสิ้นปี (Year-End Bank Statement Reconciliation Alert)**: เตือนรวบรวมเช็ค ใบเสร็จ และสลิปทั้งหมดมากระทบยอดกับ Statement ธนาคารช่วงสิ้นปีเพื่อเตรียมปิดงบส่งผู้สอบบัญชี (CPA)
+     - **ชุดเอกสารดึงเงินเข้าครอบครัว 5 ท่าน (Family Tax Optimization Pack)**:
+       - คุณพ่อ (ศิริศักดิ์): ค่าเช่าโกดัง 25k (WHT 5% 1,250 บ. สุทธิ 23,750 บ.)
+       - คุณพ่อ (ศิริศักดิ์): ค่าที่ปรึกษาบริหาร 20k (WHT 0% ยกเว้นภาษีผู้สูงอายุ 65+)
+       - คุณแม่ (กิ่งกาญจน์): ค่าที่ปรึกษาการเงิน 25k (WHT 0%)
+       - พี่ติ (มิติ): ค่าเช่ารถขนส่ง 4 คัน 29.5k (WHT 5% 1,475 บ. สุทธิ 28,025 บ.)
+       - น้องสาว (ศศิภา): ค่าเช่าโฟล์คลิฟท์ & จัดซื้อ รวม 35k (เช่า 15k หัก 5% + จัดซื้อ 20k หัก 3% = รวม WHT 1,350 บ. สุทธิ 33,650 บ.)
+       - ปุ่มลัด **`[ 🖨️ พิมพ์ชุดเอกสารครอบครัวทั้งหมด (5 ท่าน) ]`** ในคลิกเดียว และปุ่มพิมพ์แยกรายบุคคลผ่าน `PaymentVoucherPdfGenerator`
+     - **ระบบสร้างและพิมพ์ใบรับรองแทนใบเสร็จรับเงิน (แบบ บก.111)**:
+       - พัฒนา `SubstituteReceiptPdfGenerator` ถูกต้องตามแบบฟอร์มกระทรวงการคลัง รองรับการเบิกจ่ายเงินสดหน้าร้าน/ค่าแรงรายวันที่ไม่มีบิล
+       - ฟอร์ม Dialog เพิ่ม/ลบแถวรายการค่าใช้จ่าย คำนวณยอดเงินและบาทตัวอักษรอัตโนมัติ สั่งพิมพ์ A4 พร้อมส่งสำนักงานบัญชีได้ทันที
+     - **ศูนย์ตรวจสลิปจ่ายค่าสินค้า (PO Payment Slip Audit)**:
+       - KPI แสดงจำนวนบิลที่จ่ายแล้ว, บิลที่มีสลิปครบถ้วน, และบิลที่ยังขาดสลิป
+       - ตารางแสดงรายการพร้อมปุ่ม `[ ดูสลิป ]` และ `[ 📎 แนบสลิป / แก้ไข ]` โดยแนบสลิปผ่าน File Picker หรือ `Ctrl+V` ได้ทันทีจากหน้านี้
+  6. **การตรวจสอบความถูกต้องและระบบป้องกันถดถอย (Verification & Zero Regression)**:
+     - ดำเนินการสร้างจุดเซฟสำรองไฟล์ครบทุกไฟล์ใน `backup_archive/2026-11-03/`
+     - ตรวจสอบผ่าน `dart analyze` ครบทั้ง 9 ไฟล์ที่เกี่ยวข้อง (`slip_storage_service.dart`, `payment_voucher_pdf.dart`, `substitute_receipt_pdf.dart`, `purchase_repository.dart`, `purchase_order_command_extension.dart`, `purchase_order_query_extension.dart`, `purchase_order_history_controller.dart`, `purchase_order_history_tab.dart`, `financial_report_screen.dart`) ได้ผล **No issues found! (0 errors, 0 warnings)** 100%
 
 ## [2026-11-02]
 

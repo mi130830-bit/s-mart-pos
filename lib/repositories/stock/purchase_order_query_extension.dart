@@ -41,7 +41,9 @@ extension PurchaseOrderQueryExtension on StockRepository {
 
     final sql = '''
       SELECT po.id, po.supplierId, po.documentNo, po.totalAmount, po.status,
-             po.note, po.vatType, po.creditDays, po.dueDate, po.isPaid, po.paidAt, po.createdAt, po.updatedAt,
+             po.note, po.vatType, po.creditDays, po.dueDate, po.isPaid, po.paidAt,
+             po.paymentMethod, po.paymentBank, po.slipImageUrl, po.paymentNote,
+             po.createdAt, po.updatedAt,
              s.name as supplierName, 
              (SELECT COUNT(*) FROM purchase_order_item WHERE poId = po.id) as itemCount
       FROM purchase_order po

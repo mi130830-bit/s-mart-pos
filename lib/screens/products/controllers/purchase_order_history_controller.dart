@@ -209,7 +209,14 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     }
   }
 
-  Future<bool> togglePaymentStatus(Map<String, dynamic> order, {DateTime? paidAt}) async {
+  Future<bool> togglePaymentStatus(
+    Map<String, dynamic> order, {
+    DateTime? paidAt,
+    String? paymentMethod,
+    String? paymentBank,
+    String? slipImageUrl,
+    String? paymentNote,
+  }) async {
     final poId = int.tryParse(order['id'].toString()) ?? 0;
     if (poId == 0) return false;
     
@@ -219,7 +226,15 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     final actualPaidAt = newStatus ? (paidAt ?? DateTime.now()) : null;
 
     try {
-      await _stockRepo.updatePaymentStatus(poId, newStatus, paidAt: actualPaidAt);
+      await _stockRepo.updatePaymentStatus(
+        poId,
+        newStatus,
+        paidAt: actualPaidAt,
+        paymentMethod: newStatus ? paymentMethod : null,
+        paymentBank: newStatus ? paymentBank : null,
+        slipImageUrl: newStatus ? slipImageUrl : null,
+        paymentNote: newStatus ? paymentNote : null,
+      );
       // Update local state by rebuilding the list
       if (_mounted) {
         final newOrders = List<Map<String, dynamic>>.from(state.orders);
@@ -228,6 +243,10 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
           final updatedOrder = Map<String, dynamic>.from(newOrders[index]);
           updatedOrder['isPaid'] = newStatus ? 1 : 0;
           updatedOrder['paidAt'] = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+          updatedOrder['paymentMethod'] = newStatus ? paymentMethod : null;
+          updatedOrder['paymentBank'] = newStatus ? paymentBank : null;
+          updatedOrder['slipImageUrl'] = newStatus ? slipImageUrl : null;
+          updatedOrder['paymentNote'] = newStatus ? paymentNote : null;
           newOrders[index] = updatedOrder;
           state = state.copyWith(orders: newOrders);
         }
@@ -235,9 +254,7 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
       return newStatus;
     } catch (e, stackTrace) {
       LoggerService.error('POHistory', 'Failed to toggle payment $poId', e, stackTrace);
-      if (_mounted) {
-        state = state.copyWith(errorMessage: 'ไม่สามารถอัปเดตสถานะได้: $e');
-      }
+      state = state.copyWith(errorMessage: 'เกิดข้อผิดพลาดในการเปลี่ยนสถานะการจ่ายเงิน: $e');
       return currentStatus;
     }
   }
@@ -295,6 +312,37 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
         final message = e is StateError ? e.message : 'เกิดข้อผิดพลาดในการแก้ไข: $e';
         state = state.copyWith(errorMessage: message);
       }
+      return false;
+    }
+  }
+
+  Future<bool> updateSlip(Map<String, dynamic> order, String slipUrl) async {
+    final poId = int.tryParse(order['id'].toString()) ?? 0;
+    if (poId == 0) return false;
+    try {
+      final isPaid = (int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 1;
+      await _stockRepo.updatePaymentStatus(
+        poId,
+        isPaid,
+        paidAt: DateTime.tryParse(order['paidAt']?.toString() ?? '') ?? DateTime.now(),
+        paymentMethod: order['paymentMethod']?.toString(),
+        paymentBank: order['paymentBank']?.toString(),
+        slipImageUrl: slipUrl,
+        paymentNote: order['paymentNote']?.toString(),
+      );
+      if (_mounted) {
+        final newOrders = List<Map<String, dynamic>>.from(state.orders);
+        final index = newOrders.indexWhere((o) => o['id'] == order['id']);
+        if (index != -1) {
+          final updatedOrder = Map<String, dynamic>.from(newOrders[index]);
+          updatedOrder['slipImageUrl'] = slipUrl;
+          newOrders[index] = updatedOrder;
+          state = state.copyWith(orders: newOrders);
+        }
+      }
+      return true;
+    } catch (e, stackTrace) {
+      LoggerService.error('POHistory', 'Failed to update slip for PO $poId', e, stackTrace);
       return false;
     }
   }
