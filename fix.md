@@ -7377,3 +7377,15 @@ manual refresh completion before reporting success.
 - **ไฟล์ตัวติดตั้งสำเร็จ (Release Artifact)**:
   - C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.5.exe (ขนาด 28,694,568 bytes)
   - จัดเก็บไว้ที่ Desktop\SmartPOS_Builds ตามกฎระเบียบข้อ 4 ครบถ้วน
+
+### Historical POS Archive Integration (2023–2025 OnePointOfSale to MySQL)
+- **สถาปัตยกรรมรวมศูนย์แต่ไม่ปนเปื้อน (Unified Isolated Archive Architecture)**:
+  - ดาวน์โหลดไฟล์สำรองดั้งเดิม POS_BACKUP_ALL.zip (22.5 MB) จากเครื่อง ms (192.168.1.106) ไปเก็บไว้ที่ LXC 100 (/backup/legacy_archive/)
+  - สกัดและจัดโครงสร้างข้อมูลเข้าสู่ตารางชุดใหม่ที่แยกอิสระ 100% ไม่กระทบระบบขายสดหน้าร้าน (Zero Collision & Zero Regression):
+    * legacy_customers (1,112 รายชื่อสมาชิกเดิม พร้อมเบอร์โทรและที่อยู่)
+    * legacy_products (6,667 รายการสินค้าเดิม พร้อมบาร์โค้ดและราคา)
+    * legacy_orders (42,180 บิลขายเดิม ระหว่าง ก.ย. 2023 - ม.ค. 2026)
+    * legacy_order_items (93,072 รายการสินค้าที่ขายจริง)
+    * legacy_monthly_sales_summary (31 รายการสรุปยอดขายรายเดือนระดับมิลลิวินาที)
+  - ยอดขายในประวัติศาสตร์ที่กู้คืนได้: 22,663,849.73 บาท (ปี 2023: 3.19M, ปี 2024: 10.27M, ปี 2025: 8.91M, ม.ค. 2026: 0.29M)
+  - พร้อมรองรับการ Query วิเคราะห์ยอดขายรายฤดูกาลผ่าน AI Secretary (น้องเจนนี่/คุณแอริค) และการค้นหาประวัติบิลลูกค้าเดิมหน้าร้าน
