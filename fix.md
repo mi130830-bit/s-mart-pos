@@ -7337,3 +7337,14 @@ manual refresh completion before reporting success.
     - คงเลขเวอร์ชันเดิมตามคำสั่ง: v5.1.12+151
     - APK: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.apk (124.6 MB)
     - AAB: C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.12_151.aab (113.0 MB)
+
+
+## [2026-11-03]
+### POS Desktop Release 2.0.5 (Windows Setup Installer)
+- **อัปเกรดเวอร์ชัน**: ปรับเพิ่มเวอร์ชันจาก 2.0.4 เป็น 2.0.5 ใน pubspec.yaml และ pos_desktop.iss
+- **Static Analysis**: ตรวจสอบผ่าน flutter analyze ไร้ข้อผิดพลาด (0 errors)
+- **Flutter Build**: คอมไพล์ Windows Release (flutter build windows --release) สำเร็จ
+- **Inno Setup Package**: แพ็กเกจตัวติดตั้งผ่าน Inno Setup 6.7.3 ออกมาเป็นตัวติดตั้ง Client POS เบาเร็ว
+- **ไฟล์ตัวติดตั้งสำเร็จ (Release Artifact)**:
+  - C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.5.exe (ขนาด 28,694,568 bytes)
+  - จัดเก็บไว้ที่ Desktop\SmartPOS_Builds ตามกฎระเบียบข้อ 4 ครบถ้วน
