@@ -32,7 +32,7 @@ class _StockAlertOpenTabState extends ConsumerState<StockAlertOpenTab> {
     if (mounted) {
       AlertService.show(
         context: context,
-        message: 'บันทึกเป็น "สั่งแล้ว" เรียบร้อย',
+        message: 'บันทึกเป็น "สั่งแล้ว" เรียบร้อย (ย้ายไปแท็บประวัติสั่งแล้ว)',
         type: 'success',
         duration: const Duration(seconds: 2),
       );

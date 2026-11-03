@@ -6,6 +6,7 @@ class StockInItem {
   double receivedQuantity; // ✅ New field
   double costPrice;
   int vatType;
+  double? _total;
 
   StockInItem({
     required this.product,
@@ -13,7 +14,9 @@ class StockInItem {
     required this.costPrice,
     this.vatType = 0,
     this.receivedQuantity = 0.0,
-  });
+    double? total,
+  }) : _total = total;
 
-  double get total => quantity * costPrice;
+  double get total => _total ?? (quantity * costPrice);
+  set total(double val) => _total = val;
 }

@@ -87,12 +87,19 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
       'cost': TextEditingController(text: costStr),
       'retail':
           TextEditingController(text: _formatNumber(item.product.retailPrice)),
-      'total': TextEditingController(text: _formatNumber(item.total)),
+      'total': TextEditingController(text: _formatTotal(item.total)),
     };
   }
 
   String _formatNumber(double value) =>
       value.toStringAsFixed(4).replaceAll(RegExp(r"([.]*0+)(?!.*\d)"), '');
+
+  String _formatTotal(double value) {
+    if (value == value.roundToDouble()) {
+      return value.toInt().toString();
+    }
+    return value.toStringAsFixed(2).replaceAll(RegExp(r"([.]*0+)(?!.*\d)"), '');
+  }
 
   void _updateTotals() {
     double subtotal = _stockInItems.fold(0.0, (sum, item) => sum + item.total);
@@ -132,6 +139,16 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         if (costCtrl != null) {
           item.costPrice =
               double.tryParse(costCtrl.text.replaceAll(',', '')) ?? 0.0;
+        }
+        final totalCtrl = ctrls['total'];
+        if (totalCtrl != null) {
+          final t = double.tryParse(totalCtrl.text.replaceAll(',', ''));
+          if (t != null && t > 0) {
+            item.total = t;
+            if (item.quantity > 0) {
+              item.costPrice = t / item.quantity;
+            }
+          }
         }
         if (retailCtrl != null) {
           final retail =
@@ -233,6 +250,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
           final double? savedRetail =
               double.tryParse(item['retailPrice']?.toString() ?? '');
+          final double? savedTotal =
+              double.tryParse(item['total']?.toString() ?? '');
 
           if (p != null) {
             final effectiveProduct = (savedRetail != null && savedRetail > 0)
@@ -244,6 +263,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
               vatType: effectiveProduct.vatType,
               receivedQuantity: received,
+              total: savedTotal,
             );
             _stockInItems.add(newItem);
             _itemControllers[p.id] = _createControllersForItem(newItem);
@@ -265,6 +285,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
               vatType: 0,
               receivedQuantity: received,
+              total: savedTotal,
             );
             _stockInItems.add(newItem);
             _itemControllers[dummyProduct.id] =
@@ -319,16 +340,18 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         if (existingIndex >= 0) {
           final item = _stockInItems[existingIndex];
           item.quantity += 1;
+          item.total = double.parse((item.quantity * item.costPrice).toStringAsFixed(2));
           _itemControllers[product.id]?['qty']?.text =
               _formatNumber(item.quantity);
           _itemControllers[product.id]?['total']?.text =
-              _formatNumber(item.total);
+              _formatTotal(item.total);
         } else {
           final newItem = StockInItem(
             product: product,
             quantity: 1,
             costPrice: product.costPrice,
             vatType: product.vatType,
+            total: product.costPrice,
           );
           _stockInItems.add(newItem);
           _itemControllers[product.id] = _createControllersForItem(newItem);
@@ -447,12 +470,14 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
             final updatedCost = updatedProduct.costPrice > 0
                 ? updatedProduct.costPrice
                 : oldItem.costPrice;
+            final updatedTotal = double.parse((oldItem.quantity * updatedCost).toStringAsFixed(2));
             _stockInItems[i] = StockInItem(
               product: updatedProduct,
               quantity: oldItem.quantity,
               costPrice: updatedCost,
               vatType: updatedProduct.vatType,
               receivedQuantity: oldItem.receivedQuantity,
+              total: updatedTotal,
             );
             if (oldId != newId) {
               final controllers = _itemControllers.remove(oldId);
@@ -464,12 +489,160 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
             if (ctrls != null) {
               ctrls['retail']?.text = _formatNumber(updatedProduct.retailPrice);
               ctrls['cost']?.text = _formatNumber(updatedCost);
-              ctrls['total']?.text = _formatNumber(_stockInItems[i].total);
+              ctrls['total']?.text = _formatTotal(_stockInItems[i].total);
             }
           }
         }
       });
       _updateTotals();
+    }
+  }
+
+  Future<bool> _checkAndHandleMissingBarcodes(
+      {List<StockInItem>? specificItems}) async {
+    final itemsToCheck = specificItems ?? _stockInItems;
+    final missing = itemsToCheck
+        .where((i) => (i.product.barcode ?? '').trim().isEmpty)
+        .toList();
+
+    if (missing.isEmpty) return true;
+
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.qr_code_scanner, color: Colors.orange, size: 28),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'พบสินค้ายังไม่มีบาร์โค้ด (${missing.length} รายการ)',
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'มีสินค้า ${missing.length} รายการที่ยังไม่ได้ระบุบาร์โค้ด หากต้องการรับเข้าทันที ระบบสามารถสร้างบาร์โค้ดอัตโนมัติ (8 หลัก) ให้ได้ครับ:',
+                style: const TextStyle(fontSize: 14),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: Container(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: missing.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (ctx, i) {
+                      final item = missing[i];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 6, horizontal: 4),
+                        child: Row(
+                          children: [
+                            Text('${i + 1}. ',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.grey)),
+                            Expanded(
+                              child: Text(
+                                item.product.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade100,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                'ไม่มีบาร์โค้ด',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.orange.shade900,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '• เลือก "สร้างบาร์โค้ดอัตโนมัติ & รับเข้า": เพื่อให้ระบบสร้างบาร์โค้ดและดำเนินการรับเข้าสินค้าทันที\n'
+                '• เลือก "กลับไปใส่บาร์โค้ด": เพื่อกลับไปสแกนหรือพิมพ์บาร์โค้ดด้วยตนเอง',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('กลับไปใส่บาร์โค้ด'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.auto_fix_high, size: 18),
+            label: const Text('สร้างบาร์โค้ดอัตโนมัติ & รับเข้า'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != true) return false;
+
+    // User chose to auto-generate barcodes!
+    setState(() => _isLoading = true);
+    try {
+      for (final item in missing) {
+        final autoBarcode = await _productRepo.generateUniqueBarcode();
+        final updatedProduct = item.product.copyWith(barcode: autoBarcode);
+        await _productRepo.saveProduct(updatedProduct);
+        item.product = updatedProduct;
+      }
+      setState(() {});
+      return true;
+    } catch (e) {
+      if (mounted) {
+        AlertService.show(
+          context: context,
+          message: 'เกิดข้อผิดพลาดในการสร้างบาร์โค้ดอัตโนมัติ: $e',
+          type: 'error',
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -483,6 +656,11 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         type: 'warning',
       );
       return;
+    }
+
+    if (targetStatus == 'RECEIVED') {
+      final barcodeOk = await _checkAndHandleMissingBarcodes();
+      if (!barcodeOk || !mounted) return;
     }
 
     final pendingItems = _stockInItems.where((i) => i.product.id <= 0).toList();
@@ -674,6 +852,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
   Future<void> _handleFullReceive() async {
     if (widget.existingPoId == null || !mounted) return;
+    final barcodeOk = await _checkAndHandleMissingBarcodes();
+    if (!barcodeOk || !mounted) return;
     final bool? confirm = await ConfirmDialog.show(
       context,
       title: 'ยืนยันการรับสินค้าคงเหลือทั้งหมด?',
@@ -755,6 +935,16 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
 
     if (selectedItems == null || selectedItems.isEmpty) return;
     if (!mounted) return;
+
+    final selectedProductIds = selectedItems
+        .map((e) => int.tryParse(e['productId'].toString()) ?? 0)
+        .toSet();
+    final itemsToReceive = _stockInItems
+        .where((i) => selectedProductIds.contains(i.product.id))
+        .toList();
+    final barcodeOk =
+        await _checkAndHandleMissingBarcodes(specificItems: itemsToReceive);
+    if (!barcodeOk || !mounted) return;
 
     await Future.delayed(const Duration(milliseconds: 300));
     if (!mounted) return;
@@ -877,6 +1067,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   Widget build(BuildContext context) {
     final showActions = _poStatus == 'NEW' ||
         _poStatus == 'DRAFT' ||
+        _poStatus == 'ORDERED' ||
         _poStatus == 'RECEIVED' ||
         _poStatus == 'PARTIAL';
 
@@ -973,16 +1164,20 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                                           item.quantity = double.tryParse(
                                                   val.replaceAll(',', '')) ??
                                               0.0;
+                                          final calcTotal = item.quantity * item.costPrice;
+                                          item.total = double.parse(calcTotal.toStringAsFixed(2));
                                           totalCtrl.text =
-                                              _formatNumber(item.total);
+                                              _formatTotal(item.total);
                                           _updateTotals();
                                         },
                                         onCostChanged: (val) {
                                           item.costPrice = double.tryParse(
                                                   val.replaceAll(',', '')) ??
                                               0.0;
+                                          final calcTotal = item.quantity * item.costPrice;
+                                          item.total = double.parse(calcTotal.toStringAsFixed(2));
                                           totalCtrl.text =
-                                              _formatNumber(item.total);
+                                              _formatTotal(item.total);
                                           _updateTotals();
                                         },
                                         onRetailChanged: (val) {
@@ -999,11 +1194,13 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                                           final total = double.tryParse(
                                                   val.replaceAll(',', '')) ??
                                               0.0;
-                                          if (item.quantity <= 0) return;
-                                          item.costPrice =
-                                              total / item.quantity;
-                                          costCtrl.text =
-                                              _formatNumber(item.costPrice);
+                                          item.total = total;
+                                          if (item.quantity > 0) {
+                                            item.costPrice =
+                                                total / item.quantity;
+                                            costCtrl.text =
+                                                _formatNumber(item.costPrice);
+                                          }
                                           _updateTotals();
                                         },
                                       );

@@ -194,10 +194,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
                         widget.onQtyChanged(widget.qtyCtrl.text);
                       },
                       selectAllOnFocus: true,
-                      enabled: widget.poStatus == 'NEW' ||
-                          widget.poStatus == 'DRAFT' ||
-                          widget.poStatus == 'RECEIVED' ||
-                          widget.isFromAi, // ✅ Allow editing quantity for AI-drafted POs
+                      enabled: true, // ✅ Always allow editing quantity for all statuses
                     ),
             ),
           ),
