@@ -229,7 +229,7 @@ SUPPLIER_PROFILES = {
         "core_keywords": ["dsai", "lucky", "ข้องอ", "ต่อตรง", "ฝาครอบ", "บอลวาล์ว", "กิ๊ป", "กิ๊ปรัดท่อ", "แค้มป์"],
         "parser_type": "standard",
         "default_terms": "เครดิต 30 วัน",
-        "vat_mode": "exclusive",
+        "vat_mode": "inclusive",
     },
     "CHANAYON": {
         "id": 61,
