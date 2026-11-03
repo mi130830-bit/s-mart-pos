@@ -354,6 +354,7 @@ extension SalesCommandExtension on SalesRepository {
         await _dbService.execute('COMMIT;');
         return;
       }
+      await LinkedReturnGuard(_dbService).preventSourceCancellation(orderId);
       final paymentCheck = await _dbService.query(
         "SELECT id FROM debtor_transaction WHERE orderId = :oid AND transactionType = 'DEBT_PAYMENT' AND (isDeleted = 0 OR isDeleted IS NULL)",
         {'oid': orderId},
@@ -504,6 +505,15 @@ extension SalesCommandExtension on SalesRepository {
           ) ??
           0;
       final fullyPaid = received + 0.01 >= grandTotal;
+
+      final returnRows = await _dbService.query('''SELECT * FROM orderitem
+        WHERE orderId = :id AND quantity < 0 AND original_order_item_id IS NOT NULL
+        FOR UPDATE''', {'id': orderId});
+      await LinkedReturnGuard(_dbService).validate(returnRows.map((row) =>
+          OrderItem.fromJson({...row,
+            'originalOrderItemId': row['original_order_item_id'],
+            'originalOrderId': row['original_order_id'],
+          })).toList());
 
       if (grandTotal < 0 && orderRows.first['customerId'] != null) {
         final customers = await _dbService.query(

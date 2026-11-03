@@ -1,5 +1,7 @@
 import 'order_point_usage_service.dart';
 import 'payment_totals_service.dart';
+import 'returns_audit_snapshot.dart';
+import 'linked_return_guard.dart';
 import 'package:flutter/foundation.dart';
 
 // Services
@@ -49,6 +51,31 @@ class OrderProcessingService {
         _notificationService = notificationService ?? NotificationService(),
         _settings = settings ?? SettingsService();
 
+  Future<void> _ensureCheckoutColumns() async {
+    // DDL must finish before START TRANSACTION, otherwise MySQL commits the bill.
+    for (final column in [
+      ('`order`', 'note', 'TEXT NULL'),
+      ('`order`', 'sales_channel', "VARCHAR(30) DEFAULT 'POS'"),
+      ('`order`', 'return_reference_order_id', 'INT NULL'),
+      ('orderitem', 'original_order_item_id', 'INT NULL'),
+      ('orderitem', 'original_order_id', 'INT NULL'),
+      ('orderitem', 'original_order_number', 'VARCHAR(50) NULL'),
+      ('orderitem', 'return_reason', 'TEXT NULL'),
+      ('orderitem', 'return_approved_by', 'INT NULL'),
+      ('orderitem', 'allocated_bill_discount', 'DECIMAL(15,4) DEFAULT 0.0000'),
+    ]) {
+      final found = await _dbService.query("SHOW COLUMNS FROM ${column.$1} LIKE '${column.$2}'");
+      if (found.isEmpty) {
+        try {
+          await _dbService.execute('ALTER TABLE ${column.$1} ADD COLUMN ${column.$2} ${column.$3}');
+        } catch (_) {
+          // A second cashier may have completed the same migration first.
+          if ((await _dbService.query("SHOW COLUMNS FROM ${column.$1} LIKE '${column.$2}'")).isEmpty) rethrow;
+        }
+      }
+    }
+  }
+
   Future<int> processOrder({
     String? idempotencyKey,
     required List<OrderItem> cart,
@@ -67,6 +94,8 @@ class OrderProcessingService {
     double couponDiscountAmount = 0.0,
     int? sourceOnlineOrderId,
     int? returnReferenceOrderId,
+    String? auditVatMode,
+    double? auditVatRate,
     List<Promotion>? activePromotions, // ✅ โปรโมชั่นที่กำลัง active
     MemberTier? currentTier, // ✅ ระดับสมาชิก สำหรับคูณแต้ม
   }) async {
@@ -76,6 +105,8 @@ class OrderProcessingService {
     // ✅ Filter out items with 0 quantity (อนุญาต quantity ติดลบสำหรับรายการคืนของ)
     final filteredCart =
         cart.where((item) => item.quantity != Decimal.zero).toList();
+    final audit = auditVatMode == null ? null : ReturnsAuditSnapshot.calculate(
+      filteredCart, discountAmount, grandTotal, auditVatMode, auditVatRate ?? _settings.vatRate);
 
     if (filteredCart.isEmpty) {
       throw Exception('ตะกร้าว่างเปล่า (ไม่มีรายการสินค้า)');
@@ -106,6 +137,8 @@ class OrderProcessingService {
           .toList(),
       'total': total.toStringAsFixed(4),
       'discountAmount': discountAmount.toStringAsFixed(4),
+      if (audit != null) 'auditVatMode': audit.mode,
+      if (audit != null) 'auditVatRate': audit.rate,
       'grandTotal': grandTotal.toStringAsFixed(4),
       'deliveryType': deliveryType.name,
       'note': note?.trim() ?? '',
@@ -194,6 +227,8 @@ class OrderProcessingService {
       return await _dbService.runExclusiveTransaction(() async {
         final previous = await reconcile();
         if (previous != null) return previous;
+        if (audit != null) await ReturnsAuditSnapshot.ensureSchema(_dbService);
+        await _ensureCheckoutColumns();
         await _dbService.execute('START TRANSACTION;');
         try {
           if (grandTotal < 0 && hasCreditPayment) {
@@ -217,76 +252,7 @@ class OrderProcessingService {
             if (reference.isEmpty) throw StateError('บิลอ้างอิงใช้ไม่ได้หรือไม่ใช่ของลูกค้านี้');
           }
 
-          // ✅ Phase 3 Concurrency Lock & Quota Guard for Return Items
-          for (var item in filteredCart) {
-            if (item.quantity < Decimal.zero) {
-              if (item.originalOrderItemId != null && item.originalOrderItemId! > 0) {
-                // (A) Row-Level Lock on Original Order Item
-                final origItemRows = await _dbService.query('''
-                  SELECT id, orderId, productId, quantity, total
-                  FROM orderitem
-                  WHERE id = :origId
-                  FOR UPDATE
-                ''', {'origId': item.originalOrderItemId});
-
-                if (origItemRows.isEmpty) {
-                  throw StateError('ไม่พบรายการสินค้าต้นทาง #${item.originalOrderItemId}');
-                }
-
-                final origRow = origItemRows.first;
-                final origOrderId = int.tryParse(origRow['orderId']?.toString() ?? '') ?? 0;
-                final origQty = double.tryParse(origRow['quantity']?.toString() ?? '') ?? 0.0;
-                final origTotal = double.tryParse(origRow['total']?.toString() ?? '') ?? 0.0;
-
-                // Lock original order header
-                final origOrderRows = await _dbService.query('''
-                  SELECT id, status FROM `order` WHERE id = :origOrderId FOR UPDATE
-                ''', {'origOrderId': origOrderId});
-
-                if (origOrderRows.isNotEmpty) {
-                  final origStatus = origOrderRows.first['status']?.toString().toUpperCase() ?? '';
-                  if (origStatus == 'VOID' || origStatus == 'CANCELLED') {
-                    throw StateError('บิลต้นทาง #$origOrderId ถูกยกเลิกแล้ว ไม่สามารถทำรายการคืนได้');
-                  }
-                }
-
-                // Sum previously returned quantity and refund amount across all non-void orders
-                final prevReturnsRows = await _dbService.query('''
-                  SELECT 
-                    COALESCE(SUM(ABS(oi.quantity)), 0) as returnedQty,
-                    COALESCE(SUM(ABS(oi.total)), 0) as refundedTotal
-                  FROM orderitem oi
-                  JOIN `order` o ON o.id = oi.orderId
-                  WHERE oi.original_order_item_id = :origId
-                    AND oi.quantity < 0
-                    AND o.status NOT IN ('VOID', 'CANCELLED')
-                ''', {'origId': item.originalOrderItemId});
-
-                double alreadyReturned = 0.0;
-                double alreadyRefunded = 0.0;
-                if (prevReturnsRows.isNotEmpty) {
-                  alreadyReturned = double.tryParse(prevReturnsRows.first['returnedQty']?.toString() ?? '') ?? 0.0;
-                  alreadyRefunded = double.tryParse(prevReturnsRows.first['refundedTotal']?.toString() ?? '') ?? 0.0;
-                }
-
-                final returnQtyThisTime = item.quantity.abs().toDouble();
-                if (alreadyReturned + returnQtyThisTime > origQty + 0.0001) {
-                  final remaining = (origQty - alreadyReturned).clamp(0.0, origQty);
-                  throw StateError(
-                    'รายการ "${item.productName}" คืนเกินจำนวนคงเหลือ (ซื้อ $origQty, เคยคืน $alreadyReturned, คืนได้สูงสุด $remaining ชิ้น)',
-                  );
-                }
-
-                final refundAmtThisTime = item.total.abs().toDouble();
-                if (alreadyRefunded + refundAmtThisTime > origTotal + 0.05) {
-                  final remainingAmt = (origTotal - alreadyRefunded).clamp(0.0, origTotal);
-                  throw StateError(
-                    'ยอดเงินคืนรายการ "${item.productName}" เกินมูลค่าที่เหลือ (ซื้อ $origTotal, เคยคืน $alreadyRefunded, คืนได้สูงสุด $remainingAmt บาท)',
-                  );
-                }
-              }
-            }
-          }
+          await LinkedReturnGuard(_dbService).validate(filteredCart);
           Map<String, dynamic>? sourceOrder;
           if (sourceOnlineOrderId != null) {
             sourceOrder = await _lockSourceOnlineOrder(sourceOnlineOrderId);
@@ -364,39 +330,6 @@ class OrderProcessingService {
           final fullyPaid = status == 'COMPLETED' && !hasCreditPayment;
 
           // 3. Insert Order Header (✅ เพิ่ม userId, changeAmount, deliveryType, note, sales_channel)
-          try {
-            final checkSql = "SHOW COLUMNS FROM `order` LIKE 'note'";
-            final res = await _dbService.query(checkSql);
-            if (res.isEmpty) {
-              await _dbService
-                  .execute('ALTER TABLE `order` ADD COLUMN note TEXT NULL');
-            }
-          } catch (e) {
-            debugPrint('Failed to ensure note column: $e');
-          }
-
-          try {
-            final checkCol = "SHOW COLUMNS FROM `order` LIKE 'sales_channel'";
-            final res = await _dbService.query(checkCol);
-            if (res.isEmpty) {
-              await _dbService.execute(
-                  "ALTER TABLE `order` ADD COLUMN sales_channel VARCHAR(30) DEFAULT 'POS'");
-            }
-          } catch (e) {
-            debugPrint('Failed to ensure sales_channel column: $e');
-          }
-
-          try {
-            final checkRetCol = "SHOW COLUMNS FROM `order` LIKE 'return_reference_order_id'";
-            final res = await _dbService.query(checkRetCol);
-            if (res.isEmpty) {
-              await _dbService.execute(
-                  "ALTER TABLE `order` ADD COLUMN return_reference_order_id INT NULL");
-            }
-          } catch (e) {
-            debugPrint('Failed to ensure return_reference_order_id column: $e');
-          }
-
           final isOnline = sourceOnlineOrderId != null;
           final channel = isOnline ? 'ONLINE' : 'POS';
           final formattedNote = isOnline
@@ -557,21 +490,6 @@ class OrderProcessingService {
           }
 
           // 4. Insert Items & Cut Stock
-          try {
-            final checkOrigItemCol = "SHOW COLUMNS FROM orderitem LIKE 'original_order_item_id'";
-            final res = await _dbService.query(checkOrigItemCol);
-            if (res.isEmpty) {
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_item_id INT NULL");
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_id INT NULL");
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN original_order_number VARCHAR(50) NULL");
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN return_reason TEXT NULL");
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN return_approved_by INT NULL");
-              await _dbService.execute("ALTER TABLE orderitem ADD COLUMN allocated_bill_discount DECIMAL(15,4) DEFAULT 0.0000");
-            }
-          } catch (e) {
-            debugPrint('Failed to ensure orderitem return columns: $e');
-          }
-
           final sqlItem = '''
         INSERT INTO orderitem (
           orderId, productId, productName, quantity, price, discount, total, conversionFactor,
@@ -585,12 +503,13 @@ class OrderProcessingService {
         )
       ''';
 
+          var auditIndex = 0;
           for (var item in filteredCart) {
             final isReturn = item.quantity < Decimal.zero;
-            final approver = item.returnApprovedBy ?? (isReturn ? (userId ?? 1) : null);
+            final approver = item.returnApprovedBy;
             final reason = item.returnReason ?? (isReturn ? (note?.isNotEmpty == true ? note : 'รับคืนสินค้า') : null);
 
-            await _dbService.execute(sqlItem, {
+            final insertedItem = await _dbService.execute(sqlItem, {
               'oid': orderId,
               'pid': item.productId,
               'pname': item.productName,
@@ -606,6 +525,37 @@ class OrderProcessingService {
               'retApprovedBy': approver,
               'allocatedDisc': item.allocatedBillDiscount?.toDouble() ?? 0.0,
             });
+            if (audit != null) {
+              double? cost;
+              if (!isReturn && item.product != null && !item.product!.isComposite &&
+                  item.costPrice > Decimal.zero) {
+                cost = item.costPrice.toDouble() * item.quantity.toDouble() * item.conversionFactor;
+              } else if (isReturn && item.originalOrderItemId != null) {
+                final original = await _dbService.query('''
+                  SELECT s.cost_amount, s.quantity FROM order_item_audit_snapshot s
+                  JOIN orderitem oi ON oi.id = s.order_item_id
+                  WHERE s.order_item_id = :id AND s.quantity = oi.quantity
+                    AND s.line_total = oi.total AND s.conversion_factor = oi.conversionFactor
+                  FOR UPDATE
+                ''', {'id': item.originalOrderItemId});
+                if (original.isNotEmpty && original.first['cost_amount'] != null) {
+                  final quantity = double.tryParse('${original.first['quantity']}') ?? 0;
+                  if (quantity > 0) {
+                    cost = double.parse('${original.first['cost_amount']}') /
+                        quantity * item.quantity.toDouble();
+                  }
+                }
+              }
+              await _dbService.execute('''INSERT INTO order_item_audit_snapshot
+                (order_item_id, order_id, quantity, line_total, conversion_factor,
+                 net_amount, cost_amount, bill_discount, approved_by)
+                VALUES (:itemId, :orderId, :qty, :total, :factor, :net, :cost, :discount, :approver)
+              ''', {'itemId': insertedItem.lastInsertID.toInt(), 'orderId': orderId,
+                'qty': item.quantity.toDouble(), 'total': item.total.toDouble(),
+                'factor': item.conversionFactor, 'net': audit.lineNets[auditIndex],
+                'cost': cost, 'discount': audit.discounts[auditIndex], 'approver': approver});
+              auditIndex++;
+            }
 
             if (item.productId != 0 && item.productId != -999) {
               await _stockRepo.adjustStock(
@@ -623,6 +573,16 @@ class OrderProcessingService {
           }
 
           // 5. Insert Payments
+          if (audit != null) {
+            await _dbService.execute('''INSERT INTO order_audit_snapshot
+              (order_id, vat_mode, vat_rate, net_amount, vat_amount, rounding_amount,
+               grand_total, bill_discount, item_count, recorded_by)
+              VALUES (:id, :mode, :rate, :net, :vat, :rounding, :grand, :discount, :count, :user)
+            ''', {'id': orderId, 'mode': audit.mode, 'rate': audit.rate,
+              'net': audit.net, 'vat': audit.vat, 'rounding': audit.rounding,
+              'grand': grandTotal, 'discount': discountAmount, 'count': filteredCart.length,
+              'user': userId});
+          }
           final sqlPayment = '''
         INSERT INTO order_payment (orderId, paymentMethod, amount, createdAt)
         VALUES (:oid, :method, :amt, NOW())

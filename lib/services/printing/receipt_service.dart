@@ -86,7 +86,7 @@ class ReceiptService {
   Future<Uint8List?> captureDeliveryNoteImage({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     double vatAmount = 0.0,
     double? grandTotalOverride,
@@ -212,7 +212,7 @@ class ReceiptService {
   Future<void> printDeliveryNote({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     Printer? printerOverride,
     PdfPageFormat? pageFormatOverride,
@@ -236,7 +236,7 @@ class ReceiptService {
   Future<Uint8List> generateDeliveryNoteData({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     double vatAmount = 0.0,
     double? grandTotalOverride,

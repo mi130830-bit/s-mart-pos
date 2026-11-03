@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/auth_provider.dart';
 import '../reports/financial_report_screen.dart';
 import '../reports/best_selling_screen.dart';
+import '../reports/returns_audit_screen.dart';
 
 import 'controllers/dashboard_controller.dart';
 import 'tabs/dashboard_daily_tab.dart';
@@ -49,6 +50,11 @@ class DashboardScreen extends ConsumerWidget {
     if (auth.hasPermission('dashboard_view_best_selling')) {
       tabs.add(const Tab(text: 'สินค้าขายดี'));
       tabViews.add(const BestSellingScreen(isEmbedded: true));
+    }
+
+    if (auth.isAdmin) {
+      tabs.add(const Tab(text: 'ตรวจสอบการคืน'));
+      tabViews.add(const ReturnsAuditScreen());
     }
 
     return DefaultTabController(

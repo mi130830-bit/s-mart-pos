@@ -1,0 +1,147 @@
+﻿=== N8N WORKFLOW AUDIT ===
+
+=======================================================
+Workflow ID: pos_health_check_01
+Name: 🚀 ทดสอบระบบร้าน (Health Check & Telegram Notify)
+Active: 1
+-------------------------------------------------------
+Triggers:
+  - [n8n-nodes-base.manualTrigger] เมื่อกดปุ่มทดสอบ (Manual Trigger): {}
+Nodes & Message Destinations:
+  - [HTTP Request Node] ตรวจสุขภาพ POS Backend (LXC 101): target=http://192.168.1.202:8080/api/v1/health detail={}
+  - [HTTP Request Node] ส่งแจ้งเตือนเข้า Telegram (POS notify): target=https://api.telegram.org/bot7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8/sendMessage detail={}
+
+=======================================================
+Workflow ID: pos_hourly_sales_01
+Name: ⏰ รายงานยอดขายรายชั่วโมง (Hourly Sales)
+Active: 1
+-------------------------------------------------------
+Triggers:
+  - [n8n-nodes-base.manualTrigger] กดทดสอบด้วยมือ (Manual): {}
+  - [n8n-nodes-base.scheduleTrigger] ตั้งเวลาตามเปิดร้าน (08-17 น. จันทร์-เสาร์): {"rule": {"interval": [{"field": "cronExpression", "expression": "0 8-17 * * 1-6"}]}}
+  - [n8n-nodes-base.webhook] เรียกยอดขายด่วน (Webhook): {"httpMethod": "POST", "path": "hourly-sales", "responseMode": "onReceived", "responseData": "allEntries", "options": {}}
+Nodes & Message Destinations:
+  - [Code Node] จัดฟอร์แมตข้อความสรุป:
+      const hourLabel = `${String(prevHour).padStart(2, '0')}:00 - ${String(currentHour).padStart(2, '0')}:00`;
+      const hTotal = Number(data.hourlySales || 0).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      const hCount = data.hourlyBills || 0;
+      const text = `${header}\n━━━━━━━━━━━━━━━━━━\n📅 <b>ช่วงเวลา:</b> ${hourLabel} น.\n💰 <b>ยอดชั่วโมงนี้:</b> ฿${hTotal} (${hCount} บิล)\n\n📈 <b>
+  - [HTTP Request Node] ส่งเข้า Telegram POS notify: target=https://api.telegram.org/bot7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8/sendMessage detail={}
+
+=======================================================
+Workflow ID: pos_low_stock_01
+Name: 📦 แจ้งเตือนสินค้าสต็อกต่ำ (Low Stock Alert)
+Active: 1
+-------------------------------------------------------
+Triggers:
+  - [n8n-nodes-base.manualTrigger] กดทดสอบด้วยมือ (Manual): {}
+  - [n8n-nodes-base.scheduleTrigger] ตั้งเวลาตรวจเช็ค (9:00 และ 15:00 น.): {"rule": {"interval": [{"field": "cronExpression", "expression": "0 9,15 * * *"}]}}
+  - [n8n-nodes-base.webhook] เรียกตรวจสต็อกด่วน (Webhook): {"httpMethod": "POST", "path": "low-stock", "responseMode": "onReceived", "responseData": "allEntries", "options": {}}
+Nodes & Message Destinations:
+  - [Code Node] จัดฟอร์แมตรายการของหมด:
+      return []; // ตัดจบเงียบสนิท ไม่ส่งข้อความเข้า Telegram
+      let lines = [];
+      lines.push(`• <b>${item.name}</b>\n  └ คงเหลือ: <code>${qty}</code>${unit} (สั่งเพิ่มเมื่อ: ${min}) | 🔥 <i>ขาย 30 วัน: ${sold}${unit}</i>`);
+      const text = `⚠️ <b>แจ้งเตือนสินค้าขายดีสต็อกต่ำ / ถึงจุดสั่งซื้อ (Active Low Stock)</b>\n━━━━━━━━━━━━━━━━━━\nคัดเฉพาะสินค้าที่มีการขายในรอบ
+  - [Telegram Node] ส่งเข้า Telegram POS notify: target=-5576020223 detail=={{ $json.text }}
+
+=======================================================
+Workflow ID: pos_events_hub_01
+Name: 🔔 ศูนย์กลางแจ้งเตือน POS Desktop (POS Events Hub)
+Active: 1
+-------------------------------------------------------
+Triggers:
+  - [n8n-nodes-base.webhook] รับการแจ้งเตือนจาก POS (Webhook): {"httpMethod": "POST", "path": "pos-notify", "responseMode": "onReceived", "responseData": "allEntries", "options": {}}
+Nodes & Message Destinations:
+  - [Code Node] แปลงฟอร์แมตข้อความ:
+      const event = body.event || 'general';
+      const NOTIFY_BOT_TOKEN = '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8';
+      const NOTIFY_CHAT_ID = '-5576020223';
+      const GPS_BOT_TOKEN = '8410912861:AAF70xuj0NglZcXo55E3tuLIJBRSdj0Uu-8';
+      const GPS_CHAT_ID = '-5507041706';
+      const DEFAULT_LINE_TOKEN = 'AMfjNIIHGqjpGoDnwXvJpOICWRJwekvmHr/TD3eIdGjG5D/ti/de+1H7hG1CYa78JFUdgrHJMZCq0wznkxCosr3B6QUHIvKuPSIO/BFVzs61MewK
+      if (event === 'db_backup' || event === 'backup_success' || event === 'low_stock') {
+      // 🟢 LINE OA Direct Events
+      if (event === 'line_push_message') {
+      results.push({
+      channel: 'line',
+      lineToken: body.lineToken || DEFAULT_LINE_TOKEN,
+      } else if (event === 'line_push_image') {
+      const imageUrl = body.imageUrl || data.imageUrl;
+      const previewUrl = body.previewUrl || data.previewUrl || imageUrl;
+      if (to && imageUrl) {
+      results.push({
+      channel: 'line',
+      lineToken: body.lineToken || DEFAULT_LINE_TOKEN,
+      originalContentUrl: imageUrl,
+      previewImageUrl: previewUrl
+      } else if (event === 'line_push_flex') {
+      results.push({
+      channel: 'line',
+      lineToken: body.lineToken || DEFAULT_LINE_TOKEN,
+      } else if (event === 'gps_engine' || event === 'gps_status') {
+      const status = body.status || data.status || '';
+      } else if (status === 'online' || status === 'started') {
+      results.push({
+      channel: 'telegram',
+      botToken: GPS_BOT_TOKEN,
+      targetChatId: GPS_CHAT_ID
+      } else if (event === 'delivery_departure') {
+      const destStr = body.destinationUrl ? `\n📍 <a href="${body.destinationUrl}">🗺️ นำทางด้วย Google Maps</a>` : '';
+      const track = body.trackingUrl ? `\n🌐 <a href="${body.trackingUrl}">📡 ติดตามตำแหน่งรถสด</a>` : '';
+      results.push({
+      channel: 'telegram',
+      botToken: GPS_BOT_TOKEN,
+      targetChatId: GPS_CHAT_ID
+      } else if (event === 'delivery_arrived') {
+      const locStr = body.locationUrl ? `\n📍 <a href="${body.locationUrl}">🗺️ ดูตำแหน่งที่จอดรถจริง</a>` : '';
+      results.push({
+      channel: 'telegram',
+      botToken: GPS_BOT_TOKEN,
+      targetChatId: GPS_CHAT_ID
+      } else if (event === 'delivery_completed') {
+      const loc = body.locationUrl ? `\n📍 <a href="${body.locationUrl}">🗺️ พิกัดปิดงานจริง</a>` : '';
+      results.push({
+      channel: 'telegram',
+      botToken: GPS_BOT_TOKEN,
+      targetChatId: GPS_CHAT_ID
+      } else if (event === 'db_backup' || event === 'backup_success' || event === 'backup_failed') {
+      const isSuccess = body.status === 'success' || event === 'backup_success';
+      results.push({
+      channel: 'telegram',
+      botToken: NOTIFY_BOT_TOKEN,
+      targetChatId: NOTIFY_CHAT_ID
+      const isGps = body.target === 'gps' || body.bot === 'gps';
+      results.push({
+      channel: 'telegram',
+      botToken: isGps ? GPS_BOT_TOKEN : NOTIFY_BOT_TOKEN,
+      targetChatId: isGps ? GPS_CHAT_ID : NOTIFY_CHAT_ID
+      const text = `🔔 <b>แจ้งเตือนจากระบบ POS (${escapeHtml(event)})</b>\n━━━━━━━━━━━━━━━━━━\n${escapeHtml(JSON.stringify(data || body, null, 2))}
+      results.push({
+      channel: 'telegram',
+      botToken: NOTIFY_BOT_TOKEN,
+      targetChatId: NOTIFY_CHAT_ID
+  - [HTTP Request Node] ส่งเข้า Telegram API: target==https://api.telegram.org/bot{{ $json.botToken }}/sendMessage detail={}
+  - [HTTP Request Node] ส่งเข้า LINE Messaging API: target=https://api.line.me/v2/bot/message/push detail={'response': {'response': {'neverError': True}}}
+
+=======================================================
+Workflow ID: pos_oil_price_alert_01
+Name: ⛽ ตรวจสอบและแจ้งเตือนราคาน้ำมันวันรุ่งขึ้น (Oil Price Tomorrow Alert)
+Active: 1
+-------------------------------------------------------
+Triggers:
+  - [n8n-nodes-base.manualTrigger] กดทดสอบด้วยมือ (Manual): {}
+  - [n8n-nodes-base.scheduleTrigger] ตรวจเช็คเวลา 17:05 น. ทุกวัน: {"rule": {"interval": [{"field": "cronExpression", "expression": "5 17 * * *"}]}}
+  - [n8n-nodes-base.webhook] ตรวจเช็คผ่าน Webhook: {"httpMethod": "GET", "path": "check-oil-price", "responseMode": "lastNode", "options": {}}
+Nodes & Message Destinations:
+  - [HTTP Request Node] ดึงราคาน้ำมันบางจาก (API): target=https://oil-price.bangchak.co.th/ApiOilPrice2/th detail={}
+  - [Code Node] ตรวจสอบราคาและสร้างข้อความแจ้งเตือน:
+      const NOTIFY_BOT_TOKEN = '7839145001:AAGYNOWwm1qCZBGpVxXpGza_RhF6pvBtdy8';
+      const NOTIFY_CHAT_ID = '5637538985';
+      changedOils.push({
+      let lines = [];
+      lines.push(`• ${o.icon} <b>${o.name}:</b> ${action}${diffStr} (เป็น <code>฿${o.tomorrow.toFixed(2)}</code> บ./ลิตร)`);
+      const text = `${headerIcon} <b>[${title}]</b> ⛽🔥\n━━━━━━━━━━━━━━━━━━\n📢 <b>ประกาศราคาน้ำมัน (มีผลพรุ่งนี้ 05:00 น.):</b>\n${lines.join('\n')
+      botToken: NOTIFY_BOT_TOKEN,
+      targetChatId: NOTIFY_CHAT_ID,
+  - [HTTP Request Node] ส่งเข้า Telegram: target==https://api.telegram.org/bot{{ $json.botToken }}/sendMessage detail={}

@@ -37,6 +37,12 @@ class _RecycleBinScreenState extends ConsumerState<RecycleBinScreen>
     _loadData();
   }
 
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     final products = await _productRepo.getDeletedProducts();
@@ -97,9 +103,8 @@ class _RecycleBinScreenState extends ConsumerState<RecycleBinScreen>
       builder: (context) => AlertDialog(
         title: const Text('ยืนยันกู้คืนบิล'),
         content: const Text(
-            'การกู้คืนบิลจะทำให้สถานะกลับมาเป็น "สำเร็จ" และกู้คืนหนี้ (ถ้ามี)\n\n'
-            '⚠️ ข้อควรระวัง: ระบบจะ **ไม่** ตัดสต็อกสินค้าใหม่อัตโนมัติ '
-            'คุณต้องตรวจสอบและปรับสต็อกด้วยตัวเองหากจำเป็น\n\n'
+            'การกู้คืนบิลจะคืนสถานะ หนี้ และสต็อกตามรายการที่ยกเลิกไว้\n\n'
+            'บิลคืนสินค้าจะตรวจบิลต้นทางและโควตาคืนอีกครั้งก่อนกู้คืน\n\n'
             'ต้องการดำเนินการต่อหรือไม่?'),
         actions: [
           TextButton(
@@ -116,7 +121,16 @@ class _RecycleBinScreenState extends ConsumerState<RecycleBinScreen>
     );
 
     if (confirmed == true) {
-      await _salesRepo.unvoidOrder(orderId, 'Unvoid by Admin');
+      if (!mounted || !ref.read(authProvider).isAdmin) return;
+      try {
+        await _salesRepo.unvoidOrder(orderId, 'Unvoid by Admin');
+      } catch (e) {
+        if (mounted) {
+          AlertService.show(context: context,
+          message: 'กู้คืนบิลไม่ได้: $e', type: 'error');
+        }
+        return;
+      }
       if (mounted) {
         AlertService.show(
           context: context,

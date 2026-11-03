@@ -212,9 +212,24 @@ class Activity implements ActivityRepository {
 class LifecycleDB extends MemoryDB {
   String status = 'COMPLETED';
   double stockUndo = 0;
+  bool sourceHasReturns = false;
+  bool linkedReturn = false;
+  String originalStatus = 'COMPLETED';
+  double returnedAlready = 0;
   @override
   Future<List<Map<String, dynamic>>> query(String sql,
       [Map<String, dynamic>? p]) async {
+    if (sql.contains('SELECT r.id FROM orderitem')) return sourceHasReturns ? [{'id': 999}] : [];
+    if (sql.contains('SELECT id, orderId, productId, quantity, total')) {
+      return [{'id': 101, 'orderId': 10, 'productId': 1, 'quantity': 2, 'total': 200, 'conversionFactor': 12}];
+    }
+    if (sql.contains('SELECT id, status FROM `order`')) return [{'id': 10, 'status': originalStatus}];
+    if (sql.contains('SELECT oi.quantity, oi.total')) return [{'quantity': -returnedAlready, 'total': -100 * returnedAlready}];
+    if (sql.contains('original_order_item_id IS NOT NULL')) {
+      return linkedReturn ? [{'productId': 1, 'productName': 'Return', 'price': 100,
+        'quantity': -2, 'total': -200, 'discount': 0, 'conversionFactor': 12,
+        'original_order_item_id': 101, 'original_order_id': 10}] : [];
+    }
     if (sql.contains('SELECT * FROM `order`') ||
         sql.contains('SELECT status, received, grandTotal')) {
       return [
@@ -274,6 +289,31 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = NoNetwork());
   tearDown(() => HttpOverrides.global = null);
+  test('Source bill with active linked returns cannot be voided', () async {
+    final db = LifecycleDB()..sourceHasReturns = true;
+    final stock = Stock();
+    final repo = SalesRepository(dbService: db, activityRepo: Activity(), stockRepo: stock);
+    await expectLater(repo.voidOrder(99), throwsStateError);
+    expect(db.status, 'COMPLETED'); expect(stock.changes, isEmpty);
+    expect(db.writes.any((w) => w.$1 == 'ROLLBACK;'), true);
+  });
+  for (final invalidSource in [false, true]) {
+    test('Unvoid rechecks ${invalidSource ? 'original status' : 'used quota'} before restoring anything', () async {
+      final db = LifecycleDB()..status = 'VOID'..linkedReturn = true
+        ..returnedAlready = invalidSource ? 0 : 1
+        ..originalStatus = invalidSource ? 'VOID' : 'COMPLETED';
+      final repo = SalesRepository(dbService: db, activityRepo: Activity(), stockRepo: Stock());
+      await expectLater(repo.unvoidOrder(99, 'test'), throwsStateError);
+      expect(db.status, 'VOID'); expect(db.committed, false);
+      expect(db.writes.any((w) => w.$1.startsWith('UPDATE product')), false);
+    });
+  }
+  test('Unvoid linked return succeeds when original quota remains available', () async {
+    final db = LifecycleDB()..status = 'VOID'..linkedReturn = true..stockUndo = -24;
+    final repo = SalesRepository(dbService: db, activityRepo: Activity(), stockRepo: Stock());
+    await repo.unvoidOrder(99, 'test');
+    expect(db.status, 'COMPLETED'); expect(db.committed, true);
+  });
   test('Void reverses both signs and stored conversion factors once', () async {
     final db = LifecycleDB();
     final stock = Stock();

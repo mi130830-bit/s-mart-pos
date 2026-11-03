@@ -17,7 +17,7 @@ class DeliveryNoteHandler {
   static Future<void> printDeliveryNote({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     Printer? printerOverride,
     PdfPageFormat? pageFormatOverride,
@@ -26,13 +26,15 @@ class DeliveryNoteHandler {
     Uint8List? signatureBytes,
   }) async {
     try {
-      final validCustomer = await PrintDataHelper.refreshCustomer(customer);
+      final validCustomer = customer != null
+          ? await PrintDataHelper.refreshCustomer(customer)
+          : null;
       final pageFormat = pageFormatOverride ?? await PrintSettingsHelper.getDeliveryPageFormat();
 
       final bytes = await generateDeliveryNoteData(
         orderId: orderId,
         items: items,
-        customer: validCustomer!,
+        customer: validCustomer ?? customer,
         discount: discount,
         pageFormatOverride: pageFormat,
         showRuler: isPreview,
@@ -58,7 +60,7 @@ class DeliveryNoteHandler {
   static Future<Uint8List> generateDeliveryNoteData({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     double vatAmount = 0.0,
     double? grandTotalOverride,
@@ -104,7 +106,7 @@ class DeliveryNoteHandler {
   static Future<Uint8List?> captureDeliveryNoteImage({
     required int orderId,
     required List<OrderItem> items,
-    required Customer customer,
+    Customer? customer,
     double discount = 0.0,
     double vatAmount = 0.0,
     double? grandTotalOverride,
@@ -112,7 +114,9 @@ class DeliveryNoteHandler {
     Uint8List? signatureBytes,
   }) async {
     try {
-      final validCustomer = await PrintDataHelper.refreshCustomer(customer) ?? customer;
+      final validCustomer = customer != null
+          ? (await PrintDataHelper.refreshCustomer(customer) ?? customer)
+          : null;
       final pageFormat = PrintSettingsHelper.customA5; 
 
       final bytes = await generateDeliveryNoteData(

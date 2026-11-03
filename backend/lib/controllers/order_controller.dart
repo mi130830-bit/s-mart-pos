@@ -54,6 +54,8 @@ class OrderController {
       final int? userId = payload['userId'];
       final String status = payload['status'] ?? 'COMPLETED';
       final String? note = payload['note']; // Delivery/Pickup information
+      final String? deliveryType = payload['deliveryType'] ??
+          (note == 'DELIVERY_REQ' ? 'delivery' : null);
       final List items = payload['items'] ?? [];
       // ✅ CREDIT = ยังไม่ได้รับเงิน (received = 0), CASH/PROMPTPAY = รับเต็มจำนวน
       final bool isCredit = paymentMethod.toUpperCase() == 'CREDIT';
@@ -68,12 +70,12 @@ class OrderController {
         // 1. Insert Order Header
         final sqlOrder = customerId == null
             ? '''
-          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, createdAt)
-          VALUES (NULL, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, NOW())
+          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, createdAt)
+          VALUES (NULL, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, NOW())
         '''
             : '''
-          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, createdAt)
-          VALUES (:cid, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, NOW())
+          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, createdAt)
+          VALUES (:cid, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, NOW())
         ''';
 
         final resOrder = await conn.execute(sqlOrder, {
@@ -86,6 +88,8 @@ class OrderController {
           'uid': userId,
           'bid': 1, // Default branch
           'status': status,
+          'dtype': deliveryType,
+          'note': note,
         });
 
         newOrderId = resOrder.lastInsertID.toInt();

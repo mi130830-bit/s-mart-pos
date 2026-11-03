@@ -15,6 +15,7 @@ class ProductFilterBar extends StatelessWidget {
   final VoidCallback onSyncData;
   final VoidCallback onManageMasterData;
   final bool hasMasterDataPermission;
+  final VoidCallback? onDeletedProducts;
 
   const ProductFilterBar({
     super.key,
@@ -28,6 +29,7 @@ class ProductFilterBar extends StatelessWidget {
     required this.onSyncData,
     required this.onManageMasterData,
     required this.hasMasterDataPermission,
+    this.onDeletedProducts,
   });
 
   @override
@@ -105,6 +107,9 @@ class ProductFilterBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         // Sync Button
+        if (onDeletedProducts != null)
+          IconButton(onPressed: onDeletedProducts, tooltip: 'สินค้าที่ลบ / กู้คืนสินค้า',
+            icon: const Icon(Icons.restore_from_trash)),
         IconButton(
           onPressed: onSyncData,
           tooltip: 'ดึงข้อมูลล่าสุด (Sync)',

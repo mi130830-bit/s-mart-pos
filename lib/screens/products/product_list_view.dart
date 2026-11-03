@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:pos_desktop/utils/snackbar_utils.dart';
 import 'package:flutter/material.dart';
+import 'deleted_products_screen.dart';
 import '../../models/product.dart';
 import '../../models/unit.dart';
 import '../../repositories/product_repository.dart';
@@ -313,6 +314,11 @@ class _ProductListSectionState extends ConsumerState<ProductListSection> {
                 ).then((_) => _loadData());
               },
               hasMasterDataPermission: auth.hasPermission('manage_master_data'),
+              onDeletedProducts: !isAdmin ? null : () async {
+                await Navigator.push(context, MaterialPageRoute<void>(
+                  builder: (_) => const DeletedProductsScreen()));
+                if (mounted) _refreshProducts();
+              },
             ),
           ),
 

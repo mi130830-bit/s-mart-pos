@@ -36,19 +36,24 @@ extension ProductRepositoryTrash on ProductRepository {
     }
   }
 
-  Future<bool> restoreProduct(int id) async {
+  Future<bool> restoreProduct(int id, {int? userId}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     try {
-      await _dbService.execute(
-        'UPDATE product SET isActive = 1, deletedAt = NULL, deleteReason = NULL WHERE id = :id',
+      final result = await _dbService.execute(
+        'UPDATE product SET isActive = 1, deletedAt = NULL, deleteReason = NULL WHERE id = :id AND isActive = 0 AND deletedAt IS NOT NULL',
         {'id': id},
       );
+      if (result.affectedRows == BigInt.zero) return false;
 
       await _activityRepo.log(
-          action: 'RESTORE_PRODUCT', details: 'กู้คืนสินค้า ID: $id');
+          userId: userId, action: 'RESTORE_PRODUCT', details: 'กู้คืนสินค้า ID: $id');
 
-      final p = await getProductById(id);
-      if (p != null) await _saveToIsar(p);
+      try {
+        final p = await getProductById(id);
+        if (p != null) await _saveToIsar(p);
+      } catch (e) {
+        debugPrint('Product restored in MySQL; local cache refresh pending: $e');
+      }
 
       return true;
     } catch (e) {
@@ -58,20 +63,24 @@ extension ProductRepositoryTrash on ProductRepository {
   }
 
   Future<List<Map<String, dynamic>>> getDeletedProducts() async {
-    if (!_dbService.isConnected()) await _dbService.connect();
     try {
-      final sql = '''
-         SELECT * FROM product 
-         WHERE isActive = 0 
-           AND deletedAt IS NOT NULL 
-           AND deletedAt >= DATE_SUB(NOW(), INTERVAL 15 DAY)
-         ORDER BY deletedAt DESC
-       ''';
-      return await _dbService.query(sql);
+      return await loadDeletedProducts();
     } catch (e) {
       debugPrint('Error fetching deleted products: $e');
       return [];
     }
+  }
+
+  Future<List<Map<String, dynamic>>> loadDeletedProducts({bool includeOlder = false}) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    final sql = '''
+         SELECT * FROM product 
+         WHERE isActive = 0 
+           AND deletedAt IS NOT NULL 
+           ${includeOlder ? '' : 'AND deletedAt >= DATE_SUB(NOW(), INTERVAL 15 DAY)'}
+         ORDER BY deletedAt DESC
+       ''';
+    return await _dbService.query(sql);
   }
 
   Future<void> cleanOldDeletedProducts() async {

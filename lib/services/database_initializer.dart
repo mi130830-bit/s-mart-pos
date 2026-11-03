@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'mysql_service.dart';
+import 'sales/returns_audit_snapshot.dart';
 import '../repositories/customer_repository.dart';
 import '../repositories/product_component_repository.dart';
 import '../repositories/expense_repository.dart';
@@ -49,6 +50,7 @@ class DatabaseInitializer {
           '📦 [DatabaseInitializer]: Initializing core service tables...');
       await _db.initHeldBillsTable();
       await _db.initOrderPaymentTable();
+      await _safeInit('Returns audit snapshots', () => ReturnsAuditSnapshot.ensureSchema(_db));
       await _db.initDebtPaymentReceiptTable();
       await _db.initProductBarcodeTable();
       await _db.initPurchaseOrderTables(); // ✅ PO
