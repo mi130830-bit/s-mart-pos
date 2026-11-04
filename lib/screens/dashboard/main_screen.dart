@@ -13,6 +13,7 @@ import '../suppliers/supplier_list_view.dart';
 
 import '../reports/logistics_menu_screen.dart';
 import '../settings/settings_screen.dart';
+import '../reports/tax_document_hub_screen.dart';
 import '../hr/hr_screen.dart'; // ✅ HR Module
 import '../online_orders/online_order_floating_banner.dart';
 import 'widgets/pending_work_log_floating_banner.dart';
@@ -330,6 +331,8 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
         isUserAdmin || authState.hasPermission('view_delivery_report');
 
     final bool canAccessHR = isUserAdmin || isUserHR;
+    final bool canAccessTaxDoc =
+        isUserAdmin || user.canViewProfit || authState.hasPermission('access_settings_menu');
 
     // ✅ Payday Alert Check (แจ้งเตือนวันจ่ายเงิน)
     final today = DateTime.now();
@@ -348,6 +351,7 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
         LogisticsMenuScreen(
             deliveryService: _deliveryService), // 6. ขนส่ง (Logistics)
       if (canAccessHR) const HrScreen(), // 7. บุคคล (HR)
+      if (canAccessTaxDoc) const TaxDocumentHubScreen(), // เอกสารภาษี
       if (canAccessSettings) const SettingsScreen(), // 8. ตั้งค่า
     ];
 
@@ -387,6 +391,12 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
               ? const Badge(label: Text('!'), child: Icon(Icons.badge))
               : const Icon(Icons.badge),
           label: const Text('บุคคล'),
+        ),
+      if (canAccessTaxDoc)
+        const NavigationRailDestination(
+          icon: Icon(Icons.verified_user_outlined),
+          selectedIcon: Icon(Icons.verified_user),
+          label: Text('เอกสารภาษี'),
         ),
       if (canAccessSettings)
         const NavigationRailDestination(
