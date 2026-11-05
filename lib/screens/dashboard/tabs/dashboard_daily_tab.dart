@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,9 +9,9 @@ import '../../../services/tax_invoice_service.dart';
 import '../../pos/dialogs/pending_tax_invoices_dialog.dart';
 import '../controllers/dashboard_controller.dart';
 import '../widgets/dashboard_orders_table.dart';
-import '../../reports/financial_report_screen.dart';
+import '../../reports/tax_document_hub_screen.dart';
 
-/// à¹à¸—à¹‡à¸š 1: "à¸£à¸²à¸¢à¸à¸²à¸£à¸§à¸±à¸™à¸™à¸µà¹‰" â€” à¸•à¸²à¸£à¸²à¸‡à¸šà¸´à¸¥à¸žà¸£à¹‰à¸­à¸¡à¸„à¹‰à¸™à¸«à¸²à¹à¸¥à¸°à¸›à¸¸à¹ˆà¸¡à¸ˆà¸±à¸”à¸à¸²à¸£
+/// แท็บ 1: "รายการวันนี้" — ตารางบิลพร้อมค้นหาและปุ่มจัดการ
 class DashboardDailyTab extends ConsumerStatefulWidget {
   const DashboardDailyTab({super.key});
 
@@ -71,7 +71,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
     );
   }
 
-  // â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Header ──────────────────────────────────────────────────────────────────
 
   Widget _buildHeader(BuildContext context, DashboardState state, DashboardNotifier notifier) {
     final auth = ref.watch(authProvider);
@@ -81,10 +81,10 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('à¸£à¸²à¸¢à¸à¸²à¸£à¸‚à¸²à¸¢',
+            const Text('รายการขาย',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             Text(
-                'à¸§à¸±à¸™à¸—à¸µà¹ˆ: ${DateFormat('dd MMMM yyyy', 'th').format(state.selectedDate)}',
+                'วันที่: ${DateFormat('dd MMMM yyyy', 'th').format(state.selectedDate)}',
                 style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
           ],
         ),
@@ -93,7 +93,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
             IconButton(
               icon: const Icon(Icons.chevron_left),
               onPressed: () => notifier.prevDate(),
-              tooltip: 'à¸§à¸±à¸™à¸à¹ˆà¸­à¸™à¸«à¸™à¹‰à¸²',
+              tooltip: 'วันก่อนหน้า',
             ),
             TextButton.icon(
               onPressed: () => notifier.pickDate(context),
@@ -105,13 +105,13 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
               onPressed: notifier.isSameDay(state.selectedDate, DateTime.now()) 
                   ? null 
                   : () => notifier.nextDate(),
-              tooltip: 'à¸§à¸±à¸™à¸–à¸±à¸”à¹„à¸›',
+              tooltip: 'วันถัดไป',
             ),
             const SizedBox(width: 8),
             IconButton(
               icon: const Icon(Icons.refresh),
               onPressed: () => notifier.loadData(),
-              tooltip: 'à¹‚à¸«à¸¥à¸”à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¹ƒà¸«à¸¡à¹ˆ',
+              tooltip: 'โหลดข้อมูลใหม่',
             ),
             const SizedBox(width: 8),
             FutureBuilder<List<TaxInvoiceRecord>>(
@@ -142,8 +142,8 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
                           )
                         : const Icon(Icons.receipt_long, size: 18),
                     label: Text(count > 0
-                        ? 'à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸£à¸­à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´ ($count)'
-                        : 'à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸£à¸­à¸­à¸™à¸¸à¸¡à¸±à¸•à¸´'),
+                        ? 'ใบกำกับรออนุมัติ ($count)'
+                        : 'ใบกำกับรออนุมัติ'),
                   ),
                 );
               },
@@ -157,10 +157,11 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
               ),
               onPressed: () => notifier.exportDeliveryHistory(context),
               icon: const Icon(Icons.local_shipping),
-              label: const Text('Export à¸ªà¹ˆà¸‡à¸‚à¸­à¸‡',
+              label: const Text('Export ส่งของ',
                   style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             if (auth.isAdmin || auth.hasPermission('dashboard_view_trend')) ...[
+              const SizedBox(width: 8),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.indigo.shade800,
@@ -171,9 +172,8 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (ctx) => const FinancialReportScreen(
-                        isEmbedded: false,
-                        initialTabIndex: 3,
+                      builder: (ctx) => const TaxDocumentHubScreen(
+                        initialTabIndex: 1,
                       ),
                     ),
                   );
@@ -182,7 +182,6 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
                 label: const Text('📦 ส่งออกบัญชี & ภาษี',
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 8),
             ],
             const SizedBox(width: 16),
             ElevatedButton.icon(
@@ -200,7 +199,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
                 if (reloaded == true) notifier.loadData();
               },
               icon: const Icon(Icons.lock_clock),
-              label: const Text('à¸›à¸´à¸”à¸à¸° (Close Shift)',
+              label: const Text('ปิดกะ (Close Shift)',
                   style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
@@ -209,7 +208,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
     );
   }
 
-  // â”€â”€ Search Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Search Bar ───────────────────────────────────────────────────────────────
 
   Widget _buildSearchBar(BuildContext context, DashboardState state, DashboardNotifier notifier) {
     return Container(
@@ -233,7 +232,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
               controller: _searchCtrl,
               focusNode: _searchFocus,
               label:
-                  'à¸„à¹‰à¸™à¸«à¸²à¹€à¸¥à¸‚à¸—à¸µà¹ˆà¸šà¸´à¸¥, à¸Šà¸·à¹ˆà¸­à¸¥à¸¹à¸à¸„à¹‰à¸² à¸«à¸£à¸·à¸­à¹€à¸šà¸­à¸£à¹Œà¹‚à¸—à¸£à¸¨à¸±à¸žà¸—à¹Œ (à¸žà¸´à¸¡à¸žà¹Œà¹à¸¥à¹‰à¸§à¸à¸” Enter à¸«à¸£à¸·à¸­à¸„à¸¥à¸´à¸à¸›à¸¸à¹ˆà¸¡à¸„à¹‰à¸™à¸«à¸²)',
+                  'ค้นหาเลขที่บิล, ชื่อลูกค้า หรือเบอร์โทรศัพท์ (พิมพ์แล้วกด Enter หรือคลิกปุ่มค้นหา)',
               onSubmitted: (val) => notifier.performSearch(val, context),
               onChanged: (val) {
                 if (val.isEmpty) {
@@ -254,7 +253,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
             ),
             onPressed: () => notifier.performSearch(_searchCtrl.text, context),
             icon: const Icon(Icons.search, size: 20),
-            label: const Text('à¸„à¹‰à¸™à¸«à¸²à¸šà¸´à¸¥',
+            label: const Text('ค้นหาบิล',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
           ),
           if (_searchCtrl.text.isNotEmpty) ...[
@@ -272,7 +271,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
                 notifier.clearSearch();
               },
               icon: const Icon(Icons.clear, size: 20),
-              label: const Text('à¸¥à¹‰à¸²à¸‡à¸„à¸³à¸„à¹‰à¸™', style: TextStyle(fontSize: 15)),
+              label: const Text('ล้างคำค้น', style: TextStyle(fontSize: 15)),
             ),
           ],
         ],
