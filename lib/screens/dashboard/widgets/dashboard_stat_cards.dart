@@ -41,9 +41,12 @@ class DashboardStatCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style:
-                        TextStyle(color: Colors.grey.shade600, fontSize: 14)),
+                Text(
+                  title,
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 Text(value.replaceAll('NaN', 'ทุนไม่ครบ'),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 24)),

@@ -1,6 +1,19 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-11-05]
+
+### แดชบอร์ดสรุปยอดขาย — แยกยอดขายรับเงินแล้ว, ลูกหนี้ขายเชื่อ/COD, และเงินรับเข้าจริง (Cash Inflow)
+- **ปัญหาเดิม**: ยอดขายรายวันบนแดชบอร์ด (	odaySales) นำบิลสถานะ UNPAID (ขายเชื่อ/COD รอเก็บเงิน) มารวมกับบิลรับเงินแล้ว ส่งผลให้ยอดขายโชว์ 31,002.00 บาท ทั้งที่เงินเข้าจริงเป็น 23,282.00 บาท และมีลูกหนี้ค้างชำระ 7,720.00 บาท ทำให้ผู้บริหารและคนทำบัญชีสับสนระหว่างยอดขายกับเงินเข้าบัญชี/ลิ้นชัก
+- **การปรับปรุงและแก้ไข**:
+  1. lib/screens/dashboard/controllers/dashboard_controller.dart: เพิ่มฟิลด์ใน DashboardState (	odayCollectedSales, 	odayCreditSales, 	odayCreditCount, 	odayCashCollected, 	odayTransferCollected, 	odayDebtCollected, 	odayCashInflow) และแยกตรรกะการนับยอดเงินตามประเภทบิล ORDER (COMPLETED/PAID vs UNPAID) รวมถึงรายการรับชำระหนี้ DEBT_PAYMENT
+  2. lib/screens/dashboard/tabs/dashboard_summary_tab.dart: ปรับแถวการ์ดสรุปด้านบนเป็น 4 ใบตามหลักบัญชี:
+     - 💵 **ยอดขายวันนี้ (รับเงินแล้ว)**: แสดงเฉพาะบิลที่รับเงินแล้ว (สด/โอน)
+     - ⏳ **ลูกหนี้วันนี้ (ขายเชื่อ/COD)**: แสดงยอดบิลค้างชำระ พร้อมจำนวนบิลและยอดรวมบิลทั้งสิ้น
+     - 🏦 **เงินรับเข้าจริงวันนี้ (Inflow)**: แสดงกระแสเงินสด/เงินโอนรับเข้าจริง (รวมเงินรับชำระหนี้เก่า) เพื่อให้ตรงกับ Bank Statement และลิ้นชัก
+     - 📈 **กำไรขั้นต้น (Gross)**: กำไรตามเกณฑ์ขายจริง
+  3. lib/screens/dashboard/widgets/dashboard_stat_cards.dart: ป้องกันข้อความหัวการ์ดล้นจอด้วย maxLines: 1 และ overflow: TextOverflow.ellipsis
+  4. lib/repositories/sales/sales_query_extension.dart: ปรับปรุงคิวรี getOrdersByDateRange ดึง COALESCE(dt.paymentMethod, 'TRANSFER') แทนการระบุข้อความรวม เพื่อแยกยอดเงินสด/เงินโอนในรายการรับชำระหนี้ได้อย่างถูกต้อง
+- **การตรวจสอบ**: ตรวจสอบความถูกต้องด้วย dart analyze lib/screens/dashboard และ dart analyze lib/repositories/sales ผ่าน 100% (No issues found) ไม่มีการสั่ง build แอปตามกฎข้อ 4
 
 ### ศูนย์ส่งออกบัญชีและภาษี — ต่อเนื่องจากหัวข้อวันที่ 2026-11-03: มูลค่าสินค้าคงเหลือ
 - ทำต่องานที่ค้าง: ยืนยันตัวกรอง `deletedAt IS NULL` และ `NOT EXISTS product_components` ใน `_buildEndingInventoryReport` ให้ตรงกับมูลค่าสต็อกหน้าจอหลัก

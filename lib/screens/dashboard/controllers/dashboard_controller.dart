@@ -23,6 +23,13 @@ class DashboardState {
   final bool isLoading;
   final DateTime selectedDate;
   final double todaySales;
+  final double todayCollectedSales;
+  final double todayCreditSales;
+  final int todayCreditCount;
+  final double todayCashCollected;
+  final double todayTransferCollected;
+  final double todayDebtCollected;
+  final double todayCashInflow;
   final double todayProfit;
   final int todayOrders;
   final List<Map<String, dynamic>> recentOrders;
@@ -48,6 +55,13 @@ class DashboardState {
     this.isLoading = true,
     required this.selectedDate,
     this.todaySales = 0.0,
+    this.todayCollectedSales = 0.0,
+    this.todayCreditSales = 0.0,
+    this.todayCreditCount = 0,
+    this.todayCashCollected = 0.0,
+    this.todayTransferCollected = 0.0,
+    this.todayDebtCollected = 0.0,
+    this.todayCashInflow = 0.0,
     this.todayProfit = 0.0,
     this.todayOrders = 0,
     this.recentOrders = const [],
@@ -74,6 +88,13 @@ class DashboardState {
     bool? isLoading,
     DateTime? selectedDate,
     double? todaySales,
+    double? todayCollectedSales,
+    double? todayCreditSales,
+    int? todayCreditCount,
+    double? todayCashCollected,
+    double? todayTransferCollected,
+    double? todayDebtCollected,
+    double? todayCashInflow,
     double? todayProfit,
     int? todayOrders,
     List<Map<String, dynamic>>? recentOrders,
@@ -99,6 +120,13 @@ class DashboardState {
       isLoading: isLoading ?? this.isLoading,
       selectedDate: selectedDate ?? this.selectedDate,
       todaySales: todaySales ?? this.todaySales,
+      todayCollectedSales: todayCollectedSales ?? this.todayCollectedSales,
+      todayCreditSales: todayCreditSales ?? this.todayCreditSales,
+      todayCreditCount: todayCreditCount ?? this.todayCreditCount,
+      todayCashCollected: todayCashCollected ?? this.todayCashCollected,
+      todayTransferCollected: todayTransferCollected ?? this.todayTransferCollected,
+      todayDebtCollected: todayDebtCollected ?? this.todayDebtCollected,
+      todayCashInflow: todayCashInflow ?? this.todayCashInflow,
       todayProfit: todayProfit ?? this.todayProfit,
       todayOrders: todayOrders ?? this.todayOrders,
       recentOrders: recentOrders ?? this.recentOrders,
@@ -147,18 +175,46 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
 
       final orders = await _salesRepo.getOrdersByDateRange(start, end);
       double tempTodaySales = 0.0;
+      double tempTodayCollectedSales = 0.0;
+      double tempTodayCreditSales = 0.0;
+      int tempTodayCreditCount = 0;
+      double tempTodayCashCollected = 0.0;
+      double tempTodayTransferCollected = 0.0;
+      double tempTodayDebtCollected = 0.0;
       int tempTodayOrderCount = 0;
+
       for (var o in orders) {
         final double amount = double.tryParse(o['amount'].toString()) ?? 0.0;
-        
-        if (o['type']?.toString() == 'ORDER') {
-          if (['COMPLETED', 'UNPAID', 'PAID'].contains(o['status'])) {
-            tempTodaySales += amount;
-          }
-          if (['COMPLETED', 'UNPAID', 'PAID'].contains(o['status'])) tempTodayOrderCount++;
+        final String type = o['type']?.toString() ?? 'ORDER';
+        final String status = o['status']?.toString() ?? '';
+        final String method = (o['paymentMethod']?.toString() ?? '').toLowerCase();
 
+        if (type == 'ORDER') {
+          if (['COMPLETED', 'UNPAID', 'PAID'].contains(status)) {
+            tempTodaySales += amount;
+            tempTodayOrderCount++;
+          }
+          if (['COMPLETED', 'PAID'].contains(status)) {
+            tempTodayCollectedSales += amount;
+            if (method.contains('cash') || method.contains('เงินสด')) {
+              tempTodayCashCollected += amount;
+            } else {
+              tempTodayTransferCollected += amount;
+            }
+          } else if (status == 'UNPAID') {
+            tempTodayCreditSales += amount;
+            tempTodayCreditCount++;
+          }
+        } else if (type == 'DEBT_PAYMENT') {
+          tempTodayDebtCollected += amount;
+          if (method.contains('cash') || method.contains('เงินสด')) {
+            tempTodayCashCollected += amount;
+          } else {
+            tempTodayTransferCollected += amount;
+          }
         }
       }
+      final double tempTodayCashInflow = tempTodayCashCollected + tempTodayTransferCollected;
       _processTimeStats(orders);
 
       final todayStats = await _salesRepo.getSalesStatsByDateRange(start, end, 'DAILY');
@@ -188,6 +244,13 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
       state = state.copyWith(
         recentOrders: orders,
         todaySales: tempTodaySales,
+        todayCollectedSales: tempTodayCollectedSales,
+        todayCreditSales: tempTodayCreditSales,
+        todayCreditCount: tempTodayCreditCount,
+        todayCashCollected: tempTodayCashCollected,
+        todayTransferCollected: tempTodayTransferCollected,
+        todayDebtCollected: tempTodayDebtCollected,
+        todayCashInflow: tempTodayCashInflow,
         todayProfit: tempTodayProfit,
         todayOrders: tempTodayOrderCount,
         creditStatsToday: credits[0],

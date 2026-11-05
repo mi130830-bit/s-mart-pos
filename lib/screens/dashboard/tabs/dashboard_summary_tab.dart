@@ -57,32 +57,44 @@ class DashboardSummaryTab extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // ── Today Stat Cards ─────────────────────────────────────────────────
+          // ── Today Stat Cards (Accounting & Cash Reconciliation) ───────────────
           Row(
             children: [
               Expanded(
                 child: DashboardStatCard(
-                  title: 'ยอดขายวันนี้',
-                  value: '฿${moneyFmt.format(state.todaySales)}',
-                  color: Colors.blue,
-                  icon: Icons.monetization_on,
+                  title: 'ยอดขายวันนี้ (รับเงินแล้ว)',
+                  value: '฿${moneyFmt.format(state.todayCollectedSales)}',
+                  color: Colors.blue.shade700,
+                  icon: Icons.point_of_sale,
+                  subtitle: '${state.todayOrders - state.todayCreditCount} บิลชำระแล้ว',
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: DashboardStatCard(
-                  title: 'บิลวันนี้',
-                  value: '${state.todayOrders} ใบ',
-                  color: Colors.orange,
-                  icon: Icons.receipt,
+                  title: 'ลูกหนี้วันนี้ (ขายเชื่อ/COD)',
+                  value: '฿${moneyFmt.format(state.todayCreditSales)}',
+                  color: Colors.orange.shade800,
+                  icon: Icons.pending_actions,
+                  subtitle: '${state.todayCreditCount} บิลค้าง | รวมบิล ฿${moneyFmt.format(state.todaySales)}',
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: DashboardStatCard(
-                  title: 'กำไร (Gross)',
+                  title: 'เงินรับเข้าจริงวันนี้ (Inflow)',
+                  value: '฿${moneyFmt.format(state.todayCashInflow)}',
+                  color: Colors.teal.shade700,
+                  icon: Icons.account_balance,
+                  subtitle: 'สด ฿${moneyFmt.format(state.todayCashCollected)} | โอน ฿${moneyFmt.format(state.todayTransferCollected)}${state.todayDebtCollected > 0 ? " (รับหนี้ ฿${moneyFmt.format(state.todayDebtCollected)})" : ""}',
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: DashboardStatCard(
+                  title: 'กำไรขั้นต้น (Gross)',
                   value: '฿${moneyFmt.format(state.todayProfit)}',
-                  color: Colors.green,
+                  color: Colors.green.shade700,
                   icon: Icons.trending_up,
                   subtitle: 'ยอดขาย - ต้นทุนสินค้า',
                 ),
