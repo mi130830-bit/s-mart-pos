@@ -1531,7 +1531,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                       .trim()
                       .isNotEmpty;
                   final slipUrl = po['slipImageUrl']?.toString() ?? '';
-                  final poId = po['id'] as int;
+                  final poId = int.tryParse(po['id']?.toString() ?? '');
 
                   return ListTile(
                     contentPadding: const EdgeInsets.symmetric(
@@ -1574,9 +1574,12 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                                   horizontal: 10, vertical: 6),
                             ),
                             icon: const Icon(Icons.upload_file, size: 16),
-                            label: const Text('แนบสลิป',
-                                style: TextStyle(fontSize: 12)),
-                            onPressed: () => _attachSlipDialog(docNo, poId),
+                            label: Text(
+                                poId == null ? 'รหัสบิลไม่ถูกต้อง' : 'แนบสลิป',
+                                style: const TextStyle(fontSize: 12)),
+                            onPressed: poId == null
+                                ? null
+                                : () => _attachSlipDialog(docNo, poId),
                           ),
                       ],
                     ),
