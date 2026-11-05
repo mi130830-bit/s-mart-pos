@@ -1,4 +1,4 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-11-05]
 
@@ -13,7 +13,7 @@
      - 📈 **กำไรขั้นต้น (Gross)**: กำไรตามเกณฑ์ขายจริง
   3. lib/screens/dashboard/widgets/dashboard_stat_cards.dart: ป้องกันข้อความหัวการ์ดล้นจอด้วย maxLines: 1 และ overflow: TextOverflow.ellipsis
   4. lib/repositories/sales/sales_query_extension.dart: ปรับปรุงคิวรี getOrdersByDateRange ดึง COALESCE(dt.paymentMethod, 'TRANSFER') แทนการระบุข้อความรวม เพื่อแยกยอดเงินสด/เงินโอนในรายการรับชำระหนี้ได้อย่างถูกต้อง
-- **การตรวจสอบ**: ตรวจสอบความถูกต้องด้วย dart analyze lib/screens/dashboard และ dart analyze lib/repositories/sales ผ่าน 100% (No issues found) ไม่มีการสั่ง build แอปตามกฎข้อ 4
+- **การตรวจสอบและการบิลด์**: ตรวจสอบความถูกต้องด้วย dart analyze lib/screens/dashboard และ lib/repositories/sales ผ่าน 100% (No issues found) พร้อมดำเนินการคอมไพล์ Windows Release และบิลด์ตัวติดตั้ง Inno Setup (S_MartPOS_Setup_v2.0.5.exe) ตามคำสั่งของผู้ใช้ (คงเลขเวอร์ชันเดิม 2.0.5) จัดเก็บไว้ที่ C:\Users\msiri\Desktop\SmartPOS_Builds\ เรียบร้อยสมบูรณ์ (ขนาด 52.7 MB)
 
 ### ศูนย์ส่งออกบัญชีและภาษี — ต่อเนื่องจากหัวข้อวันที่ 2026-11-03: มูลค่าสินค้าคงเหลือ
 - ทำต่องานที่ค้าง: ยืนยันตัวกรอง `deletedAt IS NULL` และ `NOT EXISTS product_components` ใน `_buildEndingInventoryReport` ให้ตรงกับมูลค่าสต็อกหน้าจอหลัก

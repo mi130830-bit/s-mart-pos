@@ -42,6 +42,7 @@ Source: "{#BuildPath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 ; 2. ไฟล์ประกอบทั้งหมดของ POS (DLL, data, flutter_assets)
 Source: "{#BuildPath}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ProjectPath}\build\installer_dependencies\vc_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 ; ==============================================================================
 ; [STANDBY / LOCAL SERVER FALLBACK] 
@@ -80,6 +81,8 @@ begin
   Result := RegQueryDWordValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed);
   if not Result then
     Result := RegQueryDWordValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed);
+  if Result then
+    Result := Installed = 1;
 end;
 
 [Run]
