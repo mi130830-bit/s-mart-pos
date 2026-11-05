@@ -366,6 +366,7 @@ class AccountingExportService {
 
   Future<File?> _buildEndingInventoryReport(DateTime asOf) async {
     try {
+      final generatedAt = DateTime.now();
       final rows = await _db.query('''
         SELECT
           p.id, p.code, p.name,
@@ -378,6 +379,11 @@ class AccountingExportService {
         WHERE p.isActive = 1
           AND p.trackStock = 1
           AND p.stockQuantity > 0
+          AND p.deletedAt IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM product_components pc
+            WHERE pc.parent_product_id = p.id
+          )
         ORDER BY p.name ASC
       ''', {});
 
@@ -386,10 +392,13 @@ class AccountingExportService {
       _removeDefaultSheet(excel);
 
       final asOfLabel = _dateFmt.format(asOf);
-      // Title row
-      sheet.appendRow([TextCellValue('à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ªà¸£à¸¸à¸›à¸ªà¸´à¸™à¸„à¹‰à¸²à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­ à¸“ à¸§à¸±à¸™à¸—à¸µà¹ˆ $asOfLabel')]);
-      sheet.appendRow([TextCellValue('')]);
-
+      final generatedLabel = DateFormat('dd/MM/yyyy HH:mm:ss').format(generatedAt);
+      sheet.appendRow([TextCellValue(
+        'มูลค่าสินค้าคงเหลือตามฐานข้อมูล (สร้างรายงาน $generatedLabel / วันสิ้นงวดที่เลือก $asOfLabel)',
+      )]);
+      sheet.appendRow([TextCellValue(
+        'ข้อมูลนี้คือยอดปัจจุบัน ณ เวลาสร้างรายงาน ไม่ใช่ยอดย้อนหลัง ณ วันสิ้นงวดที่เลือก',
+      )]);
       _writeHeader(sheet, [
         'à¸¥à¸³à¸”à¸±à¸š', 'à¸£à¸«à¸±à¸ªà¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸Šà¸·à¹ˆà¸­à¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸«à¸™à¹ˆà¸§à¸¢à¸™à¸±à¸š',
         'à¸ˆà¸³à¸™à¸§à¸™à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸ˆà¸£à¸´à¸‡', 'à¸£à¸²à¸„à¸²à¸—à¸¸à¸™à¸•à¹ˆà¸­à¸«à¸™à¹ˆà¸§à¸¢ (à¸šà¸²à¸—)',
@@ -412,7 +421,7 @@ class AccountingExportService {
           TextCellValue(_nf.format(qty)),
           TextCellValue(_nf.format(cost)),
           TextCellValue(_nf.format(val)),
-          TextCellValue('à¸–à¸±à¸§à¹€à¸‰à¸¥à¸µà¹ˆà¸¢à¸–à¹ˆà¸§à¸‡à¸™à¹‰à¸³à¸«à¸™à¸±à¸'),
+          TextCellValue('ราคาทุนในทะเบียนสินค้า ณ เวลาสร้างรายงาน'),
         ]);
       }
 
