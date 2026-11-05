@@ -10,10 +10,10 @@ abstract class PdfTemplate {
   Future<void> loadFonts() async {
     if (fontsLoaded) return;
     try {
-      final fontData = await rootBundle.load('assets/fonts/THSarabunNew.ttf');
+      final fontData = await rootBundle.load('assets/fonts/sarabun/Sarabun-Regular.ttf');
       baseFont = pw.Font.ttf(fontData);
       final boldFontData =
-          await rootBundle.load('assets/fonts/THSarabunNew Bold.ttf');
+          await rootBundle.load('assets/fonts/sarabun/Sarabun-Bold.ttf');
       boldFont = pw.Font.ttf(boldFontData);
       fontsLoaded = true;
     } catch (e) {

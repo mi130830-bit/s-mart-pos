@@ -1,14 +1,14 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import '../../services/accounting_export_service.dart';
 import '../../services/alert_service.dart';
 
-/// â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—
-/// â•‘  AccountingExportTab â€” à¸¨à¸¹à¸™à¸¢à¹Œà¸ªà¹ˆà¸‡à¸­à¸­à¸à¸šà¸±à¸à¸Šà¸µà¹à¸¥à¸°à¸ à¸²à¸©à¸µ (Phase 1)               â•‘
-/// â•‘  à¹ƒà¸Šà¹‰à¸‡à¸²à¸™à¸ˆà¸²à¸à¸«à¸™à¹‰à¸² FinancialReportScreen à¹€à¸›à¹‡à¸™à¹à¸—à¹‡à¸šà¹ƒà¸«à¸¡à¹ˆ                       â•‘
-/// â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+/// ╔══════════════════════════════════════════════════════════════════════════╗
+/// ║  AccountingExportTab — ศูนย์ส่งออกบัญชีและภาษี (Phase 1)               ║
+/// ║  ใช้งานจากหน้า FinancialReportScreen เป็นแท็บใหม่                       ║
+/// ╚══════════════════════════════════════════════════════════════════════════╝
 class AccountingExportTab extends StatefulWidget {
   const AccountingExportTab({super.key});
 
@@ -18,12 +18,12 @@ class AccountingExportTab extends StatefulWidget {
 
 class _AccountingExportTabState extends State<AccountingExportTab> {
   final _svc = AccountingExportService();
-  // â”€â”€â”€ Date range state â”€â”€â”€
+  // ─── Date range state ───
   DateTime _start = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _end = DateTime(
       DateTime.now().year, DateTime.now().month + 1, 0, 23, 59, 59);
 
-  // â”€â”€â”€ Per-report loading states â”€â”€â”€
+  // ─── Per-report loading states ───
   final Map<String, bool> _loading = {};
   String? _lastZipPath;
 
@@ -34,20 +34,20 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // â”€â”€ à¸«à¸±à¸§à¸‚à¹‰à¸­ + à¸„à¸³à¸­à¸˜à¸´à¸šà¸²à¸¢ â”€â”€
+          // ── หัวข้อ + คำอธิบาย ──
           _buildHeader(),
           const SizedBox(height: 20),
 
-          // â”€â”€ à¸•à¸±à¸§à¹€à¸¥à¸·à¸­à¸à¸Šà¹ˆà¸§à¸‡à¸§à¸±à¸™à¸—à¸µà¹ˆ â”€â”€
+          // ── ตัวเลือกช่วงวันที่ ──
           _buildDateRangePicker(),
           const SizedBox(height: 24),
 
-          // â”€â”€ à¸›à¸¸à¹ˆà¸¡à¸§à¸´à¹€à¸¨à¸© 1 à¸„à¸¥à¸´à¸ â”€â”€
+          // ── ปุ่มวิเศษ 1 คลิก ──
           _buildMasterPackButton(),
           const SizedBox(height: 24),
 
-          // â”€â”€ à¸à¸²à¸£à¹Œà¸” Export à¹à¸¢à¸à¸£à¸²à¸¢à¸«à¸¡à¸§à¸” â”€â”€
-          _buildSectionTitle('ðŸ“‹ Export à¹à¸¢à¸à¸£à¸²à¸¢à¸«à¸¡à¸§à¸” (à¸à¸£à¸“à¸µà¸•à¹‰à¸­à¸‡à¸à¸²à¸£à¹€à¸‰à¸žà¸²à¸°à¸šà¸²à¸‡à¸£à¸²à¸¢à¸à¸²à¸£)'),
+          // ── การ์ด Export แยกรายหมวด ──
+          _buildSectionTitle('📋 Export แยกรายหมวด (กรณีต้องการเฉพาะบางรายการ)'),
           const SizedBox(height: 12),
           _buildExportGrid(),
         ],
@@ -55,7 +55,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
     );
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
   Widget _buildHeader() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -76,7 +76,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'à¸¨à¸¹à¸™à¸¢à¹Œà¸ªà¹ˆà¸‡à¸­à¸­à¸à¸šà¸±à¸à¸Šà¸µà¹à¸¥à¸°à¸ à¸²à¸©à¸µ',
+                  'ศูนย์ส่งออกบัญชีและภาษี',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 20,
@@ -85,7 +85,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'à¸œà¸¥à¸´à¸•à¹„à¸Ÿà¸¥à¹Œ Excel à¸•à¸²à¸¡à¸¡à¸²à¸•à¸£à¸à¸²à¸™à¸›à¸£à¸°à¸¡à¸§à¸¥à¸£à¸±à¸©à¸Žà¸²à¸à¸£ (à¸¡.87) â€¢ à¸ªà¹ˆà¸‡à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹„à¸”à¹‰à¸—à¸±à¸™à¸—à¸µ',
+                  'ดึงข้อมูลจาก POS จริง • ฉบับร่างเตรียมบริษัท/จด VAT • ช่องภาษีที่ขาดข้อมูลต้องตรวจเอกสาร',
                   style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13),
                 ),
               ],
@@ -96,7 +96,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
     );
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
   Widget _buildDateRangePicker() {
     return Card(
       elevation: 2,
@@ -111,32 +111,32 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                 const Icon(Icons.date_range, color: Colors.indigo),
                 const SizedBox(width: 8),
                 const Text(
-                  'à¸Šà¹ˆà¸§à¸‡à¸§à¸±à¸™à¸—à¸µà¹ˆ',
+                  'ช่วงวันที่',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            // â”€â”€ Quick presets â”€â”€
+            // ── Quick presets ──
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                _quickDateChip('à¹€à¸”à¸·à¸­à¸™à¸™à¸µà¹‰', () {
+                _quickDateChip('เดือนนี้', () {
                   final now = DateTime.now();
                   setState(() {
                     _start = DateTime(now.year, now.month, 1);
                     _end = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
                   });
                 }),
-                _quickDateChip('à¹€à¸”à¸·à¸­à¸™à¸—à¸µà¹ˆà¹à¸¥à¹‰à¸§', () {
+                _quickDateChip('เดือนที่แล้ว', () {
                   final now = DateTime.now();
                   setState(() {
                     _start = DateTime(now.year, now.month - 1, 1);
                     _end = DateTime(now.year, now.month, 0, 23, 59, 59);
                   });
                 }),
-                _quickDateChip('à¹„à¸•à¸£à¸¡à¸²à¸ªà¸™à¸µà¹‰', () {
+                _quickDateChip('ไตรมาสนี้', () {
                   final now = DateTime.now();
                   final q = ((now.month - 1) ~/ 3) * 3 + 1;
                   setState(() {
@@ -144,23 +144,23 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                     _end = DateTime(now.year, q + 3, 0, 23, 59, 59);
                   });
                 }),
-                _quickDateChip('à¸›à¸µà¸™à¸µà¹‰ (à¸—à¸±à¹‰à¸‡à¸›à¸µ)', () {
+                _quickDateChip('ปีนี้ (ทั้งปี)', () {
                   final now = DateTime.now();
                   setState(() {
                     _start = DateTime(now.year, 1, 1);
                     _end = DateTime(now.year, 12, 31, 23, 59, 59);
                   });
                 }),
-                _quickDateChip('ðŸ“… à¸à¸³à¸«à¸™à¸”à¹€à¸­à¸‡...', () async {
+                _quickDateChip('📅 กำหนดเอง...', () async {
                   final range = await showDateRangePicker(
                     context: context,
                     firstDate: DateTime(2020),
                     lastDate: DateTime.now().add(const Duration(days: 1)),
                     initialDateRange: DateTimeRange(start: _start, end: _end),
                     locale: const Locale('th'),
-                    helpText: 'à¹€à¸¥à¸·à¸­à¸à¸Šà¹ˆà¸§à¸‡à¸§à¸±à¸™à¸—à¸µà¹ˆ',
-                    cancelText: 'à¸¢à¸à¹€à¸¥à¸´à¸',
-                    confirmText: 'à¸•à¸à¸¥à¸‡',
+                    helpText: 'เลือกช่วงวันที่',
+                    cancelText: 'ยกเลิก',
+                    confirmText: 'ตกลง',
                   );
                   if (range != null && mounted) {
                     setState(() {
@@ -172,7 +172,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
               ],
             ),
             const SizedBox(height: 12),
-            // â”€â”€ à¹à¸ªà¸”à¸‡à¸Šà¹ˆà¸§à¸‡à¸—à¸µà¹ˆà¹€à¸¥à¸·à¸­à¸ â”€â”€
+            // ── แสดงช่วงที่เลือก ──
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -186,7 +186,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                   const Icon(Icons.calendar_today, size: 16, color: Colors.indigo),
                   const SizedBox(width: 8),
                   Text(
-                    '${DateFormat('d MMM yyyy', 'th').format(_start)} â€” ${DateFormat('d MMM yyyy', 'th').format(_end)}',
+                    '${DateFormat('d MMM yyyy', 'th').format(_start)} — ${DateFormat('d MMM yyyy', 'th').format(_end)}',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.indigo,
@@ -216,7 +216,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
     );
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
   Widget _buildMasterPackButton() {
     final isLoading = _loading['master'] == true;
     return Column(
@@ -241,9 +241,9 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                 : const Icon(Icons.archive, size: 28),
             label: Text(
               isLoading
-                  ? 'à¸à¸³à¸¥à¸±à¸‡à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œ... à¹‚à¸›à¸£à¸”à¸£à¸­à¸ªà¸±à¸à¸„à¸£à¸¹à¹ˆ'
-                  : 'ðŸ“¦  Export Monthly Accounting Pack (.ZIP)\n'
-                      'à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œ Excel à¸—à¸¸à¸à¸«à¸¡à¸§à¸”à¸£à¸§à¸¡à¹ƒà¸™ ZIP à¹€à¸”à¸µà¸¢à¸§ â€” à¸ªà¹ˆà¸‡à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹„à¸”à¹‰à¸—à¸±à¸™à¸—à¸µ!',
+                  ? 'กำลังสร้างไฟล์... โปรดรอสักครู่'
+                  : '📦  Export Monthly Accounting Pack (.ZIP)\n'
+                      'สร้างไฟล์ Excel ทุกหมวดรวมใน ZIP เดียว — ฉบับร่างสำหรับตรวจสอบกับบัญชี',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, height: 1.5),
             ),
@@ -255,7 +255,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
           TextButton.icon(
             icon: const Icon(Icons.folder_open),
             label: Text(
-              'à¹€à¸›à¸´à¸”à¹„à¸Ÿà¸¥à¹Œ ZIP à¸¥à¹ˆà¸²à¸ªà¸¸à¸”: ${_lastZipPath!.split(Platform.pathSeparator).last}',
+              'เปิดไฟล์ ZIP ล่าสุด: ${_lastZipPath!.split(Platform.pathSeparator).last}',
               overflow: TextOverflow.ellipsis,
             ),
             onPressed: () => OpenFile.open(_lastZipPath!),
@@ -274,14 +274,14 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         setState(() => _lastZipPath = zip.path);
         AlertService.show(
           context: context,
-          message: 'âœ… à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œ ZIP à¸ªà¸³à¹€à¸£à¹‡à¸ˆ! à¸à¸”à¹€à¸›à¸´à¸”à¸«à¸£à¸·à¸­à¸¥à¸²à¸à¸ªà¹ˆà¸‡à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹„à¸”à¹‰à¹€à¸¥à¸¢',
+          message: '✅ สร้างไฟล์ ZIP สำเร็จ! กดเปิดหรือลากส่งสำนักงานบัญชีได้เลย',
           type: 'success',
         );
         OpenFile.open(zip.path);
       } else {
         AlertService.show(
           context: context,
-          message: 'âŒ à¹€à¸à¸´à¸”à¸‚à¹‰à¸­à¸œà¸´à¸”à¸žà¸¥à¸²à¸”à¹ƒà¸™à¸à¸²à¸£à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œ à¸à¸£à¸¸à¸“à¸²à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸šà¸à¸²à¸£à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­à¸à¸²à¸™à¸‚à¹‰à¸­à¸¡à¸¹à¸¥',
+          message: _svc.lastError ?? 'สร้างชุดเอกสารไม่ครบ กรุณาตรวจสอบฐานข้อมูล',
           type: 'error',
         );
       }
@@ -290,15 +290,15 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
   Widget _buildExportGrid() {
     final reports = [
       _ReportItem(
         id: 'vat_sales',
         icon: Icons.receipt_long,
         color: Colors.orange.shade700,
-        title: 'à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‚à¸²à¸¢',
-        subtitle: 'à¸¡.87(1) â€¢ à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¹€à¸•à¹‡à¸¡à¸£à¸¹à¸› + à¸¢à¹ˆà¸­',
+        title: 'รายงานภาษีขาย',
+        subtitle: 'ยอดบิลตรงกับ POS • VAT ตามข้อมูลที่บันทึก',
         filename: 'VAT_Sales_Tax_Report',
         onExport: () async =>
             await _svc.buildSalesTaxReportPublic(_start, _end),
@@ -307,8 +307,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         id: 'vat_purchase',
         icon: Icons.local_shipping,
         color: Colors.blue.shade700,
-        title: 'à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‹à¸·à¹‰à¸­',
-        subtitle: 'à¸¡.87(2) â€¢ à¸šà¸´à¸¥à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ + à¹€à¸¥à¸‚à¹ƒà¸šà¸à¸³à¸à¸±à¸š',
+        title: 'รายงานภาษีซื้อ',
+        subtitle: 'ยอด PO รับแล้วตรงหน้าการเงิน • รอตรวจภาษีซื้อ',
         filename: 'VAT_Purchase_Tax_Report',
         onExport: () async =>
             await _svc.buildPurchaseTaxReportPublic(_start, _end),
@@ -317,8 +317,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         id: 'stock_card',
         icon: Icons.inventory_2,
         color: Colors.teal.shade700,
-        title: 'Stock Card (à¸¡.87)',
-        subtitle: 'à¸„à¸§à¸²à¸¡à¹€à¸„à¸¥à¸·à¹ˆà¸­à¸™à¹„à¸«à¸§à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸¸à¸à¸£à¸²à¸¢à¸à¸²à¸£',
+        title: 'ความเคลื่อนไหวสต็อกตาม POS',
+        subtitle: 'ความเคลื่อนไหวสินค้าทุกรายการ',
         filename: 'Stock_Card_Sec87',
         onExport: () async =>
             await _svc.buildStockCardReportPublic(_start, _end),
@@ -327,8 +327,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         id: 'ending_inv',
         icon: Icons.warehouse,
         color: Colors.purple.shade700,
-        title: 'à¸ªà¸´à¸™à¸„à¹‰à¸²à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸ªà¸´à¹‰à¸™à¸‡à¸§à¸”',
-        subtitle: 'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸•à¹‡à¸­à¸ à¸“ à¸ªà¸´à¹‰à¸™à¹€à¸”à¸·à¸­à¸™ â€¢ à¸›à¸´à¸”à¸‡à¸š',
+        title: 'สินค้าคงเหลือปัจจุบัน',
+        subtitle: 'จำนวน × ทุนปัจจุบัน • ไม่ใช่ยอดย้อนหลัง',
         filename: 'Ending_Inventory',
         onExport: () async =>
             await _svc.buildEndingInventoryReportPublic(_end),
@@ -337,8 +337,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         id: 'sales_recon',
         icon: Icons.account_balance_wallet,
         color: Colors.green.shade700,
-        title: 'à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸”à¸£à¸²à¸¢à¸£à¸±à¸š',
-        subtitle: 'Cash / QR-à¹‚à¸­à¸™ / à¹€à¸Šà¸·à¹ˆà¸­ â€¢ à¸à¸£à¸°à¸—à¸š Bank Statement',
+        title: 'กระทบยอดรายรับ',
+        subtitle: 'รับเงินจริงตาม POS • หักเงินทอน + รับชำระหนี้',
         filename: 'Sales_Payment_Recon',
         onExport: () async =>
             await _svc.buildSalesPaymentReconReportPublic(_start, _end),
@@ -347,8 +347,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         id: 'ar_aging',
         icon: Icons.people_alt,
         color: Colors.red.shade700,
-        title: 'à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸„à¸‡à¸„à¹‰à¸²à¸‡ (AR Aging)',
-        subtitle: 'à¹à¸¢à¸à¸•à¸²à¸¡à¸­à¸²à¸¢à¸¸à¸«à¸™à¸µà¹‰ 0-30 / 31-60 / 61-90 / >90 à¸§à¸±à¸™',
+        title: 'ลูกหนี้คงค้าง (AR Aging)',
+        subtitle: 'ยอดปัจจุบัน • แยกอายุบิล ไม่ใช่ยอดย้อนหลัง',
         filename: 'AR_Aging_Report',
         onExport: () async => await _svc.buildArAgingReportPublic(_end),
       ),
@@ -357,7 +357,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         icon: Icons.description,
         color: Colors.deepPurple.shade700,
         title: 'ภาษีหัก ณ ที่จ่าย (WHT)',
-        subtitle: 'ภ.ง.ด.3/53 • ค่าเช่า 5%, ขนส่ง 1%, บริการ 3%',
+        subtitle: 'รายจ่ายจริงจาก POS • รอจำแนก WHT โดยบัญชี',
         filename: 'WHT_Summary_PND3_53',
         onExport: () async => await _svc.buildWhtSummaryReportPublic(_start, _end),
       ),
@@ -366,7 +366,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         icon: Icons.badge,
         color: Colors.blueGrey.shade800,
         title: 'เงินเดือน & ประกันสังคม',
-        subtitle: 'สรุปพนักงาน 7 คน + สมทบประกันสังคมนายจ้าง',
+        subtitle: 'ยอดงวดเงินเดือนที่บันทึกจริง • ไม่ประมาณการ',
         filename: 'Monthly_Payroll_Ledger',
         onExport: () async => await _svc.buildPayrollSummaryReportPublic(_start, _end),
       ),
@@ -436,7 +436,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                         child: CircularProgressIndicator(
                             color: Colors.white, strokeWidth: 2))
                     : const Icon(Icons.download, size: 18),
-                label: Text(isLoading ? 'à¸à¸³à¸¥à¸±à¸‡à¸ªà¸£à¹‰à¸²à¸‡...' : 'Export .xlsx'),
+                label: Text(isLoading ? 'กำลังสร้าง...' : 'Export .xlsx'),
                 onPressed: isLoading ? null : () => _runSingleExport(item),
               ),
             ),
@@ -454,14 +454,14 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
       if (file != null) {
         AlertService.show(
           context: context,
-          message: 'âœ… à¸ªà¸£à¹‰à¸²à¸‡ ${item.title} à¸ªà¸³à¹€à¸£à¹‡à¸ˆ',
+          message: '✅ สร้าง ${item.title} สำเร็จ',
           type: 'success',
         );
         OpenFile.open(file.path);
       } else {
         AlertService.show(
           context: context,
-          message: 'âŒ à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œà¹„à¸”à¹‰ à¸à¸£à¸¸à¸“à¸²à¸¥à¸­à¸‡à¹ƒà¸«à¸¡à¹ˆ',
+          message: '❌ ไม่สามารถสร้างไฟล์ได้ กรุณาลองใหม่',
           type: 'error',
         );
       }
@@ -482,7 +482,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
   }
 }
 
-// â”€â”€ Data class à¸ªà¸³à¸«à¸£à¸±à¸š Report Card â”€â”€
+// ── Data class สำหรับ Report Card ──
 class _ReportItem {
   final String id;
   final IconData icon;

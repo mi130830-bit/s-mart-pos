@@ -14,7 +14,7 @@ import '../../repositories/purchase_repository.dart';
 /// ╔══════════════════════════════════════════════════════════════════════════╗
 /// ║  TaxDocumentHubScreen — ศูนย์จัดการเอกสารภาษี 3 ประสาน                     ║
 /// ║  1. ชุดเอกสารดึงเข้าครอบครัว (Family Tax Pack 5 ท่าน)                     ║
-/// ║  2. ใบรับรองแทนใบเสร็จรับเงิน (แบบ บ.ก.111)                                ║
+/// ║  2. ใบรับรองแทนใบเสร็จรับเงิน (ใบรับรองแทนใบเสร็จ (ร่าง))                                ║
 /// ║  3. ตรวจสอบสลิปการจ่ายเงินค่าสินค้า (PO Payment Slip Audit)                 ║
 /// ╚══════════════════════════════════════════════════════════════════════════╝
 class TaxDocumentHubScreen extends StatefulWidget {
@@ -89,7 +89,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         'type': 'ค่าที่ปรึกษาการบริหารจัดการทั่วไป',
         'grossAmount': 20000.0,
         'whtRate': 0.0,
-        'note': 'ที่ปรึกษาการบริหารจัดการ ประจำเดือน (ยกเว้นภาษีผู้สูงอายุ 65+)',
+        'note': 'ที่ปรึกษาการบริหารจัดการ ประจำเดือน (รอตรวจประเภทเงินได้และหน้าที่หักภาษี)',
       },
       {
         'id': 'director_3',
@@ -281,7 +281,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                 Row(
                   children: [
                     const Text(
-                      '🛡️ เกราะป้องกันภาษี 3 ประสาน (ประมวลรัษฎากร ม.65 ตรี (18))',
+                      'เตรียมเอกสารประกอบกิจการ (ฉบับร่างก่อนจัดตั้งบริษัท/จด VAT)',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -306,11 +306,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'สรรพากรมีอำนาจตัดรายจ่ายที่ไม่สามารถพิสูจน์ตัวตนผู้รับเงินได้ทิ้งทันที และปรับภาษีนิติบุคคลย้อนหลัง 20% พร้อมเบี้ยปรับ!\n'
-                  'ร้าน ส.บริการ ท่าข้าม จำกัด ใช้ชุดหลักฐาน 3 ประสานป้องกัน 100%: '
-                  '1) ชุดเอกสารดึงเงินเข้าครอบครัว 5 ท่าน  '
-                  '2) ใบรับรองแทนใบเสร็จ บ.ก.111  '
-                  '3) สลิปโอนเงินธนาคารที่ชื่อผู้รับตรงกัน',
+                  'เอกสารในหน้านี้เป็นฉบับร่าง ต้องยืนยันผู้จ่าย ผู้รับ วันจ่ายจริง สัญญา และหลักฐานประกอบก่อนใช้งาน ภาษีต้องพิจารณาตามสถานะกิจการและประเภทเงินได้ ไม่ได้รับยกเว้นอัตโนมัติจากอายุหรือการมีสลิป',
                   style: TextStyle(
                       color: Color(0xFF94A3B8), fontSize: 13, height: 1.4),
                 ),
@@ -350,7 +346,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                             color: Colors.indigo, size: 26),
                         SizedBox(width: 10),
                         Text(
-                          '1. ชุดเอกสารดึงเงินเข้าครอบครัว 5 ท่าน (Family Tax Pack)',
+                          '1. แผนเอกสารครอบครัว 5 ท่าน (ไม่ใช่ยอดจ่ายจาก POS)',
                           style: TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 16),
                         ),
@@ -358,7 +354,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'รอบ: $periodTitle | ยอดเบิกจ่ายรวม: ${_f(totalMonthly)} บาท/เดือน (ปลอดภาษีบุคคล 100%)',
+                      'รอบ: $periodTitle | ยอดเบิกจ่ายรวม: ${_f(totalMonthly)} บาท/เดือน (แผนตัวอย่าง ยังไม่ยืนยันการจ่าย)',
                       style:
                           TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
                     ),
@@ -366,7 +362,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                 ),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.print, size: 18),
-                  label: const Text('🖨️ พิมพ์ชุดเอกสารครอบครัวทั้งหมด (5 ท่าน)'),
+                  label: const Text('🖨️ พิมพ์ร่างแผนครอบครัว (5 ท่าน)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.indigo.shade700,
                     foregroundColor: Colors.white,
@@ -388,13 +384,6 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
               itemBuilder: (context, idx) {
                 final p = packages[idx];
                 final gross = p['grossAmount'] as double;
-                final whtRate = p['whtRate'] as double;
-                final whtAmount = p.containsKey('items')
-                    ? (p['items'] as List<PaymentVoucherItem>)
-                        .fold(0.0, (s, itm) => s + itm.whtAmount)
-                    : (gross * whtRate);
-                final net = gross - whtAmount;
-
                 return Row(
                   children: [
                     CircleAvatar(
@@ -427,31 +416,18 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text('ยอดเบิก: ${_f(gross)} บ.',
+                          Text('ยอดตามแผน: ${_f(gross)} บ.',
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text(
-                            whtAmount > 0
-                                ? 'หัก ณ ที่จ่าย: -${_f(whtAmount)} บ.'
-                                : 'หัก ณ ที่จ่าย: 0.00 บ. (ยกเว้น)',
-                            style: TextStyle(
-                                color: whtAmount > 0
-                                    ? Colors.red.shade700
-                                    : Colors.green.shade700,
-                                fontSize: 11),
-                          ),
-                          Text('ยอดจ่ายสุทธิ: ${_f(net)} บ.',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.indigo.shade800,
-                                  fontSize: 12.5)),
+                          const Text('ภาษีหัก ณ ที่จ่ายและยอดสุทธิ: รอยืนยัน',
+                            style: TextStyle(fontSize: 11, color: Colors.orange)),
                         ],
                       ),
                     ),
                     const SizedBox(width: 16),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.print_outlined, size: 16),
-                      label: const Text('พิมพ์ใบสำคัญรับเงิน',
+                      label: const Text('พิมพ์ร่างใบสำคัญ',
                           style: TextStyle(fontSize: 12)),
                       onPressed: () => _printSingleFamilyVoucher(p),
                     ),
@@ -466,7 +442,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 📝 2. การ์ด: ใบรับรองแทนใบเสร็จรับเงิน (แบบ บ.ก.111)
+  // 📝 2. การ์ด: ใบรับรองแทนใบเสร็จรับเงิน (ใบรับรองแทนใบเสร็จ (ร่าง))
   // ══════════════════════════════════════════════════════════════════════════
   Widget _buildSubstituteReceiptCard(String periodTitle) {
     return Card(
@@ -491,7 +467,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    '2. ใบรับรองแทนใบเสร็จรับเงิน (แบบ บ.ก.111)',
+                    '2. ใบรับรองแทนใบเสร็จรับเงิน (ใบรับรองแทนใบเสร็จ (ร่าง))',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                   const SizedBox(height: 4),
@@ -558,7 +534,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
               children: [
                 Expanded(
                   child: _buildSummaryCard(
-                    'สลิปครบถ้วน (พร้อมส่งภาษี)',
+                    'มีลิงก์หลักฐานการชำระ',
                     paidWithSlip.toDouble(),
                     Colors.green,
                     Icons.check_circle_outline,
@@ -749,8 +725,11 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
     );
   }
 
-  Future<void> _printSingleFamilyVoucher(Map<String, dynamic> person) async {
-    final now = DateTime(_selectedYear, _selectedMonth, 28);
+  Future<void> _printSingleFamilyVoucher(Map<String, dynamic> person,
+      {DateTime? documentDate}) async {
+    final now = documentDate ?? await showDatePicker(context: context,
+      initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+    if (now == null || !mounted) return;
     final voucherNo =
         'PV-$_selectedYear${_selectedMonth.toString().padLeft(2, '0')}-${person['id']}';
 
@@ -773,10 +752,10 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         voucherNo: voucherNo,
         date: now,
         payeeName: person['name'],
-        payeeIdCard: person['idCard'],
+        payeeIdCard: '',
         payeeAddress: person['address'],
         bankName: person['bankName'],
-        bankAccountNo: person['bankAccountNo'],
+        bankAccountNo: null,
         items: items,
         note: person['note'],
         payerSignerName: 'นายมิติ สิริอารีย์ (กรรมการผู้จัดการ)',
@@ -798,8 +777,11 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
 
   Future<void> _printMasterFamilyPack(
       List<Map<String, dynamic>> packages) async {
+    final date = await showDatePicker(context: context, initialDate: DateTime.now(),
+      firstDate: DateTime(2000), lastDate: DateTime(2100));
+    if (date == null || !mounted) return;
     for (var p in packages) {
-      await _printSingleFamilyVoucher(p);
+      await _printSingleFamilyVoucher(p, documentDate: date);
     }
   }
 
@@ -808,8 +790,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         TextEditingController(text: 'นายมิติ สิริอารีย์');
     final positionController =
         TextEditingController(text: 'กรรมการผู้จัดการ');
-    DateTime receiptDate =
-        DateTime(_selectedYear, _selectedMonth, DateTime.now().day);
+    DateTime receiptDate = DateTime.now();
 
     List<Map<String, dynamic>> items = [
       {
@@ -837,7 +818,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
               children: [
                 Icon(Icons.receipt_long, color: Colors.amber),
                 SizedBox(width: 8),
-                Text('สร้างใบรับรองแทนใบเสร็จรับเงิน (แบบ บ.ก.111)',
+                Text('สร้างใบรับรองแทนใบเสร็จรับเงิน (ใบรับรองแทนใบเสร็จ (ร่าง))',
                     style:
                         TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
@@ -873,6 +854,17 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.calendar_today),
+                      label: Text('วันที่รายการ: ${DateFormat('dd/MM/yyyy').format(receiptDate)}'),
+                      onPressed: () async {
+                        final selected = await showDatePicker(context: ctx,
+                          initialDate: receiptDate, firstDate: DateTime(2000), lastDate: DateTime.now());
+                        if (selected != null && ctx.mounted) {
+                          setDlgState(() => receiptDate = selected);
+                        }
+                      },
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -977,13 +969,12 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
               ),
               ElevatedButton.icon(
                 icon: const Icon(Icons.print, size: 18),
-                label: const Text('พิมพ์เอกสาร บ.ก.111'),
+                label: const Text('พิมพ์ร่างใบรับรอง'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.amber.shade800,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {
-                  Navigator.pop(ctx);
                   final voucherItems = items.map((itm) {
                     final desc =
                         (itm['desc'] as TextEditingController).text;
@@ -1000,11 +991,23 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                     );
                   }).toList();
 
+                  if (claimantController.text.trim().isEmpty ||
+                      positionController.text.trim().isEmpty ||
+                      voucherItems.isEmpty || voucherItems.any((item) =>
+                        item.description.trim().isEmpty || item.reasonNoReceipt.trim().isEmpty ||
+                        !item.amount.isFinite || item.amount <= 0)) {
+                    AlertService.show(context: ctx,
+                      message: 'กรอกผู้ขอเบิก รายการ เหตุผล และจำนวนเงินมากกว่าศูนย์ให้ครบ',
+                      type: 'error');
+                    return;
+                  }
+                  Navigator.pop(ctx);
+
                   try {
                     final pdfBytes =
                         await SubstituteReceiptPdfGenerator().generate(
                       documentNo:
-                          'BK111-$_selectedYear${_selectedMonth.toString().padLeft(2, '0')}-${DateTime.now().millisecondsSinceEpoch % 10000}',
+                          'BK111-$_selectedYear${_selectedMonth.toString().padLeft(2, '0')}-${DateTime.now().microsecondsSinceEpoch}',
                       date: receiptDate,
                       claimantName: claimantController.text,
                       claimantPosition: positionController.text,

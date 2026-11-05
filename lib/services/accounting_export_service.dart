@@ -4,14 +4,13 @@ import 'package:excel/excel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 import '../services/mysql_service.dart';
+import 'settings_service.dart';
+import 'sales/payment_totals_service.dart';
 
-/// â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—
-/// â•‘  AccountingExportService â€” Phase 1                                      â•‘
-/// â•‘  à¸œà¸¥à¸´à¸•à¹„à¸Ÿà¸¥à¹Œ Excel 6 à¸£à¸²à¸¢à¸à¸²à¸£ + ZIP à¸ªà¹ˆà¸‡à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹ƒà¸™à¸„à¸¥à¸´à¸à¹€à¸”à¸µà¸¢à¸§            â•‘
-/// â•‘  à¸­à¸­à¸à¹à¸šà¸šà¸•à¸²à¸¡à¸›à¸£à¸°à¸¡à¸§à¸¥à¸£à¸±à¸©à¸Žà¸²à¸à¸£: à¸¡.87 (VAT Report + Stock Card) &              â•‘
-/// â•‘  à¸¡à¸²à¸•à¸£à¸à¸²à¸™à¸—à¸µà¹ˆà¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µ Express/PEAK/FlowAccount à¸£à¸±à¸šà¹„à¸”à¹‰à¸—à¸±à¸™à¸—à¸µ          â•‘
-/// â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+/// Eight POS-sourced preparation workbooks. Missing tax evidence stays explicit.
+/// These drafts do not replace statutory filings or verified source documents.
 class AccountingExportService {
   final MySQLService _db;
 
@@ -20,24 +19,31 @@ class AccountingExportService {
   final _nf = NumberFormat('#,##0.00');
   final _dateFmt = DateFormat('dd/MM/yyyy');
   final _fileDateFmt = DateFormat('yyyy-MM');
+  String? lastError;
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸŽ¯ MASTER METHOD: à¸ªà¸£à¹‰à¸²à¸‡ ZIP à¸šà¸£à¸£à¸ˆà¸¸ Excel à¸—à¸¸à¸à¸«à¸¡à¸§à¸”à¹ƒà¸™à¸„à¸£à¸±à¹‰à¸‡à¹€à¸”à¸µà¸¢à¸§
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 🎯 MASTER METHOD: สร้าง ZIP บรรจุ Excel ทุกหมวดในครั้งเดียว
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> exportMonthlyAccountingPack(
       DateTime start, DateTime end) async {
+    lastError = null;
+    List<File?> results = [];
+    File? partialZip;
+    ZipFileEncoder? encoder;
     try {
       if (!_db.isConnected()) await _db.connect();
       final label = _fileDateFmt.format(start);
 
-      // à¸ªà¸£à¹‰à¸²à¸‡à¹„à¸Ÿà¸¥à¹Œ Excel à¸—à¸¸à¸à¸£à¸²à¸¢à¸à¸²à¸£à¹à¸šà¸š Parallel à¸ªà¸¹à¸‡à¸ªà¸¸à¸”
-      final results = await Future.wait([
+      // สร้างไฟล์ Excel ทุกรายการแบบ Parallel สูงสุด
+      results = await Future.wait([
         _buildSalesTaxReport(start, end),       // 01_VAT_Sales
         _buildPurchaseTaxReport(start, end),    // 02_VAT_Purchase
         _buildStockCardReport(start, end),      // 03_Stock_Card_Sec87
         _buildEndingInventoryReport(end),       // 04_Ending_Inventory
         _buildSalesPaymentReconReport(start, end), // 05_Sales_Recon
         _buildArAgingReport(end),              // 06_AR_Aging
+        _buildWhtSummaryReport(start, end),
+        _buildPayrollSummaryReport(start, end),
       ]);
 
       final filenames = [
@@ -47,14 +53,26 @@ class AccountingExportService {
         '04_Ending_Inventory_Valuation_$label.xlsx',
         '05_Sales_Payment_Recon_$label.xlsx',
         '06_AR_Aging_Report_$label.xlsx',
+        '07_WHT_Review_$label.xlsx',
+        '08_Payroll_Review_$label.xlsx',
       ];
 
-      // à¸šà¸µà¸šà¸­à¸±à¸”à¹€à¸›à¹‡à¸™ ZIP à¹€à¸”à¸µà¸¢à¸§
+      final missing = <String>[
+        for (var i = 0; i < results.length; i++)
+          if (results[i] == null) filenames[i],
+      ];
+      if (missing.isNotEmpty) {
+        lastError = 'สร้างชุดเอกสารไม่ครบ: ${missing.join(', ')}';
+        return null;
+      }
+
+      // บีบอัดเป็น ZIP เดียว
       final dir = await getApplicationDocumentsDirectory();
       final zipPath =
-          '${dir.path}/Accounting_Pack_$label.zip';
-      final encoder = ZipFileEncoder();
-      encoder.create(zipPath);
+          '${dir.path}/Accounting_Draft_${label}_${const Uuid().v4()}.zip';
+      partialZip = File('$zipPath.partial');
+      encoder = ZipFileEncoder();
+      encoder.create(partialZip.path);
 
       for (int i = 0; i < results.length; i++) {
         if (results[i] != null) {
@@ -62,77 +80,74 @@ class AccountingExportService {
         }
       }
       encoder.close();
-
-      // Cleanup temp excel files
-      for (final f in results) {
-        try { f?.deleteSync(); } catch (_) {}
-      }
-
-      return File(zipPath);
+      encoder = null;
+      return await partialZip.rename(zipPath);
     } catch (e, st) {
-      debugPrint('âŒ [AccountingExport] exportMonthlyAccountingPack: $e\n$st');
+      lastError = 'สร้างชุดเอกสารไม่สำเร็จ กรุณาตรวจสอบฐานข้อมูลและพื้นที่จัดเก็บ';
+      debugPrint('❌ [AccountingExport] exportMonthlyAccountingPack: $e\n$st');
       return null;
+    } finally {
+      try { encoder?.close(); } catch (_) {}
+      if (partialZip != null) {
+        try { if (await partialZip.exists()) await partialZip.delete(); } catch (_) {}
+      }
+      for (final file in results) {
+        try { if (file != null) await file.delete(); } catch (_) {}
+      }
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 1. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‚à¸²à¸¢ (Sales VAT Report) â€” à¸¡.87(1)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: à¸šà¸´à¸¥à¸—à¸¸à¸à¹ƒà¸šà¸—à¸µà¹ˆà¸¡à¸µà¸à¸²à¸£à¸­à¸­à¸ VAT à¹ƒà¸™à¸Šà¹ˆà¸§à¸‡à¹€à¸”à¸·à¸­à¸™
-  //    à¸„à¸­à¸¥à¸±à¸¡à¸™à¹Œ: à¸§à¸±à¸™à¸—à¸µà¹ˆ, à¹€à¸¥à¸‚à¸—à¸µà¹ˆà¹ƒà¸šà¸à¸³à¸à¸±à¸š, à¸Šà¸·à¹ˆà¸­à¸¥à¸¹à¸à¸„à¹‰à¸², à¹€à¸¥à¸‚ 13 à¸«à¸¥à¸±à¸, à¸ªà¸²à¸‚à¸²,
-  //             à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸à¹ˆà¸­à¸™VAT, VAT 7%, à¸¢à¸­à¸”à¸£à¸§à¸¡
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📋 1. รายงานภาษีขาย (Sales VAT Report) — ม.87(1)
+  //    เนื้อหา: บิลทุกใบที่มีการออก VAT ในช่วงเดือน
+  //    คอลัมน์: วันที่, เลขที่ใบกำกับ, ชื่อลูกค้า, เลข 13 หลัก, สาขา,
+  //             มูลค่าก่อนVAT, VAT 7%, ยอดรวม
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> buildSalesTaxReportPublic(DateTime start, DateTime end) =>
       _buildSalesTaxReport(start, end);
 
   Future<File?> _buildSalesTaxReport(DateTime start, DateTime end) async {
     try {
-      // à¸”à¸¶à¸‡à¸ˆà¸²à¸ tax_invoices (à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¹€à¸•à¹‡à¸¡à¸£à¸¹à¸›) + orders à¸—à¸±à¹ˆà¸§à¹„à¸›
+      // ดึงจาก tax_invoices (ใบกำกับเต็มรูป) + orders ทั่วไป
+      final hasSnapshot = (await _db.query("SHOW TABLES LIKE 'order_audit_snapshot'")).isNotEmpty;
+      final snapshotJoin = hasSnapshot
+          ? 'LEFT JOIN order_audit_snapshot audit ON audit.order_id = o.id AND audit.grand_total = o.grandTotal'
+          : '';
+      final netSql = hasSnapshot ? 'audit.net_amount' : 'NULL';
+      final vatSql = hasSnapshot ? 'audit.vat_amount' : 'NULL';
+      // Same order population/date/amount as SalesRepository.getSalesStatsByDateRange.
+      // VAT comes only from checkout evidence, never recomputed from today's rate.
       final rows = await _db.query('''
-        SELECT 
-          ti.createdAt AS invoiceDate,
-          ti.invoice_number AS invoiceNo,
-          ti.customer_name AS customerName,
-          COALESCE(ti.customer_tax_id, '') AS customerTaxId,
-          COALESCE(ti.customer_branch, 'à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¹ƒà¸«à¸à¹ˆ') AS customerBranch,
-          ti.total_before_vat AS netAmount,
-          ti.vat_amount AS vatAmount,
-          ti.grand_total AS grandTotal,
-          'à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¹€à¸•à¹‡à¸¡à¸£à¸¹à¸›' AS docType
-        FROM tax_invoices ti
-        WHERE ti.createdAt BETWEEN :start AND :end
-          AND ti.is_cancelled = 0
-        UNION ALL
-        SELECT
-          o.createdAt AS invoiceDate,
-          CONCAT('ABB-', LPAD(o.id, 6, '0')) AS invoiceNo,
-          COALESCE(c.firstName, 'à¸¥à¸¹à¸à¸„à¹‰à¸²à¸—à¸±à¹ˆà¸§à¹„à¸›') AS customerName,
-          COALESCE(c.taxId, '') AS customerTaxId,
-          'N/A' AS customerBranch,
-          ROUND(o.grandTotal / 1.07, 2) AS netAmount,
-          ROUND(o.grandTotal - (o.grandTotal / 1.07), 2) AS vatAmount,
+        SELECT o.id AS orderId, o.createdAt AS invoiceDate,
+          COALESCE(ti.invoice_number, CONCAT('POS-', o.id)) AS invoiceNo,
+          COALESCE(ti.customer_name, c.firstName, '') AS customerName,
+          COALESCE(ti.customer_tax_id, c.taxId, '') AS customerTaxId,
+          COALESCE(ti.customer_branch, '') AS customerBranch,
+          $netSql AS netAmount, $vatSql AS vatAmount,
           o.grandTotal AS grandTotal,
-          'à¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸¢à¹ˆà¸­ (ABB)' AS docType
+          CASE WHEN ti.id IS NULL THEN 'บิล POS' ELSE 'บิล POS อ้างอิงใบกำกับ' END AS docType
         FROM `order` o
-        LEFT JOIN customer c ON o.customerId = c.id
+        LEFT JOIN customer c ON c.id = o.customerId
+        LEFT JOIN tax_invoices ti ON ti.id = (
+          SELECT MAX(t.id) FROM tax_invoices t
+          WHERE t.order_id = o.id AND t.is_cancelled = 0
+        )
+        $snapshotJoin
         WHERE o.createdAt BETWEEN :start AND :end
-          AND o.status IN ('COMPLETED', 'PAID')
-          AND o.id NOT IN (SELECT orderId FROM tax_invoices WHERE orderId IS NOT NULL AND is_cancelled = 0)
-        ORDER BY invoiceDate ASC
-      ''', {
-        'start': start.toIso8601String(),
-        'end': end.toIso8601String(),
-      });
-
+          AND o.status IN ('COMPLETED', 'UNPAID', 'PAID')
+        ORDER BY o.createdAt, o.id
+      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final excel = Excel.createExcel();
-      final sheet = excel['à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‚à¸²à¸¢'];
+      final sheet = excel['ยอดขายตาม POS'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, start, end);
 
-      // Header row â€” à¸ªà¹„à¸•à¸¥à¹Œà¹„à¸—à¸¢à¸šà¸±à¸à¸Šà¸µ
+      // Header row — สไตล์ไทยบัญชี
       _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸§à¸±à¸™à¸—à¸µà¹ˆ', 'à¹€à¸¥à¸‚à¸—à¸µà¹ˆà¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸ à¸²à¸©à¸µ', 'à¸›à¸£à¸°à¹€à¸ à¸—à¹€à¸­à¸à¸ªà¸²à¸£',
-        'à¸Šà¸·à¹ˆà¸­à¸¥à¸¹à¸à¸„à¹‰à¸² / à¸œà¸¹à¹‰à¸‹à¸·à¹‰à¸­', 'à¹€à¸¥à¸‚à¸›à¸£à¸°à¸ˆà¸³à¸•à¸±à¸§à¸œà¸¹à¹‰à¹€à¸ªà¸µà¸¢à¸ à¸²à¸©à¸µ 13 à¸«à¸¥à¸±à¸',
-        'à¸ªà¸²à¸‚à¸²', 'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸´à¸™à¸„à¹‰à¸²à¸à¹ˆà¸­à¸™ VAT (à¸šà¸²à¸—)',
-        'à¸ à¸²à¸©à¸µà¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¹€à¸žà¸´à¹ˆà¸¡ 7% (à¸šà¸²à¸—)', 'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™ (à¸šà¸²à¸—)',
+        'ลำดับ', 'วันที่บิล POS', 'เลขเอกสารอ้างอิง', 'ประเภทเอกสาร',
+        'ชื่อลูกค้า / ผู้ซื้อ', 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
+        'สาขา', 'มูลค่าสินค้าก่อน VAT (บาท)',
+        'VAT ตามเอกสารที่บันทึก (บาท)', 'มูลค่ารวมทั้งสิ้น (บาท)',
       ]);
 
       double sumNet = 0, sumVat = 0, sumTotal = 0;
@@ -150,52 +165,59 @@ class AccountingExportService {
           TextCellValue(_fmtDate(r['invoiceDate'])),
           TextCellValue(r['invoiceNo']?.toString() ?? ''),
           TextCellValue(r['docType']?.toString() ?? ''),
-          TextCellValue(r['customerName']?.toString() ?? 'à¸¥à¸¹à¸à¸„à¹‰à¸²à¸—à¸±à¹ˆà¸§à¹„à¸›'),
+          TextCellValue(r['customerName']?.toString() ?? 'ลูกค้าทั่วไป'),
           TextCellValue(r['customerTaxId']?.toString() ?? ''),
           TextCellValue(r['customerBranch']?.toString() ?? ''),
-          TextCellValue(_nf.format(net)),
-          TextCellValue(_nf.format(vat)),
-          TextCellValue(_nf.format(total)),
+          r['netAmount'] == null ? TextCellValue('รอตรวจเอกสาร') : DoubleCellValue(net),
+          r['vatAmount'] == null ? TextCellValue('รอตรวจเอกสาร') : DoubleCellValue(vat),
+          DoubleCellValue(total),
         ]);
       }
 
-      // à¹à¸–à¸§à¸œà¸¥à¸£à¸§à¸¡ (à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¸•à¹‰à¸­à¸‡à¸à¸²à¸£)
+      // แถวผลรวม (สำนักงานบัญชีต้องการ)
       _writeSumRow(sheet, rows.length + 2,
-          ['', '', '', '', '', '', 'à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™', _nf.format(sumNet), _nf.format(sumVat), _nf.format(sumTotal)]);
+          ['', '', '', '', '', '', 'รวมทั้งสิ้น', _nf.format(sumNet), _nf.format(sumVat), _nf.format(sumTotal)]);
 
+      sheet.appendRow([TextCellValue('ยอดขายรวมทุกบิลตรง POS; ฐานภาษีและ VAT รวมเฉพาะรายการที่มี Snapshot ตรงกับยอดบิล ไม่ใช่ยอดยื่นภาษี')]);
       return await _saveExcel(excel, 'tmp_vat_sales');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildSalesTaxReport: $e');
+      debugPrint('❌ [AccountingExport] _buildSalesTaxReport: $e');
       return null;
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 2. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‹à¸·à¹‰à¸­ (Purchase VAT Report) â€” à¸¡.87(2)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: PO à¸—à¸¸à¸à¹ƒà¸šà¸—à¸µà¹ˆà¸¡à¸µà¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸ à¸²à¸©à¸µà¸ˆà¸²à¸à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ
-  //    à¸„à¸­à¸¥à¸±à¸¡à¸™à¹Œ: à¸§à¸±à¸™à¸—à¸µà¹ˆ, à¹€à¸¥à¸‚à¸—à¸µà¹ˆà¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸œà¸¹à¹‰à¸‚à¸²à¸¢, à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢, à¹€à¸¥à¸‚ 13 à¸«à¸¥à¸±à¸,
-  //             à¹€à¸¥à¸‚ PO à¸ à¸²à¸¢à¹ƒà¸™, à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸´à¸™à¸„à¹‰à¸², VAT 7%, à¸¢à¸­à¸”à¸£à¸§à¸¡
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📋 2. รายงานภาษีซื้อ (Purchase VAT Report) — ม.87(2)
+  //    เนื้อหา: PO ทุกใบที่มีใบกำกับภาษีจากซัพพลายเออร์
+  //    คอลัมน์: วันที่, เลขที่ใบกำกับผู้ขาย, ชื่อผู้ขาย, เลข 13 หลัก,
+  //             เลข PO ภายใน, มูลค่าสินค้า, VAT 7%, ยอดรวม
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> buildPurchaseTaxReportPublic(DateTime start, DateTime end) =>
       _buildPurchaseTaxReport(start, end);
 
   Future<File?> _buildPurchaseTaxReport(DateTime start, DateTime end) async {
     try {
+      final poColumns = await _db.query('SHOW COLUMNS FROM purchase_order');
+      final supplierColumns = await _db.query('SHOW COLUMNS FROM supplier');
+      final invoiceSql = poColumns.any((c) => c['Field'] == 'supplierInvoiceNo')
+          ? "COALESCE(po.supplierInvoiceNo, '')" : "''";
+      final branchSql = supplierColumns.any((c) => c['Field'] == 'taxBranch')
+          ? "COALESCE(s.taxBranch, '')" : "''";
       final rows = await _db.query('''
         SELECT
           po.createdAt AS poDate,
-          COALESCE(po.supplierInvoiceNo, '') AS supplierInvoiceNo,
+          $invoiceSql AS supplierInvoiceNo,
           s.name AS supplierName,
           COALESCE(s.taxId, '') AS supplierTaxId,
-          COALESCE(s.taxBranch, '') AS supplierBranch,
+          $branchSql AS supplierBranch,
           COALESCE(po.documentNo, CONCAT('PO-', LPAD(po.id, 5, '0'))) AS internalPoNo,
-          po.totalAmount AS netAmount,
-          ROUND(po.totalAmount * 0.07, 2) AS vatAmount,
-          ROUND(po.totalAmount * 1.07, 2) AS grandTotal
+          NULL AS netAmount,
+          NULL AS vatAmount,
+          po.totalAmount AS grandTotal
         FROM purchase_order po
         LEFT JOIN supplier s ON po.supplierId = s.id
         WHERE po.createdAt BETWEEN :start AND :end
-          AND po.status NOT IN ('CANCELLED')
+          AND po.status IN ('RECEIVED', 'COMPLETED')
         ORDER BY po.createdAt ASC
       ''', {
         'start': start.toIso8601String(),
@@ -203,25 +225,26 @@ class AccountingExportService {
       });
 
       final excel = Excel.createExcel();
-      final sheet = excel['à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ à¸²à¸©à¸µà¸‹à¸·à¹‰à¸­'];
+      final sheet = excel['ยอดซื้อรอตรวจเอกสาร'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, start, end);
 
       _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸§à¸±à¸™à¸—à¸µà¹ˆà¸•à¸²à¸¡à¹ƒà¸šà¸à¸³à¸à¸±à¸š', 'à¹€à¸¥à¸‚à¸—à¸µà¹ˆà¹ƒà¸šà¸à¸³à¸à¸±à¸šà¸ à¸²à¸©à¸µà¸œà¸¹à¹‰à¸‚à¸²à¸¢',
-        'à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢ / à¸‹à¸±à¸žà¸žà¸¥à¸²à¸¢à¹€à¸­à¸­à¸£à¹Œ', 'à¹€à¸¥à¸‚à¸›à¸£à¸°à¸ˆà¸³à¸•à¸±à¸§à¸œà¸¹à¹‰à¹€à¸ªà¸µà¸¢à¸ à¸²à¸©à¸µ 13 à¸«à¸¥à¸±à¸',
-        'à¸ªà¸²à¸‚à¸²à¸œà¸¹à¹‰à¸‚à¸²à¸¢', 'à¹€à¸¥à¸‚à¸—à¸µà¹ˆ PO à¸ à¸²à¸¢à¹ƒà¸™à¸£à¹‰à¸²à¸™',
-        'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸´à¸™à¸„à¹‰à¸² (à¸šà¸²à¸—)', 'à¸ à¸²à¸©à¸µà¸‹à¸·à¹‰à¸­ VAT 7% (à¸šà¸²à¸—)', 'à¸¢à¸­à¸”à¸£à¸§à¸¡ (à¸šà¸²à¸—)',
-        'à¸«à¸¡à¸²à¸¢à¹€à¸«à¸•à¸¸',
+        'ลำดับ', 'วันที่สร้าง PO (ไม่ใช่วันที่ใบกำกับ)', 'เลขที่ใบกำกับภาษีผู้ขาย',
+        'ชื่อผู้ขาย / ซัพพลายเออร์', 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
+        'สาขาผู้ขาย', 'เลขที่ PO ภายในร้าน',
+        'ฐานภาษีตามเอกสาร', 'ภาษีซื้อที่ตรวจสอบแล้ว', 'ยอดตาม PO (บาท)',
+        'หมายเหตุ',
       ]);
 
-      double sumNet = 0, sumVat = 0, sumTotal = 0;
+      double sumTotal = 0;
       for (int i = 0; i < rows.length; i++) {
         final r = rows[i];
-        final net = _toDouble(r['netAmount']);
-        final vat = _toDouble(r['vatAmount']);
+
+
         final total = _toDouble(r['grandTotal']);
-        sumNet += net;
-        sumVat += vat;
+
+
         sumTotal += total;
 
         final noInvoice = (r['supplierInvoiceNo']?.toString() ?? '').isEmpty;
@@ -233,40 +256,40 @@ class AccountingExportService {
           TextCellValue(r['supplierTaxId']?.toString() ?? ''),
           TextCellValue(r['supplierBranch']?.toString() ?? ''),
           TextCellValue(r['internalPoNo']?.toString() ?? ''),
-          TextCellValue(_nf.format(net)),
-          TextCellValue(_nf.format(vat)),
-          TextCellValue(_nf.format(total)),
-          TextCellValue(noInvoice ? 'âš ï¸ à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸¡à¸µà¹€à¸¥à¸‚à¹ƒà¸šà¸à¸³à¸à¸±à¸š' : ''),
+          TextCellValue('รอตรวจเอกสาร'),
+          TextCellValue('รอตรวจเอกสาร'),
+          DoubleCellValue(total),
+          TextCellValue(noInvoice ? 'ยังไม่มีเลขใบกำกับ: ไม่ใช่ภาษีซื้อที่ใช้สิทธิได้' : 'มีเลขอ้างอิงแล้ว แต่ยังไม่ยืนยันใบกำกับ/เดือนภาษี/สิทธิภาษีซื้อ'),
         ]);
       }
 
       _writeSumRow(sheet, rows.length + 2, [
-        '', '', '', '', '', '', 'à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™',
-        _nf.format(sumNet), _nf.format(sumVat), _nf.format(sumTotal), ''
+        '', '', '', '', '', '', 'รวมทั้งสิ้น',
+        'ยังไม่ยืนยัน', 'ยังไม่ยืนยัน', _nf.format(sumTotal), ''
       ]);
 
       return await _saveExcel(excel, 'tmp_vat_purchase');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildPurchaseTaxReport: $e');
+      debugPrint('❌ [AccountingExport] _buildPurchaseTaxReport: $e');
       return null;
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 3. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ªà¸´à¸™à¸„à¹‰à¸²à¹à¸¥à¸°à¸§à¸±à¸•à¸–à¸¸à¸”à¸´à¸š (Stock Card / Movement) â€” à¸¡.87(3)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: à¸„à¸§à¸²à¸¡à¹€à¸„à¸¥à¸·à¹ˆà¸­à¸™à¹„à¸«à¸§à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸¸à¸à¸£à¸²à¸¢à¸à¸²à¸£à¹ƒà¸™à¸Šà¹ˆà¸§à¸‡à¹€à¸”à¸·à¸­à¸™
-  //    à¸„à¸­à¸¥à¸±à¸¡à¸™à¹Œ: à¸£à¸«à¸±à¸ª, à¸Šà¸·à¹ˆà¸­, à¸«à¸™à¹ˆà¸§à¸¢, à¸¢à¸­à¸”à¸¢à¸à¸¡à¸², à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²(PO), à¸‚à¸²à¸¢à¸­à¸­à¸, à¸›à¸£à¸±à¸šà¸›à¸£à¸¸à¸‡, à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📋 3. รายงานสินค้าและวัตถุดิบ (Stock Card / Movement) — ม.87(3)
+  //    เนื้อหา: ความเคลื่อนไหวสินค้าทุกรายการในช่วงเดือน
+  //    คอลัมน์: รหัส, ชื่อ, หน่วย, ยอดยกมา, รับเข้า(PO), ขายออก, ปรับปรุง, คงเหลือ
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> buildStockCardReportPublic(DateTime start, DateTime end) =>
       _buildStockCardReport(start, end);
 
   Future<File?> _buildStockCardReport(DateTime start, DateTime end) async {
     try {
-      // à¸”à¸¶à¸‡à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸µà¹ˆà¸¡à¸µà¸à¸²à¸£à¹€à¸„à¸¥à¸·à¹ˆà¸­à¸™à¹„à¸«à¸§à¹ƒà¸™à¸Šà¹ˆà¸§à¸‡à¹€à¸”à¸·à¸­à¸™
+      // ดึงสินค้าที่มีการเคลื่อนไหวในช่วงเดือน
       final rows = await _db.query('''
         SELECT
           p.id AS productId,
-          p.code AS productCode,
+          p.barcode AS productCode,
           p.name AS productName,
           COALESCE(u.name, '-') AS unitName,
           COALESCE(
@@ -279,33 +302,26 @@ class AccountingExportService {
             (SELECT SUM(sl3.quantityChange)
              FROM stockledger sl3
              WHERE sl3.productId = p.id
-               AND sl3.transactionType IN ('RECEIVE', 'PURCHASE', 'PO_RECEIVE')
+               AND sl3.quantityChange > 0
                AND sl3.createdAt BETWEEN :start AND :end), 0
           ) AS receivedQty,
           COALESCE(
             (SELECT ABS(SUM(sl4.quantityChange))
              FROM stockledger sl4
              WHERE sl4.productId = p.id
-               AND sl4.transactionType IN ('SALE', 'SELL')
+               AND sl4.quantityChange < 0
                AND sl4.createdAt BETWEEN :start AND :end), 0
           ) AS soldQty,
-          COALESCE(
-            (SELECT SUM(sl5.quantityChange)
-             FROM stockledger sl5
-             WHERE sl5.productId = p.id
-               AND sl5.transactionType IN ('ADJUST', 'ADJUSTMENT', 'MANUAL')
-               AND sl5.createdAt BETWEEN :start AND :end), 0
-          ) AS adjustQty,
+          0 AS adjustQty,
           p.stockQuantity AS currentStock,
           p.costPrice AS costPerUnit
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
-        WHERE p.isActive = 1
-          AND p.trackStock = 1
+        WHERE p.trackStock = 1
           AND EXISTS (
             SELECT 1 FROM stockledger sl
             WHERE sl.productId = p.id
-              AND sl.createdAt BETWEEN :start AND :end
+              AND sl.createdAt <= :end
           )
         ORDER BY p.name ASC
       ''', {
@@ -314,15 +330,16 @@ class AccountingExportService {
       });
 
       final excel = Excel.createExcel();
-      final sheet = excel['Stock Card à¸¡.87'];
+      final sheet = excel['สรุปเคลื่อนไหวสต็อก'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, start, end);
 
       _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸£à¸«à¸±à¸ªà¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸Šà¸·à¹ˆà¸­à¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸«à¸™à¹ˆà¸§à¸¢à¸™à¸±à¸š',
-        'à¸¢à¸­à¸”à¸¢à¸à¸¡à¸² (à¸•à¹‰à¸™à¸‡à¸§à¸”)', 'à¸£à¸±à¸šà¹€à¸‚à¹‰à¸² (à¸ˆà¸²à¸ PO)',
-        'à¸‚à¸²à¸¢à¸­à¸­à¸ (à¸ˆà¸²à¸à¸šà¸´à¸¥ POS)', 'à¸›à¸£à¸±à¸šà¸›à¸£à¸¸à¸‡à¸ªà¸•à¹‡à¸­à¸',
-        'à¸¢à¸­à¸”à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸¢à¸à¹„à¸› (à¸ªà¸´à¹‰à¸™à¸‡à¸§à¸”)', 'à¸£à¸²à¸„à¸²à¸—à¸¸à¸™/à¸«à¸™à¹ˆà¸§à¸¢',
-        'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­ (à¸šà¸²à¸—)',
+        'ลำดับ', 'รหัสสินค้า', 'ชื่อสินค้า', 'หน่วยนับ',
+        'ยอดยกมาตามประวัติ', 'เพิ่มทุกประเภท (รวมรับคืน/ปรับเพิ่ม)',
+        'ลดทุกประเภท (รวมคืนผู้ขาย/ปรับลด)', 'ปรับปรุง (รวมในเพิ่ม/ลดแล้ว)',
+        'ยอดคงเหลือตามประวัติ', 'ราคาทุนปัจจุบัน/หน่วย',
+        'จำนวนย้อนหลัง × ทุนปัจจุบัน (ไม่ใช่มูลค่าสิ้นงวด)',
       ]);
 
       for (int i = 0; i < rows.length; i++) {
@@ -340,27 +357,53 @@ class AccountingExportService {
           TextCellValue(r['productCode']?.toString() ?? ''),
           TextCellValue(r['productName']?.toString() ?? ''),
           TextCellValue(r['unitName']?.toString() ?? '-'),
-          TextCellValue(_nf.format(opening)),
-          TextCellValue(_nf.format(received)),
-          TextCellValue(_nf.format(sold)),
-          TextCellValue(_nf.format(adjust)),
-          TextCellValue(_nf.format(closing)),
-          TextCellValue(_nf.format(cost)),
-          TextCellValue(_nf.format(totalVal)),
+          DoubleCellValue(opening),
+          DoubleCellValue(received),
+          DoubleCellValue(sold),
+          DoubleCellValue(adjust),
+          DoubleCellValue(closing),
+          DoubleCellValue(cost),
+          DoubleCellValue(totalVal),
         ]);
       }
 
+      final movements = await _db.query('''
+        SELECT sl.id, sl.productId, p.barcode AS code, p.name, sl.createdAt,
+          sl.transactionType, sl.quantityChange, sl.orderId, sl.note
+        FROM stockledger sl JOIN product p ON p.id = sl.productId
+        WHERE p.trackStock = 1 AND sl.createdAt BETWEEN :start AND :end
+        ORDER BY sl.productId, sl.createdAt, sl.id
+      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      final detail = excel['Stock movements'];
+      _writeContext(detail, start, end);
+      _writeHeader(detail, ['Ledger ID', 'Product', 'Name', 'Timestamp',
+        'Type', 'Order ID', 'Note', 'Change', 'Running quantity']);
+      final balances = {for (final row in rows)
+        '${row['productId']}': _toDouble(row['openingQty'])};
+      for (final movement in movements) {
+        final key = '${movement['productId']}';
+        final change = _toDouble(movement['quantityChange']);
+        balances[key] = (balances[key] ?? 0) + change;
+        detail.appendRow([
+          TextCellValue('${movement['id']}'), TextCellValue('${movement['code']}'),
+          TextCellValue('${movement['name']}'), TextCellValue('${movement['createdAt']}'),
+          TextCellValue('${movement['transactionType']}'),
+          TextCellValue('${movement['orderId'] ?? ''}'), TextCellValue('${movement['note'] ?? ''}'),
+          DoubleCellValue(change), DoubleCellValue(balances[key]!),
+        ]);
+      }
+      sheet.appendRow([TextCellValue('ยอดจำนวนอ้างอิงประวัติ stockledger ต้องตรวจยอดตั้งต้นและการตรวจนับ; มูลค่าคูณทุนปัจจุบัน ไม่ใช่ทุนย้อนหลัง')]);
       return await _saveExcel(excel, 'tmp_stock_card');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildStockCardReport: $e');
+      debugPrint('❌ [AccountingExport] _buildStockCardReport: $e');
       return null;
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 4. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸ªà¸£à¸¸à¸›à¸ªà¸´à¸™à¸„à¹‰à¸²à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸ªà¸´à¹‰à¸™à¸‡à¸§à¸” (Ending Inventory)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸•à¹‡à¸­à¸à¸£à¸§à¸¡ à¸“ à¸§à¸±à¸™à¸ªà¸´à¹‰à¸™à¹€à¸”à¸·à¸­à¸™/à¸›à¸µ à¸ªà¸³à¸«à¸£à¸±à¸šà¸›à¸´à¸”à¸‡à¸š
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📋 4. รายงานสรุปสินค้าคงเหลือสิ้นงวด (Ending Inventory)
+  //    เนื้อหา: มูลค่าสต็อกรวม ณ วันสิ้นเดือน/ปี สำหรับปิดงบ
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> buildEndingInventoryReportPublic(DateTime asOf) =>
       _buildEndingInventoryReport(asOf);
 
@@ -369,11 +412,11 @@ class AccountingExportService {
       final generatedAt = DateTime.now();
       final rows = await _db.query('''
         SELECT
-          p.id, p.code, p.name,
+          p.id, p.barcode AS code, p.name,
           COALESCE(u.name, '-') AS unitName,
           p.stockQuantity AS qtyOnHand,
           p.costPrice AS costPerUnit,
-          ROUND(p.stockQuantity * p.costPrice, 2) AS totalValue
+          p.stockQuantity * p.costPrice AS totalValue
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
         WHERE p.isActive = 1
@@ -388,8 +431,9 @@ class AccountingExportService {
       ''', {});
 
       final excel = Excel.createExcel();
-      final sheet = excel['à¸ªà¸´à¸™à¸„à¹‰à¸²à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸ªà¸´à¹‰à¸™à¸‡à¸§à¸”'];
+      final sheet = excel['สินค้าคงเหลือสิ้นงวด'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, asOf, asOf);
 
       final asOfLabel = _dateFmt.format(asOf);
       final generatedLabel = DateFormat('dd/MM/yyyy HH:mm:ss').format(generatedAt);
@@ -400,9 +444,9 @@ class AccountingExportService {
         'ข้อมูลนี้คือยอดปัจจุบัน ณ เวลาสร้างรายงาน ไม่ใช่ยอดย้อนหลัง ณ วันสิ้นงวดที่เลือก',
       )]);
       _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸£à¸«à¸±à¸ªà¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸Šà¸·à¹ˆà¸­à¸ªà¸´à¸™à¸„à¹‰à¸²', 'à¸«à¸™à¹ˆà¸§à¸¢à¸™à¸±à¸š',
-        'à¸ˆà¸³à¸™à¸§à¸™à¸„à¸‡à¹€à¸«à¸¥à¸·à¸­à¸ˆà¸£à¸´à¸‡', 'à¸£à¸²à¸„à¸²à¸—à¸¸à¸™à¸•à¹ˆà¸­à¸«à¸™à¹ˆà¸§à¸¢ (à¸šà¸²à¸—)',
-        'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸ªà¸•à¹‡à¸­à¸à¸£à¸§à¸¡ (à¸šà¸²à¸—)', 'à¸§à¸´à¸˜à¸µà¸•à¸µà¸£à¸²à¸„à¸²',
+        'ลำดับ', 'รหัสสินค้า', 'ชื่อสินค้า', 'หน่วยนับ',
+        'จำนวนคงเหลือจริง', 'ราคาทุนต่อหน่วย (บาท)',
+        'มูลค่าสต็อกรวม (บาท)', 'วิธีตีราคา',
       ]);
 
       double grandTotal = 0;
@@ -418,126 +462,96 @@ class AccountingExportService {
           TextCellValue(r['code']?.toString() ?? ''),
           TextCellValue(r['name']?.toString() ?? ''),
           TextCellValue(r['unitName']?.toString() ?? '-'),
-          TextCellValue(_nf.format(qty)),
-          TextCellValue(_nf.format(cost)),
-          TextCellValue(_nf.format(val)),
+          DoubleCellValue(qty),
+          DoubleCellValue(cost),
+          DoubleCellValue(val),
           TextCellValue('ราคาทุนในทะเบียนสินค้า ณ เวลาสร้างรายงาน'),
         ]);
       }
 
       _writeSumRow(sheet, rows.length + 4,
-          ['', '', '', '', '', 'à¸¡à¸¹à¸¥à¸„à¹ˆà¸²à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™', _nf.format(grandTotal), '']);
+          ['', '', '', '', '', 'มูลค่ารวมทั้งสิ้น', _nf.format(grandTotal), '']);
 
       return await _saveExcel(excel, 'tmp_ending_inventory');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildEndingInventoryReport: $e');
+      debugPrint('❌ [AccountingExport] _buildEndingInventoryReport: $e');
       return null;
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 5. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸”à¸£à¸²à¸¢à¸£à¸±à¸šà¹à¸¢à¸à¸Šà¹ˆà¸­à¸‡à¸—à¸²à¸‡à¸Šà¸³à¸£à¸° (Payment Reconciliation)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: à¸¢à¸­à¸”à¸‚à¸²à¸¢à¸£à¸²à¸¢à¸§à¸±à¸™ à¹à¸¢à¸ Cash / QR-Transfer / Credit / Cheque
-  //    à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹ƒà¸Šà¹‰à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸”à¸à¸±à¸š Bank Statement à¸à¸ªà¸´à¸à¸£à¹„à¸—à¸¢
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📋 5. รายงานกระทบยอดรายรับแยกช่องทางชำระ (Payment Reconciliation)
+  //    เนื้อหา: ยอดขายรายวัน แยก Cash / QR-Transfer / Credit / Cheque
+  //    สำนักงานบัญชีใช้กระทบยอดกับ Bank Statement กสิกรไทย
+  // ══════════════════════════════════════════════════════════════════════════
   Future<File?> buildSalesPaymentReconReportPublic(DateTime start, DateTime end) =>
       _buildSalesPaymentReconReport(start, end);
 
-  Future<File?> _buildSalesPaymentReconReport(
-      DateTime start, DateTime end) async {
+  Future<File?> _buildSalesPaymentReconReport(DateTime start, DateTime end) async {
     try {
-      final rows = await _db.query('''
-        SELECT
-          DATE(o.createdAt) AS saleDate,
-          SUM(CASE WHEN LOWER(o.paymentMethod) LIKE '%cash%' OR LOWER(o.paymentMethod) LIKE '%à¹€à¸‡à¸´à¸™à¸ªà¸”%'
-              THEN o.grandTotal ELSE 0 END) AS cashAmount,
-          SUM(CASE WHEN LOWER(o.paymentMethod) LIKE '%transfer%' OR LOWER(o.paymentMethod) LIKE '%qr%'
-              OR LOWER(o.paymentMethod) LIKE '%promptpay%' OR LOWER(o.paymentMethod) LIKE '%à¹‚à¸­à¸™%'
-              THEN o.grandTotal ELSE 0 END) AS transferAmount,
-          SUM(CASE WHEN LOWER(o.paymentMethod) LIKE '%credit%' OR LOWER(o.paymentMethod) LIKE '%à¹€à¸Šà¸·à¹ˆà¸­%'
-              OR o.status = 'UNPAID'
-              THEN o.grandTotal ELSE 0 END) AS creditAmount,
-          SUM(CASE WHEN LOWER(o.paymentMethod) LIKE '%cheque%' OR LOWER(o.paymentMethod) LIKE '%à¹€à¸Šà¹‡à¸„%'
-              THEN o.grandTotal ELSE 0 END) AS chequeAmount,
-          SUM(o.grandTotal) AS dayTotal,
-          COUNT(o.id) AS billCount
-        FROM `order` o
-        WHERE o.createdAt BETWEEN :start AND :end
-          AND o.status IN ('COMPLETED', 'PAID', 'UNPAID')
-        GROUP BY DATE(o.createdAt)
-        ORDER BY saleDate ASC
-      ''', {
-        'start': start.toIso8601String(),
-        'end': end.toIso8601String(),
-      });
-
+      final orders = await PaymentTotalsService(_db).byOrder(start, end, strictLegacy: true);
+      final debt = await _db.query('''
+        SELECT id, createdAt, orderId, -amount AS receivedAmount
+        FROM debtor_transaction
+        WHERE createdAt BETWEEN :start AND :end
+          AND transactionType IN ('DEBT_PAYMENT', 'PAYMENT')
+          AND COALESCE(isDeleted, 0) = 0
+        ORDER BY createdAt, id
+      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final excel = Excel.createExcel();
-      final sheet = excel['à¸à¸£à¸°à¸—à¸šà¸¢à¸­à¸”à¸£à¸²à¸¢à¸£à¸±à¸š'];
+      final sheet = excel['รับเงินตาม POS'];
       _removeDefaultSheet(excel);
-
-      _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸§à¸±à¸™à¸—à¸µà¹ˆ', 'à¹€à¸‡à¸´à¸™à¸ªà¸” (à¸šà¸²à¸—)',
-        'à¹€à¸‡à¸´à¸™à¹‚à¸­à¸™/QR/PromptPay (à¸šà¸²à¸—)', 'à¸‚à¸²à¸¢à¹€à¸Šà¸·à¹ˆà¸­/à¸„à¹‰à¸²à¸‡à¸Šà¸³à¸£à¸° (à¸šà¸²à¸—)',
-        'à¹€à¸Šà¹‡à¸„ (à¸šà¸²à¸—)', 'à¸£à¸§à¸¡à¸¢à¸­à¸”à¸‚à¸²à¸¢à¸£à¸²à¸¢à¸§à¸±à¸™ (à¸šà¸²à¸—)', 'à¸ˆà¸³à¸™à¸§à¸™à¸šà¸´à¸¥',
-      ]);
-
-      double totCash = 0, totTransfer = 0, totCredit = 0, totCheque = 0, totAll = 0;
-      for (int i = 0; i < rows.length; i++) {
-        final r = rows[i];
-        final cash = _toDouble(r['cashAmount']);
-        final transfer = _toDouble(r['transferAmount']);
-        final credit = _toDouble(r['creditAmount']);
-        final cheque = _toDouble(r['chequeAmount']);
-        final day = _toDouble(r['dayTotal']);
-        totCash += cash;
-        totTransfer += transfer;
-        totCredit += credit;
-        totCheque += cheque;
-        totAll += day;
-
-        sheet.appendRow([
-          TextCellValue('${i + 1}'),
-          TextCellValue(_fmtDate(r['saleDate'])),
-          TextCellValue(_nf.format(cash)),
-          TextCellValue(_nf.format(transfer)),
-          TextCellValue(_nf.format(credit)),
-          TextCellValue(_nf.format(cheque)),
-          TextCellValue(_nf.format(day)),
-          TextCellValue(r['billCount']?.toString() ?? '0'),
-        ]);
+      _writeContext(sheet, start, end);
+      sheet.appendRow([TextCellValue('ใช้การจัดสรรรับเงินเดียวกับหน้าการเงิน POS หักเงินทอนแล้ว; เงินเชื่อไม่ใช่เงินรับ')]);
+      _writeHeader(sheet, ['ประเภท', 'เลขอ้างอิง', 'ยอดบิล', 'เงินสดสุทธิ',
+        'โอน/บัตรตาม POS', 'เงินเชื่อ', 'รับชำระหนี้', 'รับเงินจริงรวม']);
+      double sales = 0, cash = 0, transfer = 0, credit = 0, debtTotal = 0;
+      for (final order in orders) {
+        final amounts = order['totals'] as Map<String, double>;
+        if ((amounts['UNKNOWN'] ?? 0).abs() > 0.001) {
+          throw StateError('บิล #${order['id']} ไม่ระบุวิธีรับเงิน ตรวจยอดรับเงินจริงก่อน');
+        }
+        final c = amounts['CASH'] ?? 0;
+        final t = amounts['TRANSFER'] ?? 0;
+        final cr = amounts['CREDIT'] ?? 0;
+        final total = _toDouble(order['grandTotal']);
+        sales += total; cash += c; transfer += t; credit += cr;
+        sheet.appendRow([TextCellValue('บิล POS'), TextCellValue('${order['id']}'),
+          DoubleCellValue(total), DoubleCellValue(c), DoubleCellValue(t),
+          DoubleCellValue(cr), DoubleCellValue(0), DoubleCellValue(c + t)]);
       }
-
-      _writeSumRow(sheet, rows.length + 2, [
-        '', 'à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™',
-        _nf.format(totCash), _nf.format(totTransfer),
-        _nf.format(totCredit), _nf.format(totCheque),
-        _nf.format(totAll), '',
-      ]);
-
+      for (final row in debt) {
+        final amount = _toDouble(row['receivedAmount']);
+        debtTotal += amount;
+        sheet.appendRow([TextCellValue('รับชำระหนี้ ${_fmtDate(row['createdAt'])}'),
+          TextCellValue('DT-${row['id']} / POS-${row['orderId'] ?? '-'}'),
+          DoubleCellValue(0), DoubleCellValue(0), DoubleCellValue(0),
+          DoubleCellValue(0), DoubleCellValue(amount), DoubleCellValue(amount)]);
+      }
+      sheet.appendRow([TextCellValue('รวมตรงกับหน้าการเงิน POS'), TextCellValue(''),
+        DoubleCellValue(sales), DoubleCellValue(cash), DoubleCellValue(transfer),
+        DoubleCellValue(credit), DoubleCellValue(debtTotal), DoubleCellValue(cash + transfer + debtTotal)]);
       return await _saveExcel(excel, 'tmp_sales_recon');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildSalesPaymentReconReport: $e');
+      lastError = 'ตรวจยอดรับเงินไม่สำเร็จ: $e';
+      debugPrint('[AccountingExport] receipts: $e');
       return null;
     }
   }
-
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-  // ðŸ“‹ 6. à¸£à¸²à¸¢à¸‡à¸²à¸™à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸„à¸‡à¸„à¹‰à¸²à¸‡ (AR Aging Report)
-  //    à¹€à¸™à¸·à¹‰à¸­à¸«à¸²: à¸¥à¸¹à¸à¸„à¹‰à¸²à¸—à¸µà¹ˆà¸¢à¸±à¸‡à¸„à¹‰à¸²à¸‡à¸Šà¸³à¸£à¸° à¹à¸¢à¸à¸•à¸²à¸¡à¸­à¸²à¸¢à¸¸à¸«à¸™à¸µà¹‰
-  //    à¸ªà¸³à¸™à¸±à¸à¸‡à¸²à¸™à¸šà¸±à¸à¸Šà¸µà¹ƒà¸Šà¹‰à¸šà¸±à¸™à¸—à¸¶à¸à¸šà¸±à¸à¸Šà¸µà¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸à¸²à¸£à¸„à¹‰à¸²
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   Future<File?> buildArAgingReportPublic(DateTime asOf) =>
       _buildArAgingReport(asOf);
 
   Future<File?> _buildArAgingReport(DateTime asOf) async {
     try {
+      final generatedAt = DateTime.now();
       final rows = await _db.query('''
         SELECT
           c.id AS customerId,
           c.firstName AS customerName,
           c.phone,
           c.memberCode,
-          SUM(o.grandTotal - COALESCE(o.received, 0)) AS totalOutstanding,
+          c.currentDebt AS totalOutstanding,
+          COALESCE(SUM(o.grandTotal - COALESCE(o.received, 0)), 0) AS billOutstanding,
           SUM(CASE WHEN DATEDIFF(:asOf, DATE(o.createdAt)) BETWEEN 0 AND 30
               THEN o.grandTotal - COALESCE(o.received, 0) ELSE 0 END) AS age0to30,
           SUM(CASE WHEN DATEDIFF(:asOf, DATE(o.createdAt)) BETWEEN 31 AND 60
@@ -546,31 +560,32 @@ class AccountingExportService {
               THEN o.grandTotal - COALESCE(o.received, 0) ELSE 0 END) AS age61to90,
           SUM(CASE WHEN DATEDIFF(:asOf, DATE(o.createdAt)) > 90
               THEN o.grandTotal - COALESCE(o.received, 0) ELSE 0 END) AS ageOver90
-        FROM `order` o
-        JOIN customer c ON o.customerId = c.id
-        WHERE o.status IN ('UNPAID', 'HELD')
+        FROM customer c
+        LEFT JOIN `order` o ON o.customerId = c.id AND o.status = 'UNPAID'
           AND (o.grandTotal - COALESCE(o.received, 0)) > 0
           AND o.createdAt <= :asOf
-        GROUP BY c.id, c.firstName, c.phone, c.memberCode
+        WHERE c.currentDebt > 0.01
+        GROUP BY c.id, c.firstName, c.phone, c.memberCode, c.currentDebt
         HAVING totalOutstanding > 0
         ORDER BY totalOutstanding DESC
-      ''', {'asOf': asOf.toIso8601String()});
+      ''', {'asOf': generatedAt.toIso8601String()});
 
       final excel = Excel.createExcel();
-      final sheet = excel['à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸„à¸‡à¸„à¹‰à¸²à¸‡ (AR Aging)'];
+      final sheet = excel['ลูกหนี้คงค้าง (AR Aging)'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, asOf, asOf);
 
       final asOfLabel = _dateFmt.format(asOf);
-      sheet.appendRow([TextCellValue('à¸£à¸²à¸¢à¸‡à¸²à¸™à¸¥à¸¹à¸à¸«à¸™à¸µà¹‰à¸„à¸‡à¸„à¹‰à¸²à¸‡ à¸“ à¸§à¸±à¸™à¸—à¸µà¹ˆ $asOfLabel')]);
-      sheet.appendRow([TextCellValue('')]);
+      sheet.appendRow([TextCellValue('ลูกหนี้ปัจจุบัน ณ ${_fmtDate(generatedAt)} / วันสิ้นงวดที่เลือก $asOfLabel')]);
+      sheet.appendRow([TextCellValue('ยอดและอายุหนี้ ณ เวลาสร้าง ไม่ใช่ยอดย้อนหลังหรือวันครบกำหนดชำระ')]);
 
       _writeHeader(sheet, [
-        'à¸¥à¸³à¸”à¸±à¸š', 'à¸£à¸«à¸±à¸ªà¸ªà¸¡à¸²à¸Šà¸´à¸', 'à¸Šà¸·à¹ˆà¸­à¸¥à¸¹à¸à¸„à¹‰à¸² / à¸œà¸¹à¹‰à¸£à¸±à¸šà¹€à¸«à¸¡à¸²', 'à¹‚à¸—à¸£à¸¨à¸±à¸žà¸—à¹Œ',
-        'à¸¢à¸­à¸”à¸«à¸™à¸µà¹‰à¸£à¸§à¸¡ (à¸šà¸²à¸—)', '0-30 à¸§à¸±à¸™ (à¸šà¸²à¸—)',
-        '31-60 à¸§à¸±à¸™ (à¸šà¸²à¸—)', '61-90 à¸§à¸±à¸™ (à¸šà¸²à¸—)', 'à¹€à¸à¸´à¸™ 90 à¸§à¸±à¸™ (à¸šà¸²à¸—)',
+        'ลำดับ', 'รหัสสมาชิก', 'ชื่อลูกค้า / ผู้รับเหมา', 'โทรศัพท์',
+        'ยอดหนี้รวม (บาท)', '0-30 วัน (บาท)',
+        '31-60 วัน (บาท)', '61-90 วัน (บาท)', 'เกิน 90 วัน (บาท)', 'ส่วนต่างกับหนี้ POS (ยังจัดอายุไม่ได้)',
       ]);
 
-      double totAll = 0, tot30 = 0, tot31_60 = 0, tot61_90 = 0, totOver = 0;
+      double totAll = 0, tot30 = 0, tot31_60 = 0, tot61_90 = 0, totOver = 0, totUnallocated = 0;
       for (int i = 0; i < rows.length; i++) {
         final r = rows[i];
         final total = _toDouble(r['totalOutstanding']);
@@ -578,6 +593,8 @@ class AccountingExportService {
         final a60 = _toDouble(r['age31to60']);
         final a90 = _toDouble(r['age61to90']);
         final aOver = _toDouble(r['ageOver90']);
+        final unallocated = total - _toDouble(r['billOutstanding']);
+        totUnallocated += unallocated;
         totAll += total;
         tot30 += a30;
         tot31_60 += a60;
@@ -589,28 +606,29 @@ class AccountingExportService {
           TextCellValue(r['memberCode']?.toString() ?? ''),
           TextCellValue(r['customerName']?.toString() ?? ''),
           TextCellValue(r['phone']?.toString() ?? ''),
-          TextCellValue(_nf.format(total)),
-          TextCellValue(_nf.format(a30)),
-          TextCellValue(_nf.format(a60)),
-          TextCellValue(_nf.format(a90)),
-          TextCellValue(_nf.format(aOver)),
+          DoubleCellValue(total),
+          DoubleCellValue(a30),
+          DoubleCellValue(a60),
+          DoubleCellValue(a90),
+          DoubleCellValue(aOver),
+          DoubleCellValue(unallocated),
         ]);
       }
 
       _writeSumRow(sheet, rows.length + 4, [
-        '', '', '', 'à¸£à¸§à¸¡à¸—à¸±à¹‰à¸‡à¸ªà¸´à¹‰à¸™',
+        '', '', '', 'รวมทั้งสิ้น',
         _nf.format(totAll), _nf.format(tot30),
-        _nf.format(tot31_60), _nf.format(tot61_90), _nf.format(totOver),
+        _nf.format(tot31_60), _nf.format(tot61_90), _nf.format(totOver), _nf.format(totUnallocated),
       ]);
 
       return await _saveExcel(excel, 'tmp_ar_aging');
     } catch (e) {
-      debugPrint('âŒ [AccountingExport] _buildArAgingReport: $e');
+      debugPrint('❌ [AccountingExport] _buildArAgingReport: $e');
       return null;
     }
   }
 
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // ══════════════════════════════════════════════════════════════════════════
   // ══════════════════════════════════════════════════════════════════════════
   // 📋 7. รายงานสรุปภาษีหัก ณ ที่จ่าย (Withholding Tax - WHT Pack)
   //    ยื่นแบบ ภ.ง.ด.3 (บุคคล) / ภ.ง.ด.53 (นิติบุคคล)
@@ -642,18 +660,19 @@ class AccountingExportService {
       final excel = Excel.createExcel();
       final sheet = excel['สรุปภาษีหัก ณ ที่จ่าย WHT'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, start, end);
 
       final periodLabel = '${_dateFmt.format(start)} - ${_dateFmt.format(end)}';
-      sheet.appendRow([TextCellValue('รายงานสรุปภาษีหัก ณ ที่จ่าย (ภ.ง.ด.3 / ภ.ง.ด.53) ประจำงวด $periodLabel')]);
-      sheet.appendRow([TextCellValue('')]);
+      sheet.appendRow([TextCellValue('รายการรายจ่ายรอตรวจภาษีหัก ณ ที่จ่าย ประจำงวด $periodLabel')]);
+      sheet.appendRow([TextCellValue('ยังไม่มีทะเบียนหักภาษีที่ยืนยันแล้ว ไม่ใช่แบบ ภ.ง.ด. หรือหนังสือรับรอง 50 ทวิ')]);
 
       _writeHeader(sheet, [
         'ลำดับ',
-        'วันที่จ่ายเงิน',
-        'รายการ / ชื่อผู้รับเงิน',
+        'วันที่บันทึกรายจ่าย (ต้องตรวจวันจ่ายจริง)',
+        'รายการ (ต้องยืนยันผู้รับเงิน)',
         'หมวดหมู่ค่าใช้จ่าย',
         'ประเภทเงินได้พึงประเมิน',
-        'จำนวนเงินก่อนหัก (บาท)',
+        'จำนวนเงินตามบันทึก (ต้องยืนยันฐานภาษี)',
         'อัตราภาษี (%)',
         'ภาษีหัก ณ ที่จ่าย (บาท)',
         'ยอดจ่ายสุทธิ (บาท)',
@@ -661,60 +680,24 @@ class AccountingExportService {
         'หมายเหตุ',
       ]);
 
-      double sumBase = 0, sumTax = 0, sumNet = 0;
+      double sumBase = 0;
       int idx = 1;
 
       for (var r in rows) {
         final amount = _toDouble(r['amount']);
-        final title = (r['title']?.toString() ?? '').toLowerCase();
-        final cat = (r['category']?.toString() ?? '').toLowerCase();
-        final note = (r['note']?.toString() ?? '').toLowerCase();
-        final combined = '$title $cat $note';
-
-        double rate = 0.0;
-        String incomeType = 'ค่าใช้จ่ายทั่วไป (ไม่หัก ณ ที่จ่าย)';
-        String filingForm = '-';
-
-        if (combined.contains('เช่า') || combined.contains('rent')) {
-          rate = 5.0;
-          incomeType = 'ค่าเช่าทรัพย์สิน (ม.40(5)(ก))';
-          filingForm = 'ภ.ง.ด.3 / ภ.ง.ด.53';
-        } else if (combined.contains('ขนส่ง') || combined.contains('ค่ารถ') || combined.contains('logistic')) {
-          rate = 1.0;
-          incomeType = 'ค่าจ้างขนส่ง (ม.40(8))';
-          filingForm = 'ภ.ง.ด.3 / ภ.ง.ด.53';
-        } else if (combined.contains('บริการ') || combined.contains('จ้าง') || combined.contains('ซ่อม') || combined.contains('ช่าง') || combined.contains('service')) {
-          rate = 3.0;
-          incomeType = 'ค่าจ้างทำของ / ค่าบริการ (ม.40(8))';
-          filingForm = 'ภ.ง.ด.3 / ภ.ง.ด.53';
-        } else if (combined.contains('โฆษณา') || combined.contains('ads')) {
-          rate = 2.0;
-          incomeType = 'ค่าโฆษณา (ม.40(8))';
-          filingForm = 'ภ.ง.ด.53';
-        } else if (combined.contains('ที่ปรึกษา') || combined.contains('บัญชี') || combined.contains('ทนาย')) {
-          rate = 3.0;
-          incomeType = 'วิชาชีพอิสระ (ม.40(6))';
-          filingForm = 'ภ.ง.ด.3 / ภ.ง.ด.53';
-        }
-
-        final tax = (amount * rate / 100.0).roundToDouble();
-        final netPaid = amount - tax;
-
         sumBase += amount;
-        sumTax += tax;
-        sumNet += netPaid;
 
         sheet.appendRow([
           TextCellValue('$idx'),
           TextCellValue(_fmtDate(r['expenseDate'])),
           TextCellValue(r['title']?.toString() ?? ''),
           TextCellValue(r['category']?.toString() ?? ''),
-          TextCellValue(incomeType),
-          TextCellValue(_nf.format(amount)),
-          TextCellValue(rate > 0 ? '$rate%' : '0%'),
-          TextCellValue(_nf.format(tax)),
-          TextCellValue(_nf.format(netPaid)),
-          TextCellValue(filingForm),
+          TextCellValue('รอจำแนกประเภทเงินได้'),
+          DoubleCellValue(amount),
+          TextCellValue('ยังไม่ยืนยัน'),
+          TextCellValue('ยังไม่ยืนยัน'),
+          TextCellValue('ยังไม่ยืนยัน'),
+          TextCellValue('รอตรวจผู้จ่าย/ผู้รับ/ประเภทเงินได้'),
           TextCellValue(r['note']?.toString() ?? ''),
         ]);
         idx++;
@@ -722,7 +705,7 @@ class AccountingExportService {
 
       _writeSumRow(sheet, rows.length + 4, [
         '', '', '', '', 'รวมทั้งสิ้น',
-        _nf.format(sumBase), '', _nf.format(sumTax), _nf.format(sumNet), '', '',
+        _nf.format(sumBase), '', 'ยังไม่ยืนยัน', 'ยังไม่ยืนยัน', '', '',
       ]);
 
       return await _saveExcel(excel, 'tmp_wht_summary');
@@ -749,7 +732,7 @@ class AccountingExportService {
           COALESCE(ep.display_name, 'พนักงาน') AS empName,
           COALESCE(ep.id_card, '') AS idCard,
           COALESCE(ep.position, 'พนักงานประจำร้าน') AS position,
-          COALESCE(ep.base_salary, 0) AS baseSalary,
+          pr.base_salary AS baseSalary,
           COALESCE(ep.daily_wage, 0) AS dailyWage,
           COALESCE(ep.is_social_security, 1) AS isSocialSecurity,
           COALESCE(pr.work_days, 0) AS workDays,
@@ -763,7 +746,7 @@ class AccountingExportService {
         FROM employee_profile ep
         LEFT JOIN payroll_record pr ON ep.id = pr.employee_id
           AND pr.period_start >= :start AND pr.period_end <= :end
-        WHERE ep.is_active = 1
+        WHERE ep.is_active = 1 OR pr.id IS NOT NULL
         ORDER BY ep.sort_order ASC, ep.id ASC
       ''', {
         'start': start.toIso8601String().split('T')[0],
@@ -773,6 +756,7 @@ class AccountingExportService {
       final excel = Excel.createExcel();
       final sheet = excel['ทะเบียนเงินเดือน (Payroll)'];
       _removeDefaultSheet(excel);
+      _writeContext(sheet, start, end);
 
       final periodLabel = '${_dateFmt.format(start)} - ${_dateFmt.format(end)}';
       sheet.appendRow([TextCellValue('ทะเบียนเงินเดือนและสมทบประกันสังคม ประจำงวด $periodLabel')]);
@@ -795,41 +779,27 @@ class AccountingExportService {
       ]);
 
       double sumBase = 0, sumAdd = 0, sumGross = 0;
-      double sumEmployeeSS = 0, sumEmployerSS = 0, sumAdv = 0, sumNet = 0;
+      double sumEmployeeSS = 0, sumAdv = 0, sumNet = 0;
 
       for (int i = 0; i < rows.length; i++) {
         final r = rows[i];
         final base = _toDouble(r['baseSalary']);
         final dailyTotal = _toDouble(r['dailyWageTotal']);
-        final effectiveBase = base > 0 ? base : (dailyTotal > 0 ? dailyTotal : _toDouble(r['dailyWage']) * 26);
+        final hasPayroll = r['prGrossPay'] != null;
+        final effectiveBase = hasPayroll ? (base > 0 ? base : dailyTotal) : 0.0;
         final addPay = _toDouble(r['additionalPay']);
 
-        final gross = r['prGrossPay'] != null
-            ? _toDouble(r['prGrossPay'])
-            : (effectiveBase + addPay);
-
-        final isSS = r['isSocialSecurity'] == 1 || r['isSocialSecurity'] == true;
-        double employeeSS = 0.0;
-        if (isSS && effectiveBase > 0) {
-          if (r['prSocialSecurity'] != null && _toDouble(r['prSocialSecurity']) > 0) {
-            employeeSS = _toDouble(r['prSocialSecurity']);
-          } else {
-            final wageBase = effectiveBase > 15000 ? 15000 : effectiveBase;
-            employeeSS = (wageBase * 0.05).roundToDouble();
-          }
-        }
-        final employerSS = employeeSS;
+        final gross = _toDouble(r['prGrossPay']);
+        // Preserve recorded zero; never fabricate payroll or contributions.
+        final employeeSS = _toDouble(r['prSocialSecurity']);
 
         final advance = _toDouble(r['prAdvance']);
-        final netPay = r['prNetPay'] != null
-            ? _toDouble(r['prNetPay'])
-            : (gross - employeeSS - advance);
+        final netPay = _toDouble(r['prNetPay']);
 
         sumBase += effectiveBase;
         sumAdd += addPay;
         sumGross += gross;
         sumEmployeeSS += employeeSS;
-        sumEmployerSS += employerSS;
         sumAdv += advance;
         sumNet += netPay;
 
@@ -839,24 +809,24 @@ class AccountingExportService {
           TextCellValue(r['empName']?.toString() ?? ''),
           TextCellValue(r['idCard']?.toString() ?? ''),
           TextCellValue(r['position']?.toString() ?? ''),
-          TextCellValue(_nf.format(effectiveBase)),
-          TextCellValue(_nf.format(addPay)),
-          TextCellValue(_nf.format(gross)),
-          TextCellValue(_nf.format(employeeSS)),
-          TextCellValue(_nf.format(employerSS)),
-          TextCellValue(_nf.format(advance)),
-          TextCellValue(_nf.format(netPay)),
-          TextCellValue(r['status']?.toString() == 'CONFIRMED' ? 'อนุมัติจ่ายแล้ว' : 'แบบร่าง / ประมาณการ'),
+          hasPayroll ? DoubleCellValue(effectiveBase) : TextCellValue('ยังไม่มีงวดเงินเดือน'),
+          hasPayroll ? DoubleCellValue(addPay) : TextCellValue(''),
+          hasPayroll ? DoubleCellValue(gross) : TextCellValue(''),
+          r['prSocialSecurity'] == null ? TextCellValue('ยังไม่ยืนยัน') : DoubleCellValue(employeeSS),
+          TextCellValue('รอตรวจยอดนำส่งนายจ้าง'),
+          r['prAdvance'] == null ? TextCellValue('') : DoubleCellValue(advance),
+          r['prNetPay'] == null ? TextCellValue('ยังไม่ยืนยัน') : DoubleCellValue(netPay),
+          TextCellValue(r['status']?.toString() ?? 'ยังไม่มีงวดเงินเดือน'),
         ]);
       }
 
       _writeSumRow(sheet, rows.length + 4, [
-        '', '', '', '', 'รวมทั้งสิ้น (${rows.length} คน)',
+        '', '', '', '', 'รวมเฉพาะค่าที่บันทึก (${rows.length} รายการ)',
         _nf.format(sumBase),
         _nf.format(sumAdd),
         _nf.format(sumGross),
         _nf.format(sumEmployeeSS),
-        _nf.format(sumEmployerSS),
+        'ยังไม่ยืนยัน',
         _nf.format(sumAdv),
         _nf.format(sumNet),
         '',
@@ -869,8 +839,8 @@ class AccountingExportService {
     }
   }
 
-  // ðŸ› ï¸ HELPERS
-  // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  // 🛠️ HELPERS
+  // ══════════════════════════════════════════════════════════════════════════
 
   void _removeDefaultSheet(Excel excel) {
     try {
@@ -882,13 +852,27 @@ class AccountingExportService {
     sheet.appendRow(columns.map((c) => TextCellValue(c)).toList());
   }
 
+  void _writeContext(Sheet sheet, DateTime start, DateTime end) {
+    final settings = SettingsService();
+    sheet.appendRow([TextCellValue('ฉบับร่างเตรียมข้อมูลก่อนจัดตั้งบริษัท/จด VAT — ไม่ใช่เอกสารยื่นภาษี')]);
+    sheet.appendRow([TextCellValue('ชื่อกิจการตามการตั้งค่า: ${settings.shopName}'),
+      TextCellValue('เลขผู้เสียภาษีตามการตั้งค่า: ${settings.shopTaxId}')]);
+    sheet.appendRow([TextCellValue('ที่อยู่: ${settings.shopAddress}'),
+      TextCellValue('สถานประกอบการ/สาขา: รอยืนยัน')]);
+    sheet.appendRow([TextCellValue('ช่วงที่เลือก ${_fmtDate(start)} - ${_fmtDate(end)}'),
+      TextCellValue('สร้าง ${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}')]);
+  }
+
   void _writeSumRow(Sheet sheet, int _, List<String> values) {
-    sheet.appendRow(values.map((v) => TextCellValue(v)).toList());
+    sheet.appendRow(values.map<CellValue>((v) {
+      final number = double.tryParse(v.replaceAll(',', ''));
+      return number == null ? TextCellValue(v) : DoubleCellValue(number);
+    }).toList());
   }
 
   Future<File?> _saveExcel(Excel excel, String name) async {
     final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/$name.xlsx';
+    final path = '${dir.path}/${name}_${const Uuid().v4()}.xlsx';
     final bytes = excel.save();
     if (bytes == null) return null;
     final file = File(path);
@@ -900,9 +884,13 @@ class AccountingExportService {
     if (v == null) return 0.0;
     if (v is double) return v;
     if (v is int) return v.toDouble();
-    if (v is String) return double.tryParse(v) ?? 0.0;
+    if (v is String) {
+      final parsed = double.tryParse(v);
+      if (parsed != null && parsed.isFinite) return parsed;
+      throw FormatException('Invalid recorded number');
+    }
     if (v is num) return v.toDouble();
-    return 0.0;
+    throw FormatException('Invalid recorded number');
   }
 
   String _fmtDate(dynamic v) {

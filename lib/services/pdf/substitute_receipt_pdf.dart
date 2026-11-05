@@ -31,13 +31,18 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
     String? note,
     String approverName = 'นายมิติ (กรรมการผู้จัดการ)',
   }) async {
+    if (claimantName.trim().isEmpty || claimantPosition.trim().isEmpty ||
+        items.isEmpty || items.any((item) => item.description.trim().isEmpty ||
+        item.reasonNoReceipt.trim().isEmpty || !item.amount.isFinite || item.amount <= 0)) {
+      throw ArgumentError('Invalid claimant, items or amounts');
+    }
     await loadFonts();
     final pdf = pw.Document();
 
     final shopInfo = await ShopInfoService().getShopInfo();
     final shopName = shopInfo.name.isNotEmpty
         ? shopInfo.name
-        : 'บริษัท ส.บริการ ท่าข้าม จำกัด';
+        : 'รอยืนยันชื่อกิจการ';
     final shopAddress = shopInfo.address.isNotEmpty
         ? shopInfo.address
         : 'ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี';
@@ -51,13 +56,11 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
     final bahtText = ThaiBahtText.format(totalAmount);
 
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(30),
         build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
+          return <pw.Widget>[
               // Header Row
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -86,11 +89,11 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
                               color: PdfColors.blueGrey800, width: 1.5),
                           borderRadius: pw.BorderRadius.circular(4),
                         ),
-                        child: pw.Text('ใบรับรองแทนใบเสร็จรับเงิน',
+                        child: pw.Text('ร่างใบรับรองแทนใบเสร็จรับเงิน',
                             style: style('h3', color: PdfColors.blueGrey900)),
                       ),
                       pw.SizedBox(height: 2),
-                      pw.Text('แบบ บก.111 (ประมวลรัษฎากร)',
+                      pw.Text('ฉบับร่าง — รอตรวจหลักฐานประกอบ',
                           style: style('small', color: PdfColors.grey700)),
                       pw.SizedBox(height: 6),
                       pw.Text('เลขที่: $documentNo',
@@ -131,7 +134,7 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
                     ),
                     pw.SizedBox(height: 6),
                     pw.Text(
-                      'ขอรับรองว่า รายจ่ายตามรายการข้างล่างนี้ เป็นรายจ่ายที่เกิดขึ้นจริงเพื่อประโยชน์ของกิจการ $shopName โดยไม่อาจเรียกใบเสร็จรับเงินจากผู้รับเงินได้ ตามระเบียบกรมสรรพากร',
+                      'ขอรับรองว่า รายจ่ายตามรายการข้างล่างนี้ เป็นรายจ่ายที่เกิดขึ้นจริงเพื่อประโยชน์ของกิจการ $shopName โดยไม่อาจเรียกใบเสร็จรับเงินจากผู้รับเงินได้ โดยต้องมีหลักฐานพิสูจน์ผู้รับเงินและความเกี่ยวข้องกับกิจการประกอบ',
                       style: style('body', color: PdfColors.blueGrey800),
                     ),
                   ],
@@ -197,7 +200,7 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
                         style: style('body-bold')),
                     pw.Text(bahtText,
                         style: style('body-bold', color: PdfColors.blueGrey900)),
-                    pw.Spacer(),
+                    pw.SizedBox(height: 24),
                     pw.Text('รวมเงิน: ', style: style('body-bold')),
                     pw.Text('฿${NumberFormat('#,##0.00').format(totalAmount)}',
                         style: style('h3', color: PdfColors.blueGrey900)),
@@ -211,7 +214,7 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
                     style: style('small', color: PdfColors.grey700)),
               ],
 
-              pw.Spacer(),
+              pw.SizedBox(height: 24),
 
               // Signatures (2 Columns)
               pw.Row(
@@ -250,8 +253,7 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
                 ],
               ),
               pw.SizedBox(height: 14),
-            ],
-          );
+            ];
         },
       ),
     );

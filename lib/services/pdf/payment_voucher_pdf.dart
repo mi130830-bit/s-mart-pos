@@ -26,6 +26,7 @@ class PaymentVoucherItem {
 
 class PaymentVoucherPdfGenerator extends PdfTemplate {
   Future<Uint8List> generate({
+    bool isDraft = true,
     required String voucherNo,
     required DateTime date,
     required String payeeName,
@@ -38,13 +39,18 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
     String? note,
     String payerSignerName = 'นายมิติ (กรรมการผู้จัดการ)',
   }) async {
+    if (payeeName.trim().isEmpty || items.isEmpty || items.any((item) =>
+        item.description.trim().isEmpty || !item.amount.isFinite || item.amount <= 0 ||
+        !item.whtRate.isFinite || item.whtRate < 0 || item.whtRate > 1)) {
+      throw ArgumentError('Invalid voucher payee, items or amounts');
+    }
     await loadFonts();
     final pdf = pw.Document();
 
     final shopInfo = await ShopInfoService().getShopInfo();
     final shopName = shopInfo.name.isNotEmpty
         ? shopInfo.name
-        : 'บริษัท ส.บริการ ท่าข้าม จำกัด';
+        : 'รอยืนยันชื่อกิจการ';
     final shopAddress = shopInfo.address.isNotEmpty
         ? shopInfo.address
         : 'ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี';
@@ -61,7 +67,7 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
       netTotal += item.netAmount;
     }
 
-    final bahtText = ThaiBahtText.format(netTotal);
+    final bahtText = ThaiBahtText.format(isDraft ? grossTotal : netTotal);
 
     pdf.addPage(
       pw.Page(
@@ -100,14 +106,14 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
                               color: PdfColors.blueGrey800, width: 1.5),
                           borderRadius: pw.BorderRadius.circular(4),
                         ),
-                        child: pw.Text('ใบสำคัญรับเงิน',
+                        child: pw.Text(isDraft ? 'ร่างใบสำคัญรับเงิน' : 'ใบสำคัญรับเงิน',
                             style: style('h3', color: PdfColors.blueGrey900)),
                       ),
                       pw.SizedBox(height: 2),
-                      pw.Text('PAYMENT VOUCHER',
+                      pw.Text(isDraft ? 'DRAFT - NOT PROOF OF PAYMENT' : 'PAYMENT VOUCHER',
                           style: style('small', color: PdfColors.grey700)),
                       pw.SizedBox(height: 6),
-                      pw.Text('เลขที่: $voucherNo',
+                      pw.Text('เลขที่ร่าง: $voucherNo',
                           style: style('body-bold')),
                       pw.Text(
                           'วันที่: ${DateFormat('dd/MM/yyyy').format(date)}',
@@ -189,7 +195,7 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
                     final idx = entry.key + 1;
                     final itm = entry.value;
                     final whtPercent = (itm.whtRate * 100).toStringAsFixed(0);
-                    final whtText = itm.whtRate > 0
+                    final whtText = isDraft ? 'รอยืนยัน' : itm.whtRate > 0
                         ? '$whtPercent% (${NumberFormat('#,##0.00').format(itm.whtAmount)})'
                         : '0.00 (0%)';
 
@@ -285,7 +291,7 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
                                     style: style('body-bold')),
                               ],
                             ),
-                            if (whtTotal > 0) ...[
+                            if (!isDraft && whtTotal > 0) ...[
                               pw.SizedBox(height: 2),
                               pw.Row(
                                 mainAxisAlignment:
@@ -309,7 +315,7 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
                                 pw.Text('ยอดจ่ายสุทธิ:',
                                     style: style('body-bold')),
                                 pw.Text(
-                                    '฿${NumberFormat('#,##0.00').format(netTotal)}',
+                                    isDraft ? 'รอยืนยัน' : '฿${NumberFormat('#,##0.00').format(netTotal)}',
                                     style: style('h3',
                                         color: PdfColors.blueGrey900)),
                               ],
@@ -342,7 +348,7 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
                   border: pw.Border.all(color: PdfColors.amber200),
                 ),
                 child: pw.Text(
-                  '* เอกสารนี้ใช้เป็นหลักฐานการจ่ายเงินตามมาตรา 65 ตรี (18) แห่งประมวลรัษฎากร พร้อมแนบสำเนาบัตรประชาชนผู้รับเงิน และสลิปโอนเงินธนาคาร',
+                  '* ฉบับร่างเตรียมเอกสาร ต้องตรวจผู้รับ วันจ่าย สัญญา หลักฐานรับเงิน/ชำระเงินจริง และภาษีหัก ณ ที่จ่ายก่อนใช้งาน ไม่ใช่หนังสือรับรอง 50 ทวิ',
                   style: style('small', color: PdfColors.amber900),
                 ),
               ),
