@@ -17,6 +17,7 @@ import '../../repositories/purchase_repository.dart';
 import 'accounting_export_tab.dart';
 import '../../services/accounting_export_service.dart';
 import 'dialogs/accounting_pack_preview.dart';
+import 'dialogs/accounting_pack_options.dart';
 import '../../services/accounting_plan_reference.dart';
 
 /// ╔══════════════════════════════════════════════════════════════════════════╗
@@ -500,6 +501,10 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         ),
         const SizedBox(height: 18),
 
+        OutlinedButton.icon(
+          onPressed: !_expensePlanLoaded ? null : () => _previewExpensePlan(_expenseItems, 'Excel เงินเดือนและค่าเช่า'),
+          icon: const Icon(Icons.table_chart), label: const Text('ดึง Excel เงินเดือนและค่าเช่า (ไม่ต้องโหลดรายงานอื่น)')),
+        const SizedBox(height: 12),
         // 🏢 หมวดที่ 1: ค่าเช่าทรัพย์สิน (ม.40(5) — WHT 5%)
         const Text('แผนหน้า 4-5: รวมรายการ 187,500 บาท/เดือน (หัวสไลด์ 184,500 บาทต่าง 3,000 บาท) • ข้อมูลนี้ยังไม่ใช่หลักฐานการจ่าย'),
         const SizedBox(height: 12),
@@ -519,10 +524,9 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         // 📑 หมวดที่ 2: ค่าที่ปรึกษา / ค่าบริการ (ม.40(2) — WHT 3%)
         _buildCategoryCard(
           categoryKey: 'CONSULTING',
-          title: '📑 หมวดที่ 2: ค่าที่ปรึกษา / ค่าบริการ (มาตรา 40(2) — หัก ณ ที่จ่าย 3%)',
+          title: '📑 หมวดที่ 2: ค่าที่ปรึกษา / ค่าบริการ (รอจำแนกประเภทเงินได้)',
           ericAdvice:
-              'คุณแอริค: "ค่าที่ปรึกษา ค่าจ้างทำของ หักภาษี 3% (ยื่น ภ.ง.ด.3) '
-              'บุคคลธรรมดาหักเหมา 50% ไม่เกิน 100,000 บ. | ผู้สูงอายุ 65+ ปี ยกเว้นเงินได้ 190,000 บ.แรกครับ"',
+              'ให้บัญชีตรวจลักษณะงานและสถานะผู้รับก่อนเลือกประเภทเงินได้ อัตราหัก และแบบยื่น ไม่ใช้ 3% กับค่าที่ปรึกษาทุกกรณี',
           accentColor: Colors.teal.shade700,
           lightColor: Colors.teal.shade50,
           items: consultItems,
@@ -807,7 +811,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
 
     double currentWhtRate = existingItem?.whtRate ?? defaultWhtRate;
     bool currentWhtPending = existingItem?.whtPending ??
-        (category == 'SALARY' || category == 'COMPENSATION');
+        (category == 'SALARY' || category == 'COMPENSATION' || category == 'CONSULTING');
 
     // หาว่าชื่อตรงกับ Master Person คนไหนหรือไม่
     for (var p in _familyMasterPersons) {
@@ -983,13 +987,13 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                                       child: Text('หัก 5% (ม.40(5) เช่า)')),
                                   DropdownMenuItem(
                                       value: 0.03,
-                                      child: Text('หัก 3% (ม.40(2) ปรึกษา)')),
+                                      child: Text('หัก 3% (หลังตรวจประเภทเงินได้)')),
                                   DropdownMenuItem(
                                       value: 0.01,
                                       child: Text('หัก 1% (ม.40(8) ขนส่ง)')),
                                   DropdownMenuItem(
                                       value: 0.0,
-                                      child: Text('หัก 0% (เงินเดือน/ยกเว้น)')),
+                                      child: Text('0% (เมื่อคำนวณ/ตรวจสิทธิแล้ว)')),
                                 ],
                                 onChanged: (v) {
                                   if (v != null) {
@@ -1219,19 +1223,24 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
   // 🖨️ การพิมพ์ใบสำคัญจ่าย / แผนรวมทุกหมวด
   // ══════════════════════════════════════════════════════════════════════════
   Future<void> _printSingleExpenseVoucher(TaxExpenseItem item) async {
+    await _previewExpensePlan(_expenseItems.where((row) => row.payeeName == item.payeeName).toList(),
+        'ข้อมูลเงินเดือน / ค่าตอบแทน / ค่าเช่า: ${item.payeeName}');
+  }
+
+  Future<void> _previewExpensePlan(List<TaxExpenseItem> items, String title) async {
     File? workbook;
     try {
       final start = DateTime(_selectedYear, _selectedMonth, 1);
       final end = DateTime(_selectedYear, _selectedMonth + 1, 0, 23, 59, 59);
-      workbook = await AccountingExportService().buildExpensePlanReportPublic(start, end,
-          _expenseItems.where((row) => row.payeeName == item.payeeName)
-              .map((row) => row.toJson()).toList());
+      final company = await loadAccountingCompany();
+      workbook = await AccountingExportService(companyProfile: company).buildExpensePlanReportPublic(start, end,
+          items.map((row) => row.toJson()).toList());
       if (workbook == null) throw StateError('สร้างรายละเอียดผู้รับเงินไม่สำเร็จ');
       final bytes = await AccountingPackPdf().generate(
           [Excel.decodeBytes(await workbook.readAsBytes())], start: start, end: end);
       if (!mounted) return;
       await showAccountingPackPreview(context, bytes: bytes,
-          title: 'ข้อมูลเงินเดือน / ค่าตอบแทน / ค่าเช่า: ${item.payeeName}');
+          title: title, workbook: workbook);
     } catch (e) {
       if (mounted) {
         AlertService.show(context: context, message: 'สร้างเอกสารไม่สำเร็จ: $e', type: 'error');
@@ -1246,12 +1255,15 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
     if (_creatingAccountingPack) return;
     setState(() => _creatingAccountingPack = true);
     try {
-      final service = AccountingExportService();
+      final options = await showAccountingPackOptions(context);
+      if (options == null || !mounted) return;
+      final service = AccountingExportService(companyProfile: options.company);
       final zip = await service.exportMonthlyAccountingPack(
         DateTime(_selectedYear, _selectedMonth, 1),
         DateTime(_selectedYear, _selectedMonth + 1, 0, 23, 59, 59),
         includePreview: true,
         expensePlan: _expenseItems.map((e) => e.toJson()).toList(),
+        bankStatements: options.statements,
       );
       if (zip == null) throw StateError(service.lastError ?? 'สร้างชุดเอกสารไม่ครบ');
       final bytes = await File(service.lastPreviewPath!).readAsBytes();

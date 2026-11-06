@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:archive/archive_io.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,9 @@ import 'pdf/accounting_pack_pdf.dart';
 class AccountingExportService {
   final MySQLService _db;
 
-  AccountingExportService({MySQLService? db}) : _db = db ?? MySQLService();
+  AccountingExportService({MySQLService? db, Map<String, String> companyProfile = const {}})
+      : _db = db ?? MySQLService(), _company = Map.unmodifiable(companyProfile);
+  final Map<String, String> _company;
 
   final _nf = NumberFormat('#,##0.00');
   final _dateFmt = DateFormat('dd/MM/yyyy');
@@ -30,6 +33,7 @@ class AccountingExportService {
       DateTime start, DateTime end, {
         bool includePreview = false,
         List<Map<String, dynamic>> expensePlan = const [],
+        List<File> bankStatements = const [],
       }) async {
     lastError = null;
     lastPreviewPath = null;
@@ -39,6 +43,25 @@ class AccountingExportService {
     File? preview;
     bool completed = false;
     try {
+      for (final entry in {'companyStart': 'บริษัท', 'vatStart': 'VAT'}.entries) {
+        final effective = DateTime.tryParse(_company[entry.key] ?? '');
+        if (effective != null && start.isBefore(effective)) {
+          lastError = 'ช่วงที่เลือกเริ่มก่อนวันเริ่ม${entry.value} ${_fmtDate(effective)} กรุณาเลือกช่วงวันที่ใหม่เพื่อไม่รวมยอดร้านเดิม';
+          return null;
+        }
+      }
+      final statementBytes = <String, List<int>>{};
+      for (var i = 0; i < bankStatements.length; i++) {
+        final file = bankStatements[i];
+        final name = file.uri.pathSegments.last;
+        final extension = name.split('.').last.toLowerCase();
+        if (!['xlsx', 'xls', 'csv'].contains(extension)) {
+          throw FormatException('Statement ต้องเป็น Excel หรือ CSV');
+        }
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) throw FormatException('Statement ว่าง: $name');
+        statementBytes['Bank_Statements/${i + 1}_${name.replaceAll(RegExp(r'[^a-zA-Z0-9ก-๙._ -]'), '_')}'] = bytes;
+      }
       if (!_db.isConnected()) await _db.connect();
       final label = _fileDateFmt.format(start);
 
@@ -107,6 +130,28 @@ class AccountingExportService {
         }
       }
       if (preview != null) encoder.addFile(preview, '00_Accounting_Review.pdf');
+      for (final entry in statementBytes.entries) {
+        encoder.addArchiveFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+      }
+      if (includePreview || statementBytes.isNotEmpty) {
+        final manifest = utf8.encode([
+          'ชุดข้อมูลสำนักงานบัญชี ${_fmtDate(start)} - ${_fmtDate(end)}',
+          'โหมดเตรียมบริษัทจด VAT: ${_company['name'] ?? 'ยังไม่ระบุชื่อบริษัท'}',
+          'ข้อมูลรายการมาจากฐาน POS ที่เชื่อมอยู่ ตรวจว่าเป็นฐานบริษัทใหม่ก่อนใช้จริง ชุดนี้ไม่ย้าย/แปลงประวัติร้านเดิมเป็นรายการบริษัท',
+          'เลขผู้เสียภาษี ${_company['taxId'] ?? ''} / สาขา ${_company['branch'] ?? ''}',
+          'วันเริ่มบริษัท ${_company['companyStart'] ?? 'ยังไม่ระบุ'} / เริ่ม VAT ${_company['vatStart'] ?? 'ยังไม่ระบุ'}',
+          '09_Expense_Plan: Payroll และ Rent Schedule เป็นแผน ยังไม่ยืนยันการจ่ายจริง',
+          '08_Payroll_Review: งวดเงินเดือนที่บันทึกจริง แยกจากแผน อย่านับรวมซ้ำ',
+          '01_VAT_Sales: ยอดขายและ VAT ตามหลักฐานที่บันทึก ไม่ประมาณ VAT ของบิลที่ขาดข้อมูล',
+          '02_VAT_Purchase: ยอดซื้อ PO และค่าใช้จ่าย POS แยกชีต ต้องตรวจใบกำกับ/เดือนภาษีก่อนใช้สิทธิ',
+          'Bank Statement: ${statementBytes.isEmpty ? 'ยังไม่ได้แนบ ต้องดาวน์โหลดจากธนาคาร' : 'แนบ ${statementBytes.length} ไฟล์ต้นฉบับ'}',
+          ...statementBytes.keys,
+          'Statement เป็นไฟล์ต้นฉบับ ยังไม่ตรวจรูปแบบ เนื้อหา บัญชีธนาคาร หรือความครอบคลุมช่วงวันที่',
+          'ใช้ 05_Sales_Payment_Recon ประกอบการกระทบยอดกับ Statement ไม่มีการจับคู่ธุรกรรมอัตโนมัติ',
+          'ช่องรอคำนวณ/ยังไม่ยืนยัน/ข้อมูลไม่ครบไม่ใช่ยอดศูนย์ และไม่ใช่ไฟล์นำเข้า e-Filing',
+        ].join('\r\n'));
+        encoder.addArchiveFile(ArchiveFile('00_README.txt', manifest.length, manifest));
+      }
       encoder.close();
       encoder = null;
       final zip = await partialZip.rename(zipPath);
@@ -181,7 +226,78 @@ class AccountingExportService {
       for (var i = 1; i < 10; i++) TextCellValue(''),
       DoubleCellValue(total), TextCellValue(''), TextCellValue('รอยืนยัน'),
       TextCellValue('รอยืนยัน'), TextCellValue(''), TextCellValue('ไม่ใช่ยอดจ่ายจริง')]);
+    _writePlanSchedule(excel['Payroll'], start, end,
+        items.where((r) => ['SALARY', 'COMPENSATION'].contains(r['category'])).toList(), false);
+    _writePlanSchedule(excel['Rent Schedule'], start, end,
+        items.where((r) => r['category'] == 'RENT').toList(), true);
     return _saveExcel(excel, 'tmp_expense_plan');
+  }
+
+  void _writePlanSchedule(Sheet sheet, DateTime start, DateTime end,
+      List<Map<String, dynamic>> items, bool rent) {
+    _writeContext(sheet, start, end);
+    sheet.appendRow([TextCellValue(rent
+        ? 'เตรียมข้อมูลค่าเช่าเพื่อให้บัญชีตรวจ ภ.ง.ด.3/50 ทวิ ตามสถานะผู้จ่ายและผู้รับ; อัตราตามแผนไม่ใช่การยืนยันภาษี'
+        : 'เตรียมเงินเดือน/ค่าตอบแทนสำหรับบัญชีตรวจประเภทเงินได้และ ภ.ง.ด.1; ไม่ใช้ 3% เหมารวมกับค่าตอบแทนกรรมการ')]);
+    final headerRow = sheet.maxRows;
+    _writeHeader(sheet, ['ลำดับ', 'ชื่อผู้รับเงิน', 'เลขผู้เสียภาษี 13 หลัก', 'ที่อยู่ผู้รับ',
+      'รายการ', 'ประเภทตามแผน', 'ยอดตามแผน (บาท)', 'อัตราตามแผน (%)',
+      'ภาษีตามแผน (บาท)', 'สุทธิตามแผน (บาท)', 'วันจ่ายจริง', 'หลักฐานการจ่าย',
+      'เอกสารให้บัญชีตรวจ', 'ข้อมูลที่ต้องเติม/ตรวจ']);
+    double gross = 0, tax = 0, net = 0;
+    var pending = false;
+    for (var i = 0; i < items.length; i++) {
+      final r = items[i];
+      final amount = _toDouble(r['grossAmount']);
+      final unknown = r['whtPending'] == true || r['whtRate'] == null;
+      final rate = _toDouble(r['whtRate']);
+      final withheld = double.parse((amount * rate).toStringAsFixed(2));
+      final netAmount = double.parse((amount - withheld).toStringAsFixed(2));
+      final id = (r['payeeIdCard']?.toString() ?? '').replaceAll(RegExp(r'[\s-]'), '');
+      gross += amount;
+      if (unknown) { pending = true; } else { tax += withheld; net += netAmount; }
+      final missing = <String>[
+        'ยืนยันชื่อเต็ม/สถานะผู้รับ',
+        if (!RegExp(r'^\d{13}$').hasMatch(id)) 'เลขผู้เสียภาษี 13 หลัก',
+        if ((r['payeeAddress']?.toString() ?? '').trim().isEmpty) 'ที่อยู่',
+        'วันจ่ายจริงและหลักฐาน',
+        if (unknown) 'คำนวณภาษี',
+        if (r['category'] == 'COMPENSATION') 'จำแนกประเภทค่าตอบแทน',
+      ];
+      sheet.appendRow([TextCellValue('${i + 1}'), TextCellValue('${r['payeeName'] ?? ''}'),
+        TextCellValue(id), TextCellValue('${r['payeeAddress'] ?? ''}'),
+        TextCellValue('${r['description'] ?? ''}'),
+        TextCellValue(rent ? 'ค่าเช่า 40(5) ตามแผน' : r['category'] == 'SALARY' ? 'เงินเดือน 40(1) ตามแผน' : 'ค่าตอบแทน รอจำแนก'),
+        DoubleCellValue(amount),
+        unknown ? TextCellValue('รอคำนวณ') : DoubleCellValue(rate * 100),
+        unknown ? TextCellValue('รอคำนวณ') : DoubleCellValue(withheld),
+        unknown ? TextCellValue('รอคำนวณ') : DoubleCellValue(netAmount),
+        TextCellValue(''), TextCellValue(''),
+        TextCellValue(rent ? 'ภ.ง.ด.3 / 50 ทวิ (รอตรวจ)' : 'ภ.ง.ด.1 (รอตรวจ)'),
+        TextCellValue(missing.join(', ')),
+      ]);
+    }
+    sheet.appendRow([TextCellValue('รวม'), for (var i = 1; i < 6; i++) TextCellValue(''),
+      DoubleCellValue(gross), TextCellValue(''),
+      pending ? TextCellValue('ยังไม่ครบ') : DoubleCellValue(tax),
+      pending ? TextCellValue('ยังไม่ครบ') : DoubleCellValue(net)]);
+    for (var c = 0; c < 14; c++) {
+      sheet.setColumnWidth(c, c == 0 ? 9 : c == 4 || c == 13 ? 48 : 25);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: headerRow)).cellStyle = CellStyle(
+        bold: true, backgroundColorHex: ExcelColor.fromHexString('#243B63'),
+        fontColorHex: ExcelColor.white, textWrapping: TextWrapping.WrapText);
+    }
+    sheet.setRowHeight(headerRow, 34);
+    for (var r = headerRow + 1; r < sheet.maxRows; r++) {
+      sheet.setRowHeight(r, 55);
+      for (var c = 0; c < 14; c++) {
+        final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: r));
+        cell.cellStyle = CellStyle(textWrapping: TextWrapping.WrapText,
+          numberFormat: c >= 6 && c <= 9 ? NumFormat.standard_4 : NumFormat.standard_0,
+          verticalAlign: VerticalAlign.Center,
+          backgroundColorHex: c == 10 || c == 11 || c == 13 ? ExcelColor.fromHexString('#FFF2CC') : ExcelColor.white);
+      }
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -266,6 +382,25 @@ class AccountingExportService {
           ['', '', '', '', '', '', 'รวมทั้งสิ้น', _nf.format(sumNet), _nf.format(sumVat), _nf.format(sumTotal)]);
 
       sheet.appendRow([TextCellValue('ยอดขายรวมทุกบิลตรง POS; ฐานภาษีและ VAT รวมเฉพาะรายการที่มี Snapshot ตรงกับยอดบิล ไม่ใช่ยอดยื่นภาษี')]);
+      final daily = excel['สรุปขายรายวัน'];
+      _writeContext(daily, start, end);
+      _writeHeader(daily, ['ลำดับ', 'วันที่บิล POS', 'จำนวนบิล', 'ยอดขายรวม',
+        'ฐานภาษีเฉพาะที่มีข้อมูล', 'VAT เฉพาะที่มีข้อมูล', 'บิลที่ข้อมูลภาษีไม่ครบ']);
+      final groups = <String, List<double>>{};
+      for (final row in rows) {
+        final totals = groups.putIfAbsent(_fmtDate(row['invoiceDate']), () => [0, 0, 0, 0, 0]);
+        totals[0]++;
+        totals[1] += _toDouble(row['grandTotal']);
+        totals[2] += _toDouble(row['netAmount']);
+        totals[3] += _toDouble(row['vatAmount']);
+        if (row['netAmount'] == null || row['vatAmount'] == null) totals[4]++;
+      }
+      var dayIndex = 0;
+      for (final entry in groups.entries) {
+        daily.appendRow([TextCellValue('${++dayIndex}'), TextCellValue(entry.key),
+          IntCellValue(entry.value[0].toInt()), DoubleCellValue(entry.value[1]),
+          DoubleCellValue(entry.value[2]), DoubleCellValue(entry.value[3]), IntCellValue(entry.value[4].toInt())]);
+      }
       return await _saveExcel(excel, 'tmp_vat_sales');
     } catch (e) {
       debugPrint('❌ [AccountingExport] _buildSalesTaxReport: $e');
@@ -354,6 +489,32 @@ class AccountingExportService {
         '', '', '', '', '', '', 'รวมทั้งสิ้น',
         'ยังไม่ยืนยัน', 'ยังไม่ยืนยัน', _nf.format(sumTotal), ''
       ]);
+
+      final expenses = await _db.query('''
+        SELECT id, title, amount, category, expenseDate, note
+        FROM expense
+        WHERE expenseDate BETWEEN :start AND :end
+          AND (type = 'EXPENSE' OR type IS NULL)
+        ORDER BY expenseDate, id
+      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      final expenseSheet = excel['ค่าใช้จ่าย POS'];
+      _writeContext(expenseSheet, start, end);
+      expenseSheet.appendRow([TextCellValue('รายจ่ายตาม POS แยกจาก PO ไม่รวมยอดข้ามชีตโดยอัตโนมัติ เพื่อให้บัญชีตรวจรายการซ้ำและใบกำกับภาษี')]);
+      _writeHeader(expenseSheet, ['ลำดับ', 'รหัสรายจ่าย', 'วันที่บันทึก', 'รายการ',
+        'หมวด', 'ยอดตามบันทึก (บาท)', 'ฐานภาษี', 'VAT ที่ตรวจสอบแล้ว', 'หมายเหตุ']);
+      double expenseTotal = 0;
+      for (var i = 0; i < expenses.length; i++) {
+        final row = expenses[i];
+        final amount = _toDouble(row['amount']);
+        expenseTotal += amount;
+        expenseSheet.appendRow([TextCellValue('${i + 1}'), TextCellValue('${row['id'] ?? ''}'),
+          TextCellValue(_fmtDate(row['expenseDate'])), TextCellValue('${row['title'] ?? ''}'),
+          TextCellValue('${row['category'] ?? ''}'), DoubleCellValue(amount),
+          TextCellValue('รอตรวจใบกำกับ'), TextCellValue('รอตรวจใบกำกับ'),
+          TextCellValue('${row['note'] ?? ''}')]);
+      }
+      expenseSheet.appendRow([TextCellValue('รวม'), TextCellValue(''), TextCellValue(''),
+        TextCellValue(''), TextCellValue(''), DoubleCellValue(expenseTotal)]);
 
       return await _saveExcel(excel, 'tmp_vat_purchase');
     } catch (e) {
@@ -941,13 +1102,14 @@ class AccountingExportService {
 
   void _writeContext(Sheet sheet, DateTime start, DateTime end) {
     final settings = SettingsService();
-    sheet.appendRow([TextCellValue('ฉบับร่างเตรียมข้อมูลก่อนจัดตั้งบริษัท/จด VAT — ไม่ใช่เอกสารยื่นภาษี')]);
-    sheet.appendRow([TextCellValue('ชื่อกิจการตามการตั้งค่า: ${settings.shopName}'),
-      TextCellValue('เลขผู้เสียภาษีตามการตั้งค่า: ${settings.shopTaxId}')]);
-    sheet.appendRow([TextCellValue('ที่อยู่: ${settings.shopAddress}'),
-      TextCellValue('สถานประกอบการ/สาขา: รอยืนยัน')]);
+    sheet.appendRow([TextCellValue('เตรียมบัญชีบริษัทจด VAT — ตรวจเอกสารและข้อมูลบริษัทก่อนยื่น')]);
+    sheet.appendRow([TextCellValue('บริษัท: ${_company['name']?.isNotEmpty == true ? _company['name'] : 'รอจดทะเบียน/ระบุชื่อ'}'),
+      TextCellValue('เลขผู้เสียภาษีบริษัท: ${_company['taxId'] ?? ''}')]);
+    sheet.appendRow([TextCellValue('ที่อยู่บริษัท: ${_company['address'] ?? ''}'),
+      TextCellValue('สาขา: ${_company['branch'] ?? ''}')]);
     sheet.appendRow([TextCellValue('ช่วงที่เลือก ${_fmtDate(start)} - ${_fmtDate(end)}'),
       TextCellValue('สร้าง ${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}')]);
+    sheet.appendRow([TextCellValue('เริ่มบริษัท: ${_company['companyStart'] ?? 'ยังไม่ระบุ'} / เริ่ม VAT: ${_company['vatStart'] ?? 'ยังไม่ระบุ'} / ร้านต้นทาง POS: ${settings.shopName}')]);
   }
 
   void _writeSumRow(Sheet sheet, int _, List<String> values) {

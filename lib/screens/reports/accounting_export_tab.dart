@@ -5,6 +5,7 @@ import 'package:open_file/open_file.dart';
 import '../../services/accounting_export_service.dart';
 import '../../services/alert_service.dart';
 import 'dialogs/accounting_pack_preview.dart';
+import 'dialogs/accounting_pack_options.dart';
 
 /// ╔══════════════════════════════════════════════════════════════════════════╗
 /// ║  AccountingExportTab — ศูนย์ส่งออกบัญชีและภาษี (Phase 1)               ║
@@ -271,8 +272,11 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
   Future<void> _runMasterExport() async {
     setState(() => _loading['master'] = true);
     try {
-      final zip = await _svc.exportMonthlyAccountingPack(_start, _end,
-          includePreview: true, expensePlan: widget.expensePlan);
+      final options = await showAccountingPackOptions(context);
+      if (options == null || !mounted) return;
+      final service = AccountingExportService(companyProfile: options.company);
+      final zip = await service.exportMonthlyAccountingPack(_start, _end,
+          includePreview: true, expensePlan: widget.expensePlan, bankStatements: options.statements);
       if (!mounted) return;
       if (zip != null) {
         setState(() => _lastZipPath = zip.path);
@@ -281,14 +285,14 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
           message: '✅ สร้างไฟล์ ZIP สำเร็จ! กดเปิดหรือลากส่งสำนักงานบัญชีได้เลย',
           type: 'success',
         );
-        final bytes = await File(_svc.lastPreviewPath!).readAsBytes();
+        final bytes = await File(service.lastPreviewPath!).readAsBytes();
         if (!mounted) return;
         await showAccountingPackPreview(context, bytes: bytes,
             title: 'ชุดข้อมูลส่งสำนักงานบัญชี', archive: zip);
       } else {
         AlertService.show(
           context: context,
-          message: _svc.lastError ?? 'สร้างชุดเอกสารไม่ครบ กรุณาตรวจสอบฐานข้อมูล',
+          message: service.lastError ?? 'สร้างชุดเอกสารไม่ครบ กรุณาตรวจสอบฐานข้อมูล',
           type: 'error',
         );
       }
