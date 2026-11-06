@@ -60,19 +60,19 @@ Future<void> main() async {
         final localId = authData['localId'];
         stdout.writeln('Auth Success! UID: $localId');
 
-        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.12 (Build 151) - Force Update Admin, HR & Requester...');
+        stdout.writeln('\nUpdating Firestore config for S-Link v5.1.13 (Build 152) - Force Update Admin, HR & Requester...');
         final fieldsUpdate = {
-          'latest_version': {'stringValue': '5.1.12'},
-          'latest_build_number': {'integerValue': '151'},
+          'latest_version': {'stringValue': '5.1.13'},
+          'latest_build_number': {'integerValue': '152'},
           'min_required_build_number': {'integerValue': '148'},
-          'min_admin_version': {'integerValue': '151'},
-          'min_admin_build_number': {'integerValue': '151'},
-          'min_requester_version': {'integerValue': '151'},
-          'min_requester_build_number': {'integerValue': '151'},
+          'min_admin_version': {'integerValue': '152'},
+          'min_admin_build_number': {'integerValue': '152'},
+          'min_requester_version': {'integerValue': '152'},
+          'min_requester_build_number': {'integerValue': '152'},
           'min_driver_version': {'integerValue': '148'},
           'min_driver_build_number': {'integerValue': '148'},
-          'min_hr_version': {'integerValue': '151'},
-          'min_hr_build_number': {'integerValue': '151'},
+          'min_hr_version': {'integerValue': '152'},
+          'min_hr_build_number': {'integerValue': '152'},
           'min_gas_station_version': {'integerValue': '148'},
           'min_gas_station_build_number': {'integerValue': '148'},
           'force_update_all': {'booleanValue': false},

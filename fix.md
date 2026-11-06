@@ -7720,3 +7720,24 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
     * legacy_monthly_sales_summary (31 รายการสรุปยอดขายรายเดือนระดับมิลลิวินาที)
   - ยอดขายในประวัติศาสตร์ที่กู้คืนได้: 22,663,849.73 บาท (ปี 2023: 3.19M, ปี 2024: 10.27M, ปี 2025: 8.91M, ม.ค. 2026: 0.29M)
   - พร้อมรองรับการ Query วิเคราะห์ยอดขายรายฤดูกาลผ่าน AI Secretary (น้องเจนนี่/คุณแอริค) และการค้นหาประวัติบิลลูกค้าเดิมหน้าร้าน
+
+## [2026-11-06]
+### S-Link: ปลดล็อคเมนูและการ์ดเช็คสต๊อก (Stock Check) สำหรับสิทธิ์ Requester & Build Release AAB (v5.1.13+152) & Enforce Update
+1. **ปลดล็อคเมนูในหน้าหน้าร้าน (`shop_menu_screen.dart`)**:
+   - ปรับเงื่อนไขการแสดงผลปุ่ม "เช็คสต๊อก (Stock Check)" จากเดิม `if (isAdmin)` เป็น `if (canAudit)` (ครอบคลุม Admin, HR และ Requester) เพื่อให้พนักงานหน้าร้านสามารถเข้าใช้งานหน้าสแกน/นับสต็อกได้
+2. **เพิ่มการ์ดทางลัดบนหน้าแรก Dashboard (`main_dashboard.dart`)**:
+   - เพิ่มการ์ด "เช็คสต๊อก (Stock Check)" (สีน้ำเงิน Icon: `Icons.inventory`) บนหน้า Grid เมนูหลักสำหรับ `isAdmin || isHr || isRequester` ให้เข้าถึงได้สะดวกรวดเร็วใน 1 คลิก
+   - เพิ่ม import `StockCheckScreen` อย่างถูกต้อง
+3. **ตรวจสอบความถูกต้อง (Verification & Zero Regression)**:
+   - ตรวจสอบผ่าน `flutter analyze` ทั้งสองไฟล์ ผลการวิเคราะห์ผ่านฉลุย **No issues found!**
+4. **อัปเกรดเวอร์ชันและบิลด์ Production Bundle (AAB)**:
+   - ปรับเวอร์ชันใน `pubspec.yaml` จาก `5.1.12+151` เป็น `5.1.13+152`
+   - บิลด์ `flutter build appbundle --release` และคัดลอกไฟล์ `S_Link_v5.1.13_152.aab` ไปยังโฟลเดอร์กลาง `C:\Users\msiri\Desktop\SmartPOS_Builds` ตามกฎระเบียบข้อ 4 ครบถ้วน
+5. **บังคับอัปเดต Role-Aware Force Update ใน Firebase Firestore**:
+   - ส่งคำสั่งอัปเดต `config/mobile_app` และ `app_settings/version_control` ผ่าน REST API:
+     * `min_admin_build_number`: 152 (บังคับ)
+     * `min_hr_build_number`: 152 (บังคับ)
+     * `min_requester_build_number`: 152 (บังคับ)
+     * `min_driver_build_number`: 148 (ไม่บังคับ)
+     * `min_gas_station_build_number`: 148 (ไม่บังคับ)
+     * `force_update_all`: false
