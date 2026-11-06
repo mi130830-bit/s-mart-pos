@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../services/mysql_service.dart';
 import 'settings_service.dart';
 import 'sales/payment_totals_service.dart';
+import 'pdf/accounting_pack_pdf.dart';
 
 /// Eight POS-sourced preparation workbooks. Missing tax evidence stays explicit.
 /// These drafts do not replace statutory filings or verified source documents.
@@ -20,16 +21,23 @@ class AccountingExportService {
   final _dateFmt = DateFormat('dd/MM/yyyy');
   final _fileDateFmt = DateFormat('yyyy-MM');
   String? lastError;
+  String? lastPreviewPath;
 
   // ══════════════════════════════════════════════════════════════════════════
   // 🎯 MASTER METHOD: สร้าง ZIP บรรจุ Excel ทุกหมวดในครั้งเดียว
   // ══════════════════════════════════════════════════════════════════════════
   Future<File?> exportMonthlyAccountingPack(
-      DateTime start, DateTime end) async {
+      DateTime start, DateTime end, {
+        bool includePreview = false,
+        List<Map<String, dynamic>> expensePlan = const [],
+      }) async {
     lastError = null;
+    lastPreviewPath = null;
     List<File?> results = [];
     File? partialZip;
     ZipFileEncoder? encoder;
+    File? preview;
+    bool completed = false;
     try {
       if (!_db.isConnected()) await _db.connect();
       final label = _fileDateFmt.format(start);
@@ -66,10 +74,29 @@ class AccountingExportService {
         return null;
       }
 
+      if (includePreview) {
+        final plan = await _buildExpensePlanReport(start, end, expensePlan);
+        results.add(plan);
+        filenames.add('09_Expense_Plan_$label.xlsx');
+        if (plan == null) {
+          lastError = 'สร้างรายละเอียดแผนค่าใช้จ่ายไม่สำเร็จ';
+          return null;
+        }
+      }
+
       // บีบอัดเป็น ZIP เดียว
       final dir = await getApplicationDocumentsDirectory();
       final zipPath =
-          '${dir.path}/Accounting_Draft_${label}_${const Uuid().v4()}.zip';
+          '${dir.path}/Accounting_${DateFormat('yyyyMMdd').format(start)}_${DateFormat('yyyyMMdd').format(end)}_${const Uuid().v4()}.zip';
+      if (includePreview) {
+        final books = <Excel>[];
+        for (final file in results) {
+          books.add(Excel.decodeBytes(await file!.readAsBytes()));
+        }
+        final bytes = await AccountingPackPdf().generate(books, start: start, end: end);
+        preview = File(zipPath.replaceAll('.zip', '.pdf'));
+        await preview.writeAsBytes(bytes, flush: true);
+      }
       partialZip = File('$zipPath.partial');
       encoder = ZipFileEncoder();
       encoder.create(partialZip.path);
@@ -79,9 +106,13 @@ class AccountingExportService {
           encoder.addFile(results[i]!, filenames[i]);
         }
       }
+      if (preview != null) encoder.addFile(preview, '00_Accounting_Review.pdf');
       encoder.close();
       encoder = null;
-      return await partialZip.rename(zipPath);
+      final zip = await partialZip.rename(zipPath);
+      lastPreviewPath = preview?.path;
+      completed = true;
+      return zip;
     } catch (e, st) {
       lastError = 'สร้างชุดเอกสารไม่สำเร็จ กรุณาตรวจสอบฐานข้อมูลและพื้นที่จัดเก็บ';
       debugPrint('❌ [AccountingExport] exportMonthlyAccountingPack: $e\n$st');
@@ -94,7 +125,63 @@ class AccountingExportService {
       for (final file in results) {
         try { if (file != null) await file.delete(); } catch (_) {}
       }
+      if (!completed && preview != null) {
+        try { if (await preview.exists()) await preview.delete(); } catch (_) {}
+      }
     }
+  }
+
+  Future<File?> buildExpensePlanReportPublic(DateTime start, DateTime end,
+      List<Map<String, dynamic>> items) => _buildExpensePlanReport(start, end, items);
+
+  Future<File?> _buildExpensePlanReport(DateTime start, DateTime end,
+      List<Map<String, dynamic>> items) async {
+    final excel = Excel.createExcel();
+    final summary = excel['สรุปเงินเดือนและค่าเช่าตามแผน'];
+    _writeContext(summary, start, end);
+    summary.appendRow([TextCellValue('แผนรายเดือนสำหรับบัญชี ไม่ใช่รายการจ่ายจริง; หน้า 4-5 รวม 187,500 บาท ต่างจากหัวสไลด์ 184,500 บาท')]);
+    _writeHeader(summary, ['ลำดับ', 'ผู้รับเงินตามแผน', 'หมวด', 'รายการ', 'ยอดต่อเดือน (บาท)']);
+    final sheet = excel['แผนค่าใช้จ่ายแยกจากยอดจริง'];
+    _removeDefaultSheet(excel);
+    _writeContext(sheet, start, end);
+    sheet.appendRow([TextCellValue('แผนจากหน้าศูนย์เอกสารในเครื่องนี้ ไม่ใช่ประวัติการจ่ายตามเดือน; ตรวจข้อมูลเริ่มต้น เลขบัตร บัญชี และวันจ่ายก่อนใช้')]);
+    _writeHeader(sheet, ['ลำดับ', 'รหัสแผน', 'หมวด', 'ผู้รับเงิน', 'บทบาท',
+      'เลขประจำตัวตามแผน (ยังไม่ยืนยัน)', 'ที่อยู่', 'ธนาคาร', 'เลขบัญชีตามแผน',
+      'รายละเอียด', 'ยอดตามแผน', 'อัตราหักตามแผน (%)', 'ภาษีตามแผน',
+      'สุทธิตามแผน', 'หมายเหตุ', 'สถานะ']);
+    double total = 0;
+    for (var i = 0; i < items.length; i++) {
+      final r = items[i];
+      final amount = _toDouble(r['grossAmount']);
+      final rate = _toDouble(r['whtRate']);
+      total += amount;
+      if (!amount.isFinite || amount < 0 || !rate.isFinite || rate < 0 || rate > 1) {
+        throw FormatException('Invalid expense plan amount');
+      }
+      final category = const {'RENT': 'ค่าเช่า', 'SALARY': 'เงินเดือน',
+        'COMPENSATION': 'ค่าตอบแทน', 'CONSULTING': 'ค่าที่ปรึกษา'}[r['category']] ?? '${r['category'] ?? ''}';
+      summary.appendRow([TextCellValue('${i + 1}'), TextCellValue('${r['payeeName'] ?? ''}'),
+        TextCellValue(category), TextCellValue('${r['description'] ?? ''}'), DoubleCellValue(amount)]);
+      sheet.appendRow([
+        TextCellValue('${i + 1}'),
+        for (final key in ['id', 'category', 'payeeName', 'payeeRole', 'payeeIdCard',
+          'payeeAddress', 'bankName', 'bankAccountNo', 'description'])
+          TextCellValue(r[key]?.toString() ?? ''),
+        DoubleCellValue(amount),
+        r['whtPending'] == true ? TextCellValue('รอคำนวณ') : DoubleCellValue(rate * 100),
+        r['whtPending'] == true ? TextCellValue('รอคำนวณ') : DoubleCellValue(amount * rate),
+        r['whtPending'] == true ? TextCellValue('รอคำนวณ') : DoubleCellValue(amount * (1 - rate)),
+        TextCellValue(r['note']?.toString() ?? ''),
+        TextCellValue('แผนเท่านั้น / ยังไม่ยืนยันการจ่าย'),
+      ]);
+    }
+    summary.appendRow([TextCellValue('รวม'), TextCellValue(''), TextCellValue(''),
+      TextCellValue('ยอดตามแผนต่อเดือน'), DoubleCellValue(total)]);
+    sheet.appendRow([TextCellValue('รวมตามแผน'),
+      for (var i = 1; i < 10; i++) TextCellValue(''),
+      DoubleCellValue(total), TextCellValue(''), TextCellValue('รอยืนยัน'),
+      TextCellValue('รอยืนยัน'), TextCellValue(''), TextCellValue('ไม่ใช่ยอดจ่ายจริง')]);
+    return _saveExcel(excel, 'tmp_expense_plan');
   }
 
   // ══════════════════════════════════════════════════════════════════════════

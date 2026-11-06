@@ -8,12 +8,16 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../services/pdf/payment_voucher_pdf.dart';
+import 'package:excel/excel.dart' show Excel;
+import '../../services/pdf/accounting_pack_pdf.dart';
 import '../../services/pdf/substitute_receipt_pdf.dart';
 import '../../services/slip_storage_service.dart';
 import '../../services/alert_service.dart';
 import '../../repositories/purchase_repository.dart';
 import 'accounting_export_tab.dart';
+import '../../services/accounting_export_service.dart';
+import 'dialogs/accounting_pack_preview.dart';
+import '../../services/accounting_plan_reference.dart';
 
 /// ╔══════════════════════════════════════════════════════════════════════════╗
 /// ║  TaxExpenseItem — โมเดลรายการค่าใช้จ่ายจัดสรรภาษี 3 หมวด                 ║
@@ -31,6 +35,7 @@ class TaxExpenseItem {
   String description;
   double grossAmount;
   double whtRate; // 0.05, 0.03, 0.0
+  bool whtPending;
   String note;
 
   TaxExpenseItem({
@@ -45,6 +50,7 @@ class TaxExpenseItem {
     required this.description,
     required this.grossAmount,
     required this.whtRate,
+    this.whtPending = false,
     this.note = '',
   });
 
@@ -63,6 +69,7 @@ class TaxExpenseItem {
         'description': description,
         'grossAmount': grossAmount,
         'whtRate': whtRate,
+        'whtPending': whtPending,
         'note': note,
       };
 
@@ -78,6 +85,7 @@ class TaxExpenseItem {
         description: json['description'] ?? '',
         grossAmount: (json['grossAmount'] as num?)?.toDouble() ?? 0.0,
         whtRate: (json['whtRate'] as num?)?.toDouble() ?? 0.0,
+        whtPending: json['whtPending'] == true,
         note: json['note'] ?? '',
       );
 }
@@ -101,6 +109,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
   int _selectedYear = DateTime.now().year;
   int _selectedMonth = DateTime.now().month;
   bool _isLoading = false;
+  bool _creatingAccountingPack = false;
+  bool _expensePlanLoaded = false;
   List<Map<String, dynamic>> _paidOrders = [];
 
   final _currencyFmt = NumberFormat('#,##0.00');
@@ -168,113 +178,19 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
   Future<void> _loadExpenseItems() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedJson = prefs.getString('tax_family_expense_items_v2');
-      if (savedJson != null && savedJson.isNotEmpty) {
-        final List decoded = jsonDecode(savedJson);
+      final decoded = await loadAccountingPlan(prefs);
+      if (mounted) {
         setState(() {
-          _expenseItems =
-              decoded.map((e) => TaxExpenseItem.fromJson(e)).toList();
+          _expenseItems = decoded.map(TaxExpenseItem.fromJson).toList();
+          _expensePlanLoaded = true;
         });
-        return;
       }
     } catch (e) {
-      debugPrint('Error loading saved expense items: $e');
+      if (mounted) {
+        AlertService.show(context: context, message: 'โหลดแผนไม่สำเร็จ: $e', type: 'error');
+      }
     }
-
-    // ค่าเริ่มต้นมาตรฐาน 3 หมวด
-    setState(() {
-      _expenseItems = [
-        // หมวด 1: ค่าเช่า (ม.40(5) หัก 5%)
-        TaxExpenseItem(
-          id: 'rent_1',
-          category: 'RENT',
-          payeeName: 'นายกิตติพงษ์ สิริอารีย์',
-          payeeRole: 'คุณพ่อ (เจ้าของกรรมสิทธิ์ที่ดินและโกดัง)',
-          payeeIdCard: '3-8404-00123-45-6',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารกสิกรไทย',
-          bankAccountNo: '055-2-XXXXX-X',
-          description: 'ค่าเช่าที่ดินและอาคารโกดังเก็บสินค้า',
-          grossAmount: 25000.0,
-          whtRate: 0.05,
-          note: 'สัญญาเช่าโกดังและลานกองวัสดุ ประจำเดือน',
-        ),
-        TaxExpenseItem(
-          id: 'rent_2',
-          category: 'RENT',
-          payeeName: 'นายมิติ สิริอารีย์',
-          payeeRole: 'พี่ติ (เจ้าของกรรมสิทธิ์รถขนส่ง)',
-          payeeIdCard: '1-8499-00345-67-8',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารกรุงเทพ',
-          bankAccountNo: '386-4-XXXXX-X',
-          description: 'ค่าเช่ารถขนส่ง 4 คัน (ดั้มใหญ่, เครน, ดั้มเล็ก, ปิคอัพ)',
-          grossAmount: 29500.0,
-          whtRate: 0.05,
-          note: 'ค่าเช่ายานพาหนะและเครื่องจักรขนส่ง ประจำเดือน',
-        ),
-        TaxExpenseItem(
-          id: 'rent_3',
-          category: 'RENT',
-          payeeName: 'นางสาวณภัทร สิริอารีย์',
-          payeeRole: 'เช่าโฟล์คลิฟท์ & ที่ปรึกษาจัดซื้อ',
-          payeeIdCard: '1-8499-00456-78-9',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารกสิกรไทย',
-          bankAccountNo: '055-2-XXXXX-X',
-          description: 'ค่าเช่ารถโฟล์คลิฟท์ ประจำเดือน',
-          grossAmount: 15000.0,
-          whtRate: 0.05,
-          note: 'ค่าเช่าเครื่องจักรโฟล์คลิฟท์หน้าร้าน',
-        ),
-
-        // หมวด 2: ค่าที่ปรึกษา / ค่าบริการ (ม.40(2) หัก 3%)
-        TaxExpenseItem(
-          id: 'consult_1',
-          category: 'CONSULTING',
-          payeeName: 'นางวิไลวรรณ สิริอารีย์',
-          payeeRole: 'คุณแม่ (ที่ปรึกษาอาวุโส อายุ 65+ ปี)',
-          payeeIdCard: '3-8404-00234-56-7',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารกสิกรไทย',
-          bankAccountNo: '055-2-XXXXX-X',
-          description: 'ค่าที่ปรึกษาอาวุโสการบริหารจัดการทั่วไป',
-          grossAmount: 20000.0,
-          whtRate: 0.03,
-          note: 'ที่ปรึกษาอาวุโส อายุ 65+ ปี (ยกเว้นเงินได้ 190,000 บ.แรก)',
-        ),
-        TaxExpenseItem(
-          id: 'consult_2',
-          category: 'CONSULTING',
-          payeeName: 'นางสาวอรพรรณ ยิ้มเปีย',
-          payeeRole: 'ที่ปรึกษาฝ่ายการเงินและการค้า',
-          payeeIdCard: '3-8404-00567-89-0',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารไทยพาณิชย์',
-          bankAccountNo: '512-2-XXXXX-X',
-          description: 'ค่าที่ปรึกษาฝ่ายการเงิน บัญชี และการค้า',
-          grossAmount: 25000.0,
-          whtRate: 0.03,
-          note: 'ที่ปรึกษาการบริหารการเงินและเครดิตลูกหนี้',
-        ),
-        TaxExpenseItem(
-          id: 'consult_3',
-          category: 'CONSULTING',
-          payeeName: 'นางสาวณภัทร สิริอารีย์',
-          payeeRole: 'เช่าโฟล์คลิฟท์ & ที่ปรึกษาจัดซื้อ',
-          payeeIdCard: '1-8499-00456-78-9',
-          payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-          bankName: 'ธนาคารกสิกรไทย',
-          bankAccountNo: '055-2-XXXXX-X',
-          description: 'ค่าที่ปรึกษาฝ่ายจัดซื้อสินค้าและคุมสต็อก',
-          grossAmount: 20000.0,
-          whtRate: 0.03,
-          note: 'ที่ปรึกษาด้านการจัดซื้อและการเจรจาซัพพลายเออร์',
-        ),
-      ];
-    });
   }
-
   Future<void> _saveExpenseItems() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -426,7 +342,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                   ),
 
             // แท็บ 2: ศูนย์ส่งออกบัญชี & ภาษี (Phase 1)
-            const AccountingExportTab(),
+            AccountingExportTab(expensePlan: _expenseItems.map((e) => e.toJson()).toList(),
+                planReady: _expensePlanLoaded),
           ],
         ),
       ),
@@ -555,7 +472,9 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'เบิกจ่ายรวม: ฿${_f(totalGross)} | หัก ณ ที่จ่ายรวม (WHT): ฿${_f(totalWht)} | จ่ายสุทธิรวม: ฿${_f(totalNet)}',
+                    _expenseItems.any((i) => i.whtPending)
+                      ? 'ยอดตามแผน ฿${_f(totalGross)} | ภาษีและสุทธิรวมรอคำนวณครบทุกคน'
+                      : 'ยอดตามแผน: ฿${_f(totalGross)} | ภาษีตามแผน: ฿${_f(totalWht)} | สุทธิตามแผน: ฿${_f(totalNet)}',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -565,7 +484,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
               ),
               ElevatedButton.icon(
                 icon: const Icon(Icons.print, size: 18),
-                label: const Text('🖨️ พิมพ์ร่างแผนรวมทุกหมวด'),
+                label: Text(_creatingAccountingPack ? 'กำลังดึงข้อมูลบัญชี...' : 'ดูเอกสาร / ส่งชุดข้อมูลบัญชี'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.indigo.shade700,
                   foregroundColor: Colors.white,
@@ -574,7 +493,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8)),
                 ),
-                onPressed: () => _printMasterFamilyPack(),
+                onPressed: _creatingAccountingPack || !_expensePlanLoaded ? null : _printMasterFamilyPack,
               ),
             ],
           ),
@@ -582,6 +501,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         const SizedBox(height: 18),
 
         // 🏢 หมวดที่ 1: ค่าเช่าทรัพย์สิน (ม.40(5) — WHT 5%)
+        const Text('แผนหน้า 4-5: รวมรายการ 187,500 บาท/เดือน (หัวสไลด์ 184,500 บาทต่าง 3,000 บาท) • ข้อมูลนี้ยังไม่ใช่หลักฐานการจ่าย'),
+        const SizedBox(height: 12),
         _buildCategoryCard(
           categoryKey: 'RENT',
           title: '🏢 หมวดที่ 1: ค่าเช่าทรัพย์สิน (มาตรา 40(5) — หัก ณ ที่จ่าย 5%)',
@@ -610,6 +531,16 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
         const SizedBox(height: 18),
 
         // 👔 หมวดที่ 3: เงินเดือนกรรมการและพนักงาน (ม.40(1) — ภ.ง.ด.1 / ปกส.)
+        _buildCategoryCard(
+          categoryKey: 'COMPENSATION',
+          title: 'ค่าตอบแทนกรรมการผู้ก่อตั้งตามแผนหน้า 4',
+          ericAdvice: 'คุณพ่อ 20,000 บาท และคุณแม่ 25,000 บาท/เดือน • ให้บัญชียืนยันประเภทเงินได้และภาษีก่อนจ่าย',
+          accentColor: Colors.brown.shade700,
+          lightColor: Colors.brown.shade50,
+          items: _expenseItems.where((i) => i.category == 'COMPENSATION').toList(),
+          defaultWhtRate: 0,
+        ),
+        const SizedBox(height: 18),
         _buildCategoryCard(
           categoryKey: 'SALARY',
           title: '👔 หมวดที่ 3: เงินเดือนกรรมการและฝ่ายบริหาร (มาตรา 40(1) — ยื่น ภ.ง.ด.1 / ปกส.)',
@@ -765,7 +696,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                                   fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                             Text(
-                              'หัก ${(item.whtRate * 100).toStringAsFixed(0)}%: ฿${_f(item.whtAmount)} | สุทธิ: ฿${_f(item.netAmount)}',
+                              item.whtPending ? 'ภาษีและยอดสุทธิ: รอคำนวณ'
+                                : 'ภาษีตามแผน ${(item.whtRate * 100).toStringAsFixed(0)}%: ฿${_f(item.whtAmount)} | สุทธิ: ฿${_f(item.netAmount)}',
                               style: TextStyle(
                                   fontSize: 11,
                                   color: item.whtRate > 0
@@ -791,7 +723,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                       IconButton(
                         icon: const Icon(Icons.print_outlined, size: 18),
                         color: Colors.indigo,
-                        tooltip: 'พิมพ์ใบสำคัญจ่าย',
+                        tooltip: 'ดูเอกสารทั้งหมดของผู้รับเงินคนนี้',
                         onPressed: () => _printSingleExpenseVoucher(item),
                       ),
                       IconButton(
@@ -826,7 +758,9 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                           color: accentColor),
                     ),
                     Text(
-                      'ยอดจ่าย ฿${_f(subGross)}  |  ภาษีหัก ฿${_f(subWht)}  |  จ่ายสุทธิ ฿${_f(subNet)}',
+                      items.any((i) => i.whtPending)
+                        ? 'ยอดตามแผน ฿${_f(subGross)} | ภาษีและสุทธิรอคำนวณ'
+                        : 'ยอดตามแผน ฿${_f(subGross)} | ภาษี ฿${_f(subWht)} | สุทธิ ฿${_f(subNet)}',
                       style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 12.5,
@@ -872,6 +806,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
     final noteCtrl = TextEditingController(text: existingItem?.note ?? '');
 
     double currentWhtRate = existingItem?.whtRate ?? defaultWhtRate;
+    bool currentWhtPending = existingItem?.whtPending ??
+        (category == 'SALARY' || category == 'COMPENSATION');
 
     // หาว่าชื่อตรงกับ Master Person คนไหนหรือไม่
     for (var p in _familyMasterPersons) {
@@ -1068,6 +1004,11 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                     ),
                     const SizedBox(height: 12),
 
+                    CheckboxListTile(
+                      title: const Text('ภาษียังรอคำนวณ / ตรวจสอบโดยบัญชี'),
+                      value: currentWhtPending,
+                      onChanged: (value) => setDlgState(() => currentWhtPending = value ?? true),
+                    ),
                     // กล่องคำนวณภาษี Real-time จากคุณแอริค
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -1086,7 +1027,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                                   style: TextStyle(
                                       fontSize: 11, color: Colors.black54)),
                               Text(
-                                '฿${_f(calcWht)}',
+                                currentWhtPending ? 'รอคำนวณ' : '฿${_f(calcWht)}',
                                 style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
@@ -1105,7 +1046,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                                   style: TextStyle(
                                       fontSize: 11, color: Colors.black54)),
                               Text(
-                                '฿${_f(calcNet)}',
+                                currentWhtPending ? 'รอคำนวณ' : '฿${_f(calcNet)}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
@@ -1210,6 +1151,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                       existingItem.description = desc;
                       existingItem.grossAmount = amount;
                       existingItem.whtRate = currentWhtRate;
+                      existingItem.whtPending = currentWhtPending;
                       existingItem.note = noteCtrl.text.trim();
                     });
                   } else {
@@ -1226,6 +1168,7 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                         description: desc,
                         grossAmount: amount,
                         whtRate: currentWhtRate,
+                        whtPending: currentWhtPending,
                         note: noteCtrl.text.trim(),
                       ));
                     });
@@ -1276,112 +1219,53 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
   // 🖨️ การพิมพ์ใบสำคัญจ่าย / แผนรวมทุกหมวด
   // ══════════════════════════════════════════════════════════════════════════
   Future<void> _printSingleExpenseVoucher(TaxExpenseItem item) async {
-    final now = DateTime(_selectedYear, _selectedMonth, 28);
-    final voucherNo =
-        'PV-$_selectedYear-${_selectedMonth.toString().padLeft(2, '0')}-${item.id}';
-    final items = [
-      PaymentVoucherItem(
-        description: item.description,
-        amount: item.grossAmount,
-        whtRate: item.whtRate,
-        note: item.note.isNotEmpty ? item.note : null,
-      ),
-    ];
-
+    File? workbook;
     try {
-      final pdfBytes = await PaymentVoucherPdfGenerator().generate(
-        voucherNo: voucherNo,
-        date: now,
-        payeeName: item.payeeName,
-        payeeIdCard: item.payeeIdCard,
-        payeeAddress: item.payeeAddress,
-        bankName: item.bankName.isNotEmpty ? item.bankName : null,
-        bankAccountNo: item.bankAccountNo.isNotEmpty ? item.bankAccountNo : null,
-        items: items,
-        note: item.note.isNotEmpty ? item.note : null,
-        payerSignerName: 'นายมิติ สิริอารีย์ (กรรมการผู้จัดการ)',
-      );
-
-      await Printing.layoutPdf(
-        name: 'ใบสำคัญรับเงิน_${item.payeeName}.pdf',
-        onLayout: (_) => pdfBytes,
-      );
+      final start = DateTime(_selectedYear, _selectedMonth, 1);
+      final end = DateTime(_selectedYear, _selectedMonth + 1, 0, 23, 59, 59);
+      workbook = await AccountingExportService().buildExpensePlanReportPublic(start, end,
+          _expenseItems.where((row) => row.payeeName == item.payeeName)
+              .map((row) => row.toJson()).toList());
+      if (workbook == null) throw StateError('สร้างรายละเอียดผู้รับเงินไม่สำเร็จ');
+      final bytes = await AccountingPackPdf().generate(
+          [Excel.decodeBytes(await workbook.readAsBytes())], start: start, end: end);
+      if (!mounted) return;
+      await showAccountingPackPreview(context, bytes: bytes,
+          title: 'ข้อมูลเงินเดือน / ค่าตอบแทน / ค่าเช่า: ${item.payeeName}');
     } catch (e) {
       if (mounted) {
-        AlertService.show(
-            context: context,
-            message: 'พิมพ์เอกสารไม่สำเร็จ: $e',
-            type: 'error');
+        AlertService.show(context: context, message: 'สร้างเอกสารไม่สำเร็จ: $e', type: 'error');
+      }
+    } finally {
+      if (workbook != null) {
+        try { await workbook.delete(); } catch (_) {}
       }
     }
   }
-
   Future<void> _printMasterFamilyPack() async {
-    final now = DateTime(_selectedYear, _selectedMonth, 28);
-    final voucherNo =
-        'PLAN-$_selectedYear-${_selectedMonth.toString().padLeft(2, '0')}';
-
-    final items = _expenseItems
-        .map((item) => PaymentVoucherItem(
-              description:
-                  '[${_getCategoryLabel(item.category)}] ${item.payeeName} - ${item.description}',
-              amount: item.grossAmount,
-              whtRate: item.whtRate,
-              note: item.note.isNotEmpty ? item.note : null,
-            ))
-        .toList();
-
-    if (items.isEmpty) {
-      AlertService.show(
-          context: context,
-          message: 'ไม่มีรายการแผนค่าใช้จ่ายให้พิมพ์',
-          type: 'warning');
-      return;
-    }
-
+    if (_creatingAccountingPack) return;
+    setState(() => _creatingAccountingPack = true);
     try {
-      final pdfBytes = await PaymentVoucherPdfGenerator().generate(
-        voucherNo: voucherNo,
-        date: now,
-        payeeName: 'แผนจัดสรรค่าใช้จ่ายและภาษี 3 หมวด (ฉบับร่าง)',
-        payeeIdCard: 'ส.บริการ ท่าข้าม',
-        payeeAddress: 'ต.ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี',
-        bankName: 'ธนาคารกสิกรไทย / ไทยพาณิชย์ / กรุงเทพ',
-        bankAccountNo: '-',
-        items: items,
-        note:
-            'แผนการจัดสรรค่าเช่า ค่าที่ปรึกษา และเงินเดือน เพื่อการวางแผนภาษีนิติบุคคล',
-        payerSignerName: 'นายมิติ สิริอารีย์ (กรรมการผู้จัดการ)',
+      final service = AccountingExportService();
+      final zip = await service.exportMonthlyAccountingPack(
+        DateTime(_selectedYear, _selectedMonth, 1),
+        DateTime(_selectedYear, _selectedMonth + 1, 0, 23, 59, 59),
+        includePreview: true,
+        expensePlan: _expenseItems.map((e) => e.toJson()).toList(),
       );
-
-      await Printing.layoutPdf(
-        name:
-            'ร่างแผนเอกสารภาษี_3หมวด_${_selectedYear}_$_selectedMonth.pdf',
-        onLayout: (_) => pdfBytes,
-      );
+      if (zip == null) throw StateError(service.lastError ?? 'สร้างชุดเอกสารไม่ครบ');
+      final bytes = await File(service.lastPreviewPath!).readAsBytes();
+      if (!mounted) return;
+      await showAccountingPackPreview(context, bytes: bytes,
+          title: 'ชุดข้อมูลบัญชี $_selectedMonth/$_selectedYear', archive: zip);
     } catch (e) {
       if (mounted) {
-        AlertService.show(
-            context: context,
-            message: 'พิมพ์เอกสารไม่สำเร็จ: $e',
-            type: 'error');
+        AlertService.show(context: context, message: 'สร้างชุดเอกสารไม่สำเร็จ: $e', type: 'error');
       }
+    } finally {
+      if (mounted) setState(() => _creatingAccountingPack = false);
     }
   }
-
-  String _getCategoryLabel(String cat) {
-    switch (cat) {
-      case 'RENT':
-        return 'ม.40(5) ค่าเช่า';
-      case 'CONSULTING':
-        return 'ม.40(2) ที่ปรึกษา';
-      case 'SALARY':
-        return 'ม.40(1) เงินเดือน';
-      default:
-        return 'ค่าใช้จ่าย';
-    }
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // 📝 2. การ์ด: ใบรับรองแทนใบเสร็จรับเงิน (บช.111)
   // ══════════════════════════════════════════════════════════════════════════

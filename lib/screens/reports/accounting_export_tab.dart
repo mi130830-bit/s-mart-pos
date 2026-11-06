@@ -4,13 +4,16 @@ import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import '../../services/accounting_export_service.dart';
 import '../../services/alert_service.dart';
+import 'dialogs/accounting_pack_preview.dart';
 
 /// ╔══════════════════════════════════════════════════════════════════════════╗
 /// ║  AccountingExportTab — ศูนย์ส่งออกบัญชีและภาษี (Phase 1)               ║
 /// ║  ใช้งานจากหน้า FinancialReportScreen เป็นแท็บใหม่                       ║
 /// ╚══════════════════════════════════════════════════════════════════════════╝
 class AccountingExportTab extends StatefulWidget {
-  const AccountingExportTab({super.key});
+  const AccountingExportTab({super.key, this.expensePlan = const [], this.planReady = true});
+  final List<Map<String, dynamic>> expensePlan;
+  final bool planReady;
 
   @override
   State<AccountingExportTab> createState() => _AccountingExportTabState();
@@ -243,11 +246,11 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
               isLoading
                   ? 'กำลังสร้างไฟล์... โปรดรอสักครู่'
                   : '📦  Export Monthly Accounting Pack (.ZIP)\n'
-                      'สร้างไฟล์ Excel ทุกหมวดรวมใน ZIP เดียว — ฉบับร่างสำหรับตรวจสอบกับบัญชี',
+                      'ดูตัวอย่าง PDF ทุกหมวด + Excel และแผนค่าใช้จ่าย สำหรับส่งบัญชี',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, height: 1.5),
             ),
-            onPressed: isLoading ? null : _runMasterExport,
+            onPressed: isLoading || !widget.planReady ? null : _runMasterExport,
           ),
         ),
         if (_lastZipPath != null) ...[
@@ -268,7 +271,8 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
   Future<void> _runMasterExport() async {
     setState(() => _loading['master'] = true);
     try {
-      final zip = await _svc.exportMonthlyAccountingPack(_start, _end);
+      final zip = await _svc.exportMonthlyAccountingPack(_start, _end,
+          includePreview: true, expensePlan: widget.expensePlan);
       if (!mounted) return;
       if (zip != null) {
         setState(() => _lastZipPath = zip.path);
@@ -277,13 +281,21 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
           message: '✅ สร้างไฟล์ ZIP สำเร็จ! กดเปิดหรือลากส่งสำนักงานบัญชีได้เลย',
           type: 'success',
         );
-        OpenFile.open(zip.path);
+        final bytes = await File(_svc.lastPreviewPath!).readAsBytes();
+        if (!mounted) return;
+        await showAccountingPackPreview(context, bytes: bytes,
+            title: 'ชุดข้อมูลส่งสำนักงานบัญชี', archive: zip);
       } else {
         AlertService.show(
           context: context,
           message: _svc.lastError ?? 'สร้างชุดเอกสารไม่ครบ กรุณาตรวจสอบฐานข้อมูล',
           type: 'error',
         );
+      }
+    } catch (e) {
+      if (mounted) {
+        AlertService.show(context: context,
+            message: 'เปิดชุดเอกสารไม่สำเร็จ: $e', type: 'error');
       }
     } finally {
       if (mounted) setState(() => _loading['master'] = false);
