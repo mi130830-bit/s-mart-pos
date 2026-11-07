@@ -29,6 +29,8 @@ class ThermalReceiptPdf {
     String? lineOaUrl,
     String? lineOaId,
     Uint8List? lineOaQrBytes,
+    String billEntity = 'COMPANY',
+    String? customBillNo,
   }) async {
     // 1. เตรียม Font และ Logo
     final font = await PdfHelper.getFontRegular();
@@ -47,17 +49,20 @@ class ThermalReceiptPdf {
     final double titleSize = is80mm ? 12.0 : 19.0;
 
     // 4. ตั้งค่าหัวกระดาษ
-    String docTitle = is80mm
-        ? "ใบเสร็จรับเงินอย่างย่อ" // ✅ ชื่อเอกสาร (ไม่มีวงเล็บตามคำขอหรือรูปแบบรูปภาพ)
-        : "ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ";
+    final bool isPersonalCashBill = billEntity == 'PERSONAL_OLD';
+    String docTitle = isPersonalCashBill
+        ? "บิลเงินสด / ใบรับเงิน"
+        : (is80mm
+            ? "ใบเสร็จรับเงินอย่างย่อ"
+            : "ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ");
 
-    String storeName = shopInfo.name;
-    String address = shopInfo.address;
-    String phone = shopInfo.phone;
-    String taxId = shopInfo.taxId;
+    String storeName = isPersonalCashBill ? "" : shopInfo.name;
+    String address = isPersonalCashBill ? "" : shopInfo.address;
+    String phone = isPersonalCashBill ? "" : shopInfo.phone;
+    String taxId = isPersonalCashBill ? "" : shopInfo.taxId;
     String footer = shopInfo.footer;
 
-    if (is80mm) {
+    if (is80mm && !isPersonalCashBill) {
       if (shopInfo.shortName.isNotEmpty) {
         storeName = shopInfo.shortName;
       }
@@ -127,8 +132,8 @@ class ThermalReceiptPdf {
                 children: [
                   // --- HEADER REORDERED ---
 
-                  // 1. Logo
-                  if (logo != null)
+                  // 1. Logo (ซ่อนโลโก้บริษัทเมื่อเป็นบิลเงินสด กอง B)
+                  if (logo != null && !isPersonalCashBill)
                     pw.Container(
                       height: is80mm ? 60 : 80,
                       width: is80mm ? 60 : 80,
@@ -143,14 +148,15 @@ class ThermalReceiptPdf {
                   pw.SizedBox(height: 2),
 
                   // 3. Shop Name
-                  pw.Text(
-                    storeName,
-                    style: pw.TextStyle(
-                      font: fontBold,
-                      fontSize: headerSize + 2,
+                  if (storeName.isNotEmpty)
+                    pw.Text(
+                      storeName,
+                      style: pw.TextStyle(
+                        font: fontBold,
+                        fontSize: headerSize + 2,
+                      ),
+                      textAlign: pw.TextAlign.center,
                     ),
-                    textAlign: pw.TextAlign.center,
-                  ),
 
                   // 4. Address Details
                   if (address.isNotEmpty)
@@ -230,7 +236,7 @@ class ThermalReceiptPdf {
                           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                           children: [
                             pw.Text(
-                                'เลขที่บิล: ${orderId.toString().padLeft(9, '0')}', // Pad 9 per image example? Image: 000039166 -> 9 digits
+                                'เลขที่บิล: ${customBillNo ?? (isPersonalCashBill ? 'CS-${orderId.toString().padLeft(6, '0')}' : orderId.toString().padLeft(9, '0'))}',
                                 style: pw.TextStyle(
                                     font: font, fontSize: bodySize)),
                             if (cashierName != null)

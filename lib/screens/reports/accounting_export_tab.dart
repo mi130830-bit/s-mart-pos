@@ -4,6 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import '../../services/accounting_export_service.dart';
 import '../../services/alert_service.dart';
+import '../../services/settings_service.dart';
+import '../../services/database_initializer.dart';
+import '../../services/company_beginning_inventory_data.dart';
 import 'dialogs/accounting_pack_preview.dart';
 import 'dialogs/accounting_pack_options.dart';
 
@@ -40,6 +43,10 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         children: [
           // ── หัวข้อ + คำอธิบาย ──
           _buildHeader(),
+          const SizedBox(height: 16),
+
+          // ── ศูนย์ควบคุมไทม์ไลน์เปลี่ยนผ่าน & วัน Cutover (พ.ย. 69 – 1 ม.ค. 70) ──
+          _buildCutoverTimelineControlCard(),
           const SizedBox(height: 20),
 
           // ── ตัวเลือกช่วงวันที่ ──
@@ -493,6 +500,158 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         fontWeight: FontWeight.bold,
         fontSize: 15,
         color: Colors.black87,
+      ),
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // 🗓️ ศูนย์ควบคุมไทม์ไลน์การสลับหัวบิล & สต๊อกบริษัท 1,734 รายการ (พ.ย. 69 – 1 ม.ค. 70)
+  // ══════════════════════════════════════════════════════════════════════════
+  Widget _buildCutoverTimelineControlCard() {
+    final settings = SettingsService();
+    final currentShopName = settings.shopName;
+    final isCompanyCutover = currentShopName.contains('บริษัท');
+    final isReseeding = _loading['reseed_1734'] == true;
+
+    return Card(
+      elevation: 3,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isCompanyCutover ? Colors.teal.shade400 : Colors.amber.shade600,
+          width: 1.5,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isCompanyCutover ? Icons.verified_rounded : Icons.schedule_send_rounded,
+                  color: isCompanyCutover ? Colors.teal.shade700 : Colors.amber.shade800,
+                  size: 28,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '🗓️ ไทม์ไลน์การสลับหัวบิล POS & แยกสต๊อกบริษัท 4.5 ล้านบาท (${CompanyBeginningInventoryData.items.length} รายการ)',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isCompanyCutover
+                            ? 'สถานะปัจจุบัน: 🏢 โหมดบริษัทเต็มตัว (ตั้งแต่ 1 ม.ค. 2570) — หัวบิลหลัก: "$currentShopName"'
+                            : 'สถานะปัจจุบัน: 🔄 ช่วงเปลี่ยนผ่าน (พ.ย. – ธ.ค. 2569) — ขาขายหน้าร้านยังใช้ชื่อร้านเดิม ("$currentShopName") / ขารับ PO เข้ากอง A (COMPANY)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isCompanyCutover ? Colors.teal.shade800 : Colors.brown.shade800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: !isCompanyCutover ? Colors.amber.shade800 : Colors.grey.shade200,
+                    foregroundColor: !isCompanyCutover ? Colors.white : Colors.black87,
+                  ),
+                  icon: const Icon(Icons.storefront, size: 18),
+                  label: const Text('1. โหมดช่วงเปลี่ยนผ่าน (พ.ย.–ธ.ค. 69: ร้านเดิมบุคคลธรรมดา)'),
+                  onPressed: () async {
+                    await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
+                    if (mounted) {
+                      setState(() {});
+                      AlertService.show(
+                        context: context,
+                        message: 'สลับหัวบิลเป็นโหมดช่วงเปลี่ยนผ่าน (พ.ย.–ธ.ค. 69: ร้าน ส.บริการ ท่าข้าม) เรียบร้อยแล้ว',
+                        type: 'success',
+                      );
+                    }
+                  },
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isCompanyCutover ? Colors.teal.shade700 : Colors.indigo.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.business_rounded, size: 18),
+                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด")'),
+                  onPressed: () async {
+                    await settings.set('shop_name', 'บริษัท ส.บริการ ท่าข้าม จำกัด');
+                    await DatabaseInitializer.forceReseedCompanyInventoryFlags();
+                    if (mounted) {
+                      setState(() {});
+                      AlertService.show(
+                        context: context,
+                        message: '🎉 สลับหัวบิลหลักเป็น "บริษัท ส.บริการ ท่าข้าม จำกัด" และตั้งต้นสต๊อกบริษัท 1,734 รายการ (4.5 ล้านบาท) เรียบร้อยแล้ว!',
+                        type: 'success',
+                      );
+                    }
+                  },
+                ),
+                OutlinedButton.icon(
+                  icon: isReseeding
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync_rounded, size: 18),
+                  label: const Text('ซิงค์/รีเซ็ตสต๊อกตั้งต้น กอง A (1,734 รายการ ตามไฟล์ CSV 4.5 ล้าน)'),
+                  onPressed: isReseeding
+                      ? null
+                      : () async {
+                          setState(() => _loading['reseed_1734'] = true);
+                          try {
+                            await DatabaseInitializer.forceReseedCompanyInventoryFlags();
+                            if (mounted) {
+                              AlertService.show(
+                                context: context,
+                                message: '✅ ซิงค์สถานะ กอง A (COMPANY 1,734 รายการ) และล็อกสินค้าเสมือน/ของเก่าเป็น กอง B (PERSONAL_OLD) สำเร็จ!',
+                                type: 'success',
+                              );
+                            }
+                          } finally {
+                            if (mounted) setState(() => _loading['reseed_1734'] = false);
+                          }
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.blueGrey.shade50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                '📌 แผนโละสต๊อก VAT บุคคลธรรมดาเข้าบริษัท 3 งวด (รวม 500,000 บ.): '
+                'งวดที่ 1 (พ.ย. 69) = 100,000 บ. (4 รายการ) • '
+                'งวดที่ 2 (ธ.ค. 69) = 150,000 บ. (53 รายการ) • '
+                'งวดที่ 3 (1 ม.ค. 70 Cutover) = 249,999.79 บ. (80 รายการ ปิดสต๊อกบุคคลเป็น 0 บ.) '
+                '+ สัญญาซื้อขายเหมาล็อตจากกรรมการ 4 สัญญา = 4,000,000 บ. (รวมทั้งสิ้น 1,734 รายการ = 4,500,000 บ.)\n'
+                '✅ รายงาน Excel ทุกปุ่มด้านล่างจะดึงเฉพาะข้อมูล กอง A (COMPANY) เท่านั้น (ตัดรายการ กอง B บิลเงินสด CS-xxxx ออก 100%)',
+                style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.4),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

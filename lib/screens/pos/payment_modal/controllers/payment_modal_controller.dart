@@ -48,6 +48,55 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   bool _isEsp32Approved = false;
   bool _isFinishing = false;
 
+  /// แยกตะกร้าเป็น กอง A (COMPANY - สต๊อกบริษัทพอ) และ กอง B (PERSONAL_OLD / สต๊อกบริษัทไม่พอ)
+  ({
+    List<OrderItem> companyItems,
+    List<OrderItem> personalItems,
+    List<OrderItem> shortageCompanyItems,
+    double companyTotal,
+    double personalTotal,
+    bool hasCompanyItems,
+    bool hasPersonalItems,
+    bool isMixedCart,
+    bool isPurePersonalCart,
+  }) classifyCartSplit(List<OrderItem> cart) {
+    final companyItems = <OrderItem>[];
+    final personalItems = <OrderItem>[];
+    final shortageCompanyItems = <OrderItem>[];
+
+    for (final item in cart) {
+      if (item.quantity == Decimal.zero) continue;
+      final p = item.product;
+      final isComp = p != null ? p.isCompanyProduct : true;
+      final isReturn = item.quantity < Decimal.zero;
+      final reqBaseQty = item.quantity.toDouble() * item.conversionFactor;
+      final hasEnoughCompStock = p == null || isReturn || (p.companyStockQty + 0.0001 >= reqBaseQty);
+
+      if (isComp && hasEnoughCompStock) {
+        companyItems.add(item);
+      } else {
+        personalItems.add(item);
+        if (isComp && !hasEnoughCompStock) {
+          shortageCompanyItems.add(item);
+        }
+      }
+    }
+
+    final companyTotal = companyItems.fold<double>(0.0, (s, i) => s + i.total.toDouble());
+    final personalTotal = personalItems.fold<double>(0.0, (s, i) => s + i.total.toDouble());
+    return (
+      companyItems: companyItems,
+      personalItems: personalItems,
+      shortageCompanyItems: shortageCompanyItems,
+      companyTotal: companyTotal,
+      personalTotal: personalTotal,
+      hasCompanyItems: companyItems.isNotEmpty,
+      hasPersonalItems: personalItems.isNotEmpty,
+      isMixedCart: companyItems.isNotEmpty && personalItems.isNotEmpty,
+      isPurePersonalCart: companyItems.isEmpty && personalItems.isNotEmpty,
+    );
+  }
+
   void disposePaymentController() {
     _paymentApprovalTimer?.cancel();
     amountCtrl.dispose();
@@ -104,8 +153,18 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     }
 
     if (session.selectedPaymentType == PaymentType.qr) {
-      // 📱 QR/โอนเงิน → แสดง QR PromptPay + ยอดที่ต้องโอนบนจอ ESP32
-      double qrAmount = currentInput.toDouble();
+      final split = classifyCartSplit(posState.cart);
+      if (split.isPurePersonalCart) {
+        // 🚫 กอง B ล้วน ห้ามแสดง QR บริษัทเด็ดขาด
+        _paymentApprovalTimer?.cancel();
+        posState.updateCustomerDisplay(
+            received: totalCaptured.toDouble(), change: change.toDouble());
+        return;
+      }
+      // 📱 QR/โอนเงิน → แสดง QR PromptPay + ยอดที่ต้องโอนบนจอ ESP32 (เฉพาะยอด กอง A บริษัท)
+      double qrAmount = split.isMixedCart
+          ? split.companyTotal
+          : currentInput.toDouble();
       if (qrAmount <= 0) {
         qrAmount = (grandTotal - totalPaidInList).toDouble();
       }
@@ -213,6 +272,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     required List<PaymentRecord> payments,
     String? cashierName,
     String? remark,
+    String billEntity = 'COMPANY',
+    String? customBillNo,
   }) async {
     try {
       bool hasCash = payments.any((p) =>
@@ -228,7 +289,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               p.method == 'เงินเชื่อ' ||
               p.method == 'Credit');
 
-      if (isCreditOnly && customer != null) {
+      if (isCreditOnly && customer != null && billEntity != 'PERSONAL_OLD') {
         final sigBytes = await HardwareService().fetchLatestSignature();
         await receiptService.printDeliveryNote(
           orderId: orderId,
@@ -251,6 +312,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           customer: customer,
           cashierName: cashierName,
           remark: remark,
+          billEntity: billEntity,
+          customBillNo: customBillNo,
         );
       }
     } catch (e, stackTrace) {
@@ -379,6 +442,37 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     if (session.isLoading) return;
 
     Customer? effCustomer = posState.currentCustomer;
+    final cartSplit = classifyCartSplit(posState.cart);
+
+    // 🛡️ Company Stock Guard: ห้ามออกใบกำกับภาษีบริษัทถ้าสต๊อกบริษัทไม่พอ หรือมีแต่ของเก่า กอง B
+    if (isTaxInvoiceRequested) {
+      if (cartSplit.shortageCompanyItems.isNotEmpty) {
+        final names = cartSplit.shortageCompanyItems
+            .map((i) => '• ${i.productName} (สต๊อกบริษัทเหลือ ${i.product?.companyStockQty.toStringAsFixed(0) ?? 0} / ต้องการ ${(i.quantity.toDouble() * i.conversionFactor).toStringAsFixed(0)})')
+            .join('\n');
+        showError(
+          '🚫 สต๊อกบัญชีบริษัทไม่พอ ห้ามออกใบกำกับภาษีบริษัท!\n\n$names\n\n'
+          'ทางแก้หน้างาน: กรุณาคีย์ใบรับซื้อสินค้าจากกรรมการเข้าบริษัทในระบบก่อน แล้วค่อยกดออกบิลขายให้ลูกค้า (หรือเอาติ๊กใบกำกับภาษีออกเพื่อแยกออกเป็นบิลเงินสด)',
+        );
+        return;
+      }
+      if (cartSplit.isPurePersonalCart) {
+        showError(
+          '🚫 สินค้าในตะกร้าเป็นกลุ่ม กอง B (ของเก่าบุคคล / สินค้าเสมือน) ทั้งหมด\n'
+          'ห้ามออกใบกำกับภาษีในชื่อบริษัทเด็ดขาด กรุณาออกเป็นบิลเงินสดเท่านั้น',
+        );
+        return;
+      }
+    }
+
+    // 🚫 กอง B ล้วน ห้ามรับชำระด้วย QR บัญชีบริษัทเด็ดขาด
+    if (cartSplit.isPurePersonalCart &&
+        (session.selectedPaymentType == PaymentType.qr ||
+            session.payments.any((p) => p.method.toUpperCase().contains('QR') || p.method.toUpperCase().contains('TRANSFER')))) {
+      showError('🚫 บิลของเก่า/บุคคล (กอง B) รับเฉพาะเงินสด (แยกกระเป๋า) เท่านั้น ห้ามสแกน QR เข้าบัญชีบริษัท!');
+      return;
+    }
+
     if (isTaxInvoiceRequested) {
       final String taxId = (effCustomer?.taxId ?? effCustomer?.nationalId ?? '').replaceAll(RegExp(r'\D'), '');
       final String address = effCustomer?.address?.trim() ?? '';
@@ -556,13 +650,232 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           ? (rawNote.isEmpty ? '[ESP32 Confirmed]' : '[ESP32 Confirmed] $rawNote')
           : (rawNote.isEmpty ? null : rawNote);
 
+      // 🔀 กรณีตะกร้าผสม (กอง A บริษัท + กอง B ของเก่า/สต๊อกบริษัทไม่พอ) -> แยกบันทึกและพิมพ์ 2 บิลอัตโนมัติ!
+      if (cartSplit.isMixedCart && grandTotal >= Decimal.zero) {
+        final compSubtotal = cartSplit.companyTotal;
+        final persSubtotal = cartSplit.personalTotal;
+        final compGrand = (compSubtotal - snapshotDiscount).clamp(0.0, double.infinity);
+        final persGrand = persSubtotal;
+
+        // บิล 1: กอง A (COMPANY)
+        final compPayments = <PaymentRecord>[
+          PaymentRecord(
+            method: session.selectedPaymentType == PaymentType.qr
+                ? PaymentType.qr.name
+                : (session.selectedPaymentType == PaymentType.credit
+                    ? PaymentType.credit.name
+                    : PaymentType.cash.name),
+            amount: compGrand,
+          ),
+        ];
+        final compOrderId = await posState.saveOrder(
+          payments: compPayments,
+          idempotencyKey: '${_orderIdempotencyKey}_A',
+          deliveryType: session.deliveryType,
+          note: finalDbNote,
+          returnReferenceOrderId: returnReferenceOrderId,
+          billEntity: 'COMPANY',
+          enforceCompanyStockGuard: true,
+          itemsOverride: cartSplit.companyItems,
+          totalOverride: compSubtotal,
+          discountOverride: snapshotDiscount,
+          grandTotalOverride: compGrand,
+          clearCartAfterSave: false,
+        );
+
+        // บิล 2: กอง B (PERSONAL_OLD - บิลเงินสดแยกกระเป๋า)
+        final persPayments = <PaymentRecord>[
+          PaymentRecord(
+            method: session.selectedPaymentType == PaymentType.credit
+                ? PaymentType.credit.name
+                : PaymentType.cash.name,
+            amount: persGrand,
+          ),
+        ];
+        final persOrderId = await posState.saveOrder(
+          payments: persPayments,
+          idempotencyKey: '${_orderIdempotencyKey}_B',
+          deliveryType: session.deliveryType,
+          note: finalDbNote == null ? '[บิลเงินสด กอง B]' : '$finalDbNote [บิลเงินสด กอง B]',
+          billEntity: 'PERSONAL_OLD',
+          enforceCompanyStockGuard: false,
+          itemsOverride: cartSplit.personalItems,
+          totalOverride: persSubtotal,
+          discountOverride: 0.0,
+          grandTotalOverride: persGrand,
+          clearCartAfterSave: true,
+        );
+        final persCashBillNo = 'CS-${persOrderId.toString().padLeft(6, '0')}';
+
+        if (mounted) {
+          Navigator.of(context).pop(true);
+        }
+
+        HardwareService().showIdle();
+        HardwareService().clearSignature();
+
+        final String cashierName = posState.currentUser?.displayName ?? 'Staff';
+        if (session.shouldPrint) {
+          // พิมพ์บิลใบที่ 1 (กอง A - บริษัท)
+          await printReceipt(
+            orderId: compOrderId,
+            items: cartSplit.companyItems,
+            customer: snapshotCustomer,
+            total: compSubtotal,
+            discount: snapshotDiscount,
+            grandTotal: compGrand,
+            received: compGrand,
+            change: 0.0,
+            payments: compPayments,
+            cashierName: cashierName,
+            remark: receiptNote,
+            billEntity: 'COMPANY',
+          );
+          // พิมพ์บิลใบที่ 2 (กอง B - บิลเงินสด / ใบรับเงิน CS-xxxxxx)
+          await printReceipt(
+            orderId: persOrderId,
+            items: cartSplit.personalItems,
+            customer: snapshotCustomer,
+            total: persSubtotal,
+            discount: 0.0,
+            grandTotal: persGrand,
+            received: (totalReceived.toDouble() - compGrand).clamp(persGrand, double.infinity),
+            change: change.toDouble(),
+            payments: persPayments,
+            cashierName: cashierName,
+            remark: receiptNote,
+            billEntity: 'PERSONAL_OLD',
+            customBillNo: persCashBillNo,
+          );
+        }
+
+        // ออกใบกำกับภาษีเต็มรูปเฉพาะรายการ กอง A (บริษัท) เท่านั้น!
+        if (isTaxInvoiceRequested) {
+          final Customer effectiveTaxCustomer = effCustomer ??
+              snapshotCustomer ??
+              Customer(
+                id: 0,
+                memberCode: '-',
+                firstName: 'ลูกค้าทั่วไป (สด)',
+                currentPoints: 0,
+              );
+          const double vatRate = 7.0;
+          final double netBeforeVat =
+              ((compGrand * 100 / (100 + vatRate)) * 100).round() / 100;
+          final double vatAmount =
+              ((compGrand - netBeforeVat) * 100).round() / 100;
+          final String custName = effectiveTaxCustomer.name.isNotEmpty
+              ? effectiveTaxCustomer.name
+              : (effectiveTaxCustomer.firstName.isNotEmpty
+                  ? effectiveTaxCustomer.firstName
+                  : 'ลูกค้าทั่วไป');
+
+          if (canIssueTaxInvoiceDirectly) {
+            try {
+              final nextSeqData =
+                  await TaxInvoiceService().getNextInvoiceNumberAndIncrement();
+              final String officialInvoiceNum =
+                  nextSeqData['invoiceNumber'] as String;
+              final int bookNum = nextSeqData['bookNumber'] as int;
+              final int seqNum = nextSeqData['seqNumber'] as int;
+
+              await TaxInvoiceService().recordTaxInvoice(
+                invoiceNumber: officialInvoiceNum,
+                bookNumber: bookNum,
+                seqNumber: seqNum,
+                orderId: compOrderId,
+                customerId: effectiveTaxCustomer.id > 0
+                    ? effectiveTaxCustomer.id
+                    : null,
+                customerName: custName,
+                customerTaxId: effectiveTaxCustomer.taxId ??
+                    effectiveTaxCustomer.nationalId,
+                customerBranch:
+                    effectiveTaxCustomer.branch ?? 'สำนักงานใหญ่',
+                customerAddress: effectiveTaxCustomer.address,
+                customerPhone: effectiveTaxCustomer.phone,
+                totalBeforeVat: netBeforeVat,
+                vatAmount: vatAmount,
+                grandTotal: compGrand,
+                vatRate: vatRate,
+                paperFormat: taxInvoicePaperFormat,
+                cashierName: cashierName,
+                remark: receiptNote,
+                status: 'COMPLETED',
+              );
+
+              await receiptService.printTaxInvoice(
+                orderId: compOrderId,
+                items: cartSplit.companyItems,
+                total: compSubtotal,
+                discount: snapshotDiscount,
+                grandTotal: compGrand,
+                vatRate: vatRate,
+                customer: effectiveTaxCustomer,
+                pageFormatOverride: taxInvoicePaperFormat == 'a5'
+                    ? PdfPageFormat.a5
+                    : PdfPageFormat.a4,
+                cashierName: cashierName,
+                remark: receiptNote,
+                isCopy: false,
+                invoiceNumberOverride: officialInvoiceNum,
+              );
+            } catch (e, st) {
+              LoggerService.error(
+                  'PaymentModal', '❌ ออกใบกำกับภาษีเต็มรูป (Split A) ผิดพลาด: $e', e, st);
+              showError('บันทึกบิลสำเร็จ แต่ออกใบกำกับภาษีไม่สำเร็จ: $e');
+            }
+          } else {
+            try {
+              await TaxInvoiceService().recordPendingTaxInvoice(
+                orderId: compOrderId,
+                customerId: effectiveTaxCustomer.id > 0
+                    ? effectiveTaxCustomer.id
+                    : null,
+                customerName: custName,
+                customerTaxId: effectiveTaxCustomer.taxId ??
+                    effectiveTaxCustomer.nationalId,
+                customerBranch:
+                    effectiveTaxCustomer.branch ?? 'สำนักงานใหญ่',
+                customerAddress: effectiveTaxCustomer.address,
+                customerPhone: effectiveTaxCustomer.phone,
+                totalBeforeVat: netBeforeVat,
+                vatAmount: vatAmount,
+                grandTotal: compGrand,
+                vatRate: vatRate,
+                paperFormat: taxInvoicePaperFormat,
+                cashierName: cashierName,
+                remark: receiptNote,
+              );
+            } catch (_) {}
+          }
+        }
+
+        final rootContext = AlertService.navigatorKey.currentContext;
+        if (rootContext != null && rootContext.mounted) {
+          SnackbarUtils.showLeft(
+            rootContext,
+            '🔀 แยกออก 2 บิลสำเร็จ: บิลบริษัท #$compOrderId (฿${NumberFormat('#,##0.00').format(compGrand)}) + บิลเงินสด $persCashBillNo (฿${NumberFormat('#,##0.00').format(persGrand)})',
+          );
+        }
+        return;
+      }
+
+      final String singleBillEntity =
+          cartSplit.isPurePersonalCart ? 'PERSONAL_OLD' : 'COMPANY';
+
       final orderId = await posState.saveOrder(
         payments: finalPayments,
         idempotencyKey: _orderIdempotencyKey,
         deliveryType: session.deliveryType,
         note: finalDbNote,
         returnReferenceOrderId: returnReferenceOrderId,
+        billEntity: singleBillEntity,
+        enforceCompanyStockGuard: singleBillEntity == 'COMPANY' && isTaxInvoiceRequested,
       );
+      final String? singleCustomBillNo = singleBillEntity == 'PERSONAL_OLD'
+          ? 'CS-${orderId.toString().padLeft(6, '0')}'
+          : null;
 
       if (grandTotal < Decimal.zero && session.selectedPaymentType == PaymentType.cash) {
         HardwareService().openDrawer();
@@ -592,6 +905,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           payments: finalPayments,
           cashierName: cashierName,
           remark: receiptNote,
+          billEntity: singleBillEntity,
+          customBillNo: singleCustomBillNo,
         );
       }
 

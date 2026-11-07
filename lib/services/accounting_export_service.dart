@@ -338,6 +338,7 @@ class AccountingExportService {
         $snapshotJoin
         WHERE o.createdAt BETWEEN :start AND :end
           AND o.status IN ('COMPLETED', 'UNPAID', 'PAID')
+          AND COALESCE(o.bill_entity, 'COMPANY') = 'COMPANY'
         ORDER BY o.createdAt, o.id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final excel = Excel.createExcel();
@@ -440,6 +441,7 @@ class AccountingExportService {
         LEFT JOIN supplier s ON po.supplierId = s.id
         WHERE po.createdAt BETWEEN :start AND :end
           AND po.status IN ('RECEIVED', 'COMPLETED')
+          AND COALESCE(po.owner_type, 'COMPANY') = 'COMPANY'
         ORDER BY po.createdAt ASC
       ''', {
         'start': start.toIso8601String(),
@@ -533,23 +535,27 @@ class AccountingExportService {
 
   Future<File?> _buildStockCardReport(DateTime start, DateTime end) async {
     try {
-      // ดึงสินค้าที่มีการเคลื่อนไหวในช่วงเดือน
+      // ดึงเฉพาะสินค้า กอง A (COMPANY) เท่านั้น ไม่เอา PERSONAL_OLD และไม่ติดลบ
       final rows = await _db.query('''
         SELECT
           p.id AS productId,
           p.barcode AS productCode,
           p.name AS productName,
           COALESCE(u.name, '-') AS unitName,
-          COALESCE(
-            (SELECT SUM(sl2.quantityChange)
-             FROM stockledger sl2
-             WHERE sl2.productId = p.id
-               AND sl2.createdAt < :start), 0
-          ) AS openingQty,
+          GREATEST(0, COALESCE(
+            p.company_stock_qty - COALESCE(
+              (SELECT SUM(sl_after.quantityChange)
+               FROM stockledger sl_after
+               WHERE sl_after.productId = p.id
+                 AND COALESCE(sl_after.owner_type, 'COMPANY') = 'COMPANY'
+                 AND sl_after.createdAt >= :start), 0
+            ), 0
+          )) AS openingQty,
           COALESCE(
             (SELECT SUM(sl3.quantityChange)
              FROM stockledger sl3
              WHERE sl3.productId = p.id
+               AND COALESCE(sl3.owner_type, 'COMPANY') = 'COMPANY'
                AND sl3.quantityChange > 0
                AND sl3.createdAt BETWEEN :start AND :end), 0
           ) AS receivedQty,
@@ -557,20 +563,17 @@ class AccountingExportService {
             (SELECT ABS(SUM(sl4.quantityChange))
              FROM stockledger sl4
              WHERE sl4.productId = p.id
+               AND COALESCE(sl4.owner_type, 'COMPANY') = 'COMPANY'
                AND sl4.quantityChange < 0
                AND sl4.createdAt BETWEEN :start AND :end), 0
           ) AS soldQty,
           0 AS adjustQty,
-          p.stockQuantity AS currentStock,
+          GREATEST(0, COALESCE(p.company_stock_qty, 0)) AS currentStock,
           p.costPrice AS costPerUnit
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
         WHERE p.trackStock = 1
-          AND EXISTS (
-            SELECT 1 FROM stockledger sl
-            WHERE sl.productId = p.id
-              AND sl.createdAt <= :end
-          )
+          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
         ORDER BY p.name ASC
       ''', {
         'start': start.toIso8601String(),
@@ -592,11 +595,11 @@ class AccountingExportService {
 
       for (int i = 0; i < rows.length; i++) {
         final r = rows[i];
-        final opening = _toDouble(r['openingQty']);
+        final opening = _toDouble(r['openingQty']).clamp(0.0, double.infinity);
         final received = _toDouble(r['receivedQty']);
         final sold = _toDouble(r['soldQty']);
         final adjust = _toDouble(r['adjustQty']);
-        final closing = opening + received - sold + adjust;
+        final closing = (opening + received - sold + adjust).clamp(0.0, double.infinity);
         final cost = _toDouble(r['costPerUnit']);
         final totalVal = closing * cost;
 
@@ -619,7 +622,10 @@ class AccountingExportService {
         SELECT sl.id, sl.productId, p.barcode AS code, p.name, sl.createdAt,
           sl.transactionType, sl.quantityChange, sl.orderId, sl.note
         FROM stockledger sl JOIN product p ON p.id = sl.productId
-        WHERE p.trackStock = 1 AND sl.createdAt BETWEEN :start AND :end
+        WHERE p.trackStock = 1
+          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
+          AND COALESCE(sl.owner_type, 'COMPANY') = 'COMPANY'
+          AND sl.createdAt BETWEEN :start AND :end
         ORDER BY sl.productId, sl.createdAt, sl.id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final detail = excel['Stock movements'];
@@ -662,14 +668,15 @@ class AccountingExportService {
         SELECT
           p.id, p.barcode AS code, p.name,
           COALESCE(u.name, '-') AS unitName,
-          p.stockQuantity AS qtyOnHand,
+          GREATEST(0, COALESCE(p.company_stock_qty, 0)) AS qtyOnHand,
           p.costPrice AS costPerUnit,
-          p.stockQuantity * p.costPrice AS totalValue
+          GREATEST(0, COALESCE(p.company_stock_qty, 0)) * p.costPrice AS totalValue
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
         WHERE p.isActive = 1
           AND p.trackStock = 1
-          AND p.stockQuantity > 0
+          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
+          AND COALESCE(p.company_stock_qty, 0) > 0
           AND p.deletedAt IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM product_components pc
@@ -737,7 +744,14 @@ class AccountingExportService {
 
   Future<File?> _buildSalesPaymentReconReport(DateTime start, DateTime end) async {
     try {
-      final orders = await PaymentTotalsService(_db).byOrder(start, end, strictLegacy: true);
+      final allOrders = await PaymentTotalsService(_db).byOrder(start, end, strictLegacy: true);
+      final cashBillRows = await _db.query('''
+        SELECT id FROM `order`
+        WHERE createdAt BETWEEN :start AND :end
+          AND COALESCE(bill_entity, 'COMPANY') = 'PERSONAL_OLD'
+      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      final cashBillIds = {for (final r in cashBillRows) int.tryParse('${r['id']}') ?? -1};
+      final orders = allOrders.where((o) => !cashBillIds.contains(int.tryParse('${o['id']}') ?? -2)).toList();
       final debt = await _db.query('''
         SELECT id, createdAt, orderId, -amount AS receivedAmount
         FROM debtor_transaction

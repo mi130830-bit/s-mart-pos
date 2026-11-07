@@ -18,6 +18,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         _validateReceivableHeader(header);
         _validateResolvedItems(items);
         final docNo = header['documentNo']?.toString() ?? '-';
+        final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+        final isCompanyPo = poOwnerType == 'COMPANY';
         var receivedAny = false;
         for (final item in items) {
           final productId = _asInt(item['productId']);
@@ -34,8 +36,27 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             WHERE id = :itemId AND poId = :poId
           ''', {'itemId': item['id'], 'poId': poId});
           await _adjustRecursive(productId, remaining, 'PURCHASE_IN',
-              'Ref: $docNo | Cost: $cost | PO: #$poId', null,
+              'Ref: $docNo | Cost: $cost | PO: #$poId | Entity: $poOwnerType', null,
               maxDepth: 10);
+          if (isCompanyPo && productId > 0) {
+            try {
+              await _dbService.execute('''
+                UPDATE product
+                SET owner_type = CASE
+                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 'PERSONAL_OLD'
+                      ELSE 'COMPANY'
+                    END,
+                    company_stock_qty = CASE
+                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 0
+                      ELSE COALESCE(company_stock_qty, 0) + :qty
+                    END,
+                    company_lot_source = COALESCE(company_lot_source, 'COMPANY_PO_NEW')
+                WHERE id = :id
+              ''', {'qty': remaining, 'id': productId});
+            } catch (e) {
+              debugPrint('Non-fatal error updating company_stock_qty on full receive: $e');
+            }
+          }
           // Audit log price/cost changes from PO into product_price_history
           try {
             final oldRows = await _dbService.query(
@@ -161,6 +182,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         }
         final seen = <int>{};
         final docNo = header['documentNo']?.toString() ?? '-';
+        final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+        final isCompanyPo = poOwnerType == 'COMPANY';
         for (final requested in receivedItems) {
           final productId = _asInt(requested['productId']);
           final quantity = _asDouble(requested['quantity']);
@@ -193,8 +216,27 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             'poId': originalPoId,
           });
           await _adjustRecursive(productId, quantity, 'PURCHASE_IN',
-              'Ref: $docNo | Cost: $cost | PO: #$originalPoId (Partial)', null,
+              'Ref: $docNo | Cost: $cost | PO: #$originalPoId (Partial) | Entity: $poOwnerType', null,
               maxDepth: 10);
+          if (isCompanyPo && productId > 0) {
+            try {
+              await _dbService.execute('''
+                UPDATE product
+                SET owner_type = CASE
+                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 'PERSONAL_OLD'
+                      ELSE 'COMPANY'
+                    END,
+                    company_stock_qty = CASE
+                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 0
+                      ELSE COALESCE(company_stock_qty, 0) + :qty
+                    END,
+                    company_lot_source = COALESCE(company_lot_source, 'COMPANY_PO_NEW')
+                WHERE id = :id
+              ''', {'qty': quantity, 'id': productId});
+            } catch (e) {
+              debugPrint('Non-fatal error updating company_stock_qty on partial receive: $e');
+            }
+          }
           await _dbService.execute(
             'UPDATE product SET costPrice = :cost, retailPrice = :retail WHERE id = :id',
             {'cost': cost, 'retail': retail, 'id': productId},

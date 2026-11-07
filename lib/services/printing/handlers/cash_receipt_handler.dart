@@ -76,6 +76,8 @@ class CashReceiptHandler {
     bool useCashBillSettings = false,
     String? cashierName,
     String? remark,
+    String billEntity = 'COMPANY',
+    String? customBillNo,
   }) async {
     try {
       final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
@@ -86,7 +88,10 @@ class CashReceiptHandler {
               : await PrintSettingsHelper.getCashPageFormat());
 
       final shopInfo = await PrintDataHelper.getShopInfo();
-      final shopLogoBytes = await PrintDataHelper.getShopLogoBytes();
+      final effectiveShopInfo = billEntity == 'PERSONAL_OLD'
+          ? shopInfo.copyWith(name: '', shortName: '', address: '', shortAddress: '', phone: '', taxId: '')
+          : shopInfo;
+      final shopLogoBytes = billEntity == 'PERSONAL_OLD' ? null : await PrintDataHelper.getShopLogoBytes();
       final printer = printerOverride ??
           await PrintSettingsHelper.getPrinterBySettingKey(
               useCashBillSettings ? PrintSettingsHelper.keyCashBillPrinter : PrintSettingsHelper.keyCashPrinter);
@@ -107,14 +112,16 @@ class CashReceiptHandler {
           payments: payments,
           customer: validCustomer,
           pageFormat: pageFormat,
-          shopInfo: shopInfo,
+          shopInfo: effectiveShopInfo,
           cashierName: cashierName,
           remark: cleanRemark,
           shopLogoBytes: shopLogoBytes,
-          showLineOa: lineOa.showLineOa,
+          showLineOa: billEntity == 'PERSONAL_OLD' ? false : lineOa.showLineOa,
           lineOaUrl: lineOa.lineOaUrl,
           lineOaId: lineOa.lineOaId,
-          lineOaQrBytes: lineOa.lineOaQrBytes,
+          lineOaQrBytes: billEntity == 'PERSONAL_OLD' ? null : lineOa.lineOaQrBytes,
+          billEntity: billEntity,
+          customBillNo: customBillNo,
         );
       } else {
         final isContinuous = pageFormat.width > 200 * PdfPageFormat.mm;
@@ -135,11 +142,11 @@ class CashReceiptHandler {
           items: items,
           customer: validCustomer,
           discount: discount,
-          shopInfo: shopInfo,
+          shopInfo: effectiveShopInfo,
           remark: cleanRemark,
           pageFormat: finalPageFormat,
-          documentTitleTh: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',
-          documentTitleEn: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',
+          documentTitleTh: billEntity == 'PERSONAL_OLD' ? 'บิลเงินสด / ใบรับเงิน' : (isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน'),
+          documentTitleEn: billEntity == 'PERSONAL_OLD' ? 'บิลเงินสด / ใบรับเงิน' : (isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน'),
           signatureLabel: 'ผู้รับเงิน',
           useShippingAddress: false,
           shopLogoBytes: shopLogoBytes,
@@ -178,12 +185,17 @@ class CashReceiptHandler {
     List<PaymentRecord>? payments,
     Customer? customer,
     String? cashierName,
+    String billEntity = 'COMPANY',
+    String? customBillNo,
   }) async {
     try {
       final validCustomer = await PrintDataHelper.refreshCustomer(customer);
       final pageFormat = await PrintSettingsHelper.getCashPageFormat();
       final shopInfo = await PrintDataHelper.getShopInfo();
-      final shopLogoBytes = await PrintDataHelper.getShopLogoBytes();
+      final effectiveShopInfo = billEntity == 'PERSONAL_OLD'
+          ? shopInfo.copyWith(name: '', shortName: '', address: '', shortAddress: '', phone: '', taxId: '')
+          : shopInfo;
+      final shopLogoBytes = billEntity == 'PERSONAL_OLD' ? null : await PrintDataHelper.getShopLogoBytes();
       final lineOa = await _getLineOaParams();
 
       final bytes = await ThermalReceiptPdf.generate(
@@ -197,13 +209,15 @@ class CashReceiptHandler {
         payments: payments,
         customer: validCustomer,
         pageFormat: pageFormat,
-        shopInfo: shopInfo,
+        shopInfo: effectiveShopInfo,
         cashierName: cashierName,
         shopLogoBytes: shopLogoBytes,
-        showLineOa: lineOa.showLineOa,
+        showLineOa: billEntity == 'PERSONAL_OLD' ? false : lineOa.showLineOa,
         lineOaUrl: lineOa.lineOaUrl,
         lineOaId: lineOa.lineOaId,
-        lineOaQrBytes: lineOa.lineOaQrBytes,
+        lineOaQrBytes: billEntity == 'PERSONAL_OLD' ? null : lineOa.lineOaQrBytes,
+        billEntity: billEntity,
+        customBillNo: customBillNo,
       );
 
       await for (final page in Printing.raster(bytes, pages: [0], dpi: 120)) {
@@ -326,6 +340,8 @@ class CashReceiptHandler {
     required double change,
     required String paymentMethod,
     bool isReprint = false,
+    String billEntity = 'COMPANY',
+    String? customBillNo,
   }) async {
     try {
       Printer? printer = await PrintSettingsHelper.getPrinterBySettingKey(PrintSettingsHelper.keyCashBillPrinter) ??
@@ -339,7 +355,10 @@ class CashReceiptHandler {
       final validCustomer = await PrintDataHelper.refreshCustomer(customer);
       final PdfPageFormat format = await PrintSettingsHelper.getCashPageFormat();
       final shopInfo = await PrintDataHelper.getShopInfo();
-      final shopLogoBytes = await PrintDataHelper.getShopLogoBytes();
+      final effectiveShopInfo = billEntity == 'PERSONAL_OLD'
+          ? shopInfo.copyWith(name: '', shortName: '', address: '', shortAddress: '', phone: '', taxId: '')
+          : shopInfo;
+      final shopLogoBytes = billEntity == 'PERSONAL_OLD' ? null : await PrintDataHelper.getShopLogoBytes();
       final bool isThermal = format.width < 270;
 
       Uint8List bytes;
@@ -354,13 +373,15 @@ class CashReceiptHandler {
           received: received,
           change: change,
           pageFormat: format,
-          shopInfo: shopInfo,
+          shopInfo: effectiveShopInfo,
           cashierName: 'Admin',
           shopLogoBytes: shopLogoBytes,
-          showLineOa: lineOa.showLineOa,
+          showLineOa: billEntity == 'PERSONAL_OLD' ? false : lineOa.showLineOa,
           lineOaUrl: lineOa.lineOaUrl,
           lineOaId: lineOa.lineOaId,
-          lineOaQrBytes: lineOa.lineOaQrBytes,
+          lineOaQrBytes: billEntity == 'PERSONAL_OLD' ? null : lineOa.lineOaQrBytes,
+          billEntity: billEntity,
+          customBillNo: customBillNo,
         );
       } else {
         final isContinuous = format.width > 200 * PdfPageFormat.mm;
@@ -381,10 +402,10 @@ class CashReceiptHandler {
           items: items,
           customer: validCustomer,
           discount: discount,
-          shopInfo: shopInfo,
+          shopInfo: effectiveShopInfo,
           pageFormat: finalPageFormat,
-          documentTitleTh: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',
-          documentTitleEn: isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน',
+          documentTitleTh: billEntity == 'PERSONAL_OLD' ? 'บิลเงินสด / ใบรับเงิน' : (isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน'),
+          documentTitleEn: billEntity == 'PERSONAL_OLD' ? 'บิลเงินสด / ใบรับเงิน' : (isA4 ? 'บิลเงินสด' : 'ใบเสร็จรับเงิน'),
           signatureLabel: 'ผู้รับเงิน',
           useShippingAddress: false,
           shopLogoBytes: shopLogoBytes,

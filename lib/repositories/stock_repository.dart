@@ -117,6 +117,7 @@ class StockRepository {
     String? note,
     int? orderId,
     bool useTransaction = true,
+    String ownerType = 'COMPANY',
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!_dbService.isConnected()) return false;
@@ -128,7 +129,7 @@ class StockRepository {
     try {
       // ✅ Add Max Depth to prevent infinite recursion
       await _adjustRecursive(productId, quantityChange, type, note, orderId,
-          maxDepth: 10);
+          maxDepth: 10, ownerType: ownerType);
 
       if (useTransaction) {
         await _dbService.execute('COMMIT;');
@@ -264,7 +265,7 @@ class StockRepository {
 
   Future<void> _adjustRecursive(
       int pId, double qty, String type, String? note, int? oId,
-      {Set<int>? visited, int maxDepth = 10}) async {
+      {Set<int>? visited, int maxDepth = 10, String ownerType = 'COMPANY'}) async {
     // 0. ตรวจสอบความปลอดภัย (Safety Checks)
     if (maxDepth <= 0) {
       debugPrint(
@@ -282,17 +283,27 @@ class StockRepository {
 
     try {
       // 1. อัปเดตสินค้าปัจจุบัน
-      const String updateSql = '''
-      UPDATE product 
-      SET stockQuantity = stockQuantity + :qty 
-      WHERE id = :id;
-    ''';
-      await _dbService.execute(updateSql, {'qty': qty, 'id': pId});
+      if (ownerType == 'COMPANY') {
+        const String updateSql = '''
+        UPDATE product 
+        SET stockQuantity = stockQuantity + :qty,
+            company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) + :qty)
+        WHERE id = :id;
+        ''';
+        await _dbService.execute(updateSql, {'qty': qty, 'id': pId});
+      } else {
+        const String updateSql = '''
+        UPDATE product 
+        SET stockQuantity = stockQuantity + :qty 
+        WHERE id = :id;
+        ''';
+        await _dbService.execute(updateSql, {'qty': qty, 'id': pId});
+      }
 
       // 2. บันทึกบัญชีคุมสินค้า (Ledger)
       const String insertLedgerSql = '''
-      INSERT INTO stockledger (productId, transactionType, quantityChange, orderId, note, createdAt)
-      VALUES (:pid, :type, :qty, :oid, :note, NOW());
+      INSERT INTO stockledger (productId, transactionType, quantityChange, orderId, note, owner_type, createdAt)
+      VALUES (:pid, :type, :qty, :oid, :note, :ownerType, NOW());
     ''';
       await _dbService.execute(insertLedgerSql, {
         'pid': pId,
@@ -300,6 +311,7 @@ class StockRepository {
         'qty': qty,
         'oid': oId,
         'note': note,
+        'ownerType': ownerType,
       });
 
       // 3. ตรวจสอบส่วนประกอบ (สินค้าที่ผูกกัน)
@@ -325,6 +337,7 @@ class StockRepository {
             visited: Set.from(
                 visited), // ✅ Copy per branch — ป้องกัน false-positive cycle detection
             maxDepth: maxDepth - 1,
+            ownerType: ownerType,
           );
         }
       }

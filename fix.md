@@ -1,4 +1,35 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+
+## [2026-11-07]
+
+### ระบบแยกฐานข้อมูลสินค้า 2 กอง (COMPANY vs PERSONAL_OLD), แยกตะกร้า/แยกบิลอัตโนมัติ, ล็อกสต๊อกบัญชีบริษัทห้ามติดลบ และรายงานส่งสำนักงานบัญชี (Single Cutover ปี 2570)
+- **สำรองข้อมูลก่อนเริ่มงาน (Save Point & Backup Archive)**:
+  - สำรองไฟล์ต้นฉบับทั้งหมดและหมุนเวียนเข้า `c:\pos_desktop\backup_archive` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อยก่อนแก้ไขโค้ด
+- **1. แยกฐานข้อมูลสินค้า (Product Flag) ออกเป็น 2 กองชัดเจน (`COMPANY` vs `PERSONAL_OLD`)**:
+  - สร้างชุดข้อมูลฝังในระบบ `lib/services/company_beginning_inventory_data.dart` จากไฟล์ CSV ทั้ง 7 ไฟล์ในโฟลเดอร์ `รายการสินค้าแนบสัญญา_4.5ล้าน` ครบถ้วน **1,734 รายการ** (มูลค่ารวม 4,500,000 บาท: บิล VAT พี่ติ 3 งวด = 137 รายการ 500,000 บาท + สัญญาซื้อขายเหมาล็อตจากกรรมการ 4 สัญญา = 1,597 รายการ 4,000,000 บาท)
+  - อัปเกรด `lib/services/database_initializer.dart` และ `lib/models/product.dart`:
+    - เพิ่มคอลัมน์ `owner_type` (`COMPANY` / `PERSONAL_OLD`), `company_stock_qty`, `company_lot_source` ในตาราง `product`
+    - เพิ่มคอลัมน์ `bill_entity`, `cash_bill_no` ในตาราง `order` และ `owner_type` ในตาราง `purchase_order`, `stockledger`
+    - ซิงค์ตั้งต้นสินค้า 1,734 รายการเป็น `COMPANY` พร้อมยอดสต๊อกตั้งต้น (`company_stock_qty`) และบังคับล็อกสินค้าที่เหลือรวมถึงสินค้าเสมือน (`ดิน`, `ดินถุง`, `ดีเซล`, `แก๊สโซฮอล์ 95`, `แก๊สฯ 95`) เป็น `PERSONAL_OLD` เสมอ
+  - อัปเกรดระบบรับสินค้าเข้า (PO / Stock-In) ใน `lib/repositories/purchase_repository.dart`, `lib/repositories/stock/purchase_order_command_extension.dart`, `lib/repositories/stock/purchase_order_receiving_extension.dart`, `lib/screens/products/stock_in/pages/stock_in_create_page.dart`, และ `lib/screens/suppliers/create_purchase_order_screen.dart` ให้มีตัวเลือกกองสต๊อก (ค่าเริ่มต้นเป็น `🏢 กอง A: สต๊อกบริษัท (COMPANY)`) และเมื่อกดรับของเข้าบริษัทจะปรับ `owner_type = 'COMPANY'` และบวกเพิ่ม `company_stock_qty` อัตโนมัติ
+- **2. ระบบ "แยกตะกร้า / แยกบิลอัตโนมัติ" หน้าแคชเชียร์ & ป้ายกำกับในตะกร้า**:
+  - อัปเกรด `lib/screens/pos/widgets/cart_item_tile.dart` แสดงป้ายกำกับชัดเจนทุกรายการในตะกร้า: `🏢 กอง A บริษัท (จำนวนคงเหลือ)` (หรือป้ายเตือนสีแดง `⚠️ บริษัท (สต๊อกบัญชี X ไม่พอ!)`) และ `🏠 กอง B เงินสด`
+  - อัปเกรด `lib/screens/pos/payment_modal/controllers/payment_modal_controller.dart`, `lib/screens/pos/payment_modal.dart`, `lib/services/pdf/thermal_receipt_pdf.dart`, `lib/services/printing/handlers/cash_receipt_handler.dart`, และ `lib/services/printing/receipt_service.dart`:
+    - เมื่อลูกค้าซื้อสินค้าผสมกันทั้ง กอง A และ กอง B ระบบจะขึ้นแบนเนอร์แจ้งเตือนและ **แยกบันทึก/พิมพ์ออกเป็น 2 บิลอัตโนมัติ**:
+      * **บิลใบที่ 1 (กอง A - บริษัท `COMPANY`)**: ออกหัวบิลบริษัท + เลขผู้เสียภาษี 13 หลัก + ใบกำกับภาษีตามปกติ
+      * **บิลใบที่ 2 (กอง B - ของเก่าบุคคล `PERSONAL_OLD`)**: หัวบิลพิมพ์แค่ **`บิลเงินสด / ใบรับเงิน`** (ตัดชื่อบริษัท โลโก้ เลขผู้เสียภาษี และคำว่าใบกำกับภาษีออกทั้งหมด) พร้อมรันเลขแยกต่างหาก `CS-xxxxxx`
+- **3. ระบบล็อกจำนวนสต๊อกบริษัท (`Company Stock Guard`) ห้ามติดลบ**:
+  - อัปเกรด `lib/services/sales/order_processing_service.dart`, `lib/repositories/stock_repository.dart`, และ `lib/screens/pos/payment_modal/controllers/payment_modal_controller.dart`:
+    - ล็อก `company_stock_qty` ด้วย `GREATEST(0, ...)` ไม่ให้ติดลบแม้แต่ชิ้นเดียว
+    - หากลูกค้าขอออกใบกำกับภาษีเต็มรูปแบบในชื่อบริษัท แต่สต๊อกบัญชีบริษัทเหลือ `0` หรือมีไม่พอ ระบบจะบล็อกและแจ้งเตือนแคชเชียร์ทันทีว่า **"สต๊อกบัญชีบริษัทไม่พอ ห้ามออกใบกำกับภาษีบริษัท"** พร้อมแนะนำให้คีย์ใบรับซื้อสินค้าจากกรรมการเข้าบริษัทก่อน หรือแยกออกเป็นบิลเงินสด `CS-xxxx`
+- **4. แยกหน้าจอรับชำระเงิน (Payment & QR Code) ไม่ให้เงินปนกัน**:
+  - อัปเกรด `lib/screens/pos/payment_modal.dart` และ `lib/screens/pos/payment_modal/widgets/payment_method_input_section.dart`:
+    - กรณีเป็นบิล กอง B (`PERSONAL_OLD`) หน้าจอจะขึ้นแถบสีแดงเตือนแคชเชียร์ว่า **"รับเฉพาะเงินสด (แยกกระเป๋า)"** พร้อม **ซ่อนปุ่มสแกน QR Code บริษัท และระงับการส่ง QR Code ขึ้นจอฝั่งลูกค้า** เพื่อป้องกันเงินของเก่าไหลเข้าบัญชีธนาคารบริษัท
+- **5. ไทม์ไลน์การสลับหัวบิล (พ.ย. 69 – 1 ม.ค. 70) และรายงานส่งสำนักงานบัญชี (เฉพาะ กอง A)**:
+  - อัปเกรด `lib/services/accounting_export_service.dart` ให้รายงานภาษีขาย (`01_VAT_Sales`), รายงานภาษีซื้อ (`02_VAT_Purchase`), รายงานเคลื่อนไหวสต๊อก ม.87 (`03_Stock_Card_Sec87`), รายงานสินค้าคงเหลือสิ้นงวด (`04_Ending_Inventory`), และรายงานกระทบยอดรับชำระ (`05_Sales_Recon`) **ดึงเฉพาะข้อมูลของ กอง A (`COMPANY`) เท่านั้น** (ตัดรายการ กอง B `PERSONAL_OLD` ออก 100% และรับประกันยอดคงเหลือไม่ติดลบ)
+  - เพิ่มการ์ด **"🗓️ ไทม์ไลน์การสลับหัวบิล POS & แยกสต๊อกบริษัท 4.5 ล้านบาท (1,734 รายการ)"** บนหน้า `lib/screens/reports/accounting_export_tab.dart` สำหรับสลับโหมดช่วงเปลี่ยนผ่าน (พ.ย.–ธ.ค. 69) กับโหมดวัน Cutover (1 ม.ค. 70: `บริษัท ส.บริการ ท่าข้าม จำกัด`) และปุ่มซิงค์/รีเซ็ตสต๊อกตั้งต้น 1,734 รายการในคลิกเดียว
+- **การตรวจสอบความถูกต้อง (Verification)**:
+  - รัน `dart analyze` ตรวจสอบไฟล์ที่แก้ไขและสร้างใหม่ทั้ง 18 ไฟล์ ผ่านสมบูรณ์ 100% (`No issues found!`)
 
 ## [2026-11-06]
 
@@ -7741,3 +7772,5 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
      * `min_driver_build_number`: 148 (ไม่บังคับ)
      * `min_gas_station_build_number`: 148 (ไม่บังคับ)
      * `force_update_all`: false
+
+

@@ -16,6 +16,7 @@ class PaymentMethodInputSection extends StatelessWidget {
   final ValueChanged<PaymentType> onPaymentTypeChanged;
   final VoidCallback onVerifySlip;
   final bool isRefund;
+  final bool isCashOnlyLocked;
 
   const PaymentMethodInputSection({
     super.key,
@@ -31,6 +32,7 @@ class PaymentMethodInputSection extends StatelessWidget {
     required this.onPaymentTypeChanged,
     required this.onVerifySlip,
     this.isRefund = false,
+    this.isCashOnlyLocked = false,
   });
 
   @override
@@ -83,7 +85,7 @@ class PaymentMethodInputSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        if (!isRefund && selectedPaymentType == PaymentType.qr) ...[
+        if (!isRefund && !isCashOnlyLocked && selectedPaymentType == PaymentType.qr) ...[
           Row(
             children: [
               Expanded(
@@ -130,10 +132,11 @@ class PaymentMethodInputSection extends StatelessWidget {
         const SizedBox(height: 24),
         SegmentedButton<PaymentType>(
           segments: PaymentType.values
+              .where((p) => !isCashOnlyLocked || p != PaymentType.qr)
               .map((p) => ButtonSegment(
                   value: p, label: Text(isRefund && p == PaymentType.credit ? 'ลดหนี้' : p.label), icon: Icon(p.icon)))
               .toList(),
-          selected: {selectedPaymentType},
+          selected: {isCashOnlyLocked && selectedPaymentType == PaymentType.qr ? PaymentType.cash : selectedPaymentType},
           onSelectionChanged: (val) => onPaymentTypeChanged(val.first),
         ),
         const SizedBox(height: 16),

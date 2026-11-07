@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'mysql_service.dart';
 import 'sales/returns_audit_snapshot.dart';
+import 'company_beginning_inventory_data.dart';
 import '../repositories/customer_repository.dart';
 import '../repositories/product_component_repository.dart';
 import '../repositories/expense_repository.dart';
@@ -118,6 +119,27 @@ class DatabaseInitializer {
         await _ensureColumn('product', 'isActive', 'TINYINT(1) DEFAULT 1');
         await _ensureColumn('product', 'deleteReason', 'TEXT NULL');
         await _ensureColumn('product', 'deletedAt', 'DATETIME NULL');
+        await _ensureColumn(
+            'product', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
+        await _ensureColumn(
+            'product', 'company_stock_qty', 'DECIMAL(15,4) NOT NULL DEFAULT 0.0000');
+        await _ensureColumn(
+            'product', 'company_lot_source', 'VARCHAR(50) NULL');
+        await _ensureIndex('product', 'idx_product_owner_type', 'owner_type');
+      });
+
+      // ✅ [TAX DUAL-ENTITY 2027] เพิ่มคอลัมน์แยกนิติบุคคล (COMPANY vs PERSONAL_OLD) ใน order, purchase_order, stockledger
+      await _safeInit('Dual Entity Tax Schema (COMPANY vs PERSONAL_OLD)', () async {
+        await _ensureColumn(
+            '`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        await _ensureColumn(
+            '`order`', 'cash_bill_no', 'VARCHAR(50) NULL');
+        await _ensureIndex('`order`', 'idx_order_bill_entity', 'bill_entity');
+        await _ensureColumn(
+            'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        await _ensureColumn(
+            'stockledger', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        await _seedCompanyBeginningInventoryFlags();
       });
 
       // ✅ [AUTO-FIX] เพิ่มคอลัมน์ Soft Delete และ Credit Limit ในตาราง Customer
@@ -422,6 +444,81 @@ class DatabaseInitializer {
       debugPrint(
           '❌ [DatabaseInitializer]: Fatal error during initialization: $e');
     }
+  }
+
+  /// ซิงค์สถานะสินค้า กอง A (COMPANY 1,734 รายการ) และ กอง B (PERSONAL_OLD + สินค้าเสมือน)
+  /// ให้ตรงตามสัญญาโอนย้ายสต๊อก 4.5 ล้านบาทโดยอัตโนมัติ
+  static Future<void> _seedCompanyBeginningInventoryFlags() async {
+    final markerRows = await _db.query(
+        "SELECT setting_value FROM system_settings WHERE setting_key = 'company_1734_seeded_v1'");
+    final alreadySeeded = markerRows.isNotEmpty &&
+        markerRows.first['setting_value']?.toString() == 'true';
+
+    // บังคับสินค้าเสมือนให้อยู่กอง B (PERSONAL_OLD) เสมอ 100%
+    await _db.execute('''
+      UPDATE product
+      SET owner_type = 'PERSONAL_OLD', company_stock_qty = 0, company_lot_source = NULL
+      WHERE TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95')
+    ''');
+
+    if (alreadySeeded) return;
+
+    debugPrint('🏢 [Tax2027]: Seeding 1,734 COMPANY products from 7 contracts...');
+    // 1. ตั้งค่าเริ่มต้นให้ทุกรายการเป็น PERSONAL_OLD ก่อน (ยกเว้นตัวที่เคยรับเข้าด้วย PO บริษัทแล้ว)
+    await _db.execute('''
+      UPDATE product
+      SET owner_type = 'PERSONAL_OLD'
+      WHERE company_lot_source IS NULL
+    ''');
+
+    // 2. อัปเดต 1,734 รายการตามกลุ่ม Lot
+    final byLot = <String, List<int>>{};
+    CompanyBeginningInventoryData.items.forEach((pid, info) {
+      byLot.putIfAbsent(info.lot, () => []).add(pid);
+    });
+
+    for (final entry in byLot.entries) {
+      final idsCsv = entry.value.join(',');
+      await _db.execute('''
+        UPDATE product
+        SET owner_type = 'COMPANY',
+            company_lot_source = :lot
+        WHERE id IN ($idsCsv)
+      ''', {'lot': entry.key});
+    }
+
+    // 3. อัปเดตยอด company_stock_qty ตั้งต้นตามไฟล์ CSV ทั้ง 1,734 รายการ
+    // ใช้ CASE WHEN แบบแบ่ง Batch ละ 250 รายการเพื่อความรวดเร็ว
+    final entries = CompanyBeginningInventoryData.items.entries.toList();
+    const batchSize = 250;
+    for (var i = 0; i < entries.length; i += batchSize) {
+      final chunk = entries.sublist(
+          i, i + batchSize > entries.length ? entries.length : i + batchSize);
+      final cases = chunk
+          .map((e) => 'WHEN ${e.key} THEN ${e.value.qty}')
+          .join(' ');
+      final ids = chunk.map((e) => e.key).join(',');
+      await _db.execute('''
+        UPDATE product
+        SET company_stock_qty = CASE id $cases ELSE company_stock_qty END
+        WHERE id IN ($ids)
+      ''');
+    }
+
+    // บันทึกสถานะว่า Seed เรียบร้อยแล้ว
+    await _db.execute('''
+      INSERT INTO system_settings (setting_key, setting_value)
+      VALUES ('company_1734_seeded_v1', 'true')
+      ON DUPLICATE KEY UPDATE setting_value = 'true'
+    ''');
+    debugPrint('✅ [Tax2027]: Seeded 1,734 COMPANY products and beginning stock successfully.');
+  }
+
+  /// เรียกใช้ซ้ำได้จากหน้าตั้งค่า/ศูนย์ภาษี เมื่อต้องการรีเซ็ตหรือซิงค์ยอดตั้งต้น 1,734 รายการใหม่
+  static Future<void> forceReseedCompanyInventoryFlags() async {
+    await _db.execute(
+        "DELETE FROM system_settings WHERE setting_key = 'company_1734_seeded_v1'");
+    await _seedCompanyBeginningInventoryFlags();
   }
 
   static Future<void> _safeInit(

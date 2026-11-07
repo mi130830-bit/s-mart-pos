@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 import 'product_price_tier.dart';
+import '../services/company_beginning_inventory_data.dart';
 
 class Product {
   final int id;
@@ -35,6 +36,12 @@ class Product {
   final bool hasComponents; // ✅ Feature: Linked products indicator
   final bool hasPriceTiers; // ✅ Feature: Tier prices indicator
   final bool hasExtraUnits; // ✅ Feature: Extra units indicator
+  final String ownerType; // 'COMPANY' or 'PERSONAL_OLD'
+  final double companyStockQty; // จำนวนคงเหลือทางบัญชีบริษัท (ห้ามติดลบ)
+  final String? companyLotSource; // แหล่งที่มาตามสัญญา 7 ไฟล์ หรือ PO บริษัท
+
+  bool get isCompanyProduct => ownerType == 'COMPANY';
+  bool get isPersonalOldProduct => ownerType != 'COMPANY';
 
   bool get isComposite => components != null && components!.isNotEmpty || hasComponents;
   String get unit => 'ชิ้น';
@@ -85,6 +92,9 @@ class Product {
     this.hasComponents = false,
     this.hasPriceTiers = false,
     this.hasExtraUnits = false,
+    this.ownerType = 'PERSONAL_OLD',
+    this.companyStockQty = 0.0,
+    this.companyLotSource,
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
@@ -162,7 +172,31 @@ class Product {
       hasComponents: parseBool(json['hasComponents']),
       hasPriceTiers: parseBool(json['hasPriceTiers']),
       hasExtraUnits: parseBool(json['hasExtraUnits']),
+      ownerType: _resolveOwnerType(
+        parseInt(json['id']),
+        json['name']?.toString() ?? '',
+        json['owner_type']?.toString() ?? json['ownerType']?.toString(),
+      ),
+      companyStockQty: json['company_stock_qty'] != null || json['companyStockQty'] != null
+          ? parseDouble(json['company_stock_qty'] ?? json['companyStockQty'])
+          : (CompanyBeginningInventoryData.items[parseInt(json['id'])]?.qty ?? 0.0),
+      companyLotSource: (json['company_lot_source'] ?? json['companyLotSource'])?.toString() ??
+          CompanyBeginningInventoryData.items[parseInt(json['id'])]?.lot,
     );
+  }
+
+  static String _resolveOwnerType(int id, String name, String? rawOwner) {
+    final trimmedName = name.trim();
+    for (final virtualName in CompanyBeginningInventoryData.forcePersonalNames) {
+      if (trimmedName == virtualName) return 'PERSONAL_OLD';
+    }
+    if (rawOwner != null && (rawOwner == 'COMPANY' || rawOwner == 'PERSONAL_OLD')) {
+      return rawOwner;
+    }
+    if (CompanyBeginningInventoryData.items.containsKey(id)) {
+      return 'COMPANY';
+    }
+    return 'PERSONAL_OLD';
   }
 
   Product copyWith({
@@ -199,6 +233,9 @@ class Product {
     bool? hasComponents,
     bool? hasPriceTiers,
     bool? hasExtraUnits,
+    String? ownerType,
+    double? companyStockQty,
+    String? companyLotSource,
   }) {
     return Product(
       id: id ?? this.id,
@@ -234,6 +271,9 @@ class Product {
       hasComponents: hasComponents ?? this.hasComponents,
       hasPriceTiers: hasPriceTiers ?? this.hasPriceTiers,
       hasExtraUnits: hasExtraUnits ?? this.hasExtraUnits,
+      ownerType: ownerType ?? this.ownerType,
+      companyStockQty: companyStockQty ?? this.companyStockQty,
+      companyLotSource: companyLotSource ?? this.companyLotSource,
     );
   }
 
@@ -271,6 +311,9 @@ class Product {
       'hasComponents': hasComponents ? 1 : 0,
       'hasPriceTiers': hasPriceTiers ? 1 : 0,
       'hasExtraUnits': hasExtraUnits ? 1 : 0,
+      'owner_type': ownerType,
+      'company_stock_qty': companyStockQty,
+      'company_lot_source': companyLotSource,
     };
   }
 }

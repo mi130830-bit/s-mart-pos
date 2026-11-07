@@ -14,6 +14,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     DateTime? dueDate,
     bool isPaid = false,
     DateTime? paidAt,
+    String ownerType = 'COMPANY',
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
@@ -21,6 +22,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
           'สร้าง PO ได้เฉพาะ DRAFT หรือ ORDERED; กรุณาใช้ขั้นตอนรับสินค้าแบบปลอดภัย');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    await _dbService.ensureColumn(
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final payloadHash = canonicalPayloadHash({
@@ -66,8 +69,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
         try {
           final res = await _dbService.execute(
             '''
-        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, paidAt, idempotencyKey, idempotencyPayloadHash, createdAt)
-        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :paidAt, :idempotencyKey, :payloadHash, NOW())
+        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, paidAt, owner_type, idempotencyKey, idempotencyPayloadHash, createdAt)
+        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :paidAt, :ownerType, :idempotencyKey, :payloadHash, NOW())
         ''',
             {
               'supId': supplierId,
@@ -80,6 +83,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
               'dueDate': dueDate?.toIso8601String().split('T').first,
               'paid': isPaid ? 1 : 0,
               'paidAt': paidAtStr,
+              'ownerType': ownerType,
               'idempotencyKey': idempotencyKey,
               'payloadHash': payloadHash,
             },
@@ -159,12 +163,15 @@ extension PurchaseOrderCommandExtension on StockRepository {
     DateTime? dueDate,
     bool isPaid = false,
     DateTime? paidAt,
+    String? ownerType,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
       throw StateError('แก้ไขใบสั่งซื้อได้เฉพาะสถานะ DRAFT หรือ ORDERED');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    await _dbService.ensureColumn(
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     await _dbService.runExclusiveTransaction(() async {
@@ -174,6 +181,8 @@ extension PurchaseOrderCommandExtension on StockRepository {
 
         final supplierUpdateClause =
             supplierId != null ? 'supplierId = :supplierId,' : '';
+        final ownerTypeClause =
+            ownerType != null ? 'owner_type = :ownerType,' : '';
         final params = <String, dynamic>{
           'total': totalAmount,
           'docNo': documentNo,
@@ -189,6 +198,9 @@ extension PurchaseOrderCommandExtension on StockRepository {
         if (supplierId != null) {
           params['supplierId'] = supplierId;
         }
+        if (ownerType != null) {
+          params['ownerType'] = ownerType;
+        }
 
         await _dbService.execute(
           '''
@@ -197,6 +209,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
             creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid,
             paidAt = :paidAt,
             $supplierUpdateClause
+            $ownerTypeClause
             updatedAt = NOW()
         WHERE id = :id
         ''',
