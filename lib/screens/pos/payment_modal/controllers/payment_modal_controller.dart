@@ -49,35 +49,52 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
   bool _isFinishing = false;
 
   /// แยกตะกร้าเป็น กอง A (COMPANY - สต๊อกบริษัทพอ) และ กอง B (PERSONAL_OLD / สต๊อกบริษัทไม่พอ)
+  /// หากอยู่ในโหมดช่วงเปลี่ยนผ่าน (พ.ย.-ธ.ค. 69: หัวบิลเป็นร้านบุคคลธรรมดา) จะขายในนามบุคคลธรรมดาเป็นหลัก
+  /// และแจ้งเตือนทันทีหากรายการใดมีสต๊อกบุคคลไม่พอและกำลังหยิบสต๊อกที่แยกไว้ให้บริษัทมาขาย!
   ({
     List<OrderItem> companyItems,
     List<OrderItem> personalItems,
     List<OrderItem> shortageCompanyItems,
+    List<OrderItem> encroachingCompanyItems,
     double companyTotal,
     double personalTotal,
     bool hasCompanyItems,
     bool hasPersonalItems,
     bool isMixedCart,
     bool isPurePersonalCart,
+    bool isTransitionPersonalMode,
   }) classifyCartSplit(List<OrderItem> cart) {
+    final isTransitionPersonalMode = !SettingsService().shopName.contains('บริษัท');
     final companyItems = <OrderItem>[];
     final personalItems = <OrderItem>[];
     final shortageCompanyItems = <OrderItem>[];
+    final encroachingCompanyItems = <OrderItem>[];
 
     for (final item in cart) {
       if (item.quantity == Decimal.zero) continue;
       final p = item.product;
-      final isComp = p != null ? p.isCompanyProduct : true;
       final isReturn = item.quantity < Decimal.zero;
       final reqBaseQty = item.quantity.toDouble() * item.conversionFactor;
-      final hasEnoughCompStock = p == null || isReturn || (p.companyStockQty + 0.0001 >= reqBaseQty);
 
-      if (isComp && hasEnoughCompStock) {
+      if (isTransitionPersonalMode) {
+        // ช่วง พ.ย. - ธ.ค. 69: ขายหน้าร้านในนามบุคคลธรรมดา (หักเฉพาะสต๊อกบุคคล ไม่ไปลด company_stock_qty)
+        if (p != null && p.companyStockQty > 0 && !isReturn && reqBaseQty > p.personalStockQty + 0.0001) {
+          encroachingCompanyItems.add(item);
+        }
+        // ในช่วงเปลี่ยนผ่าน ให้ถือเป็นรายการขายหน้าร้านปกติ (ไม่บังคับแยก 2 บิลจนกว่าจะสลับเป็นโหมดบริษัท 1 ม.ค. 70)
         companyItems.add(item);
       } else {
-        personalItems.add(item);
-        if (isComp && !hasEnoughCompStock) {
-          shortageCompanyItems.add(item);
+        // โหมดบริษัทเต็มตัว (ตั้งแต่ 1 ม.ค. 70): แยก กอง A (บริษัท) ออกจาก กอง B (ของเก่าบุคคล) อัตโนมัติ
+        final isComp = p != null ? p.isCompanyProduct : true;
+        final hasEnoughCompStock = p == null || isReturn || (p.companyStockQty + 0.0001 >= reqBaseQty);
+
+        if (isComp && hasEnoughCompStock) {
+          companyItems.add(item);
+        } else {
+          personalItems.add(item);
+          if (isComp && !hasEnoughCompStock) {
+            shortageCompanyItems.add(item);
+          }
         }
       }
     }
@@ -88,12 +105,14 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       companyItems: companyItems,
       personalItems: personalItems,
       shortageCompanyItems: shortageCompanyItems,
+      encroachingCompanyItems: encroachingCompanyItems,
       companyTotal: companyTotal,
       personalTotal: personalTotal,
       hasCompanyItems: companyItems.isNotEmpty,
       hasPersonalItems: personalItems.isNotEmpty,
       isMixedCart: companyItems.isNotEmpty && personalItems.isNotEmpty,
       isPurePersonalCart: companyItems.isEmpty && personalItems.isNotEmpty,
+      isTransitionPersonalMode: isTransitionPersonalMode,
     );
   }
 
@@ -861,8 +880,9 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         return;
       }
 
-      final String singleBillEntity =
-          cartSplit.isPurePersonalCart ? 'PERSONAL_OLD' : 'COMPANY';
+      final String singleBillEntity = cartSplit.isTransitionPersonalMode
+          ? 'PERSONAL_OLD'
+          : (cartSplit.isPurePersonalCart ? 'PERSONAL_OLD' : 'COMPANY');
 
       final orderId = await posState.saveOrder(
         payments: finalPayments,
@@ -873,7 +893,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         billEntity: singleBillEntity,
         enforceCompanyStockGuard: singleBillEntity == 'COMPANY' && isTaxInvoiceRequested,
       );
-      final String? singleCustomBillNo = singleBillEntity == 'PERSONAL_OLD'
+      final String? singleCustomBillNo = (!cartSplit.isTransitionPersonalMode && singleBillEntity == 'PERSONAL_OLD')
           ? 'CS-${orderId.toString().padLeft(6, '0')}'
           : null;
 
@@ -905,7 +925,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           payments: finalPayments,
           cashierName: cashierName,
           remark: receiptNote,
-          billEntity: singleBillEntity,
+          billEntity: cartSplit.isTransitionPersonalMode ? 'COMPANY' : singleBillEntity,
           customBillNo: singleCustomBillNo,
         );
       }

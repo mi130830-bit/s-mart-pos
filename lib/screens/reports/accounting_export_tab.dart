@@ -570,18 +570,47 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                     foregroundColor: !isCompanyCutover ? Colors.white : Colors.black87,
                   ),
                   icon: const Icon(Icons.storefront, size: 18),
-                  label: const Text('1. โหมดช่วงเปลี่ยนผ่าน (พ.ย.–ธ.ค. 69: ร้านเดิมบุคคลธรรมดา)'),
+                  label: const Text('1. โหมดช่วงเปลี่ยนผ่าน (พ.ย. 69: แยกบิล VAT งวด 1 + PO บริษัท ออกจากสต๊อกบุคคล)'),
                   onPressed: () async {
-                    await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
-                    if (mounted) {
-                      setState(() {});
-                      AlertService.show(
-                        context: context,
-                        message: 'สลับหัวบิลเป็นโหมดช่วงเปลี่ยนผ่าน (พ.ย.–ธ.ค. 69: ร้าน ส.บริการ ท่าข้าม) เรียบร้อยแล้ว',
-                        type: 'success',
-                      );
+                    setState(() => _loading['reseed_1734'] = true);
+                    try {
+                      await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
+                      await DatabaseInitializer.applyTransitionStockSeparation(includeVatLot2Dec69: false);
+                      if (mounted) {
+                        setState(() {});
+                        AlertService.show(
+                          context: context,
+                          message: '✅ แยกสต๊อกช่วงเปลี่ยนผ่าน พ.ย. 69 สำเร็จ! (ล็อกบิล VAT งวด 1 จำนวน 4 รายการ + PO บริษัท พ.ย. 69 แยกออกจากสต๊อกบุคคลเรียบร้อย)',
+                          type: 'success',
+                        );
+                      }
+                    } finally {
+                      if (mounted) setState(() => _loading['reseed_1734'] = false);
                     }
                   },
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
+                  label: const Text('1.2 เพิ่มล็อกบิล VAT งวด 2 (ธ.ค. 69: +53 รายการ เข้าสต๊อกบริษัท)'),
+                  onPressed: isReseeding
+                      ? null
+                      : () async {
+                          setState(() => _loading['reseed_1734'] = true);
+                          try {
+                            await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
+                            await DatabaseInitializer.applyTransitionStockSeparation(includeVatLot2Dec69: true);
+                            if (mounted) {
+                              setState(() {});
+                              AlertService.show(
+                                context: context,
+                                message: '✅ ล็อกสต๊อกบิล VAT งวดที่ 1 (4 รายการ) + งวดที่ 2 (53 รายการ) + PO บริษัท แยกออกจากสต๊อกบุคคลสำเร็จ!',
+                                type: 'success',
+                              );
+                            }
+                          } finally {
+                            if (mounted) setState(() => _loading['reseed_1734'] = false);
+                          }
+                        },
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -589,7 +618,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.business_rounded, size: 18),
-                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด")'),
+                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด" + โอนครบ 1,734 รายการ)'),
                   onPressed: () async {
                     await settings.set('shop_name', 'บริษัท ส.บริการ ท่าข้าม จำกัด');
                     await DatabaseInitializer.forceReseedCompanyInventoryFlags();

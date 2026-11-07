@@ -261,6 +261,58 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                         const SizedBox(height: 8),
 
                         // 🛡️ แบนเนอร์แจ้งเตือนแยกตะกร้า / ล็อกสต๊อกบริษัท / บิลเงินสดแยกกระเป๋า (กอง A vs กอง B)
+                        if (cartSplit.encroachingCompanyItems.isNotEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.red.shade600, width: 2),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.warning_amber_rounded, color: Colors.red.shade900, size: 22),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '🚨 เตือน! สต๊อกฝั่งบุคคลไม่พอ (${cartSplit.encroachingCompanyItems.length} รายการ) — กำลังหยิบสต๊อกที่โอน/รับเข้าบริษัทมาขาย!',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                          color: Colors.red.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ...cartSplit.encroachingCompanyItems.map((it) {
+                                  final p = it.product;
+                                  final persQty = p?.personalStockQty ?? 0.0;
+                                  final compQty = p?.companyStockQty ?? 0.0;
+                                  final reqQty = it.quantity.toDouble() * it.conversionFactor;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: Text(
+                                      '• ${it.productName}: ต้องการขาย ${reqQty.toStringAsFixed(0)} | 🏠 สต๊อกบุคคลเหลือ ${persQty.toStringAsFixed(0)} | 🏢 สต๊อกบริษัทที่ห้ามแตะ ${compQty.toStringAsFixed(0)}',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red.shade900),
+                                    ),
+                                  );
+                                }),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'หมายเหตุ: ระบบจะหักเฉพาะยอดสต๊อกบุคคลธรรมดา และล็อกยอดสต๊อกบัญชีบริษัท (${cartSplit.encroachingCompanyItems.length} รายการนี้) ไว้ไม่ให้ลดลง แต่กรุณาตรวจสอบของจริงในโกดังไม่ให้ต่ำกว่ายอดสต๊อกบริษัท ณ วันตรวจนับ 1 ม.ค. 70',
+                                  style: TextStyle(fontSize: 11.5, color: Colors.red.shade800),
+                                ),
+                              ],
+                            ),
+                          ),
+
                         if (cartSplit.shortageCompanyItems.isNotEmpty)
                           Container(
                             width: double.infinity,

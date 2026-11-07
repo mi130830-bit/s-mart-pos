@@ -1,4 +1,4 @@
-﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+# บันทึกการแก้ไข (Fixes & Modifications Log)
 
 ## [2026-11-07]
 

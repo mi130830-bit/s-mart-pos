@@ -450,9 +450,10 @@ class DatabaseInitializer {
   /// ให้ตรงตามสัญญาโอนย้ายสต๊อก 4.5 ล้านบาทโดยอัตโนมัติ
   static Future<void> _seedCompanyBeginningInventoryFlags() async {
     final markerRows = await _db.query(
-        "SELECT setting_value FROM system_settings WHERE setting_key = 'company_1734_seeded_v1'");
-    final alreadySeeded = markerRows.isNotEmpty &&
-        markerRows.first['setting_value']?.toString() == 'true';
+        "SELECT setting_value FROM system_settings WHERE setting_key = 'company_transition_mode_v2'");
+    final currentMode = markerRows.isNotEmpty
+        ? markerRows.first['setting_value']?.toString()
+        : null;
 
     // บังคับสินค้าเสมือนให้อยู่กอง B (PERSONAL_OLD) เสมอ 100%
     await _db.execute('''
@@ -461,17 +462,103 @@ class DatabaseInitializer {
       WHERE TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95')
     ''');
 
-    if (alreadySeeded) return;
+    if (currentMode != null && currentMode.isNotEmpty) return;
 
-    debugPrint('🏢 [Tax2027]: Seeding 1,734 COMPANY products from 7 contracts...');
-    // 1. ตั้งค่าเริ่มต้นให้ทุกรายการเป็น PERSONAL_OLD ก่อน (ยกเว้นตัวที่เคยรับเข้าด้วย PO บริษัทแล้ว)
+    // ค่าเริ่มต้นช่วง พ.ย. - ธ.ค. 2569: แยกเฉพาะของที่โอน/รับเข้าบริษัทจริง (VAT งวด 1 + PO บริษัท พ.ย. 69)
+    // เพื่อไม่ให้บล็อกการขายหน้าร้านของสินค้ากรรมการ 1,597 รายการก่อนถึงวัน Cutover 1 ม.ค. 70
+    await applyTransitionStockSeparation(includeVatLot2Dec69: false);
+  }
+
+  /// โหมดช่วงเปลี่ยนผ่าน (พ.ย. – ธ.ค. 2569):
+  /// แยกเฉพาะสต๊อกที่โอนเข้าบริษัทแล้ว (VAT งวดที่ 1 พ.ย. 69 = 4 รายการ, และเลือกเพิ่มงวดที่ 2 ธ.ค. 69 = 53 รายการได้)
+  /// รวมกับสินค้าที่รับเข้าใหม่ผ่านใบรับสินค้า PO ของบริษัทตั้งแต่ 1 พ.ย. 2569 เป็นต้นไป
+  static Future<void> applyTransitionStockSeparation({
+    bool includeVatLot2Dec69 = false,
+  }) async {
+    debugPrint(
+        '🔄 [Tax2027]: Applying Transition Stock Separation (includeVatLot2Dec69: $includeVatLot2Dec69)...');
+
+    // 1. รีเซ็ตทุกรายการให้เป็นฝั่งบุคคลธรรมดาก่อน
     await _db.execute('''
       UPDATE product
-      SET owner_type = 'PERSONAL_OLD'
-      WHERE company_lot_source IS NULL
+      SET owner_type = 'PERSONAL_OLD',
+          company_stock_qty = 0,
+          company_lot_source = NULL
     ''');
 
-    // 2. อัปเดต 1,734 รายการตามกลุ่ม Lot
+    // 2. ล็อกรายการบิล VAT งวดที่ 1 (พ.ย. 69 - 4 รายการ) และงวดที่ 2 (ธ.ค. 69 - 53 รายการ ถ้าเลือก)
+    final targetLots = <String>{
+      'VAT_LOT1_NOV69',
+      if (includeVatLot2Dec69) 'VAT_LOT2_DEC69',
+    };
+    for (final entry in CompanyBeginningInventoryData.items.entries) {
+      if (targetLots.contains(entry.value.lot)) {
+        await _db.execute('''
+          UPDATE product
+          SET owner_type = 'COMPANY',
+              company_stock_qty = :qty,
+              company_lot_source = :lot
+          WHERE id = :id
+        ''', {
+          'qty': entry.value.qty,
+          'lot': entry.value.lot,
+          'id': entry.key,
+        });
+      }
+    }
+
+    // 3. บวกยอดสินค้าที่รับเข้าใหม่ผ่าน PO ของบริษัทตั้งแต่ 1 พ.ย. 2569
+    final novPoItems = await _db.query('''
+      SELECT poi.productId, SUM(poi.quantity) AS sum_qty
+      FROM purchase_order_item poi
+      JOIN purchase_order po ON poi.poId = po.id
+      WHERE po.createdAt >= '2026-11-01'
+        AND po.status = 'RECEIVED'
+        AND COALESCE(po.owner_type, 'COMPANY') = 'COMPANY'
+        AND poi.productId IS NOT NULL
+      GROUP BY poi.productId
+    ''');
+
+    for (final r in novPoItems) {
+      final pid = int.tryParse(r['productId']?.toString() ?? '');
+      final qty = double.tryParse(r['sum_qty']?.toString() ?? '0') ?? 0.0;
+      if (pid != null && qty > 0) {
+        await _db.execute('''
+          UPDATE product
+          SET owner_type = 'COMPANY',
+              company_stock_qty = COALESCE(company_stock_qty, 0) + :qty,
+              company_lot_source = COALESCE(company_lot_source, 'PO_COMPANY')
+          WHERE id = :id
+        ''', {'qty': qty, 'id': pid});
+      }
+    }
+
+    // 4. บังคับสินค้าเสมือนให้อยู่กอง B เสมอ
+    await _db.execute('''
+      UPDATE product
+      SET owner_type = 'PERSONAL_OLD', company_stock_qty = 0, company_lot_source = NULL
+      WHERE TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95')
+    ''');
+
+    final modeVal = includeVatLot2Dec69 ? 'TRANSITION_DEC69' : 'TRANSITION_NOV69';
+    await _db.execute('''
+      INSERT INTO system_settings (setting_key, setting_value)
+      VALUES ('company_transition_mode_v2', :val)
+      ON DUPLICATE KEY UPDATE setting_value = :val
+    ''', {'val': modeVal});
+  }
+
+  /// โหมดวัน Cutover (1 ม.ค. 2570):
+  /// โอนทั้ง 1,734 รายการ (4.5 ล้านบาท) เข้ากอง A บริษัทเต็มรูปแบบ + บวกยอด PO บริษัทที่รับเข้าตั้งแต่ พ.ย. 69
+  static Future<void> forceReseedCompanyInventoryFlags() async {
+    debugPrint('🏢 [Tax2027]: Seeding full 1,734 COMPANY products for 1 Jan 2570 Cutover...');
+    await _db.execute('''
+      UPDATE product
+      SET owner_type = 'PERSONAL_OLD',
+          company_stock_qty = 0,
+          company_lot_source = NULL
+    ''');
+
     final byLot = <String, List<int>>{};
     CompanyBeginningInventoryData.items.forEach((pid, info) {
       byLot.putIfAbsent(info.lot, () => []).add(pid);
@@ -487,8 +574,6 @@ class DatabaseInitializer {
       ''', {'lot': entry.key});
     }
 
-    // 3. อัปเดตยอด company_stock_qty ตั้งต้นตามไฟล์ CSV ทั้ง 1,734 รายการ
-    // ใช้ CASE WHEN แบบแบ่ง Batch ละ 250 รายการเพื่อความรวดเร็ว
     final entries = CompanyBeginningInventoryData.items.entries.toList();
     const batchSize = 250;
     for (var i = 0; i < entries.length; i += batchSize) {
@@ -505,20 +590,42 @@ class DatabaseInitializer {
       ''');
     }
 
-    // บันทึกสถานะว่า Seed เรียบร้อยแล้ว
+    // บวกยอดสินค้าที่รับเข้าใหม่ผ่าน PO ของบริษัทตั้งแต่ 1 พ.ย. 2569 ด้วย
+    final novPoItems = await _db.query('''
+      SELECT poi.productId, SUM(poi.quantity) AS sum_qty
+      FROM purchase_order_item poi
+      JOIN purchase_order po ON poi.poId = po.id
+      WHERE po.createdAt >= '2026-11-01'
+        AND po.status = 'RECEIVED'
+        AND COALESCE(po.owner_type, 'COMPANY') = 'COMPANY'
+        AND poi.productId IS NOT NULL
+      GROUP BY poi.productId
+    ''');
+    for (final r in novPoItems) {
+      final pid = int.tryParse(r['productId']?.toString() ?? '');
+      final qty = double.tryParse(r['sum_qty']?.toString() ?? '0') ?? 0.0;
+      if (pid != null && qty > 0) {
+        await _db.execute('''
+          UPDATE product
+          SET owner_type = 'COMPANY',
+              company_stock_qty = COALESCE(company_stock_qty, 0) + :qty,
+              company_lot_source = COALESCE(company_lot_source, 'PO_COMPANY')
+          WHERE id = :id
+        ''', {'qty': qty, 'id': pid});
+      }
+    }
+
+    await _db.execute('''
+      UPDATE product
+      SET owner_type = 'PERSONAL_OLD', company_stock_qty = 0, company_lot_source = NULL
+      WHERE TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95')
+    ''');
+
     await _db.execute('''
       INSERT INTO system_settings (setting_key, setting_value)
-      VALUES ('company_1734_seeded_v1', 'true')
-      ON DUPLICATE KEY UPDATE setting_value = 'true'
+      VALUES ('company_transition_mode_v2', 'CUTOVER_JAN70_1734')
+      ON DUPLICATE KEY UPDATE setting_value = 'CUTOVER_JAN70_1734'
     ''');
-    debugPrint('✅ [Tax2027]: Seeded 1,734 COMPANY products and beginning stock successfully.');
-  }
-
-  /// เรียกใช้ซ้ำได้จากหน้าตั้งค่า/ศูนย์ภาษี เมื่อต้องการรีเซ็ตหรือซิงค์ยอดตั้งต้น 1,734 รายการใหม่
-  static Future<void> forceReseedCompanyInventoryFlags() async {
-    await _db.execute(
-        "DELETE FROM system_settings WHERE setting_key = 'company_1734_seeded_v1'");
-    await _seedCompanyBeginningInventoryFlags();
   }
 
   static Future<void> _safeInit(

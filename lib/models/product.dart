@@ -43,6 +43,10 @@ class Product {
   bool get isCompanyProduct => ownerType == 'COMPANY';
   bool get isPersonalOldProduct => ownerType != 'COMPANY';
 
+  /// จำนวนคงเหลือที่เป็นของฝั่งบุคคลธรรมดา (หักส่วนที่โอน/รับเข้าเป็นของบริษัทออกแล้ว)
+  double get personalStockQty =>
+      (stockQuantity - companyStockQty) > 0 ? (stockQuantity - companyStockQty) : 0.0;
+
   bool get isComposite => components != null && components!.isNotEmpty || hasComponents;
   String get unit => 'ชิ้น';
 
