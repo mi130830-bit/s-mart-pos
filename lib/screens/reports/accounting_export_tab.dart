@@ -540,7 +540,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '🗓️ ไทม์ไลน์การสลับหัวบิล POS & แยกสต๊อกบริษัท 4.5 ล้านบาท (${CompanyBeginningInventoryData.items.length} รายการ)',
+                        '🗓️ ไทม์ไลน์การสลับหัวบิล POS & โอนสต๊อกบิล VAT เข้าบริษัท (${CompanyBeginningInventoryData.items.length} รายการ)',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                       const SizedBox(height: 2),
@@ -618,7 +618,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.business_rounded, size: 18),
-                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด" + โอนครบ 1,734 รายการ)'),
+                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด" + บิล VAT งวด 3)'),
                   onPressed: () async {
                     await settings.set('shop_name', 'บริษัท ส.บริการ ท่าข้าม จำกัด');
                     await DatabaseInitializer.forceReseedCompanyInventoryFlags();
@@ -626,7 +626,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                       setState(() {});
                       AlertService.show(
                         context: context,
-                        message: '🎉 สลับหัวบิลหลักเป็น "บริษัท ส.บริการ ท่าข้าม จำกัด" และตั้งต้นสต๊อกบริษัท 1,734 รายการ (4.5 ล้านบาท) เรียบร้อยแล้ว!',
+                        message: '🎉 สลับหัวบิลหลักเป็น "บริษัท ส.บริการ ท่าข้าม จำกัด" และตั้งต้นสต๊อกบิล VAT ครบทั้ง 3 งวด (5 แสนบาท) เรียบร้อยแล้ว!',
                         type: 'success',
                       );
                     }
@@ -640,7 +640,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.sync_rounded, size: 18),
-                  label: const Text('ซิงค์/รีเซ็ตสต๊อกตั้งต้น กอง A (1,734 รายการ ตามไฟล์ CSV 4.5 ล้าน)'),
+                  label: Text('ซิงค์/รีเซ็ตสต๊อกตั้งต้น กอง A (${CompanyBeginningInventoryData.items.length} รายการ ตามบิล VAT 5 แสน)'),
                   onPressed: isReseeding
                       ? null
                       : () async {
@@ -650,7 +650,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                             if (mounted) {
                               AlertService.show(
                                 context: context,
-                                message: '✅ ซิงค์สถานะ กอง A (COMPANY 1,734 รายการ) และล็อกสินค้าเสมือน/ของเก่าเป็น กอง B (PERSONAL_OLD) สำเร็จ!',
+                                message: '✅ ซิงค์สถานะ กอง A (บิล VAT ${CompanyBeginningInventoryData.items.length} รายการ) และ PO บริษัท สำเร็จ!',
                                 type: 'success',
                               );
                             }
@@ -670,12 +670,12 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Text(
-                '📌 แผนโละสต๊อก VAT บุคคลธรรมดาเข้าบริษัท 3 งวด (รวม 500,000 บ.): '
+                '📌 แผนโอนสต๊อก VAT บุคคลธรรมดาเข้าบริษัท 3 งวด (รวม ~500,000 บ.): '
                 'งวดที่ 1 (พ.ย. 69) = 100,000 บ. (4 รายการ) • '
                 'งวดที่ 2 (ธ.ค. 69) = 150,000 บ. (53 รายการ) • '
-                'งวดที่ 3 (1 ม.ค. 70 Cutover) = 249,999.79 บ. (80 รายการ ปิดสต๊อกบุคคลเป็น 0 บ.) '
-                '+ สัญญาซื้อขายเหมาล็อตจากกรรมการ 4 สัญญา = 4,000,000 บ. (รวมทั้งสิ้น 1,734 รายการ = 4,500,000 บ.)\n'
-                '✅ รายงาน Excel ทุกปุ่มด้านล่างจะดึงเฉพาะข้อมูล กอง A (COMPANY) เท่านั้น (ตัดรายการ กอง B บิลเงินสด CS-xxxx ออก 100%)',
+                'งวดที่ 3 (1 ม.ค. 70 Cutover) = 249,999.79 บ. (80 รายการ ปิดสต๊อกบุคคลเข้าบริษัท)\n'
+                '• สต๊อกเก่าส่วนที่เหลือในร้านเดิมบุคคลธรรมดา ให้หน้าร้านขายและตรวจนับตัดยอดออก โดยไม่ผูกเป็นภาระซื้อของบริษัท\n'
+                '✅ รายงาน Excel และ PDF ทุกปุ่มด้านล่างจะดึงเฉพาะข้อมูล กอง A (COMPANY) และเอกสารภาษีที่ถูกต้องตามกฎหมายเท่านั้น',
                 style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.4),
               ),
             ),

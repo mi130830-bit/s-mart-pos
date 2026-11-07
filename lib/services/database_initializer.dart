@@ -549,9 +549,9 @@ class DatabaseInitializer {
   }
 
   /// โหมดวัน Cutover (1 ม.ค. 2570):
-  /// โอนทั้ง 1,734 รายการ (4.5 ล้านบาท) เข้ากอง A บริษัทเต็มรูปแบบ + บวกยอด PO บริษัทที่รับเข้าตั้งแต่ พ.ย. 69
+  /// โอนบิล VAT ทั้ง 137 รายการ (500,000 บาท) เข้ากอง A บริษัทเต็มรูปแบบ (งวด 1-3) + บวกยอด PO บริษัทที่รับเข้าตั้งแต่ พ.ย. 69
   static Future<void> forceReseedCompanyInventoryFlags() async {
-    debugPrint('🏢 [Tax2027]: Seeding full 1,734 COMPANY products for 1 Jan 2570 Cutover...');
+    debugPrint('🏢 [Tax2027]: Seeding full 137 VAT transfer products (~500,000 THB) for 1 Jan 2570 Cutover...');
     await _db.execute('''
       UPDATE product
       SET owner_type = 'PERSONAL_OLD',
