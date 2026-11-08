@@ -100,11 +100,6 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       amountFocusNode.requestFocus();
       final posState = ref.read(posProvider.notifier);
-      final split = classifyCartSplit(posState.cart);
-      if (split.isPurePersonalCart &&
-          ref.read(paymentSessionProvider).selectedPaymentType == PaymentType.qr) {
-        ref.read(paymentSessionProvider.notifier).setPaymentType(PaymentType.cash);
-      }
       final grandTotal = Decimal.parse(posState.paymentDue.toString());
       ref.read(paymentSessionProvider.notifier).fillRemainingAmount(grandTotal);
       final session = ref.read(paymentSessionProvider);
@@ -167,7 +162,6 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
     final auth = ref.watch(authProvider);
     final bool canIssueTaxInvoiceDirectly =
         auth.hasPermission('issue_tax_invoice');
-    final cartSplit = classifyCartSplit(posState.cart);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -260,200 +254,31 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                         ),
                         const SizedBox(height: 8),
 
-                        // 🛡️ แบนเนอร์แจ้งเตือนแยกตะกร้า / ล็อกสต๊อกบริษัท / บิลเงินสดแยกกระเป๋า (กอง A vs กอง B)
-                        if (cartSplit.encroachingCompanyItems.isNotEmpty)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.red.shade600, width: 2),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.warning_amber_rounded, color: Colors.red.shade900, size: 22),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '🚨 เตือน! สต๊อกฝั่งบุคคลไม่พอ (${cartSplit.encroachingCompanyItems.length} รายการ) — กำลังหยิบสต๊อกที่โอน/รับเข้าบริษัทมาขาย!',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.5,
-                                          color: Colors.red.shade900,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                ...cartSplit.encroachingCompanyItems.map((it) {
-                                  final p = it.product;
-                                  final persQty = p?.personalStockQty ?? 0.0;
-                                  final compQty = p?.companyStockQty ?? 0.0;
-                                  final reqQty = it.quantity.toDouble() * it.conversionFactor;
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 2),
-                                    child: Text(
-                                      '• ${it.productName}: ต้องการขาย ${reqQty.toStringAsFixed(0)} | 🏠 สต๊อกบุคคลเหลือ ${persQty.toStringAsFixed(0)} | 🏢 สต๊อกบริษัทที่ห้ามแตะ ${compQty.toStringAsFixed(0)}',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red.shade900),
-                                    ),
-                                  );
-                                }),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'หมายเหตุ: ระบบจะหักเฉพาะยอดสต๊อกบุคคลธรรมดา และล็อกยอดสต๊อกบัญชีบริษัท (${cartSplit.encroachingCompanyItems.length} รายการนี้) ไว้ไม่ให้ลดลง แต่กรุณาตรวจสอบของจริงในโกดังไม่ให้ต่ำกว่ายอดสต๊อกบริษัท ณ วันตรวจนับ 1 ม.ค. 70',
-                                  style: TextStyle(fontSize: 11.5, color: Colors.red.shade800),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        if (cartSplit.shortageCompanyItems.isNotEmpty)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.red.shade400, width: 1.5),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.gpp_bad_rounded, color: Colors.red.shade800, size: 20),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '⚠️ สต๊อกบัญชีบริษัทไม่พอ (${cartSplit.shortageCompanyItems.length} รายการ) — ห้ามออกใบกำกับภาษีบริษัท!',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.5,
-                                          color: Colors.red.shade900,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'รายการที่สต๊อกบริษัทไม่พอจะถูกปัดไปออก "บิลเงินสด (CS-xxxx)" อัตโนมัติเพื่อไม่ให้สต๊อกบัญชีบริษัทติดลบ หากลูกค้าต้องการใบกำกับภาษีบริษัท ให้คีย์ใบรับซื้อสินค้าจากกรรมการเข้าบริษัทก่อน',
-                                  style: TextStyle(fontSize: 12, color: Colors.red.shade800),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        if (cartSplit.isMixedCart)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.indigo.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.indigo.shade300, width: 1.5),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.call_split_rounded, color: Colors.indigo.shade800, size: 20),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '🔀 ระบบแยกตะกร้า / แยกพิมพ์ 2 บิลอัตโนมัติ (ป้องกันสต๊อกปนกัน)',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.5,
-                                          color: Colors.indigo.shade900,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '• บิลใบที่ 1 (กอง A - บริษัท): ${cartSplit.companyItems.length} รายการ = ฿${cartSplit.companyTotal.toStringAsFixed(2)} (ออกหัวบิลบริษัท / รับ QR บริษัทได้)\n'
-                                  '• บิลใบที่ 2 (กอง B - ของเก่า): ${cartSplit.personalItems.length} รายการ = ฿${cartSplit.personalTotal.toStringAsFixed(2)} (หัวบิล "บิลเงินสด / ใบรับเงิน" CS-xxxx — รับเฉพาะเงินสดแยกกระเป๋า)',
-                                  style: TextStyle(fontSize: 12.5, color: Colors.indigo.shade900, height: 1.4),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        if (cartSplit.isPurePersonalCart)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade50,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.red.shade600, width: 2),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.money_off_csred_rounded, color: Colors.red.shade800, size: 26),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '💵 บิลกลุ่ม กอง B (ของเก่าบุคคล / สินค้าเสมือน)\n'
-                                    'รับเฉพาะเงินสด (แยกกระเป๋า) — ซ่อน QR Code บริษัท และห้ามออกหัวบิลบริษัทเด็ดขาด',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13.5,
-                                      color: Colors.red.shade900,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        // 🧾 ส่วนเลือกออกใบกำกับภาษีเต็มรูป (Full Tax Invoice) — ซ่อนเมื่อเป็นบิล กอง B ล้วน
-                        if (!cartSplit.isPurePersonalCart)
-                          PaymentTaxInvoiceSection(
-                            customer: posState.currentCustomer,
-                            isTaxInvoiceRequested: _isTaxInvoiceRequested,
-                            paperFormat: _taxInvoicePaperFormat,
-                            canIssueDirectly: canIssueTaxInvoiceDirectly,
-                            onToggleRequested: (val) {
-                              if (val && cartSplit.shortageCompanyItems.isNotEmpty) {
-                                AlertService.show(
-                                  context: context,
-                                  message: '🚫 สต๊อกบัญชีบริษัทไม่พอ ห้ามออกใบกำกับภาษีบริษัท กรุณาคีย์รับสต๊อกเข้าบริษัทก่อน',
-                                  type: 'error',
-                                );
-                                return;
-                              }
-                              setState(() {
-                                _isTaxInvoiceRequested = val;
-                              });
-                            },
-                            onPaperFormatChanged: (fmt) {
-                              setState(() {
-                                _taxInvoicePaperFormat = fmt;
-                              });
-                            },
-                            onCustomerUpdated: (updatedCust) {
-                              posState.selectCustomer(updatedCust);
-                              setState(() {});
-                            },
-                          ),
+                        // 🧾 ส่วนเลือกออกใบกำกับภาษีเต็มรูป (Full Tax Invoice)
+                        PaymentTaxInvoiceSection(
+                          customer: posState.currentCustomer,
+                          isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                          paperFormat: _taxInvoicePaperFormat,
+                          canIssueDirectly: canIssueTaxInvoiceDirectly,
+                          onToggleRequested: (val) {
+                            setState(() {
+                              _isTaxInvoiceRequested = val;
+                            });
+                          },
+                          onPaperFormatChanged: (fmt) {
+                            setState(() {
+                              _taxInvoicePaperFormat = fmt;
+                            });
+                          },
+                          onCustomerUpdated: (updatedCust) {
+                            posState.selectCustomer(updatedCust);
+                            setState(() {});
+                          },
+                        ),
                         const SizedBox(height: 12),
 
                         PaymentMethodInputSection(
                           isRefund: grandTotal < Decimal.zero,
-                          isCashOnlyLocked: cartSplit.isPurePersonalCart,
                           amountCtrl: amountCtrl,
                           amountFocusNode: amountFocusNode,
                           selectedPaymentType: session.selectedPaymentType,

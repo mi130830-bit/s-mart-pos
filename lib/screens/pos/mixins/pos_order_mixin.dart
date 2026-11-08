@@ -58,50 +58,36 @@ extension PosOrderExtension on PosStateNotifier {
     DeliveryType deliveryType = DeliveryType.none,
     String? note,
     int? returnReferenceOrderId,
-    String billEntity = 'COMPANY',
-    bool enforceCompanyStockGuard = false,
-    List<OrderItem>? itemsOverride,
-    double? totalOverride,
-    double? discountOverride,
-    double? grandTotalOverride,
-    bool clearCartAfterSave = true,
   }) async {
     try {
-      final effectiveItems = itemsOverride ?? cart;
-      final effectiveTotal = totalOverride ?? total;
-      final effectiveDiscount = discountOverride ?? discountAmount;
-      final effectiveGrandTotal = grandTotalOverride ?? grandTotal;
-
       final orderId = await _orderService.processOrder(
         idempotencyKey: idempotencyKey,
-        cart: effectiveItems,
+        cart: cart,
         currentCustomer: _currentCustomer,
         payments: payments,
-        total: effectiveTotal,
-        discountAmount: effectiveDiscount,
-        grandTotal: effectiveGrandTotal,
+        total: total,
+        discountAmount: discountAmount,
+        grandTotal: grandTotal,
         deliveryType: deliveryType,
         userId: _authUser?.id,
         auditVatMode: _vatType.name,
         auditVatRate: _vatRate,
         note: note,
         returnReferenceOrderId: returnReferenceOrderId,
-        pointsUsed: billEntity == 'PERSONAL_OLD' ? 0 : _pointsToRedeem,
+        pointsUsed: _pointsToRedeem,
         pointRedemptionBase: pointRedemptionBase,
-        couponCode: billEntity == 'PERSONAL_OLD' ? null : _appliedCouponCode,
-        couponDiscountAmount: billEntity == 'PERSONAL_OLD' ? 0.0 : _couponDiscountAmount,
-        sourceOnlineOrderId: billEntity == 'PERSONAL_OLD' ? null : _sourceOnlineOrderId,
+        couponCode: _appliedCouponCode,
+        couponDiscountAmount: _couponDiscountAmount,
+        sourceOnlineOrderId: _sourceOnlineOrderId,
         activePromotions: _activePromotions,
         currentTier: currentTier,
-        billEntity: billEntity,
-        enforceCompanyStockGuard: enforceCompanyStockGuard,
       );
 
-      final currentItems = List<OrderItem>.from(effectiveItems);
+      final currentItems = List<OrderItem>.from(cart);
       final currentCust = _currentCustomer;
-      final currentTotal = effectiveGrandTotal;
+      final currentTotal = grandTotal;
       final received = payments.fold(0.0, (sum, p) => sum + p.amount);
-      final currentChange = effectiveGrandTotal < 0 ? 0.0 : (received - effectiveGrandTotal).clamp(0.0, double.infinity);
+      final currentChange = grandTotal < 0 ? 0.0 : (received - grandTotal).clamp(0.0, double.infinity);
       final paymentMethodStr = payments.map((p) => p.method).join(',');
 
       _lastOrder = LastOrderInfo(
@@ -112,7 +98,7 @@ extension PosOrderExtension on PosStateNotifier {
         received: received,
         change: currentChange,
         paymentMethod: paymentMethodStr,
-        discountAmount: effectiveDiscount,
+        discountAmount: discountAmount,
         payments: payments,
         orderTime: DateTime.now(),
       );
@@ -124,9 +110,9 @@ extension PosOrderExtension on PosStateNotifier {
           deliveryType,
           currentCust,
           currentItems,
-          effectiveGrandTotal,
+          grandTotal,
           received,
-          effectiveDiscount,
+          discountAmount,
           vatAmount,
           payments,
           manualNote: note,
@@ -138,19 +124,17 @@ extension PosOrderExtension on PosStateNotifier {
           .catchError((e) => debugPrint('Drawer Error: $e'));
       _hardwareService.setSuppressDisplay(true);
 
-      if (clearCartAfterSave) {
-        await clearCart(returnStock: false);
-        _couponDiscountAmount = 0.0;
-        _appliedCouponCode = null;
-        _pointsToRedeem = 0;
+      await clearCart(returnStock: false);
+      _couponDiscountAmount = 0.0;
+      _appliedCouponCode = null;
+      _pointsToRedeem = 0;
 
-        await _hardwareService.showSuccess(
-          received: received,
-          change: currentChange,
-          total: effectiveGrandTotal,
-          items: currentItems,
-        );
-      }
+      await _hardwareService.showSuccess(
+        received: received,
+        change: currentChange,
+        total: grandTotal,
+        items: currentItems,
+      );
       return orderId;
     } catch (e) {
       debugPrint('Save Order Delegated Error: $e');

@@ -130,3 +130,4 @@ AGENTS.md
 *.server_bak*
 backup_standby/
 backup_archive/
+output/

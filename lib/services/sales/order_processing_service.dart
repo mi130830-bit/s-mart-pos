@@ -63,11 +63,6 @@ class OrderProcessingService {
       ('orderitem', 'return_reason', 'TEXT NULL'),
       ('orderitem', 'return_approved_by', 'INT NULL'),
       ('orderitem', 'allocated_bill_discount', 'DECIMAL(15,4) DEFAULT 0.0000'),
-      ('`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'"),
-      ('`order`', 'cash_bill_no', 'VARCHAR(50) NULL'),
-      ('product', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'"),
-      ('product', 'company_stock_qty', 'DECIMAL(15,4) NOT NULL DEFAULT 0.0000'),
-      ('stockledger', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'"),
     ]) {
       final found = await _dbService.query("SHOW COLUMNS FROM ${column.$1} LIKE '${column.$2}'");
       if (found.isEmpty) {
@@ -103,8 +98,6 @@ class OrderProcessingService {
     double? auditVatRate,
     List<Promotion>? activePromotions, // ✅ โปรโมชั่นที่กำลัง active
     MemberTier? currentTier, // ✅ ระดับสมาชิก สำหรับคูณแต้ม
-    String billEntity = 'COMPANY',
-    bool enforceCompanyStockGuard = false,
   }) async {
     // Legacy non-POS callers may omit a key; the desktop checkout always
     // supplies its persistent dialog key. Do not use this fallback for retry.
@@ -396,18 +389,11 @@ class OrderProcessingService {
           });
 
           final orderId = resOrder.lastInsertID.toInt();
-          final orderNum = billEntity == 'PERSONAL_OLD'
-              ? 'CS-${orderId.toString().padLeft(6, '0')}'
-              : (isOnline ? 'ON-$orderId' : '$orderId');
+          final orderNum = isOnline ? 'ON-$orderId' : '$orderId';
           try {
             await _dbService.execute(
-              "UPDATE `order` SET orderNumber = :num, bill_entity = :bEntity, cash_bill_no = :cashNo WHERE id = :id",
-              {
-                'num': orderNum,
-                'bEntity': billEntity,
-                'cashNo': billEntity == 'PERSONAL_OLD' ? orderNum : null,
-                'id': orderId,
-              },
+              "UPDATE `order` SET orderNumber = :num WHERE id = :id",
+              {'num': orderNum, 'id': orderId},
             );
           } catch (_) {}
 
@@ -572,32 +558,16 @@ class OrderProcessingService {
             }
 
             if (item.productId != 0 && item.productId != -999) {
-              final reqBaseQty = item.quantity.toDouble() * item.conversionFactor;
-              if (billEntity == 'COMPANY' && enforceCompanyStockGuard && !isReturn) {
-                final pRows = await _dbService.query(
-                  'SELECT company_stock_qty, owner_type FROM product WHERE id = :id FOR UPDATE',
-                  {'id': item.productId},
-                );
-                if (pRows.isNotEmpty) {
-                  final compQty = double.tryParse(pRows.first['company_stock_qty']?.toString() ?? '0') ?? 0.0;
-                  if (compQty + 0.0001 < reqBaseQty) {
-                    throw StateError(
-                      'สต๊อกบัญชีบริษัทไม่พอ ห้ามออกใบกำกับภาษีบริษัท\n'
-                      '(รายการ "${item.productName}" มีสต๊อกบริษัทคงเหลือ ${compQty.toStringAsFixed(0)} แต่ต้องการ ${reqBaseQty.toStringAsFixed(0)} — กรุณาคีย์ใบรับซื้อสินค้าเข้าบริษัทก่อน หรือแยกออกเป็นบิลเงินสด)',
-                    );
-                  }
-                }
-              }
               await _stockRepo.adjustStock(
                 productId: item.productId,
-                quantityChange: -reqBaseQty,
+                quantityChange:
+                    -(item.quantity.toDouble() * item.conversionFactor),
                 note: isReturn
                     ? 'รับคืนในบิลขาย #$orderId${item.originalOrderNumber != null ? ' (อ้างอิง #${item.originalOrderNumber})' : ''} (${item.productName})'
-                    : (billEntity == 'PERSONAL_OLD' ? 'Cash Bill $orderNum' : 'Sale #$orderId'),
+                    : 'Sale #$orderId',
                 type: isReturn ? 'RETURN_IN' : 'SALE',
                 orderId: orderId,
                 useTransaction: false, // ✅ Critical Fix: External transaction
-                ownerType: billEntity,
               );
             }
           }

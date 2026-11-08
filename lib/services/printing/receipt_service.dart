@@ -39,8 +39,6 @@ class ReceiptService {
     bool useCashBillSettings = false,
     String? cashierName,
     String? remark,
-    String billEntity = 'COMPANY',
-    String? customBillNo,
   }) async {
     return CashReceiptHandler.printReceipt(
       orderId: orderId,
@@ -58,8 +56,6 @@ class ReceiptService {
       useCashBillSettings: useCashBillSettings,
       cashierName: cashierName,
       remark: remark,
-      billEntity: billEntity,
-      customBillNo: customBillNo,
     );
   }
 
@@ -73,8 +69,6 @@ class ReceiptService {
     List<PaymentRecord>? payments,
     Customer? customer,
     String? cashierName,
-    String billEntity = 'COMPANY',
-    String? customBillNo,
   }) async {
     return CashReceiptHandler.captureReceiptImage(
       orderId: orderId,
@@ -86,8 +80,6 @@ class ReceiptService {
       payments: payments,
       customer: customer,
       cashierName: cashierName,
-      billEntity: billEntity,
-      customBillNo: customBillNo,
     );
   }
 
@@ -139,8 +131,6 @@ class ReceiptService {
     required double change,
     required String paymentMethod,
     bool isReprint = false,
-    String billEntity = 'COMPANY',
-    String? customBillNo,
   }) async {
     return CashReceiptHandler.printBill(
       orderId: orderId,
@@ -152,8 +142,6 @@ class ReceiptService {
       change: change,
       paymentMethod: paymentMethod,
       isReprint: isReprint,
-      billEntity: billEntity,
-      customBillNo: customBillNo,
     );
   }
 

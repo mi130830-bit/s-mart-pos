@@ -466,7 +466,7 @@ class DatabaseInitializer {
 
     // ค่าเริ่มต้นช่วง พ.ย. - ธ.ค. 2569: แยกเฉพาะของที่โอน/รับเข้าบริษัทจริง (VAT งวด 1 + PO บริษัท พ.ย. 69)
     // เพื่อไม่ให้บล็อกการขายหน้าร้านของสินค้ากรรมการ 1,597 รายการก่อนถึงวัน Cutover 1 ม.ค. 70
-    await applyTransitionStockSeparation(includeVatLot2Dec69: false);
+    // await applyTransitionStockSeparation(includeVatLot2Dec69: false);
   }
 
   /// โหมดช่วงเปลี่ยนผ่าน (พ.ย. – ธ.ค. 2569):

@@ -153,6 +153,7 @@ class MockStockRepository implements StockRepository {
     String? note,
     int? orderId,
     bool useTransaction = true,
+    String ownerType = 'COMPANY',
   }) async {
     return true;
   }

@@ -444,59 +444,6 @@ class _CartItemTileState extends State<CartItemTile> {
                                 ? Colors.red.shade900
                                 : Theme.of(context).textTheme.bodyLarge?.color),
                       ),
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Builder(
-                          builder: (_) {
-                            final p = widget.item.product;
-                            final isCompany = p?.isCompanyProduct ?? false;
-                            final compStock = p?.companyStockQty ?? 0.0;
-                            final persStock = p?.personalStockQty ?? 0.0;
-                            final reqQty = widget.item.quantity.toDouble() * widget.item.conversionFactor;
-                            final isTransitionPersonalMode = !SettingsService().shopName.contains('บริษัท');
-                            final isEatingIntoCompanyStock = isTransitionPersonalMode &&
-                                compStock > 0 &&
-                                !isReturnItem &&
-                                reqQty > persStock + 0.0001;
-                            final isStockLow = isCompany && !isReturnItem && reqQty > compStock;
-                            final isDanger = isEatingIntoCompanyStock || (!isTransitionPersonalMode && isStockLow);
-                            return Container(
-                              margin: const EdgeInsets.only(left: 6),
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: isDanger
-                                    ? Colors.red.shade50
-                                    : (isCompany ? Colors.blue.shade50 : Colors.orange.shade50),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: isDanger
-                                      ? Colors.red.shade500
-                                      : (isCompany ? Colors.blue.shade300 : Colors.orange.shade400),
-                                  width: isDanger ? 1.2 : 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                isEatingIntoCompanyStock
-                                    ? '🚨 สต๊อกบุคคลหมด! (เหลือ ${NumberFormat('#.##').format(persStock)}) กำลังกินสต๊อกบริษัท (${NumberFormat('#.##').format(compStock)})!'
-                                    : (isCompany
-                                        ? (isTransitionPersonalMode
-                                            ? '🏢 มีของบริษัทแยกไว้ ${NumberFormat('#.##').format(compStock)} (🏠 สต๊อกบุคคลเหลือ ${NumberFormat('#.##').format(persStock)})'
-                                            : (isStockLow
-                                                ? '⚠️ บริษัท (สต๊อกบัญชี ${NumberFormat('#.##').format(compStock)} ไม่พอ!)'
-                                                : '🏢 กอง A บริษัท (${NumberFormat('#.##').format(compStock)})'))
-                                        : '🏠 สต๊อกบุคคล (${NumberFormat('#.##').format(persStock)})'),
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDanger
-                                      ? Colors.red.shade900
-                                      : (isCompany ? Colors.blue.shade800 : Colors.orange.shade900),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
                       if (widget.item.comment.isNotEmpty)
                         TextSpan(
                           text: ' (${widget.item.comment})',
