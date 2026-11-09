@@ -160,7 +160,7 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
               label: const Text('Export ส่งของ',
                   style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-            if (auth.isAdmin || auth.hasPermission('dashboard_view_trend')) ...[
+            if (auth.isAdmin || auth.hasPermission('access_tax_documents')) ...[
               const SizedBox(width: 8),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(

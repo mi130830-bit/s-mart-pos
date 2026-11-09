@@ -332,7 +332,7 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
 
     final bool canAccessHR = isUserAdmin || isUserHR;
     final bool canAccessTaxDoc =
-        isUserAdmin || user.canViewProfit || authState.hasPermission('access_settings_menu');
+        isUserAdmin || authState.hasPermission('access_tax_documents');
 
     // ✅ Payday Alert Check (แจ้งเตือนวันจ่ายเงิน)
     final today = DateTime.now();

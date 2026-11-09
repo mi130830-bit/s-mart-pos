@@ -1,4 +1,21 @@
-# บันทึกการแก้ไข (Fixes & Modifications Log)
+﻿# บันทึกการแก้ไข (Fixes & Modifications Log)
+
+## [2026-11-09]
+
+### ปรับสิทธิ์การเข้าถึงหน้าเอกสารภาษี (Tax Document Hub) ตามการตั้งค่าจัดการผู้ใช้งาน
+- **สร้างจุดเซฟและหมุนเวียนสำรองไฟล์ (Backup Point)**:
+  - สำรองไฟล์ user_form_dialog.dart, main_screen.dart, dashboard_daily_tab.dart หมุนเวียนเข้า c:\pos_desktop\backup_archive\ ด้วย scripts/rotate_backups.ps1
+- **1. เพิ่มสิทธิ์การเข้าถึงใหม่ ccess_tax_documents ในหน้าจอจัดการผู้ใช้งาน**:
+  - อัปเดต lib/screens/users/widgets/user_form_dialog.dart:
+    - เพิ่ม Toggle สิทธิ์ 'เอกสารภาษี' (ccess_tax_documents) ในตารางสิทธิ์การใช้งาน
+    - กำหนดค่าเริ่มต้นสำหรับพนักงานทั่วไปเป็น alse (ปิดไว้)
+- **2. ควบคุมการแสดงผลเมนูหน้าจอหลัก (Navigation Rail) และ Dashboard**:
+  - อัปเดต lib/screens/dashboard/main_screen.dart:
+    - ปรับเงื่อนไข canAccessTaxDoc ให้เช็คเฉพาะ isUserAdmin || authState.hasPermission('access_tax_documents') ป้องกันพนักงานที่มีแค่สิทธิ์ดูกำไรหรือตั้งค่าระบบมองเห็นเมนูเอกสารภาษี
+  - อัปเดต lib/screens/dashboard/tabs/dashboard_daily_tab.dart:
+    - ปรับปุ่มทางลัด 📦 ส่งออกบัญชี & ภาษี ให้ตรวจสอบสิทธิ์ ccess_tax_documents เช่นเดียวกัน
+- **3. ตรวจสอบความถูกต้อง (Verification)**:
+  - รัน lutter analyze ผ่าน 100% ไม่มีข้อผิดพลาด (No issues found)
 
 ## [2026-11-07]
 
