@@ -35,6 +35,10 @@
 - **4. ตรวจสอบความถูกต้อง (Verification)**:
   - รัน lutter analyze ผ่าน 100% ไม่มีข้อผิดพลาด (No issues found)
 
+- **การบิลด์เวอร์ชันเผยแพร่ (Release Build Artifact)**:
+  - บิลด์สำเร็จ: S_Link_v5.1.14_153.aab (ขนาด 113.1 MB)
+  - จัดเก็บไฟล์ไว้ที่: Desktop\SmartPOS_Builds\S_Link_v5.1.14_153.aab พร้อมสำหรับนำไปอัปโหลดขึ้น Google Play Console (Internal / Closed Testing)
+
 ## [2026-11-07]
 
 ### ระบบแยกฐานข้อมูลสินค้า 2 กอง (COMPANY vs PERSONAL_OLD), แยกตะกร้า/แยกบิลอัตโนมัติ, ล็อกสต๊อกบัญชีบริษัทห้ามติดลบ และรายงานส่งสำนักงานบัญชี (Single Cutover ปี 2570)
