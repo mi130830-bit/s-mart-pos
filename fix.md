@@ -17,6 +17,24 @@
 - **3. ตรวจสอบความถูกต้อง (Verification)**:
   - รัน lutter analyze ผ่าน 100% ไม่มีข้อผิดพลาด (No issues found)
 
+
+### S-Link: ป้องกันข้อมูลตรวจนับสต๊อกสูญหาย (Auto-Save Draft & PopScope Guard)
+- **สร้างจุดเซฟและหมุนเวียนสำรองไฟล์ (Backup Point)**:
+  - สำรองไฟล์ pos_product.dart และ stock_check_screen.dart หมุนเวียนเข้า c:\pos_desktop\backup_archive\ ด้วย scripts/rotate_backups.ps1
+- **1. เพิ่มฟังก์ชัน Serializer ให้กับโมเดลสินค้า**:
+  - อัปเดต lib/features/pos/models/pos_product.dart: เพิ่ม 	oMap(), 	oJson(), และ romJson() เพื่อให้แปลงและกู้คืนโครงสร้างข้อมูลลงแคชเครื่องได้อย่างสมบูรณ์
+- **2. ระบบบันทึกแบบร่างอัตโนมัติ (Auto-Save Draft)**:
+  - อัปเดต lib/features/pos/screens/stock_check_screen.dart:
+    - ทุกครั้งที่มีการเพิ่มสินค้า (_addProductToMap), อัปเดตจำนวน (_updateCount), ลบสินค้า (_removeProduct) หรืออิมพอร์ตข้อมูลจากรายงาน ระบบจะบันทึกสถานะการตรวจนับลงใน SharedPreferences อัตโนมัติทันที
+    - เมื่อเปิดหน้าเช็คสต็อกเข้ามาใหม่ (ไม่ว่าจะเผลอปิดแอป หรือสลับหน้าจอ) ระบบจะดึงข้อมูลที่ค้างไว้ขึ้นมาให้อัตโนมัติ พร้อมแจ้งเตือนผู้ใช้ด้วย SnackBar
+    - เคลียร์แบบร่างอัตโนมัติเมื่อกดบันทึกการปรับสต็อกสำเร็จ (_saveAdjustments) หรือเมื่อกดยืนยันปุ่มล้างรายการ
+- **3. ป้องกันการเผลอกดย้อนกลับ (PopScope Protection)**:
+  - ครอบโครงสร้างหน้าจอด้วย PopScope ตรวจจับทั้ง Hardware Back Button, Gestures รูดขอบจอ และปุ่ม Back บน AppBar
+  - หากมีรายการตรวจนับค้างอยู่ จะมี Dialog แจ้งเตือนว่าระบบได้เซฟแบบร่างไว้แล้ว พร้อมถามยืนยันก่อนออก
+  - เพิ่มปุ่มไอคอนล้างรายการตรวจนับทั้งหมด (delete_sweep_outlined) บน AppBar พร้อมกล่องยืนยันป้องกันการเผลอกด
+- **4. ตรวจสอบความถูกต้อง (Verification)**:
+  - รัน lutter analyze ผ่าน 100% ไม่มีข้อผิดพลาด (No issues found)
+
 ## [2026-11-07]
 
 ### ระบบแยกฐานข้อมูลสินค้า 2 กอง (COMPANY vs PERSONAL_OLD), แยกตะกร้า/แยกบิลอัตโนมัติ, ล็อกสต๊อกบัญชีบริษัทห้ามติดลบ และรายงานส่งสำนักงานบัญชี (Single Cutover ปี 2570)
