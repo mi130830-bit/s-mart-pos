@@ -3,6 +3,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../services/product_search_service.dart';
 import 'dart:io';
 
 class ProductController {
@@ -144,7 +145,11 @@ class ProductController {
   }
 
   // Helper to standardise Product JSON for Frontend (camelCase)
-  Map<String, dynamic> _mapProduct(Map<String, dynamic> data) {
+  Map<String, dynamic> _mapProduct(
+    Map<String, dynamic> data, {
+    List<Map<String, dynamic>>? extraBarcodes,
+    String? matchedBarcode,
+  }) {
     return {
       'id': data['id'],
       'barcode': data['barcode'],
@@ -196,7 +201,37 @@ class ProductController {
       // ✅ Warehouse flag: สินค้าส่ง (ต้องเบิกจากหลังร้าน/โกดัง)
       'isWarehouseItem': (data['isWarehouseItem']?.toString() == '1' ||
           data['isWarehouseItem'] == true),
+      'extraBarcodes': extraBarcodes ?? const <Map<String, dynamic>>[],
+      if (matchedBarcode != null && matchedBarcode.isNotEmpty)
+        'matchedBarcode': matchedBarcode,
     };
+  }
+
+  Future<Map<int, List<Map<String, dynamic>>>> _loadExtraBarcodesMap(
+    dynamic conn, {
+    List<int>? productIds,
+  }) async {
+    if (productIds != null && productIds.isEmpty) return {};
+
+    final String sql = productIds == null
+        ? 'SELECT productId, barcode, unitName, price, quantity FROM product_barcode ORDER BY id ASC'
+        : 'SELECT productId, barcode, unitName, price, quantity FROM product_barcode WHERE productId IN (${productIds.join(',')}) ORDER BY id ASC';
+
+    final res = await conn.execute(sql);
+    final map = <int, List<Map<String, dynamic>>>{};
+    for (final row in res.rows) {
+      final a = row.assoc();
+      final pid = int.tryParse(a['productId']?.toString() ?? '0') ?? 0;
+      final bc = a['barcode']?.toString().trim() ?? '';
+      if (pid <= 0 || bc.isEmpty) continue;
+      map.putIfAbsent(pid, () => <Map<String, dynamic>>[]).add({
+        'barcode': bc,
+        'unitName': a['unitName']?.toString() ?? '',
+        'price': double.tryParse(a['price']?.toString() ?? '0') ?? 0.0,
+        'quantity': double.tryParse(a['quantity']?.toString() ?? '1') ?? 1.0,
+      });
+    }
+    return map;
   }
 
   // GET /api/v1/products?page=1&limit=50&category_id=x
@@ -218,35 +253,42 @@ class ProductController {
       final conn = await DbConfig().connection;
 
       // Build Query
-      String sql = 'SELECT * FROM product';
+      String sql = 'SELECT * FROM product p';
       Map<String, dynamic> queryParams = {'limit': limit, 'offset': offset};
       final whereClauses = <String>[];
 
       if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all') {
-        whereClauses.add('(productType = :catId OR categoryId = :catId)');
+        whereClauses.add('(p.productType = :catId OR p.categoryId = :catId)');
         queryParams['catId'] = categoryId;
       }
       if (keyword != null && keyword.isNotEmpty) {
         whereClauses.add(
-          '(name LIKE :keyword OR barcode LIKE :keyword OR alias LIKE :keyword)',
+          '(p.name LIKE :keyword OR p.barcode LIKE :keyword OR p.alias LIKE :keyword OR EXISTS (SELECT 1 FROM product_barcode pb WHERE pb.productId = p.id AND pb.barcode LIKE :keyword))',
         );
         queryParams['keyword'] = '%$keyword%';
       }
       if (warehouseOnly) {
-        whereClauses.add('isWarehouseItem = 1');
+        whereClauses.add('p.isWarehouseItem = 1');
       }
-      whereClauses.add('isActive = 1');
+      whereClauses.add('p.isActive = 1');
       if (whereClauses.isNotEmpty) {
         sql += ' WHERE ${whereClauses.join(' AND ')}';
       }
 
-      sql += ' ORDER BY name LIMIT :limit OFFSET :offset';
+      sql += ' ORDER BY p.name LIMIT :limit OFFSET :offset';
 
       final result = await conn.execute(sql, queryParams);
-
-      final List<Map<String, dynamic>> products = result.rows
-          .map((row) => _mapProduct(row.assoc()))
+      final rawRows = result.rows.map((row) => row.assoc()).toList();
+      final ids = rawRows
+          .map((r) => int.tryParse(r['id']?.toString() ?? '0') ?? 0)
+          .where((id) => id > 0)
           .toList();
+      final extraMap = await _loadExtraBarcodesMap(conn, productIds: ids);
+
+      final List<Map<String, dynamic>> products = rawRows.map((row) {
+        final pid = int.tryParse(row['id']?.toString() ?? '0') ?? 0;
+        return _mapProduct(row, extraBarcodes: extraMap[pid]);
+      }).toList();
 
       return Response.ok(
         jsonEncode(products),
@@ -262,38 +304,43 @@ class ProductController {
   // GET /api/v1/products/search?q=keyword
   Future<Response> _searchProducts(Request request) async {
     try {
-      final q = request.url.queryParameters['q'] ?? '';
+      final q = request.url.queryParameters['q']?.trim() ?? '';
       final bool warehouseOnly = request.url.queryParameters['warehouse_only'] == '1';
       final String warehouseCondition = warehouseOnly ? 'AND isWarehouseItem = 1' : '';
 
-      stdout.writeln('🔍 API: Searching products with keyword: "$q" (WarehouseOnly: $warehouseOnly)'); // Log
+      stdout.writeln('🔍 API: Searching products with keyword: "$q" (WarehouseOnly: $warehouseOnly)');
 
-      if (q.isEmpty) return Response.ok('[]');
+      if (q.isEmpty) {
+        return Response.ok(
+          '[]',
+          headers: {'content-type': 'application/json'},
+        );
+      }
 
       final conn = await DbConfig().connection;
-      final sql = '''
-        SELECT * FROM product 
-        WHERE (name LIKE :q OR barcode LIKE :q OR alias LIKE :q) AND isActive = 1 $warehouseCondition
-        ORDER BY 
-          CASE 
-            WHEN barcode = :qRaw THEN 1
-            WHEN name LIKE :qPrefix THEN 2
-            WHEN alias LIKE :qPrefix THEN 3
-            ELSE 4
-          END ASC,
-          name ASC
-        LIMIT 50
-      ''';
+      final prodResult = await conn.execute('''
+        SELECT id, barcode, name, alias, productType, categoryId,
+               retailPrice, wholesalePrice, imageUrl, stockQuantity, isWarehouseItem
+        FROM product
+        WHERE isActive = 1 $warehouseCondition
+      ''');
+      final allProducts = prodResult.rows.map((r) => r.assoc()).toList();
+      final extraMap = await _loadExtraBarcodesMap(conn);
 
-      final result = await conn.execute(sql, {
-        'q': '%$q%',
-        'qRaw': q,
-        'qPrefix': '$q%',
-      });
+      final ranked = ProductSearchService.searchAndRank(
+        products: allProducts,
+        extraBarcodesByProductId: extraMap,
+        rawQuery: q,
+        limit: 50,
+      );
 
-      final List<Map<String, dynamic>> products = result.rows
-          .map((row) => _mapProduct(row.assoc()))
-          .toList();
+      final List<Map<String, dynamic>> products = ranked.map((entry) {
+        return _mapProduct(
+          entry['row'] as Map<String, dynamic>,
+          extraBarcodes: entry['extras'] as List<Map<String, dynamic>>,
+          matchedBarcode: entry['matchedBarcode'] as String?,
+        );
+      }).toList();
 
       return Response.ok(
         jsonEncode(products),
@@ -309,21 +356,51 @@ class ProductController {
   // GET /api/v1/products/:barcode
   Future<Response> _getProductByBarcode(Request request, String barcode) async {
     try {
-      // Decode barcode in case it contains special characters
-      final decodedBarcode = Uri.decodeComponent(barcode);
+      final decodedBarcode = Uri.decodeComponent(barcode).trim();
+      final fixedBarcode =
+          ProductSearchService.fixThaiBarcodeIfNumeric(decodedBarcode) ??
+          decodedBarcode;
       stdout.writeln('🔎 API: Fetching product by Barcode: $decodedBarcode');
 
       final conn = await DbConfig().connection;
-      final result = await conn.execute(
-        'SELECT * FROM product WHERE barcode = :b LIMIT 1',
-        {'b': decodedBarcode},
+      var result = await conn.execute(
+        'SELECT * FROM product WHERE (barcode = :b OR barcode = :bf) ORDER BY isActive DESC LIMIT 1',
+        {'b': decodedBarcode, 'bf': fixedBarcode},
       );
+
+      String? matchedExtra;
+      if (result.rows.isEmpty) {
+        result = await conn.execute(
+          '''
+          SELECT p.*, pb.barcode AS matchedExtraBarcode
+          FROM product_barcode pb
+          JOIN product p ON p.id = pb.productId
+          WHERE (pb.barcode = :b OR pb.barcode = :bf) AND p.isActive = 1
+          ORDER BY pb.id ASC
+          LIMIT 1
+          ''',
+          {'b': decodedBarcode, 'bf': fixedBarcode},
+        );
+        if (result.rows.isNotEmpty) {
+          matchedExtra = result.rows.first.assoc()['matchedExtraBarcode']?.toString();
+        }
+      }
 
       if (result.rows.isEmpty) {
         return Response.notFound(jsonEncode({'error': 'Product not found'}));
       }
 
-      final product = _mapProduct(result.rows.first.assoc());
+      final row = result.rows.first.assoc();
+      final pid = int.tryParse(row['id']?.toString() ?? '0') ?? 0;
+      final extraMap = pid > 0
+          ? await _loadExtraBarcodesMap(conn, productIds: [pid])
+          : <int, List<Map<String, dynamic>>>{};
+
+      final product = _mapProduct(
+        row,
+        extraBarcodes: extraMap[pid],
+        matchedBarcode: matchedExtra,
+      );
 
       return Response.ok(
         jsonEncode(product),
