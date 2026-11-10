@@ -35,6 +35,21 @@
   - `สรุปต้นทุนสต็อกแยกตามการเคลื่อนไหว_และกลุ่มสินค้า.xlsx` (6 แท็บ | ตัดตัวแม่พ่วงซ้ำซ้อน 307 รายการ / 1,180,487.52 บาท ออก | เหลือสุทธิ 4,589 รายการ / 8,586,431.68 บาท)
   - `รายงานการเคลื่อนไหวสต็อก_แยกตามหมวดและTier.xlsx` (25 แท็บ | แบ่ง 4 Tier เทียบภายใน 22 กลุ่มสินค้าหลัก: Tier A ขายดี 754 รายการ / 1,788,909.69 บาท, Tier B ปานกลาง 1,119 รายการ / 2,167,160.38 บาท, Tier C ขายไม่ดี 1,859 รายการ / 3,050,919.34 บาท, Tier D ขายไม่ได้ 857 รายการ / 1,579,442.27 บาท)
 
+### อัปเดตภารกิจตรวจนับ Dead Stock ปี 2569 (22 กลุ่ม POS) และเพิ่มระบบแบ่งหน้า (Pagination) ใน S-Link
+- **สร้างจุดเซฟและสำรองข้อมูลก่อนดำเนินการ (Save Points)**:
+  - สำรองตาราง `stock_audit_checklist` เดิม (4,493 แถว) ไว้ใน MySQL (`stock_audit_checklist_bak_20261110`) และไฟล์ `.sql` (`c:\pos_desktop\backup_archive\2026-11-10\stock_audit_checklist_bak_20261110.sql`, 1,591,190 bytes)
+  - สำรองไฟล์โค้ด `c:\s_link` ที่แก้ไข (`stock_audit_models.dart`, `pos_api_stock_audit_extension.dart`, `stock_audit_count_screen.dart`) และหมุนเวียนเข้า `c:\pos_desktop\backup_archive\` ผ่าน `scripts/rotate_backups.ps1`
+- **1. อัปเดตฐานข้อมูลภารกิจ S-Link (`sorborikan.stock_audit_checklist`)**:
+  - เปลี่ยนชุดรายการตรวจนับ (`batchName = '2026_TRANSITION_SME'`) เป็นสินค้าที่ไม่มียอดขายเลยตลอดปี 2569 (1 ม.ค.–10 พ.ย. 2569, ตัดตัวแม่พ่วงซ้ำซ้อนออกแล้ว) จำนวน **2,044 รายการ** มูลค่าทุนรวม **3,109,271.71 บาท** จัดกลุ่มตาม **22 กลุ่มสินค้า POS (`product_type`)** ครบทุกกลุ่ม
+  - โอนสถานะการตรวจนับเดิมที่พี่ติและน้องเบนตรวจไว้ (`13` รายการที่รออนุมัติ `isApproved = 0`) มาครบ 100%
+- **2. เพิ่มระบบแบ่งหน้า (Pagination หน้าละ 50 รายการ) ใน `c:\s_link`**:
+  - `lib/features/pos/models/stock_audit_models.dart`: เพิ่มโมเดล `StockAuditItemsPage` (`total`, `limit`, `offset`, `items`)
+  - `lib/features/pos/services/extensions/pos_api_stock_audit_extension.dart`: เพิ่ม `getStockAuditItemsPage` และให้ `getStockAuditItems` delegate เพื่อคงความเข้ากันได้ย้อนหลัง 100%
+  - `lib/features/pos/screens/stock_audit/stock_audit_count_screen.dart`: แสดงผลหน้าละ 50 รายการ พร้อมปุ่ม `ก่อนหน้า` / `ถัดไป`, Dialog เลือกกระโดดไปหน้าที่ต้องการ, Auto-reset กลับหน้า 1 เมื่อเปลี่ยน Filter/ค้นหา/สแกนบาร์โค้ด และ Sequence Guard ป้องกัน Response ซ้อนทับ
+  - เพิ่มชุดทดสอบ `test/stock_audit_pagination_test.dart` และรันตรวจสอบผ่าน 100% (`flutter analyze`: No issues found, `flutter test`: +2 All tests passed) — *รอคำสั่ง Build APK จากพี่ติ*
+- **3. ออกเอกสารลิสต์ Dead Stock ปี 2569 แยก 22 กลุ่ม POS พร้อมจัดหน้าพิมพ์ A4**:
+  - `c:\Users\msiri\Downloads\TaxPlaning\ลิสต์_Dead_Stock_ปี2569_แยก22กลุ่มPOS.xlsx` (24 แท็บ: สรุป 22 กลุ่ม + รวม 2,044 รายการ + แยกแท็บละ 1 กลุ่ม 22 แท็บ พร้อมจัดหน้าพิมพ์ A4 Landscape Fit-to-1-Page-Wide และซ้ำหัวตารางทุกหน้า)
+
 ## [2026-11-09]
 
 ### ปรับสิทธิ์การเข้าถึงหน้าเอกสารภาษี (Tax Document Hub) ตามการตั้งค่าจัดการผู้ใช้งาน
