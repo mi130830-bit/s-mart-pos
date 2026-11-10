@@ -1,5 +1,17 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-11]
+
+### บังคับอัปเดต S-Link เป็นเวอร์ชันล่าสุด (`v5.1.16+155`) เฉพาะบทบาท Admin, Requester และ HR บน Firestore
+- **สร้างจุดเซฟและสำรองข้อมูลก่อนดำเนินการ (Backup Points)**:
+  - สำรองค่า Firestore เดิมทั้ง 2 เอกสาร (`config/mobile_app` และ `app_settings/version_control`) เป็น JSON ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-11\firestore_version_backup_20261111.json` (3,061 bytes)
+  - สำรองสคริปต์ `c:\pos_desktop\scripts\update_firestore_version.dart` หมุนเวียนเข้า `c:\pos_desktop\backup_archive\` ผ่าน `scripts/rotate_backups.ps1`
+- **อัปเดตตัวควบคุมเวอร์ชันใน Firestore (`fir-link-a8266`)**:
+  - อัปเดต `c:\pos_desktop\scripts\update_firestore_version.dart` และรันอัปเดตทั้ง `config/mobile_app` และ `app_settings/version_control` (`HTTP 200 OK`)
+  - กำหนด `latest_version = '5.1.16'`, `latest_build_number = 155`
+  - ตั้งค่าบังคับอัปเดตเฉพาะ 3 บทบาท: `min_admin_* = 155`, `min_requester_* = 155`, `min_hr_* = 155`
+  - คงค่าบทบาท `driver`, `gas_station` และ `min_required_build_number` ไว้ที่ `148` พร้อม `force_update_all = false` และคงค่าพิกัดร้าน (`store_lat`, `store_lng`, `max_checkin_distance`) ไว้ครบถ้วน
+
 ## [2026-11-10]
 
 ### จัดระเบียบสินค้าชุด 00001-00045, ยกระดับบาร์โค้ด 8 หลัก (200000xx) และยกระดับการค้นหา S-Link ให้เทียบเท่า POS Desktop
