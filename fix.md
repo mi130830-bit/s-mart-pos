@@ -2,6 +2,23 @@
 
 ## [2026-11-13]
 
+### ระบบทะเบียนหัก ณ ที่จ่าย (WHT), ใบ 50 ทวิ (PDF มาตรฐาน) และผู้ช่วยยื่น e-Filing (`TaxDocumentHubScreen`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
+  - สำรอง `tax_document_hub_screen.dart` และ `accounting_export_service.dart` ผ่าน `scripts/rotate_backups.ps1` เก็บเข้า `c:\pos_desktop\backup_archive\` เรียบร้อย
+- **ฐานข้อมูล & โมเดล (`lib/models/wht_record.dart`, `lib/repositories/wht_record_repository.dart`)**:
+  - สร้างตาราง `wht_records` ใน MySQL อัตโนมัติ รองรับแบบ `ภ.ง.ด.1`, `ภ.ง.ด.3`, `ภ.ง.ด.53`, เลขที่หนังสือรับรอง (`WHT-YYMM-XXX`), เงื่อนไข `หัก ณ ที่จ่าย / ออกให้ตลอดไป (คำนวณกลับ) / ออกให้ครั้งเดียว / อื่นๆ` และ `validateForCertificate` ตรวจเช็คข้อมูลที่ขาดก่อนออก PDF
+- **หนังสือรับรอง 50 ทวิ PDF มาตรฐานกรมสรรพากร (`lib/services/pdf/wht_certificate_pdf.dart`)**:
+  - สร้างฟอร์ม A4 ตามมาตรา 50 ทวิ (ส่วนที่ 1 ผู้หัก, ส่วนที่ 2 ผู้ถูกหัก + ช่องติ๊กแบบ, ตารางประเภทเงินได้ 1-6, ยอดรวมและตัวอักษร `ThaiBahtText`, เงื่อนไขผู้จ่ายเงิน, วันที่ออกและลายเซ็น)
+- **หน้าจอจัดการ WHT & ผู้ช่วยกรอก e-Filing (`lib/screens/reports/tabs/wht_filing_tab.dart`, `tax_document_hub_screen.dart`)**:
+  - เพิ่มแท็บที่ 3 `📄 หัก ณ ที่จ่าย (50 ทวิ & e-Filing)` ในศูนย์จัดการเอกสารภาษี
+  - รองรับดึงข้อมูลจากรายชื่อ Supplier, พนักงาน, แผนภาษี 3 หมวด, สรุปยอดรวมแยกตามแบบ (ภ.ง.ด.1 / 3 / 53), ปุ่ม Copy ทีละช่องสำหรับ `Ctrl+V` ลงเว็บ `efiling.rd.go.th` โดยตรง และแจ้งเตือนรายการข้อมูลที่ขาดก่อนสร้าง PDF 50 ทวิ
+- **ชุดส่งออกบัญชีประจำเดือน (`lib/services/accounting_export_service.dart`)**:
+  - เพิ่มชีต `ทะเบียน 50 ทวิ (ยืนยันแล้ว)` ในไฟล์สรุป WHT ประจำเดือนเมื่อมีข้อมูลใน `wht_records`
+- **การตรวจเช็คความถูกต้อง (Verification)**:
+  - เพิ่ม `test/wht_record_test.dart` และรัน `flutter test test\wht_record_test.dart`: ผ่านครบ (`+2: All tests passed!`)
+  - รัน `flutter analyze --no-pub` ครบทั้ง 6 ไฟล์: `No issues found!`
+
+
 ### เพิ่มช่องหมายเหตุ / บันทึกช่วยจำ (Notes) สำหรับสินค้า (`POS Desktop`)
 - **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
   - สำรองไฟล์ทั้ง 7 ไฟล์ใน `c:\pos_desktop\lib\` ผ่าน `scripts/rotate_backups.ps1` เก็บเข้า `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มีไฟล์ `.bak` ค้างในโค้ด)

@@ -970,6 +970,64 @@ class AccountingExportService {
         _nf.format(sumBase), '', 'ยังไม่ยืนยัน', 'ยังไม่ยืนยัน', '', '',
       ]);
 
+      // ✅ ดึงข้อมูลทะเบียนหัก ณ ที่จ่าย (wht_records) ที่ยืนยันแล้วมาใส่เพิ่มอีกชีต
+      try {
+        final whtRows = await _db.query('''
+          SELECT doc_no, form_type, payment_date, payee_name, payee_tax_id,
+                 income_description, gross_amount, wht_rate, wht_amount, payer_condition
+          FROM wht_records
+          WHERE payment_date BETWEEN :start AND :end
+          ORDER BY payment_date ASC, id ASC
+        ''', {
+          'start': DateFormat('yyyy-MM-dd').format(start),
+          'end': DateFormat('yyyy-MM-dd').format(end),
+        });
+        if (whtRows.isNotEmpty) {
+          final whtSheet = excel['ทะเบียน 50 ทวิ (ยืนยันแล้ว)'];
+          _writeContext(whtSheet, start, end);
+          whtSheet.appendRow([TextCellValue('ทะเบียนหักภาษี ณ ที่จ่าย (ยืนยันแล้ว) ประจำงวด $periodLabel')]);
+          _writeHeader(whtSheet, [
+            'เลขที่ 50 ทวิ',
+            'แบบที่ยื่น',
+            'วันที่จ่าย',
+            'ผู้ถูกหักภาษี',
+            'เลข 13 หลัก',
+            'ประเภทเงินได้',
+            'ยอดเงินได้ (บาท)',
+            'อัตรา (%)',
+            'ภาษีที่หัก (บาท)',
+            'เงื่อนไข',
+          ]);
+          double sumGross = 0;
+          double sumTax = 0;
+          for (final w in whtRows) {
+            final gross = _toDouble(w['gross_amount']);
+            final rate = _toDouble(w['wht_rate']);
+            final tax = _toDouble(w['wht_amount']);
+            sumGross += gross;
+            sumTax += tax;
+            whtSheet.appendRow([
+              TextCellValue(w['doc_no']?.toString() ?? ''),
+              TextCellValue(w['form_type']?.toString() ?? ''),
+              TextCellValue(_fmtDate(w['payment_date'])),
+              TextCellValue(w['payee_name']?.toString() ?? ''),
+              TextCellValue(w['payee_tax_id']?.toString() ?? ''),
+              TextCellValue(w['income_description']?.toString() ?? ''),
+              DoubleCellValue(gross),
+              DoubleCellValue(rate * 100),
+              DoubleCellValue(tax),
+              TextCellValue(w['payer_condition']?.toString() ?? ''),
+            ]);
+          }
+          _writeSumRow(whtSheet, whtRows.length + 3, [
+            '', '', '', '', '', 'รวมทั้งสิ้น',
+            _nf.format(sumGross), '', _nf.format(sumTax), '',
+          ]);
+        }
+      } catch (e) {
+        debugPrint('ℹ️ [AccountingExport] wht_records optional skip: $e');
+      }
+
       return await _saveExcel(excel, 'tmp_wht_summary');
     } catch (e) {
       debugPrint('❌ [AccountingExport] _buildWhtSummaryReport: $e');

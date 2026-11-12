@@ -15,6 +15,7 @@ import '../../services/slip_storage_service.dart';
 import '../../services/alert_service.dart';
 import '../../repositories/purchase_repository.dart';
 import 'accounting_export_tab.dart';
+import 'tabs/wht_filing_tab.dart';
 import '../../services/accounting_export_service.dart';
 import 'dialogs/accounting_pack_preview.dart';
 import 'dialogs/accounting_pack_options.dart';
@@ -239,8 +240,8 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
             s + (double.tryParse(o['totalAmount']?.toString() ?? '0') ?? 0.0));
 
     return DefaultTabController(
-      length: 2,
-      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      length: 3,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
         appBar: AppBar(
@@ -308,6 +309,10 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
                 icon: Icon(Icons.archive_outlined),
                 text: '📦 ศูนย์ส่งออกบัญชี & ภาษี (Excel/ZIP)',
               ),
+              Tab(
+                icon: Icon(Icons.receipt_long_outlined),
+                text: '📄 หัก ณ ที่จ่าย (50 ทวิ & e-Filing)',
+              ),
             ],
           ),
         ),
@@ -345,6 +350,13 @@ class _TaxDocumentHubScreenState extends State<TaxDocumentHubScreen> {
             // แท็บ 2: ศูนย์ส่งออกบัญชี & ภาษี (Phase 1)
             AccountingExportTab(expensePlan: _expenseItems.map((e) => e.toJson()).toList(),
                 planReady: _expensePlanLoaded),
+
+            // แท็บ 3: ทะเบียนหัก ณ ที่จ่าย, 50 ทวิ & ผู้ช่วยยื่น e-Filing
+            WhtFilingTab(
+              initialYear: _selectedYear,
+              initialMonth: _selectedMonth,
+              taxExpensePlan: _expenseItems.map((e) => e.toJson()).toList(),
+            ),
           ],
         ),
       ),
