@@ -170,7 +170,10 @@ class ProductTable extends StatelessWidget {
                         Text(' | ขาย: ${p.retailPrice}'),
                       ],
                     ),
-                    if (p.hasComponents || p.hasPriceTiers || p.hasExtraUnits)
+                    if (p.hasComponents ||
+                        p.isChildComponent ||
+                        p.hasPriceTiers ||
+                        p.hasExtraUnits)
                       Padding(
                         padding: const EdgeInsets.only(top: 4.0),
                         child: Wrap(
@@ -179,6 +182,8 @@ class ProductTable extends StatelessWidget {
                           children: [
                             if (p.hasComponents)
                               _buildFeatureBadge('เชื่อมโยง', Icons.link, Colors.purple),
+                            if (p.isChildComponent)
+                              _buildFeatureBadge('ถูกผูกใช้ (ตัวลูก)', Icons.account_tree_outlined, Colors.deepPurple),
                             if (p.hasPriceTiers)
                               _buildFeatureBadge('หลายราคา', Icons.link, Colors.indigo),
                             if (p.hasExtraUnits)

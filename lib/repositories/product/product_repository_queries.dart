@@ -586,11 +586,16 @@ extension ProductRepositoryQueries on ProductRepository {
       final bcRows = await _dbService.query(bcSql);
       final Set<int> bcProductIds = bcRows.map((r) => int.tryParse(r['productId'].toString()) ?? 0).toSet();
 
-      if (tierProductIds.isNotEmpty || bcProductIds.isNotEmpty) {
+      final childLinkSql = 'SELECT DISTINCT child_product_id FROM product_components WHERE child_product_id IN ($idsStr)';
+      final childLinkRows = await _dbService.query(childLinkSql);
+      final Set<int> childLinkProductIds = childLinkRows.map((r) => int.tryParse(r['child_product_id'].toString()) ?? 0).toSet();
+
+      if (tierProductIds.isNotEmpty || bcProductIds.isNotEmpty || childLinkProductIds.isNotEmpty) {
         products = products.map((p) {
           return p.copyWith(
             hasPriceTiers: tierProductIds.contains(p.id),
             hasExtraUnits: bcProductIds.contains(p.id),
+            isChildComponent: childLinkProductIds.contains(p.id),
           );
         }).toList();
       }

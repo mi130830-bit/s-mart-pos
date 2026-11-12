@@ -417,7 +417,79 @@ extension ProductFormLeftColumnExtension on _ProductFormDialogState {
             ),
           ],
         ),
+        if (widget.product != null &&
+            (_components.isNotEmpty || _parentLinks.isNotEmpty)) ...[
+          const SizedBox(height: 16),
+          _buildLeftLinkageSummaryBanner(),
+        ],
       ],
+    );
+  }
+
+  Widget _buildLeftLinkageSummaryBanner() {
+    final hasInactiveLink = _components.any((c) => c.childIsActive == false) ||
+        _parentLinks.any((p) => p.parentIsActive == false);
+    final bgColor = hasInactiveLink ? Colors.orange.shade50 : Colors.purple.shade50;
+    final borderColor =
+        hasInactiveLink ? Colors.orange.shade300 : Colors.purple.shade200;
+    final accentColor =
+        hasInactiveLink ? Colors.orange.shade900 : Colors.purple.shade900;
+
+    return InkWell(
+      onTap: () => setState(() => _activeTab = 0),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              hasInactiveLink ? Icons.warning_amber_rounded : Icons.link,
+              color: accentColor,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'สถานะการผูกสินค้า (product_components)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: accentColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (_components.isNotEmpty)
+                        'ใช้ส่วนประกอบลูก ${_components.length} รายการ',
+                      if (_parentLinks.isNotEmpty)
+                        'ถูกสินค้าตัวแม่ผูกใช้ ${_parentLinks.length} รายการ',
+                      if (hasInactiveLink) 'พบรายการปิดขายค้างผูกอยู่',
+                    ].join(' • '),
+                    style: TextStyle(fontSize: 12, color: accentColor),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              'ดู/จัดการ >',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: accentColor,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

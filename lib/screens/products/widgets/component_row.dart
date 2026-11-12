@@ -69,8 +69,43 @@ class _ComponentRowState extends State<ComponentRow> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.component.childProductName ?? '-',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.component.childProductName ?? '-',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      if (widget.component.childIsActive == false) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: Colors.red.shade300),
+                          ),
+                          child: Text(
+                            'ปิดขาย',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.red.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'ID #${widget.component.childProductId}'
+                    '${(widget.component.childProductBarcode ?? '').isNotEmpty ? ' • ${widget.component.childProductBarcode}' : ''}'
+                    ' • สต๊อก: ${(widget.component.childProductStock ?? 0).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')} ${widget.component.childProductUnit ?? ''}',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                  ),
                 ],
               )),
           Expanded(

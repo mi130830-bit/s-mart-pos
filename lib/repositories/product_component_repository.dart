@@ -21,9 +21,15 @@ class ProductComponentRepository {
   }
 
   Future<List<ProductComponent>> getComponentsByParentId(int parentId) async {
-    // Join with product table to get child product name/cost/unit
+    // Join with product table to get child product details
     const sql = '''
-      SELECT pc.*, p.name as child_name, p.costPrice as child_cost, u.name as child_unit, p.stockQuantity as child_stock
+      SELECT pc.*,
+             p.name as child_name,
+             p.barcode as child_barcode,
+             p.costPrice as child_cost,
+             u.name as child_unit,
+             p.stockQuantity as child_stock,
+             p.isActive as child_is_active
       FROM product_components pc
       JOIN product p ON pc.child_product_id = p.id
       LEFT JOIN unit u ON p.unitId = u.id
@@ -32,6 +38,35 @@ class ProductComponentRepository {
 
     final results = await _db.query(sql, {'parentId': parentId});
     return results.map((row) => ProductComponent.fromJson(row)).toList();
+  }
+
+  /// Fetch all parent products that reference [childId] in product_components.
+  Future<List<ProductComponent>> getParentsByChildId(int childId) async {
+    const sql = '''
+      SELECT pc.*,
+             p.name as parent_name,
+             p.barcode as parent_barcode,
+             p.stockQuantity as parent_stock,
+             p.isActive as parent_is_active,
+             u.name as parent_unit
+      FROM product_components pc
+      JOIN product p ON pc.parent_product_id = p.id
+      LEFT JOIN unit u ON p.unitId = u.id
+      WHERE pc.child_product_id = :childId
+      ORDER BY p.isActive DESC, p.name ASC
+    ''';
+
+    final results = await _db.query(sql, {'childId': childId});
+    return results.map((row) => ProductComponent.fromJson(row)).toList();
+  }
+
+  /// Remove a single link row in product_components without modifying stock.
+  Future<bool> unlinkComponentById(int componentId) async {
+    final res = await _db.execute(
+      'DELETE FROM product_components WHERE id = :id',
+      {'id': componentId},
+    );
+    return res.affectedRows.toInt() > 0;
   }
 
   Future<void> updateComponents(

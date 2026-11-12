@@ -114,6 +114,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   List<Supplier> _suppliers = [];
   List<Unit> _units = [];
   List<ProductComponent> _components = [];
+  List<ProductComponent> _parentLinks = [];
   List<ProductPriceTier> _priceTiers = [];
   List<ProductBarcode> _extraBarcodes = [];
   List<ProductType> _productTypes = [];
@@ -296,7 +297,10 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
                                           onTap: () =>
                                               setState(() => _activeTab = 0),
                                           child: _buildTabHeader(
-                                              'การเชื่อมโยง', _activeTab == 0,
+                                              (_components.length + _parentLinks.length) > 0
+                                                  ? 'การเชื่อมโยง (${_components.length + _parentLinks.length})'
+                                                  : 'การเชื่อมโยง',
+                                              _activeTab == 0,
                                               icon: Icons.link),
                                         ),
                                         InkWell(

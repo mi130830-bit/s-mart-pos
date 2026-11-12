@@ -1,5 +1,25 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-12]
+
+### แสดงผลและจัดการการผูกสินค้า (`product_components`) แบบ 2 ทิศทางบนหน้าต่างรายละเอียดสินค้า (`POS Desktop`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
+  - สำรองไฟล์ทั้ง 11 ไฟล์ใน `c:\pos_desktop\lib\` ผ่าน `scripts/rotate_backups.ps1` เก็บเข้า `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มีไฟล์ `.bak` ค้างในโค้ด)
+  - *(ฐานข้อมูล `sorborikan`)* สร้างตารางสำรอง `product_bak_20261112_taps` และ `product_components_bak_20261112_unlink` ก่อนยกเลิกการผูกสินค้าตัวแม่ที่ปิดขาย (`6223`, `6178`, `5833`, `5865` รวม 11 แถว) และปรับสต็อกก๊อกแฟนซี 6 รายการ (`176`, `835`, `907`, `1176`, `2932`, `4992`) เป็น `0.00` โดยคง `isActive = 1`
+- **อัปเกรด Model & Repository สำหรับการผูกสินค้า 2 ทิศทาง**:
+  - อัปเดต `lib/models/product.dart` เพิ่มฟิลด์ `isChildComponent` (default `false`) และ `lib/repositories/product/product_repository_queries.dart` (`_applyProductEnhancements`) ตรวจจับสินค้าที่เป็นตัวลูกใน `product_components`
+  - อัปเดต `lib/models/product_component.dart` และ `lib/repositories/product_component_repository.dart`:
+    - `getComponentsByParentId`: ดึง `child_barcode` และ `child_is_active` เพิ่มเติม
+    - เพิ่ม `getParentsByChildId`: ดึงรายชื่อสินค้าตัวแม่ทั้งหมดที่ผูกใช้สินค้านั้น (`parent_name`, `parent_barcode`, `parent_stock`, `parent_is_active`, `parent_unit`)
+    - เพิ่ม `unlinkComponentById`: ยกเลิกการผูกเฉพาะแถวใน `product_components` โดยไม่กระทบสต็อกสินค้าตัวลูก
+- **อัปเกรด UI หน้าต่างรายละเอียดสินค้าและตารางสินค้า**:
+  - `lib/screens/products/dialogs/product_form/tabs/product_linkage_tab.dart` & `extensions/product_form_actions_extension.dart`: แท็บ `การเชื่อมโยง` แสดงครบทั้งส่วนประกอบลูก (ขาลง) และสินค้าตัวแม่ที่ผูกใช้อยู่ (ขาขึ้น) พร้อมป้ายสถานะ `Active / ปิดขาย (Inactive)`, สัดส่วน, สต๊อก, ปุ่มเปิดดูตัวแม่ และปุ่ม `ยกเลิกการผูก` พร้อมกล่องยืนยัน
+  - `lib/screens/products/dialogs/product_form/layouts/product_form_left_column.dart` & `product_form_dialog.dart`: เพิ่มป้ายสรุปสถานะการผูกในคอลัมน์ซ้าย (แจ้งเตือนสีส้มเมื่อพบรายการปิดขายค้างผูกอยู่) และแสดงจำนวนรายการบนหัวแท็บ `การเชื่อมโยง (N)`
+  - `lib/screens/products/widgets/component_row.dart` & `lib/screens/products/widgets/product_table.dart`: แสดง ID/บาร์โค้ด/สต๊อก/ป้าย `ปิดขาย` ในแถวส่วนประกอบ และเพิ่ม Badge `ถูกผูกใช้ (ตัวลูก)` ในตารางรายการสินค้า
+- **การตรวจเช็คความถูกต้อง (Verification)**:
+  - เพิ่ม `test/product_component_bidirectional_test.dart` และรัน `flutter test test\product_component_bidirectional_test.dart`: ผ่านครบ (`+2: All tests passed!`)
+  - รัน `flutter analyze --no-pub` ครบทั้ง 12 ไฟล์: `No issues found!`
+
 ## [2026-11-11]
 
 ### บังคับอัปเดต S-Link เป็นเวอร์ชันล่าสุด (`v5.1.16+155`) เฉพาะบทบาท Admin, Requester และ HR บน Firestore

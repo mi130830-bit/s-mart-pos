@@ -18,8 +18,9 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
             children: [
               Expanded(
                 child: Text(
-                  'เชื่อมโยงส่วนประกอบเพื่อคำนวณต้นทุน',
-                  style: TextStyle(color: Colors.blue[900]),
+                  'เชื่อมโยงส่วนประกอบลูก (สินค้านี้เป็นตัวแม่/แพ็คชุด)',
+                  style: TextStyle(
+                      color: Colors.blue[900], fontWeight: FontWeight.w600),
                 ),
               ),
               CustomButton(
@@ -32,7 +33,7 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
 
         // Table Header
         Container(
@@ -42,7 +43,7 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
             children: [
               Expanded(
                   flex: 4,
-                  child: Text('ชื่อสินค้า',
+                  child: Text('ชื่อสินค้า (ส่วนประกอบลูก)',
                       style: TextStyle(
                           color: Colors.white, fontWeight: FontWeight.bold))),
               Expanded(
@@ -65,18 +66,21 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
           ),
         ),
 
-        // List
+        // Child Components List
         Expanded(
+          flex: _parentLinks.isEmpty ? 3 : 2,
           child: _components.isEmpty
               ? Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.link_off, size: 64, color: Colors.grey[300]),
-                      const SizedBox(height: 16),
-                      Text('ยังไม่มีการเชื่อมโยงสินค้า',
+                      Icon(Icons.link_off,
+                          size: _parentLinks.isEmpty ? 56 : 36,
+                          color: Colors.grey[300]),
+                      const SizedBox(height: 8),
+                      Text('ไม่มีส่วนประกอบลูกที่ผูกอยู่',
                           style:
-                              TextStyle(color: Colors.grey[500], fontSize: 16)),
+                              TextStyle(color: Colors.grey[500], fontSize: 14)),
                     ],
                   ),
                 )
@@ -97,9 +101,11 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
                             childProductId: comp.childProductId,
                             quantity: val,
                             childProductName: comp.childProductName,
+                            childProductBarcode: comp.childProductBarcode,
                             childProductCost: comp.childProductCost,
                             childProductUnit: comp.childProductUnit,
                             childProductStock: comp.childProductStock,
+                            childIsActive: comp.childIsActive,
                           );
                           _calculateCostAndStockFromComponents();
                         });
@@ -117,7 +123,7 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
 
         // Summary Footer
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           color: Colors.grey[100],
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -128,13 +134,159 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
                 '${_calculateTotalCostValue().toStringAsFixed(2)} บาท',
                 style: const TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 18,
+                    fontSize: 16,
                     color: Colors.blue),
               ),
             ],
           ),
-        )
+        ),
+
+        if (widget.product != null) ...[
+          const SizedBox(height: 12),
+          _buildParentLinksSection(),
+        ],
       ],
+    );
+  }
+
+  Widget _buildParentLinksSection() {
+    return Expanded(
+      flex: _components.isEmpty ? 3 : 2,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.deepPurple.shade100),
+          borderRadius: BorderRadius.circular(8),
+          color: Colors.deepPurple.shade50.withValues(alpha: 0.25),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.deepPurple.shade50,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(7),
+                  topRight: Radius.circular(7),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.account_tree_outlined,
+                      size: 18, color: Colors.deepPurple.shade800),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'สินค้าตัวแม่ที่ผูกใช้สินค้านี้อยู่ (${_parentLinks.length} รายการ)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.deepPurple.shade900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _parentLinks.isEmpty
+                  ? Center(
+                      child: Text(
+                        'ไม่มีสินค้าตัวแม่ผูกใช้งานรายการนี้',
+                        style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: _parentLinks.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (ctx, index) {
+                        final link = _parentLinks[index];
+                        final isInactive = link.parentIsActive == false;
+                        final qtyLabel = link.quantity
+                            .toStringAsFixed(4)
+                            .replaceFirst(RegExp(r'\.?0+$'), '');
+                        final stockLabel = (link.parentProductStock ?? 0)
+                            .toStringAsFixed(2)
+                            .replaceFirst(RegExp(r'\.?0+$'), '');
+                        return ListTile(
+                          dense: true,
+                          tileColor: isInactive
+                              ? Colors.orange.shade50.withValues(alpha: 0.7)
+                              : Colors.white,
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  link.parentProductName ??
+                                      'สินค้า #${link.parentProductId}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: isInactive
+                                        ? Colors.grey[700]
+                                        : Colors.black87,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: isInactive
+                                      ? Colors.red.shade50
+                                      : Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: isInactive
+                                        ? Colors.red.shade300
+                                        : Colors.green.shade300,
+                                  ),
+                                ),
+                                child: Text(
+                                  isInactive ? 'ปิดขาย (Inactive)' : 'Active',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: isInactive
+                                        ? Colors.red.shade700
+                                        : Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            'ID #${link.parentProductId}'
+                            '${(link.parentProductBarcode ?? '').isNotEmpty ? ' • ${link.parentProductBarcode}' : ''}'
+                            ' • ใช้สัดส่วน $qtyLabel'
+                            ' • สต๊อกตัวแม่: $stockLabel ${link.parentProductUnit ?? ''}',
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey[700]),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'เปิดดูสินค้าตัวแม่',
+                                icon: const Icon(Icons.open_in_new,
+                                    size: 18, color: Colors.blue),
+                                onPressed: () =>
+                                    _openLinkedProduct(link.parentProductId),
+                              ),
+                              IconButton(
+                                tooltip: 'ยกเลิกการผูก',
+                                icon: const Icon(Icons.link_off,
+                                    size: 18, color: Colors.red),
+                                onPressed: () => _unlinkParentLink(link),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -192,9 +344,11 @@ extension ProductLinkageTabExtension on _ProductFormDialogState {
           childProductId: selectedProduct.id,
           quantity: 1.0,
           childProductName: selectedProduct.name,
+          childProductBarcode: selectedProduct.barcode,
           childProductCost: selectedProduct.costPrice,
           childProductUnit: unitName,
           childProductStock: selectedProduct.stockQuantity, // Added stock
+          childIsActive: selectedProduct.isActive,
         ));
       });
       _calculateCostAndStockFromComponents(); // Update immediately

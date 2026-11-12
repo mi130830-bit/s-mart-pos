@@ -33,7 +33,8 @@ class Product {
   final List<ProductPriceTier>? priceTiers;
   final bool isActive;
   final bool isWarehouseItem; 
-  final bool hasComponents; // ✅ Feature: Linked products indicator
+  final bool hasComponents; // ✅ Feature: Linked products indicator (as parent)
+  final bool isChildComponent; // ✅ Feature: Linked as child component indicator
   final bool hasPriceTiers; // ✅ Feature: Tier prices indicator
   final bool hasExtraUnits; // ✅ Feature: Extra units indicator
   final String ownerType; // 'COMPANY' or 'PERSONAL_OLD'
@@ -94,6 +95,7 @@ class Product {
     this.isActive = true,
     this.isWarehouseItem = false,
     this.hasComponents = false,
+    this.isChildComponent = false,
     this.hasPriceTiers = false,
     this.hasExtraUnits = false,
     this.ownerType = 'PERSONAL_OLD',
@@ -174,6 +176,7 @@ class Product {
       isActive: parseBool(json['isActive'] ?? true),
       isWarehouseItem: parseBool(json['isWarehouseItem']), 
       hasComponents: parseBool(json['hasComponents']),
+      isChildComponent: parseBool(json['isChildComponent']),
       hasPriceTiers: parseBool(json['hasPriceTiers']),
       hasExtraUnits: parseBool(json['hasExtraUnits']),
       ownerType: _resolveOwnerType(
@@ -235,6 +238,7 @@ class Product {
     bool? isActive,
     bool? isWarehouseItem,
     bool? hasComponents,
+    bool? isChildComponent,
     bool? hasPriceTiers,
     bool? hasExtraUnits,
     String? ownerType,
@@ -273,6 +277,7 @@ class Product {
       isActive: isActive ?? this.isActive,
       isWarehouseItem: isWarehouseItem ?? this.isWarehouseItem,
       hasComponents: hasComponents ?? this.hasComponents,
+      isChildComponent: isChildComponent ?? this.isChildComponent,
       hasPriceTiers: hasPriceTiers ?? this.hasPriceTiers,
       hasExtraUnits: hasExtraUnits ?? this.hasExtraUnits,
       ownerType: ownerType ?? this.ownerType,
@@ -313,6 +318,7 @@ class Product {
       'isActive': isActive ? 1 : 0,
       'isWarehouseItem': isWarehouseItem ? 1 : 0,
       'hasComponents': hasComponents ? 1 : 0,
+      'isChildComponent': isChildComponent ? 1 : 0,
       'hasPriceTiers': hasPriceTiers ? 1 : 0,
       'hasExtraUnits': hasExtraUnits ? 1 : 0,
       'owner_type': ownerType,

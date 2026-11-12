@@ -151,12 +151,87 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
     }
   }
 
-  Future<void> _loadComponents(int parentId) async {
-    final comps = await _componentRepo.getComponentsByParentId(parentId);
+  Future<void> _loadComponents(int productId) async {
+    final results = await Future.wait([
+      _componentRepo.getComponentsByParentId(productId),
+      _componentRepo.getParentsByChildId(productId),
+    ]);
     if (mounted) {
       setState(() {
-        _components = comps;
+        _components = results[0];
+        _parentLinks = results[1];
       });
+    }
+  }
+
+  Future<void> _unlinkParentLink(ProductComponent link) async {
+    final parentName = link.parentProductName ?? 'สินค้า #${link.parentProductId}';
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ยืนยันยกเลิกการผูกสินค้า'),
+        content: Text(
+          'ต้องการยกเลิกการผูก "$parentName" (ID #${link.parentProductId})\n'
+          'ออกจากสินค้านี้ใช่หรือไม่?\n\n'
+          '(สต็อกของสินค้าหลักจะไม่ถูกเปลี่ยนแปลง)',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ยกเลิก'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ยกเลิกการผูก',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+    final ok = await _componentRepo.unlinkComponentById(link.id);
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _parentLinks.removeWhere((item) => item.id == link.id);
+      });
+      AlertService.show(
+        context: context,
+        message: 'ยกเลิกการผูก "$parentName" แล้ว',
+        type: 'success',
+      );
+    } else {
+      AlertService.show(
+        context: context,
+        message: 'ไม่พบรายการผูกหรือยกเลิกไม่สำเร็จ',
+        type: 'error',
+      );
+    }
+  }
+
+  Future<void> _openLinkedProduct(int targetProductId) async {
+    final target = await widget.repo.getProductById(targetProductId);
+    if (!mounted) return;
+    if (target == null) {
+      AlertService.show(
+        context: context,
+        message: 'ไม่พบข้อมูลสินค้า #$targetProductId',
+        type: 'warning',
+      );
+      return;
+    }
+    await showDialog<Product>(
+      context: context,
+      builder: (ctx) => ProductFormDialog(
+        repo: widget.repo,
+        product: target,
+        disableStockInput: widget.disableStockInput,
+      ),
+    );
+    if (mounted && widget.product != null) {
+      await _loadComponents(widget.product!.id);
     }
   }
 
