@@ -173,7 +173,8 @@ class ProductTable extends StatelessWidget {
                     if (p.hasComponents ||
                         p.isChildComponent ||
                         p.hasPriceTiers ||
-                        p.hasExtraUnits)
+                        p.hasExtraUnits ||
+                        (p.notes != null && p.notes!.trim().isNotEmpty))
                       Padding(
                         padding: const EdgeInsets.only(top: 4.0),
                         child: Wrap(
@@ -188,6 +189,15 @@ class ProductTable extends StatelessWidget {
                               _buildFeatureBadge('หลายราคา', Icons.link, Colors.indigo),
                             if (p.hasExtraUnits)
                               _buildFeatureBadge('หน่วยเสริม', Icons.view_module, Colors.teal),
+                            if (p.notes != null && p.notes!.trim().isNotEmpty)
+                              Tooltip(
+                                message: p.notes!.trim(),
+                                child: _buildFeatureBadge(
+                                  'หมายเหตุ',
+                                  Icons.sticky_note_2_outlined,
+                                  Colors.amber.shade800,
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -26,6 +26,7 @@ class Product {
   final int? purchaseLimit;
   final String? shelfLocation;
   final String? warehousePattern;
+  final String? notes;
   final int points;
   final String? imageUrl;
   final DateTime? expiryDate;
@@ -87,6 +88,7 @@ class Product {
     this.purchaseLimit,
     this.shelfLocation,
     this.warehousePattern,
+    this.notes,
     required this.points,
     this.imageUrl,
     this.expiryDate,
@@ -169,6 +171,7 @@ class Product {
           : null,
       shelfLocation: json['shelfLocation']?.toString(),
       warehousePattern: json['warehousePattern']?.toString(),
+      notes: json['notes']?.toString(),
       points: parseInt(json['points']),
       imageUrl: json['imageUrl']?.toString(),
       expiryDate: parseDate(json['expiryDate']),
@@ -230,6 +233,7 @@ class Product {
     int? purchaseLimit,
     String? shelfLocation,
     String? warehousePattern,
+    String? notes,
     int? points,
     String? imageUrl,
     DateTime? expiryDate,
@@ -269,6 +273,7 @@ class Product {
       purchaseLimit: purchaseLimit ?? this.purchaseLimit,
       shelfLocation: shelfLocation ?? this.shelfLocation,
       warehousePattern: warehousePattern ?? this.warehousePattern,
+      notes: notes ?? this.notes,
       points: points ?? this.points,
       imageUrl: imageUrl ?? this.imageUrl,
       expiryDate: expiryDate ?? this.expiryDate,
@@ -311,6 +316,7 @@ class Product {
       'purchaseLimit': purchaseLimit,
       'shelfLocation': shelfLocation,
       'warehousePattern': warehousePattern,
+      'notes': notes,
       'points': points,
       'imageUrl': imageUrl,
       'expiryDate': expiryDate?.toIso8601String(),

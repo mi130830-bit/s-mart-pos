@@ -1,5 +1,22 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-13]
+
+### เพิ่มช่องหมายเหตุ / บันทึกช่วยจำ (Notes) สำหรับสินค้า (`POS Desktop`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
+  - สำรองไฟล์ทั้ง 7 ไฟล์ใน `c:\pos_desktop\lib\` ผ่าน `scripts/rotate_backups.ps1` เก็บเข้า `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มีไฟล์ `.bak` ค้างในโค้ด)
+- **Model & Repository (`lib/models/product.dart`, `product_repository_mutations.dart`, `product_repository_queries.dart`)**:
+  - เพิ่มฟิลด์ `notes` (`String?`) ใน `Product` model (`fromJson`, `copyWith`, `toJson`) เชื่อมต่อกับคอลัมน์ `notes` ที่มีอยู่แล้วในตาราง `product` ของ MySQL
+  - อัปเดตคำสั่ง `INSERT`, `UPDATE` และ `_buildParams` ใน `ProductRepositoryMutations` ให้บันทึกคอลัมน์ `notes` ได้สมบูรณ์
+  - อัปเดต `_getFuzzyFilteredProducts` ใน `ProductRepositoryQueries` ให้ค้นหาคำที่อยู่ใน `notes` ได้จากช่องค้นหาหน้ารายการสินค้า
+- **UI หน้าต่างรายละเอียดสินค้า & ตารางสินค้า**:
+  - `lib/screens/products/dialogs/product_form/product_form_dialog.dart`, `extensions/product_form_actions_extension.dart`, `layouts/product_form_left_column.dart`: เพิ่มช่องกรอก `หมายเหตุ / บันทึกช่วยจำ (Notes)` แบบ Multi-line (3-5 บรรทัด) ในคอลัมน์ซ้ายของหน้าต่างรายละเอียดสินค้า
+  - `lib/screens/products/widgets/product_table.dart`: แสดง Badge `หมายเหตุ` สีเหลืองอำพันใต้ชื่อสินค้าเมื่อมีโน้ต พร้อม `Tooltip` สำหรับชี้เมาส์อ่านข้อความเตือนความจำได้ทันที
+- **การตรวจเช็คความถูกต้อง (Verification)**:
+  - เพิ่ม `test/product_notes_test.dart` และรัน `flutter test test\product_notes_test.dart`: ผ่านครบ (`+1: All tests passed!`)
+  - รัน `flutter analyze --no-pub` ครบทั้ง 7 ไฟล์: `No issues found!`
+
+
 ## [2026-11-12]
 
 ### แสดงผลและจัดการการผูกสินค้า (`product_components`) แบบ 2 ทิศทางบนหน้าต่างรายละเอียดสินค้า (`POS Desktop`)

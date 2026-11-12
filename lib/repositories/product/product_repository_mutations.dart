@@ -29,13 +29,13 @@ extension ProductRepositoryMutations on ProductRepository {
             costPrice, averageCostPrice, retailPrice, wholesalePrice, memberRetailPrice, memberWholesalePrice,
             vatType, allowPriceEdit, stockQuantity, trackStock,
             reorderPoint, overstockPoint, purchaseLimit, shelfLocation, warehousePattern,
-            points, imageUrl, expiryDate, isActive, isWarehouseItem
+            notes, points, imageUrl, expiryDate, isActive, isWarehouseItem
           ) VALUES (
             :barcode, :name, :alias, :type, :catId, :unitId, :supId,
             :cost, :avgCost, :retail, :wholesale, :memRetail, :memWholesale,
             :vat, :allowEdit, :stock, :track,
             :reorder, :overstock, :limit, :shelf, :pattern,
-            :points, :img, :expiry, :active, :warehouse
+            :notes, :points, :img, :expiry, :active, :warehouse
           )
         ''';
         final params = _buildParams(product);
@@ -110,7 +110,7 @@ extension ProductRepositoryMutations on ProductRepository {
           vatType = :vat, allowPriceEdit = :allowEdit, stockQuantity = :stock,
           trackStock = :track, reorderPoint = :reorder, overstockPoint = :overstock,
           purchaseLimit = :limit, shelfLocation = :shelf, warehousePattern = :pattern,
-          points = :points, imageUrl = :img, expiryDate = :expiry, isActive = :active, isWarehouseItem = :warehouse
+          notes = :notes, points = :points, imageUrl = :img, expiryDate = :expiry, isActive = :active, isWarehouseItem = :warehouse
         WHERE id = :id
       ''';
       await _dbService.execute(sql, _buildParams(product));
@@ -164,6 +164,9 @@ extension ProductRepositoryMutations on ProductRepository {
       'limit': product.purchaseLimit,
       'shelf': product.shelfLocation,
       'pattern': product.warehousePattern,
+      'notes': (product.notes != null && product.notes!.trim().isNotEmpty)
+          ? product.notes!.trim()
+          : null,
       'points': product.points,
       'img': product.imageUrl,
       'expiry': product.expiryDate?.toIso8601String(),

@@ -417,6 +417,25 @@ extension ProductFormLeftColumnExtension on _ProductFormDialogState {
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _notesCtrl,
+          minLines: 3,
+          maxLines: 5,
+          keyboardType: TextInputType.multiline,
+          decoration: InputDecoration(
+            labelText: 'หมายเหตุ / บันทึกช่วยจำ (Notes)',
+            hintText: 'เขียนข้อความเตือนความจำสำหรับสินค้านี้ เช่น แหล่งซื้อ, สินค้าทดแทน, ข้อควรระวัง...',
+            alignLabelWithHint: true,
+            border: const OutlineInputBorder(),
+            filled: true,
+            fillColor: Colors.amber.withValues(alpha: 0.05),
+            prefixIcon: const Padding(
+              padding: EdgeInsets.only(bottom: 36),
+              child: Icon(Icons.sticky_note_2_outlined, color: Colors.amber),
+            ),
+          ),
+        ),
         if (widget.product != null &&
             (_components.isNotEmpty || _parentLinks.isNotEmpty)) ...[
           const SizedBox(height: 16),

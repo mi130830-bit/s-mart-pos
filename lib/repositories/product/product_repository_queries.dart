@@ -414,8 +414,9 @@ extension ProductRepositoryQueries on ProductRepository {
       String name = p.name.toLowerCase();
       String barcode = p.barcode?.toLowerCase() ?? '';
       String alias = p.alias?.toLowerCase() ?? '';
+      String notes = p.notes?.toLowerCase() ?? '';
       
-      if (name.contains(term) || barcode.contains(term) || alias.contains(term)) {
+      if (name.contains(term) || barcode.contains(term) || alias.contains(term) || notes.contains(term)) {
         double baseScore = 1.0;
         
         // Exact barcode match gets highest priority

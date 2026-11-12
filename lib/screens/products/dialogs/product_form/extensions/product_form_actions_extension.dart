@@ -631,6 +631,7 @@ extension ProductFormActionsExtension on _ProductFormDialogState {
           imageUrl: widget.product?.imageUrl, // Keep existing imageUrl initially
           expiryDate: _expiryDate,
           shelfLocation: _shelfCtrl.text,
+          notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           isActive: _isActiveProduct,
           isWarehouseItem: _isWarehouseItem, // ✅ Saved
         );

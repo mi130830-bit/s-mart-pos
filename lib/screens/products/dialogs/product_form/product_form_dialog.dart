@@ -93,6 +93,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   late TextEditingController _reorderPointCtrl;
   late TextEditingController _pointsCtrl;
   late TextEditingController _shelfCtrl;
+  late TextEditingController _notesCtrl;
 
   bool _trackStock = true;
   bool _isActiveProduct = true;
@@ -141,6 +142,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     final p = widget.product;
 
     _shelfCtrl = TextEditingController(text: p?.shelfLocation ?? '');
+    _notesCtrl = TextEditingController(text: p?.notes ?? '');
     _nameCtrl = TextEditingController(text: p?.name ?? '');
     _barcodeCtrl = TextEditingController(text: p?.barcode ?? '');
     _aliasCtrl = TextEditingController(text: p?.alias ?? '');
@@ -198,6 +200,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     _unitNameCtrl.dispose();
     _typeNameCtrl.dispose();
     _shelfCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
