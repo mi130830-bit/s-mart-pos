@@ -110,28 +110,28 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
 
     // สร้างรายการเมนูตามสิทธิ์ที่มี (เหมือนหน้า Stock)
     final List<Widget> menuItems = [
-      if (auth.hasPermission('manage_customer'))
+      if (auth.hasSubPermission('access_customer_menu', 'manage_customer'))
         _buildMenuCard(
           label: 'รายชื่อลูกค้า/ลูกหนี้\n(Customers & Debtors)',
           icon: Icons.people_alt,
           color: Colors.blue,
           onTap: () => setState(() => _currentView = 'LIST'),
         ),
-      if (auth.hasPermission('manage_customer'))
+      if (auth.hasSubPermission('access_customer_menu', 'customer_debt'))
         _buildMenuCard(
           label: 'รายการลูกหนี้\n(Debtor List)',
           icon: Icons.account_balance_wallet,
           color: Colors.orange,
           onTap: () => setState(() => _currentView = 'DEBTOR'),
         ),
-      if (auth.hasPermission('billing_note'))
+      if (auth.hasSubPermission('access_customer_menu', 'billing_note'))
         _buildMenuCard(
           label: 'ใบวางบิล\n(Billing Notes)',
           icon: Icons.description,
           color: Colors.purple,
           onTap: () => setState(() => _currentView = 'BILLING'),
         ),
-      if (auth.hasPermission('import_customer'))
+      if (auth.hasSubPermission('access_customer_menu', 'import_customer'))
         _buildMenuCard(
           label: 'นำเข้าข้อมูล\n(Import CSV)',
           icon: Icons.upload_file,
@@ -143,7 +143,7 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
             );
           },
         ),
-      if (auth.hasPermission('manage_customer'))
+      if (auth.hasSubPermission('access_customer_menu', 'reset_customer_points'))
         _buildMenuCard(
           label: 'ล้างคะแนนสะสม\n(Reset Points)',
           icon: Icons.cleaning_services,
@@ -151,6 +151,15 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
           onTap: _confirmResetPoints,
         ),
     ];
+
+    if (menuItems.isEmpty) {
+      return const Center(
+        child: Text(
+          'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดลูกค้า & ลูกหนี้',
+          style: TextStyle(fontSize: 16, color: Colors.grey),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.all(20),

@@ -700,14 +700,16 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
             child: DropdownButtonFormField<T>(
               key: ValueKey('$fieldKey-$value'),
               initialValue: value,
+              isExpanded: true,
               decoration: const InputDecoration(
                   isDense: true, border: OutlineInputBorder()),
               items: items
                   .map((i) => DropdownMenuItem<T>(
                         value: i,
-                        child: Text(labelMapper != null
-                            ? labelMapper(i)
-                            : i.toString()),
+                        child: Text(
+                          labelMapper != null ? labelMapper(i) : i.toString(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ))
                   .toList(),
               onChanged: onChanged,

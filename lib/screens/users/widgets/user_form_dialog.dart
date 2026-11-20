@@ -4,6 +4,7 @@ import '../../../services/alert_service.dart';
 import '../../../widgets/common/custom_text_field.dart';
 import '../../../widgets/common/custom_buttons.dart';
 import '../../../controllers/user_management_controller.dart';
+import '../../../state/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class UserFormDialog extends ConsumerStatefulWidget {
@@ -63,10 +64,16 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
 
   Future<void> _loadPermissions() async {
     if (_isEditing) {
-      final perms = await ref.read(userManagementProvider.notifier).loadPermissions(widget.user!.id);
+      final rawPerms = await ref
+          .read(userManagementProvider.notifier)
+          .loadPermissions(widget.user!.id);
       if (mounted) {
         setState(() {
-          _permissions = perms;
+          _permissions = normalizePermissionsForEditor(
+            rawPerms,
+            role: widget.user!.role,
+            canViewProfit: widget.user!.canViewProfit,
+          );
           _isPermLoading = false;
         });
       }
@@ -74,21 +81,185 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
       if (mounted) {
         setState(() {
           _isPermLoading = false;
-          _permissions = {
-            'sale': true,
-            'open_drawer': true,
-            'void_item': true,
-            'manage_customer': true,
-            'view_sales_history': true,
-            'print_barcode': true,
-            'view_cost': false,
-            'view_profit': false,
-            'issue_tax_invoice': false,
-            'access_tax_documents': false,
-          };
+          _permissions = defaultNewUserPermissions();
         });
       }
     }
+  }
+
+  void _toggleParentGroup(PermissionGroup group, bool enabled) {
+    setState(() {
+      _permissions[group.parentKey] = enabled;
+      if (!enabled) {
+        for (final item in group.children) {
+          _permissions[item.key] = false;
+        }
+      }
+    });
+  }
+
+  void _setAllChildrenInGroup(PermissionGroup group, bool value) {
+    setState(() {
+      _permissions[group.parentKey] = true;
+      for (final item in group.children) {
+        _permissions[item.key] = value;
+      }
+    });
+  }
+
+  Widget _buildPermissionGroupCard(PermissionGroup group) {
+    final bool isParentEnabled = _permissions[group.parentKey] ?? false;
+    final int selectedCount =
+        group.children.where((c) => _permissions[c.key] ?? false).length;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: isParentEnabled
+            ? Colors.indigo.shade50.withValues(alpha: 0.35)
+            : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isParentEnabled ? Colors.indigo.shade300 : Colors.grey.shade300,
+          width: isParentEnabled ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.vertical(
+              top: const Radius.circular(10),
+              bottom: isParentEnabled ? Radius.zero : const Radius.circular(10),
+            ),
+            onTap: () => _toggleParentGroup(group, !isParentEnabled),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: isParentEnabled,
+                    activeColor: Colors.indigo,
+                    onChanged: (v) => _toggleParentGroup(group, v ?? false),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                group.title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: isParentEnabled
+                                      ? Colors.indigo.shade900
+                                      : Colors.grey.shade800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isParentEnabled
+                                    ? Colors.indigo.shade100
+                                    : Colors.grey.shade200,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '$selectedCount/${group.children.length}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: isParentEnabled
+                                      ? Colors.indigo.shade800
+                                      : Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          group.description,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isParentEnabled) ...[
+                    TextButton(
+                      onPressed: () => _setAllChildrenInGroup(group, true),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                      ),
+                      child: const Text('เลือกทั้งหมด',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                    TextButton(
+                      onPressed: () => _setAllChildrenInGroup(group, false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.grey.shade700,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                      ),
+                      child: const Text('ล้าง',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (!isParentEnabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(52, 0, 12, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline,
+                      size: 14, color: Colors.grey.shade500),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'ติ๊กเลือกหัวข้อใหญ่นี้ก่อน เพื่อเลือกหัวข้อย่อย (${group.children.length} รายการ)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Colors.grey.shade600,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 3,
+                childAspectRatio: 3.3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                children: group.children
+                    .map((item) => _buildPermToggle(item.key, item.label))
+                    .toList(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget _buildPermToggle(String key, String label) {
@@ -100,9 +271,10 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
         });
       },
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
-          color: isAllowed ? Colors.blue.shade700 : Colors.grey.shade200,
-          borderRadius: BorderRadius.circular(4),
+          color: isAllowed ? Colors.blue.shade700 : Colors.white,
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
               color: isAllowed ? Colors.blue.shade900 : Colors.grey.shade400),
         ),
@@ -193,7 +365,7 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
       title: Text(_isEditing ? 'แก้ไขผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่'),
       content: SingleChildScrollView(
         child: SizedBox(
-          width: 450,
+          width: 680,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -287,9 +459,19 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
               const Divider(),
               const Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  'สิทธิ์การเข้าถึง (Detailed Permissions)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'สิทธิ์การเข้าถึงแบบ 2 ระดับ (หัวข้อใหญ่ → หัวข้อย่อย)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'ต้องติ๊กเลือก "หัวข้อใหญ่" เพื่อเปิดใช้งานเมนูหลักก่อน จึงจะเลือกการ์ด/แท็บย่อยภายในได้',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 10),
@@ -297,74 +479,10 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
               if (_isPermLoading)
                 const CircularProgressIndicator()
               else
-                GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 3,
-                  childAspectRatio: 3,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  children: [
-                    _buildPermToggle('sale', 'ขายสินค้า'),
-                    _buildPermToggle('void_item', 'ลบรายการ (Item)'),
-                    _buildPermToggle('void_bill', 'ยกเลิกบิล'),
-                    _buildPermToggle('view_cost', 'ดูต้นทุน'),
-                    _buildPermToggle('view_profit', 'ดูกำไร/ยอด'),
-                    _buildPermToggle('manage_product', 'จัดการสินค้า'),
-                    _buildPermToggle('manage_stock', 'คลังสินค้า'),
-                    _buildPermToggle('manage_user', 'จัดการพนักงาน'),
-                    _buildPermToggle('manage_settings', 'ตั้งค่าระบบ'),
-                    _buildPermToggle('pos_discount', 'ทำส่วนลด'),
-                    _buildPermToggle('open_drawer', 'เปิดลิ้นชัก'),
-                    _buildPermToggle('create_po', 'สร้างใบสั่งซื้อ'),
-                    _buildPermToggle('receive_stock', 'รับเข้าสต็อก'),
-                    _buildPermToggle('return_stock', 'รับคืนสินค้า'),
-                    _buildPermToggle('adjust_stock', 'ปรับสต็อก'),
-                    _buildPermToggle('view_stock_card', 'Stock Card'),
-                    _buildPermToggle('import_product', 'นำเข้าสินค้า'),
-                    _buildPermToggle('print_barcode', 'พิมพ์บาร์โค้ด'),
-                    _buildPermToggle('manage_customer', 'รายชื่อลูกค้า'),
-                    _buildPermToggle('customer_debt', 'ลูกหนี้/เครดิต'),
-                    _buildPermToggle('billing_note', 'ใบวางบิล'),
-                    _buildPermToggle('issue_tax_invoice', 'ออกใบกำกับภาษีเต็มรูป'),
-                    _buildPermToggle('access_tax_documents', 'เอกสารภาษี'),
-                    _buildPermToggle('import_customer', 'นำเข้าลูกค้า'),
-                    _buildPermToggle('audit_log', 'ดู Log ประวัติ'),
-                    // --- Dashboard Tabs ---
-                    _buildPermToggle('dashboard_view_summary', 'Dash: สรุปยอด'),
-                    _buildPermToggle('dashboard_view_trend', 'Dash: กราฟ'),
-                    _buildPermToggle('dashboard_view_ai', 'Dash: AI'),
-                    _buildPermToggle('dashboard_view_best_selling', 'Dash: ขายดี'),
-                    // --- Sales History Actions ---
-                    _buildPermToggle('history_view_detail', 'ประวัติ: ดูบิล'),
-                    _buildPermToggle('history_reprint', 'ประวัติ: พิมพ์ซ้ำ'),
-                    _buildPermToggle('history_send_delivery', 'ประวัติ: ส่งขนส่ง'),
-                    _buildPermToggle('history_send_pickup', 'ประวัติ: ส่งหลังร้าน'),
-                    _buildPermToggle('history_delete_bill', 'ประวัติ: ลบบิล'),
-                    _buildPermToggle('history_edit_customer', 'ประวัติ: แก้ไขลูกค้า'),
-                    _buildPermToggle('history_mark_unpaid', 'ประวัติ: แก้เป็นค้างจ่าย'),
-                    _buildPermToggle('edit_unpaid_order', 'ประวัติ: แก้ไขรายการบิล'),
-                    // --- Delivery Report ---
-                    _buildPermToggle('view_delivery_report', 'ระบบขนส่ง'),
-                    _buildPermToggle('delivery_dashboard', 'ติดตามงานส่ง'),
-                    _buildPermToggle('delivery_report', 'รายงานขนส่ง'),
-                    _buildPermToggle('delivery_pending', 'รอส่ง/กำลังส่ง'),
-                    _buildPermToggle('delivery_report_reminder', 'แจ้งเตือนสิ้นเดือน'),
-                    _buildPermToggle('delivery_report_export', 'Export ขนส่ง'),
-                    _buildPermToggle('manage_master_data', 'จัดการข้อมูลหลัก (Master Data)'),
-                    // --- New Granular Settings Permissions ---
-                    _buildPermToggle('access_settings_menu', 'เข้าเมนูตั้งค่า'),
-                    _buildPermToggle('settings_connection', 'ตั้งค่า: การเชื่อมต่อ'),
-                    _buildPermToggle('settings_shop_info', 'ตั้งค่า: ร้านค้า'),
-                    _buildPermToggle('settings_payment', 'ตั้งค่า: การเงิน'),
-                    _buildPermToggle('settings_printer', 'ตั้งค่า: เครื่องพิมพ์'),
-                    _buildPermToggle('settings_general', 'ตั้งค่า: ทั่วไป'),
-                    _buildPermToggle('settings_display', 'ตั้งค่า: หน้าจอ'),
-                    _buildPermToggle('settings_system', 'ตั้งค่า: ระบบ'),
-                    _buildPermToggle('settings_scanner', 'ตั้งค่า: บาร์โค้ด'),
-                    _buildPermToggle('settings_expenses', 'ตั้งค่า: ค่าใช้จ่าย'),
-                    _buildPermToggle('settings_ai', 'ตั้งค่า: AI'),
-                  ],
+                Column(
+                  children: kAppPermissionGroups
+                      .map(_buildPermissionGroupCard)
+                      .toList(),
                 ),
             ],
           ),

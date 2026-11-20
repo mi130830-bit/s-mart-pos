@@ -1,15 +1,70 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/integration/delivery_integration_service.dart';
+import '../../state/auth_provider.dart';
 import 'delivery_dashboard_screen.dart';
 import 'delivery_report_screen.dart';
 
-class LogisticsMenuScreen extends StatelessWidget {
+class LogisticsMenuScreen extends ConsumerWidget {
   final DeliveryIntegrationService? deliveryService;
 
   const LogisticsMenuScreen({super.key, this.deliveryService});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    final bool canDashboard =
+        auth.hasSubPermission('view_delivery_report', 'delivery_dashboard');
+    final bool canReport =
+        auth.hasSubPermission('view_delivery_report', 'delivery_report');
+
+    final List<Widget> cards = [
+      if (canDashboard)
+        SizedBox(
+          width: 320,
+          height: 250,
+          child: _buildMenuCard(
+            context,
+            title: 'ติดตามงานส่ง',
+            subtitle: 'ดูสถานะงานส่งเรียลไทม์ (รอส่ง/กำลังส่ง) และประวัติงานที่เสร็จสิ้น',
+            icon: Icons.local_shipping_outlined,
+            color: Colors.blue,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DeliveryDashboardScreen(
+                    deliveryService: deliveryService,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      if (canReport)
+        SizedBox(
+          width: 320,
+          height: 250,
+          child: _buildMenuCard(
+            context,
+            title: 'รายงานขนส่ง',
+            subtitle: 'ดูประวัติการขนส่งย้อนหลัง สถิติตามรถ พร้อมส่งออกเป็น Excel',
+            icon: Icons.analytics_outlined,
+            color: Colors.green,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DeliveryReportScreen(
+                    deliveryService: deliveryService,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+    ];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('ระบบขนส่ง (Logistics)'),
@@ -18,72 +73,36 @@ class LogisticsMenuScreen extends StatelessWidget {
       ),
       body: Padding(
         padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'เลือกเมนูที่ต้องการ',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: Colors.indigo,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Wrap(
-                  spacing: 24,
-                  runSpacing: 24,
-                  children: [
-                    SizedBox(
-                      width: 320,
-                      height: 250,
-                      child: _buildMenuCard(
-                        context,
-                        title: 'ติดตามงานส่ง',
-                        subtitle: 'ดูสถานะงานส่งเรียลไทม์ (รอส่ง/กำลังส่ง) และประวัติงานที่เสร็จสิ้น',
-                        icon: Icons.local_shipping_outlined,
-                        color: Colors.blue,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DeliveryDashboardScreen(
-                                deliveryService: deliveryService,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      width: 320,
-                      height: 250,
-                      child: _buildMenuCard(
-                        context,
-                        title: 'รายงานขนส่ง',
-                        subtitle: 'ดูประวัติการขนส่งย้อนหลัง สถิติตามรถ พร้อมส่งออกเป็น Excel',
-                        icon: Icons.analytics_outlined,
-                        color: Colors.green,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DeliveryReportScreen(
-                                deliveryService: deliveryService,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+        child: cards.isEmpty
+            ? const Center(
+                child: Text(
+                  'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดระบบขนส่ง',
+                  style: TextStyle(fontSize: 16, color: Colors.grey),
                 ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'เลือกเมนูที่ต้องการ',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Wrap(
+                        spacing: 24,
+                        runSpacing: 24,
+                        children: cards,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

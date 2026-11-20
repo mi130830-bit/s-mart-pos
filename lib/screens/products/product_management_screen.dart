@@ -119,70 +119,70 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
 
     // List of visible menu items
     final List<Widget> menuItems = [
-      if (auth.hasPermission('manage_product'))
+      if (auth.hasSubPermission('manage_stock', 'manage_product'))
         _buildMenuCard(
           label: 'รายการสินค้า\n(Product List)',
           icon: Icons.list_alt,
           color: Colors.blue,
           onTap: () => _navigateTo('LIST'),
         ),
-      // ✅ Added Stock Alert Menu
-      _buildMenuCard(
-        label: 'แจ้งของหมด\n(Stock Alert)',
-        icon: Icons.notification_important,
-        color: Colors.redAccent,
-        onTap: () => _navigateTo('ALERT'),
-      ),
-      if (auth.hasPermission('receive_stock'))
+      if (auth.hasSubPermission('manage_stock', 'stock_alert'))
+        _buildMenuCard(
+          label: 'แจ้งของหมด\n(Stock Alert)',
+          icon: Icons.notification_important,
+          color: Colors.redAccent,
+          onTap: () => _navigateTo('ALERT'),
+        ),
+      if (auth.hasSubPermission('manage_stock', 'receive_stock'))
         _buildMenuCard(
           label: 'รับเข้าสินค้า\n(Stock In)',
           icon: Icons.add_box,
           color: Colors.green,
           onTap: () => _navigateTo('ADD'),
         ),
-      if (auth.hasPermission('return_stock'))
+      if (auth.hasSubPermission('manage_stock', 'return_stock'))
         _buildMenuCard(
           label: 'รับคืนสินค้า\n(Return In)',
           icon: Icons.assignment_return,
           color: Colors.orange,
           onTap: () => _navigateTo('RETURN'),
         ),
-      if (auth.hasPermission('adjust_stock'))
+      if (auth.hasSubPermission('manage_stock', 'adjust_stock'))
         _buildMenuCard(
           label: 'เช็ค/ปรับสต็อก\n(Adjust)',
           icon: Icons.inventory,
           color: Colors.purple,
           onTap: () => _navigateTo('ADJUST'),
         ),
-      if (auth.hasPermission('adjust_stock') || auth.hasPermission('manage_product'))
+      if (auth.hasSubPermission('manage_stock', 'stock_write_off_claims'))
         _buildMenuCard(
           label: 'ตัดใช้เอง/ชำรุด/รอเคลม\n(Write-Off & Claims)',
           icon: Icons.fact_check_rounded,
           color: Colors.indigo,
           onTap: () => _navigateTo('WRITE_OFF_CLAIMS'),
         ),
-      if (auth.hasPermission('view_stock_card'))
+      if (auth.hasSubPermission('manage_stock', 'view_stock_card'))
         _buildMenuCard(
           label: 'ความเคลื่อนไหว\n(Stock Card)',
           icon: Icons.history,
           color: Colors.brown,
           onTap: () => _navigateTo('CARD'),
         ),
-      if (auth.hasPermission('view_stock_card') || auth.hasPermission('manage_product'))
+      if (auth.hasSubPermission('manage_stock', 'dead_stock'))
         _buildMenuCard(
           label: 'สินค้าไม่เคลื่อนไหว\n(Dead Stock)',
           icon: Icons.pause_circle_filled,
           color: Colors.blueGrey,
           onTap: () => _navigateTo('DEAD_STOCK'),
         ),
-      if (auth.hasPermission('import_product'))
+      if (auth.hasSubPermission('manage_stock', 'import_product'))
         _buildMenuCard(
           label: 'นำเข้าสินค้า\n(Import Excel)',
           icon: Icons.cloud_upload,
           color: Colors.teal,
           onTap: () => _navigateTo('IMPORT'),
         ),
-      if (auth.hasPermission('print_barcode'))
+      if (auth.hasSubPermission('manage_stock', 'print_barcode'))
         _buildMenuCard(
           label: 'พิมพ์บาร์โค้ด\n(Barcodes)',
           icon: Icons.qr_code_2,
@@ -190,6 +190,15 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
           onTap: () => _navigateTo('BARCODE'),
         ),
     ];
+
+    if (menuItems.isEmpty) {
+      return const Center(
+        child: Text(
+          'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดสินค้า/คลัง',
+          style: TextStyle(fontSize: 16, color: Colors.grey),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.all(20),

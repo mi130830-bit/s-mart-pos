@@ -2,7 +2,25 @@
 
 ## [2026-11-20]
 
-### 1. เพิ่มกฎเหล็กการทำงาน 2 ข้อ และปรับปรุงหน้าศูนย์ส่งออกบัญชีและภาษี (`AccountingExportTab`)
+### 1. แก้ไขระบบตั้งค่าและออกแบบบาร์โค้ด + เพิ่มแม่แบบมาตรฐาน 30x20 มม. (3 คอลัมน์)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์ทั้งหมด 7 ไฟล์ (`barcode_print_service.dart`, `barcode_print_setup_controller.dart`, `barcode_print_setup_screen.dart`, `barcode_designer_controller.dart`, `barcode_designer_screen.dart`, `barcode_label_pdf.dart`, `barcode_printing_controller.dart`) ไว้ใน `c:\pos_desktop\backup_archive\2026-11-20\` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **เพิ่มแม่แบบมาตรฐาน 30x20 มม. (`lib/services/printing/barcode_print_service.dart`)**:
+  - เพิ่ม `createDefault30x20()` (`30x20มม (Standard 3 Columns)`, ขนาดกระดาษ `98.0 x 20.0 มม.`, `1 แถว x 3 คอลัมน์`, `labelWidth: 30.0`, `labelHeight: 20.0`, `horizontalGap: 2.0`, `marginLeft: 1.5`, ขอบมน, ครบองค์ประกอบชื่อสินค้า/บาร์โค้ด/ราคา)
+  - อัปเดต `getAllTemplates()` ให้สร้างแม่แบบ 30x20 มม. อัตโนมัติทั้งกรณีเริ่มใหม่และกรณีมีแม่แบบเดิมอยู่แล้ว
+- **แก้ไขหน้าตั้งค่าแม่แบบบาร์โค้ด (`barcode_print_setup_screen.dart`, `barcode_print_setup_controller.dart`)**:
+  - เปลี่ยนกลุ่มตัวเลือก **รูปทรง** และ **การวางแนว (Orientation)** ให้ใช้ Flutter `RadioGroup<T>` ที่ทำงานสมบูรณ์ และเพิ่ม `InkWell` ให้คลิกเลือกได้ทั้งปุ่มและข้อความข้างเคียง รวมถึง Checkbox ทุกจุด (`อัตโนมัติ`, `พิมพ์เส้นขอบ`, `โหมดทดสอบ (Debug)`) และปรับหัวข้อเป็น `Wrap` ป้องกันการล้นขอบ
+  - เพิ่ม `previewTick` และอัปเดต State ใน `onFieldChanged()` และ `autoCalculateGaps()` ให้ภาพตัวอย่างด้านขวาอัปเดตแบบ Real-time ทันทีเมื่อแก้ตัวเลขหรือกดปุ่ม "คำนวณ"
+  - อัปเกรด `_buildPreview` ให้แสดงเส้นขอบจริงเมื่อติ๊ก `พิมพ์เส้นขอบ`, แสดงกรอบแดงเมื่อติ๊ก `โหมดทดสอบ (Debug)`, แสดงสัดส่วนตามการวางแนว, แสดงองค์ประกอบภายในดวงสติ๊กเกอร์ และลบป้าย Label ที่ซ้ำซ้อนบนขอบช่องกรอกข้อมูลออก
+  - ทำ Deep Copy แม่แบบใน `init` และซิงค์ค่ากลับ Controller หลังปิดหน้า `BarcodeDesignerScreen`
+- **แก้ไขหน้าออกแบบบาร์โค้ดเอง (`barcode_designer_screen.dart`, `barcode_designer_controller.dart`)**:
+  - ทำ Deep Copy แม่แบบก่อนเปิดหน้าออกแบบ เพื่อให้กด "ยกเลิก" แล้วคืนค่าเดิมได้ 100%
+  - ย้าย `TextEditingController` ของแผงคุณสมบัติ (`contentCtrl`, `fontSizeCtrl`, `xCtrl`, `yCtrl`, `widthCtrl`, `heightCtrl`) มาจัดการใน Controller แยกจากจังหวะ Rebuild เพื่อแก้ปัญหาเคอร์เซอร์เด้งขณะพิมพ์
+  - เชื่อมตัวเลือก **สี** (`black`/`blue`/`red`), **จัดวางข้อความ** (`left`/`center`/`right`), ใส่ `isExpanded: true` บน Dropdown, และแก้ Label `wholesalePrice` เป็น `ราคาส่ง (Wholesale)` พร้อมใส่ Key ให้ Dropdown อัปเดตตรงตามองค์ประกอบที่เลือก
+  - ปรับการลากย้าย (Drag) ให้คลิกลากได้ทันทีในจังหวะเดียว และปรับขอบเขต Wrapper ของ Resize Handles ทั้ง 8 จุดให้อยู่ในพื้นที่ Hit-Test เพื่อดึงย่อ/ขยายได้แม่นยำ
+- **อัปเดตการสร้างไฟล์ PDF (`barcode_label_pdf.dart`, `barcode_printing_controller.dart`)**:
+  - รองรับการหมุนหน้ากระดาษทั้ง `portrait` และ `landscape`, ซิงค์ `orientation` จากหน้าพิมพ์บาร์โค้ดก่อนสร้าง PDF, รองรับราคาส่ง (`wholesalePrice`), สีข้อความ/บาร์โค้ด/QR, กรอบสี่เหลี่ยม (`rectangle`), โลโก้ร้าน (`logo`) และมุมโค้งมนเมื่อเปิดพิมพ์เส้นขอบ
+- **การตรวจสอบ**: รัน `flutter analyze` บนไฟล์ที่เกี่ยวข้องทั้งหมด 8 ไฟล์ ผ่านสะอาด (`No issues found!`)
+### 2. เพิ่มกฎเหล็กการทำงาน 2 ข้อ และปรับปรุงหน้าศูนย์ส่งออกบัญชีและภาษี (`AccountingExportTab`)
 - **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `lib/screens/reports/accounting_export_tab.dart`, `lib/services/accounting_export_service.dart` และ `lib/services/pdf/accounting_pack_pdf.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-20\` (และหมุนเวียนผ่าน `scripts/rotate_backups.ps1`) เรียบร้อย ไม่มีไฟล์ `.bak` ค้างใน `lib/`
 - **เพิ่มกฎเหล็กการทำงาน 2 ข้อใหม่** ใน `AGENTS.md`, `GEMINI.md` และ `c:\s_link\GEMINI.md` ภายใต้หัวข้อ `3. คุยก่อน ทำทีหลัง`:
   1. ต้องการข้อมูลอะไรเพิ่มให้ถามก่อน
@@ -16,27 +34,21 @@
   - เพิ่ม `'เลขที่ 50 ทวิ'` ในการตรวจหาหัวตารางใน `AccountingPackPdf` เพื่อรองรับการดูตัวอย่าง PDF ของหมวดภาษีหัก ณ ที่จ่าย (WHT)
 - **การตรวจสอบ**: รัน `flutter analyze lib/screens/reports/accounting_export_tab.dart lib/services/accounting_export_service.dart lib/services/pdf/accounting_pack_pdf.dart` ผลลัพธ์ `No issues found!`
 
-## [2026-11-20]
-
-### 1. แก้ไขระบบตั้งค่าและออกแบบบาร์โค้ด + เพิ่มแม่แบบมาตรฐาน 30x20 มม. (3 คอลัมน์)
-- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์ทั้งหมด 7 ไฟล์ (arcode_print_service.dart, arcode_print_setup_controller.dart, arcode_print_setup_screen.dart, arcode_designer_controller.dart, arcode_designer_screen.dart, arcode_label_pdf.dart, arcode_printing_controller.dart) ไว้ใน c:\pos_desktop\backup_archive\2026-11-20\ ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
-- **เพิ่มแม่แบบมาตรฐาน 30x20 มม. (lib/services/printing/barcode_print_service.dart)**:
-  - เพิ่ม createDefault30x20() (30x20มม (Standard 3 Columns), ขนาดกระดาษ 98.0 x 20.0 มม., 1 แถว x 3 คอลัมน์, labelWidth: 30.0, labelHeight: 20.0, horizontalGap: 2.0, marginLeft: 1.5, ขอบมน, ครบองค์ประกอบชื่อสินค้า/บาร์โค้ด/ราคา)
-  - อัปเดต getAllTemplates() ให้สร้างแม่แบบ 30x20 มม. อัตโนมัติทั้งกรณีเริ่มใหม่และกรณีมีแม่แบบเดิมอยู่แล้ว
-- **แก้ไขหน้าตั้งค่าแม่แบบบาร์โค้ด (arcode_print_setup_screen.dart, arcode_print_setup_controller.dart)**:
-  - เปลี่ยนกลุ่มตัวเลือก **รูปทรง** และ **การวางแนว (Orientation)** ให้ใช้ Flutter RadioGroup<T> ที่ทำงานสมบูรณ์ และเพิ่ม InkWell ให้คลิกเลือกได้ทั้งปุ่มและข้อความข้างเคียง รวมถึง Checkbox ทุกจุด (อัตโนมัติ, พิมพ์เส้นขอบ, โหมดทดสอบ (Debug))
-  - เพิ่ม previewTick และอัปเดต State ใน onFieldChanged() และ utoCalculateGaps() ให้ภาพตัวอย่างด้านขวาอัปเดตแบบ Real-time ทันทีเมื่อแก้ตัวเลขหรือกดปุ่ม "คำนวณ"
-  - อัปเกรด _buildPreview ให้แสดงเส้นขอบจริงเมื่อติ๊ก พิมพ์เส้นขอบ, แสดงกรอบแดงเมื่อติ๊ก โหมดทดสอบ (Debug), แสดงสัดส่วนตามการวางแนว, แสดงองค์ประกอบภายในดวงสติ๊กเกอร์ และลบป้าย Label ที่ซ้ำซ้อนบนขอบช่องกรอกข้อมูลออก
-  - ทำ Deep Copy แม่แบบใน init และซิงค์ค่ากลับ Controller หลังปิดหน้า BarcodeDesignerScreen
-- **แก้ไขหน้าออกแบบบาร์โค้ดเอง (arcode_designer_screen.dart, arcode_designer_controller.dart)**:
-  - ทำ Deep Copy แม่แบบก่อนเปิดหน้าออกแบบ เพื่อให้กด "ยกเลิก" แล้วคืนค่าเดิมได้ 100%
-  - ย้าย TextEditingController ของแผงคุณสมบัติ (contentCtrl, ontSizeCtrl, xCtrl, yCtrl, widthCtrl, heightCtrl) มาจัดการใน Controller แยกจากจังหวะ Rebuild เพื่อแก้ปัญหาเคอร์เซอร์เด้งขณะพิมพ์
-  - เชื่อมตัวเลือก **สี** (lack/lue/ed), **จัดวางข้อความ** (left/center/ight), และแก้ Label wholesalePrice เป็น ราคาส่ง (Wholesale) พร้อมใส่ Key ให้ Dropdown อัปเดตตรงตามองค์ประกอบที่เลือก
-  - ปรับการลากย้าย (Drag) ให้คลิกลากได้ทันทีในจังหวะเดียว และปรับขอบเขต Wrapper ของ Resize Handles ทั้ง 8 จุดให้อยู่ในพื้นที่ Hit-Test เพื่อดึงย่อ/ขยายได้แม่นยำ
-- **อัปเดตการสร้างไฟล์ PDF (arcode_label_pdf.dart, arcode_printing_controller.dart)**:
-  - รองรับการหมุนหน้ากระดาษทั้ง portrait และ landscape, ซิงค์ orientation จากหน้าพิมพ์บาร์โค้ดก่อนสร้าง PDF, รองรับราคาส่ง (wholesalePrice), สีข้อความ/บาร์โค้ด/QR, กรอบสี่เหลี่ยม (ectangle), โลโก้ร้าน (logo) และมุมโค้งมนเมื่อเปิดพิมพ์เส้นขอบ
-- **การตรวจสอบ**: รัน lutter analyze บนไฟล์ที่เกี่ยวข้องทั้งหมด 8 ไฟล์ ผ่านสะอาด (No issues found!)
-
+### 3. ยกเลิกโค้ดฐานข้อมูลที่ 2 (`sorborikan_company`) สู่ฐานข้อมูลเดี่ยว + ปรับระบบสิทธิ์หน้าจัดการผู้ใช้งานเป็นแบบ 2 ระดับ (9 หัวข้อใหญ่ → หัวข้อย่อยครบทุกการ์ดและแท็บ) + บิลด์ `S_MartPOS_Setup_v2.0.6.exe`
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์โค้ดทั้ง 18 ไฟล์และตัวติดตั้งเดิม `S_MartPOS_Setup_v2.0.6.exe` ไว้ใน `c:\pos_desktop\backup_archive\2026-11-20\` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **ล้างโค้ด 2 ฐานข้อมูลออกทั้งหมด (`mysql_connection_pool.dart`, `mysql_service.dart`, `auth_provider.dart`, `pos_state_manager.dart`, `stock_in_create_page.dart`, `create_purchase_order_screen.dart`, `main_screen.dart`, `settings_screen.dart`)**:
+  - ลบ `_userDatabaseMap` (`admin_company -> sorborikan_company`), `isCompanyDatabase`, `switchDatabase`, และ `currentDatabaseName` ออกทั้งโปรเจกต์
+  - ปลดล็อกเมนู **"เอกสารภาษี"** และการ์ด **"รายชื่อบุคคล (ภาษี)"** ให้แสดงตามสิทธิ์ที่กำหนดในหน้าจัดการผู้ใช้งานบนฐานข้อมูลเดี่ยว (`sorborikan`) ได้ทันที
+  - คืนค่าตัวเลือก `ChoiceChip` กองสต็อก (`COMPANY` / `PERSONAL_OLD`) ในหน้าสร้างรับของเข้าและใบสั่งซื้อ (PO)
+- **ปรับระบบสิทธิ์หน้าจัดการผู้ใช้งานเป็นแบบ 2 ระดับ (`lib/state/auth_provider.dart`, `lib/screens/users/widgets/user_form_dialog.dart`)**:
+  - สร้างโครงสร้าง `kAppPermissionGroups` 9 หัวข้อใหญ่ → หัวข้อย่อย 82 รายการ พร้อม `resolveMenuAccess`, `resolveSubPermission`, `normalizePermissionsForEditor`, `defaultNewUserPermissions` (รองรับทั้งผู้ใช้ใหม่และ Backward Compatibility ผู้ใช้เดิม)
+  - ใน `UserFormDialog` ต้องติ๊กเลือก **หัวข้อใหญ่** ก่อนจึงจะกางและติ๊กเลือก **หัวข้อย่อย** ได้ พร้อมปุ่มลัด `เลือกทั้งหมด` / `ล้าง` และเอาติ๊กหัวข้อใหญ่ออกจะล้างหัวข้อย่อยเป็น `false` อัตโนมัติ
+- **เชื่อมสิทธิ์เข้ากับเมนูหลัก การ์ด และแท็บทุกหน้า 1:1**:
+  - เมนูหลัก (`main_screen.dart` 9 เมนู พร้อมป้องกันกรณีเหลือ 0–1 เมนูและกรณี `Badge`), สินค้า/คลัง (`product_management_screen.dart` 10 การ์ด), ลูกค้า (`customer_management_screen.dart` 5 การ์ด), ประวัติการขาย (`dashboard_screen.dart` 6 แท็บ), ผู้ขาย (`supplier_list_view.dart`), ขนส่ง (`logistics_menu_screen.dart` 2 การ์ด), บุคคล (`hr_screen.dart` 6 แท็บ), เอกสารภาษีและส่งออกบัญชี (`tax_document_hub_screen.dart`, `accounting_export_tab.dart` 15 รายการ), และตั้งค่าระบบ (`settings_screen.dart` 15 การ์ด + `system_settings_screen.dart` แยก `manage_user`/`manage_settings`)
+- **การตรวจสอบและบิลด์ (`v2.0.6`)**:
+  - `dart analyze` บนไฟล์ที่แก้ไขทั้งหมด 20 ไฟล์: `No issues found!`
+  - รันทดสอบ `flutter test` (สิทธิ์ 2 ระดับ, แม่แบบ/ตั้งค่า/ออกแบบบาร์โค้ด 30x20 มม., การ์ดเมนูแยกสิทธิ์, POS/WHT/Returns Audit): ผ่านทั้งหมด `27/27` เคส (และลบไฟล์ทดสอบชั่วคราวออกแล้ว)
+  - คอมไพล์ `flutter build windows --release` (`98.6s`) และแพ็กตัวติดตั้ง Inno Setup 6 (`pos_desktop.iss`, คงเลขเวอร์ชันเดิม `2.0.6`) สำเร็จ: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.6.exe` (`52,898,954` bytes / ~52.9 MB, `2026-11-20 11:07:06`)
 ## [2026-11-19]
 
 ### 1. จัดหมวดหมู่และปรับราคาทุนสินค้ากลุ่ม "เกษตรและสวน" (`sorborikan.product`)

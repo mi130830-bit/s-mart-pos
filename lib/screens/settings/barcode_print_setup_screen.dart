@@ -127,35 +127,41 @@ class _BarcodePrintSetupScreenState extends ConsumerState<BarcodePrintSetupScree
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('ขนาดแม่แบบ',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
-                              ElevatedButton(
-                                onPressed: () async {
-                                  controller.updateTemplateFromUI();
-                                  if (state.template == null) return;
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                const Text('ขนาดแม่แบบ',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.bold)),
+                                ElevatedButton(
+                                  onPressed: () async {
+                                    controller.updateTemplateFromUI();
+                                    if (state.template == null) return;
 
-                                  final result =
-                                      await showDialog<BarcodeTemplate>(
-                                    context: context,
-                                    builder: (ctx) => BarcodeDesignerScreen(
-                                      template: state.template!,
-                                    ),
-                                  );
-                                  if (result != null) {
-                                    controller.updateTemplate(result);
-                                  }
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blue,
-                                  foregroundColor: Colors.white,
+                                    final result =
+                                        await showDialog<BarcodeTemplate>(
+                                      context: context,
+                                      builder: (ctx) => BarcodeDesignerScreen(
+                                        template: state.template!,
+                                      ),
+                                    );
+                                    if (result != null) {
+                                      controller.updateTemplate(result);
+                                    }
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.blue,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  child: const Text('ออกแบบบาร์โค้ดเอง'),
                                 ),
-                                child: const Text('ออกแบบบาร์โค้ดเอง'),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Row(
@@ -168,43 +174,49 @@ class _BarcodePrintSetupScreenState extends ConsumerState<BarcodePrintSetupScree
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('ช่องว่าง',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(6),
-                                onTap: () =>
-                                    controller.setAutoGap(!state.autoGap),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 4, vertical: 2),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Checkbox(
-                                        value: state.autoGap,
-                                        onChanged: (v) {
-                                          controller.setAutoGap(v ?? false);
-                                        },
-                                      ),
-                                      const Text('อัตโนมัติ',
-                                          style: TextStyle(fontSize: 12)),
-                                    ],
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                const Text('ช่องว่าง',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.bold)),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () =>
+                                      controller.setAutoGap(!state.autoGap),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 2),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Checkbox(
+                                          value: state.autoGap,
+                                          onChanged: (v) {
+                                            controller.setAutoGap(v ?? false);
+                                          },
+                                        ),
+                                        const Text('อัตโนมัติ',
+                                            style: TextStyle(fontSize: 12)),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                              CustomButton(
-                                onPressed: () {
-                                  controller.autoCalculateGaps();
-                                },
-                                icon: Icons.calculate,
-                                label: 'คำนวณ',
-                                type: ButtonType.secondary,
-                              ),
-                            ],
+                                CustomButton(
+                                  onPressed: () {
+                                    controller.autoCalculateGaps();
+                                  },
+                                  icon: Icons.calculate,
+                                  label: 'คำนวณ',
+                                  type: ButtonType.secondary,
+                                ),
+                              ],
+                            ),
                           ),
                           Row(
                             children: [

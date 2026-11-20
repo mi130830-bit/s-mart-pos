@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/system/clean_database_service.dart';
 import '../../services/alert_service.dart';
 import '../../services/settings_service.dart';
+import '../../state/auth_provider.dart';
 import '../users/user_management_screen.dart';
 import '../../widgets/common/custom_buttons.dart';
 import '../../widgets/common/confirm_dialog.dart';
@@ -10,7 +12,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../services/mysql_service.dart';
 import '../../services/firestore_rest_service.dart';
 
-class SystemSettingsScreen extends StatelessWidget {
+class SystemSettingsScreen extends ConsumerWidget {
   const SystemSettingsScreen({super.key});
 
   Future<void> _clearAllHrData(BuildContext context) async {
@@ -235,98 +237,127 @@ class SystemSettingsScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    final bool canManageUser =
+        auth.hasSubPermission('access_settings_menu', 'manage_user');
+    final bool canManageSettings =
+        auth.hasSubPermission('access_settings_menu', 'manage_settings');
+
     return Scaffold(
       appBar: AppBar(title: const Text('ระบบและความปลอดภัย (System)')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Card(
-            child: Column(
+      body: (!canManageUser && !canManageSettings)
+          ? const Center(
+              child: Text(
+                'ยังไม่ได้รับสิทธิ์เข้าถึงหัวข้อย่อยในระบบและความปลอดภัย',
+                style: TextStyle(fontSize: 16, color: Colors.grey),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(20),
               children: [
-                ListTile(
-                  leading: const Icon(Icons.lock_person, color: Colors.red),
-                  title: const Text('จัดการผู้ใช้งาน (User Management)'),
-                  subtitle:
-                      const Text('เพิ่ม/ลบ พนักงาน, เปลี่ยนรหัสผ่าน Admin'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const UserManagementScreen()),
-                    );
+                if (canManageUser) ...[
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading:
+                              const Icon(Icons.lock_person, color: Colors.red),
+                          title:
+                              const Text('จัดการผู้ใช้งาน (User Management)'),
+                          subtitle: const Text(
+                              'เพิ่ม/ลบ พนักงาน, เปลี่ยนรหัสผ่าน Admin'),
+                          trailing:
+                              const Icon(Icons.arrow_forward_ios, size: 16),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const UserManagementScreen()),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                if (canManageSettings) ...[
+                  const Text('การตั้งค่าความปลอดภัย (Security)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.grey)),
+                  const SizedBox(height: 10),
+                  const Card(
+                    child: SecuritySettingsWidget(),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text('พื้นที่อันตราย (Dangerous Zone)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.red)),
+                  const SizedBox(height: 10),
+                  Card(
+                    color: Colors.red.shade50,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.delete_sweep,
+                              color: Colors.orange),
+                          title: const Text(
+                              'ลบข้อมูลเก่าตามช่วงเวลา (Clear Old Data)',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: const Text(
+                              'เลือกลบยอดขายหรือบิลเก่ากว่าวันที่กำหนด'),
+                          onTap: () => _showClearOldDataDialog(context),
+                        ),
+                        const Divider(),
+                        ListTile(
+                          leading:
+                              const Icon(Icons.person_off, color: Colors.red),
+                          title: const Text(
+                              'ล้างข้อมูล HR ทั้งหมด (HR Data Reset)',
+                              style: TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold)),
+                          subtitle: const Text(
+                              'ล้างข้อมูลเข้างานและเบิกเงินล่วงหน้าทั้งหมดเพื่อทดสอบระบบ'),
+                          onTap: () => _clearAllHrData(context),
+                        ),
+                        const Divider(),
+                        ListTile(
+                          leading: const Icon(Icons.delete_forever,
+                              color: Colors.red),
+                          title: const Text('ล้างข้อมูลทั้งหมด (Factory Reset)',
+                              style: TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold)),
+                          subtitle: const Text(
+                              'ลบข้อมูลลูกค้า, สินค้า, ยอดขาย และบัญชีทั้งหมด'),
+                          onTap: () => _showFactoryResetDialog(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+                ],
+                FutureBuilder<PackageInfo>(
+                  future: PackageInfo.fromPlatform(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasData) {
+                      final info = snapshot.data!;
+                      return Center(
+                        child: Text(
+                          'Version ${info.version} (Build ${info.buildNumber})',
+                          style: const TextStyle(color: Colors.grey),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
                   },
                 ),
+                const SizedBox(height: 20),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
-          const Text('การตั้งค่าความปลอดภัย (Security)',
-              style:
-                  TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
-          const SizedBox(height: 10),
-          const Card(
-            child: SecuritySettingsWidget(),
-          ),
-          const SizedBox(height: 20),
-          const Text('พื้นที่อันตราย (Dangerous Zone)',
-              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-          const SizedBox(height: 10),
-          Card(
-            color: Colors.red.shade50,
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.delete_sweep, color: Colors.orange),
-                  title: const Text('ลบข้อมูลเก่าตามช่วงเวลา (Clear Old Data)',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle:
-                      const Text('เลือกลบยอดขายหรือบิลเก่ากว่าวันที่กำหนด'),
-                  onTap: () => _showClearOldDataDialog(context),
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.person_off, color: Colors.red),
-                  title: const Text('ล้างข้อมูล HR ทั้งหมด (HR Data Reset)',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold)),
-                  subtitle: const Text(
-                      'ล้างข้อมูลเข้างานและเบิกเงินล่วงหน้าทั้งหมดเพื่อทดสอบระบบ'),
-                  onTap: () => _clearAllHrData(context),
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.delete_forever, color: Colors.red),
-                  title: const Text('ล้างข้อมูลทั้งหมด (Factory Reset)',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold)),
-                  subtitle: const Text(
-                      'ลบข้อมูลลูกค้า, สินค้า, ยอดขาย และบัญชีทั้งหมด'),
-                  onTap: () => _showFactoryResetDialog(context),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 40),
-          FutureBuilder<PackageInfo>(
-            future: PackageInfo.fromPlatform(),
-            builder: (context, snapshot) {
-              if (snapshot.hasData) {
-                final info = snapshot.data!;
-                return Center(
-                  child: Text(
-                    'Version ${info.version} (Build ${info.buildNumber})',
-                    style: const TextStyle(color: Colors.grey),
-                  ),
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-          const SizedBox(height: 20),
-        ],
-      ),
     );
   }
 }

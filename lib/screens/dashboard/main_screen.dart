@@ -315,24 +315,19 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
       );
     }
 
-    final bool isUserAdmin = user.role == 'ADMIN';
-    final bool isUserHR = user.role == 'HR';
-    final bool isSignedIn = authState.isAuthenticated;
-
-    final bool showDashboard = user.canViewProfit ||
-        isUserAdmin ||
-        authState.hasPermission('view_sales_history');
-    final bool showProductStock = isSignedIn;
-
-    final bool canAccessSettings =
-        isUserAdmin || authState.hasPermission('access_settings_menu');
-
+    final bool canAccessPos = authState.hasMenuAccess('menu_pos');
+    final bool showProductStock = authState.hasMenuAccess('manage_stock');
+    final bool canAccessCustomers =
+        authState.hasMenuAccess('access_customer_menu');
+    final bool showDashboard = authState.hasMenuAccess('view_sales_history');
+    final bool canAccessSuppliers =
+        authState.hasMenuAccess('access_suppliers_menu');
     final bool canViewDeliveryReport =
-        isUserAdmin || authState.hasPermission('view_delivery_report');
-
-    final bool canAccessHR = isUserAdmin || isUserHR;
-    final bool canAccessTaxDoc =
-        isUserAdmin || authState.hasPermission('access_tax_documents');
+        authState.hasMenuAccess('view_delivery_report');
+    final bool canAccessHR = authState.hasMenuAccess('access_hr_menu');
+    final bool canAccessTaxDoc = authState.hasMenuAccess('access_tax_documents');
+    final bool canAccessSettings =
+        authState.hasMenuAccess('access_settings_menu');
 
     // ✅ Payday Alert Check (แจ้งเตือนวันจ่ายเงิน)
     final today = DateTime.now();
@@ -342,40 +337,42 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
 
     // ✅ 1. เรียงลำดับหน้าจอ (Screens)
     final List<Widget> screens = [
-      const PosCheckoutScreen(), // 1. จุดขาย
+      if (canAccessPos) const PosCheckoutScreen(), // 1. จุดขาย
       if (showProductStock) const ProductManagementScreen(), // 2. สินค้า/คลัง
-      const CustomerManagementScreen(), // 3. ลูกค้า
+      if (canAccessCustomers) const CustomerManagementScreen(), // 3. ลูกค้า
       if (showDashboard) const DashboardScreen(), // 4. ประวัติการขาย
-      if (isUserAdmin) const SupplierListView(), // 5. จัดการผู้ขาย
+      if (canAccessSuppliers) const SupplierListView(), // 5. จัดการผู้ขาย
       if (canViewDeliveryReport)
         LogisticsMenuScreen(
             deliveryService: _deliveryService), // 6. ขนส่ง (Logistics)
       if (canAccessHR) const HrScreen(), // 7. บุคคล (HR)
-      if (canAccessTaxDoc) const TaxDocumentHubScreen(), // เอกสารภาษี
-      if (canAccessSettings) const SettingsScreen(), // 8. ตั้งค่า
+      if (canAccessTaxDoc) const TaxDocumentHubScreen(), // 8. เอกสารภาษี
+      if (canAccessSettings) const SettingsScreen(), // 9. ตั้งค่า
     ];
 
     // ✅ 2. เรียงลำดับเมนู (Destinations) ให้ตรงกับ Screens
     final List<NavigationRailDestination> destinations = [
-      const NavigationRailDestination(
-        icon: Icon(Icons.shopping_cart),
-        label: Text('หน้าขาย (POS)'),
-      ),
+      if (canAccessPos)
+        const NavigationRailDestination(
+          icon: Icon(Icons.shopping_cart),
+          label: Text('หน้าขาย (POS)'),
+        ),
       if (showProductStock)
         const NavigationRailDestination(
           icon: Icon(Icons.inventory),
           label: Text('สินค้า/คลัง'),
         ),
-      const NavigationRailDestination(
-        icon: Icon(Icons.people),
-        label: Text('ลูกค้า'),
-      ),
+      if (canAccessCustomers)
+        const NavigationRailDestination(
+          icon: Icon(Icons.people),
+          label: Text('ลูกค้า'),
+        ),
       if (showDashboard)
         const NavigationRailDestination(
           icon: Icon(Icons.receipt_long),
           label: Text('ประวัติการขาย'),
         ),
-      if (isUserAdmin)
+      if (canAccessSuppliers)
         const NavigationRailDestination(
           icon: Icon(Icons.store),
           label: Text('จัดการผู้ขาย'),
@@ -407,7 +404,7 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
 
     final int selectedIndex = ref.watch(mainNavigationProvider);
     // ป้องกัน Error กรณีสิทธิ์เปลี่ยนแล้ว Index เกิน
-    if (selectedIndex >= screens.length) {
+    if (screens.isNotEmpty && selectedIndex >= screens.length) {
       Future.microtask(
           () => ref.read(mainNavigationProvider.notifier).state = 0);
     }
@@ -419,6 +416,49 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
+              if (destinations.length < 2) {
+                return Container(
+                  width: 110,
+                  color: Theme.of(context).colorScheme.surface,
+                  child: Column(
+                    children: [
+                      _buildRailLeading(
+                        shopName: posState.shopName,
+                        displayName: user.displayName,
+                        role: user.role,
+                      ),
+                      if (destinations.length == 1)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 12),
+                          child: Column(
+                            children: [
+                              IconTheme(
+                                data: IconThemeData(
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                                child: destinations.first.icon,
+                              ),
+                              const SizedBox(height: 4),
+                              DefaultTextStyle(
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                                textAlign: TextAlign.center,
+                                child: destinations.first.label,
+                              ),
+                            ],
+                          ),
+                        ),
+                      const Spacer(),
+                      _buildRailTrailing(),
+                    ],
+                  ),
+                );
+              }
+
               return SingleChildScrollView(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -480,11 +520,18 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: KeyedSubtree(
-                    key: _refreshKey, // ✅ Force Rebuild Here
-                    child: screens[
-                        selectedIndex < screens.length ? selectedIndex : 0],
-                  ),
+                  child: screens.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าถึงเมนูใด กรุณาติดต่อผู้ดูแลระบบ',
+                            style: TextStyle(fontSize: 16, color: Colors.grey),
+                          ),
+                        )
+                      : KeyedSubtree(
+                          key: _refreshKey, // ✅ Force Rebuild Here
+                          child: screens[
+                              selectedIndex < screens.length ? selectedIndex : 0],
+                        ),
                 ),
                 // 🔔 Global Floating Online Order Notification Banner (Bottom-Right)
                 const Positioned(
@@ -521,32 +568,40 @@ extension _MainScreenStateHelpers on _MainScreenState {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 20),
+          padding: const EdgeInsets.only(top: 12, bottom: 8),
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 90),
+            constraints: const BoxConstraints(maxWidth: 96),
             child: Text(
               shopName,
               textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 18,
+                fontSize: 13,
                 fontWeight: FontWeight.bold,
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
           ),
         ),
-        Text(
-          'User: $displayName',
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        SizedBox(
+          width: 96,
+          child: Text(
+            'User: $displayName',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.grey),
+          ),
         ),
         Text(
           'Role: $role',
           style: const TextStyle(
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
       ],
     );
   }

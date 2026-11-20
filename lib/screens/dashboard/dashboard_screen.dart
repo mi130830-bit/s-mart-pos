@@ -25,39 +25,60 @@ class DashboardScreen extends ConsumerWidget {
     final List<Widget> tabViews = [];
 
     // Tab 1: รายการวันนี้
-    tabs.add(const Tab(text: 'รายการวันนี้'));
-    tabViews.add(const DashboardDailyTab());
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_daily')) {
+      tabs.add(const Tab(text: 'รายการวันนี้'));
+      tabViews.add(const DashboardDailyTab());
+    }
 
     // Tab 2: สรุปยอดขาย
-    if (auth.hasPermission('dashboard_view_summary')) {
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_summary')) {
       tabs.add(const Tab(text: 'สรุปยอดขาย'));
       tabViews.add(const DashboardSummaryTab());
     }
 
     // Tab 3: สรุปบัญชีการเงิน
-    if (auth.hasPermission('dashboard_view_trend')) {
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_trend')) {
       tabs.add(const Tab(text: 'สรุปบัญชีการเงิน'));
       tabViews.add(const FinancialReportScreen(isEmbedded: true));
     }
 
     // Tab 4: วิเคราะห์ AI
-    if (auth.hasPermission('dashboard_view_ai')) {
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_ai')) {
       tabs.add(const Tab(text: 'วิเคราะห์ AI'));
       tabViews.add(const DashboardAiTab());
     }
 
     // Tab 5: สินค้าขายดี
-    if (auth.hasPermission('dashboard_view_best_selling')) {
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_best_selling')) {
       tabs.add(const Tab(text: 'สินค้าขายดี'));
       tabViews.add(const BestSellingScreen(isEmbedded: true));
     }
 
-    if (auth.isAdmin) {
+    if (auth.hasSubPermission('view_sales_history', 'dashboard_view_returns_audit')) {
       tabs.add(const Tab(text: 'ตรวจสอบการคืน'));
       tabViews.add(const ReturnsAuditScreen());
     }
 
+    if (tabs.isEmpty) {
+      return Scaffold(
+        backgroundColor: Colors.grey.shade50,
+        appBar: AppBar(
+          title: const Text('ภาพรวมธุรกิจและประวัติการขาย',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          backgroundColor: Colors.white,
+          elevation: 0,
+        ),
+        body: const Center(
+          child: Text(
+            'ยังไม่ได้รับสิทธิ์เข้าถึงแท็บใดในหมวดประวัติการขาย',
+            style: TextStyle(fontSize: 16, color: Colors.grey),
+          ),
+        ),
+      );
+    }
+
     return DefaultTabController(
+      key: ValueKey('dash_tabs_${tabs.length}'),
       length: tabs.length,
       child: Scaffold(
         backgroundColor: Colors.grey.shade50,

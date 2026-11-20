@@ -1,12 +1,13 @@
 import 'dart:io';
+import 'package:excel/excel.dart' show Excel;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import '../../services/accounting_export_service.dart';
 import '../../services/alert_service.dart';
-import '../../services/settings_service.dart';
-import '../../services/database_initializer.dart';
-import '../../services/company_beginning_inventory_data.dart';
+import '../../services/pdf/accounting_pack_pdf.dart';
+import '../../state/auth_provider.dart';
 import 'dialogs/accounting_pack_preview.dart';
 import 'dialogs/accounting_pack_options.dart';
 
@@ -14,16 +15,16 @@ import 'dialogs/accounting_pack_options.dart';
 /// ║  AccountingExportTab — ศูนย์ส่งออกบัญชีและภาษี (Phase 1)               ║
 /// ║  ใช้งานจากหน้า FinancialReportScreen เป็นแท็บใหม่                       ║
 /// ╚══════════════════════════════════════════════════════════════════════════╝
-class AccountingExportTab extends StatefulWidget {
+class AccountingExportTab extends ConsumerStatefulWidget {
   const AccountingExportTab({super.key, this.expensePlan = const [], this.planReady = true});
   final List<Map<String, dynamic>> expensePlan;
   final bool planReady;
 
   @override
-  State<AccountingExportTab> createState() => _AccountingExportTabState();
+  ConsumerState<AccountingExportTab> createState() => _AccountingExportTabState();
 }
 
-class _AccountingExportTabState extends State<AccountingExportTab> {
+class _AccountingExportTabState extends ConsumerState<AccountingExportTab> {
   final _svc = AccountingExportService();
   // ─── Date range state ───
   DateTime _start = DateTime(DateTime.now().year, DateTime.now().month, 1);
@@ -36,6 +37,11 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    final bool showMasterPack =
+        auth.hasSubPermission('access_tax_documents', 'tax_export_master_pack');
+    final reports = _getPermittedReports(auth);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -43,24 +49,32 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         children: [
           // ── หัวข้อ + คำอธิบาย ──
           _buildHeader(),
-          const SizedBox(height: 16),
-
-          // ── ศูนย์ควบคุมไทม์ไลน์เปลี่ยนผ่าน & วัน Cutover (พ.ย. 69 – 1 ม.ค. 70) ──
-          _buildCutoverTimelineControlCard(),
           const SizedBox(height: 20),
 
           // ── ตัวเลือกช่วงวันที่ ──
           _buildDateRangePicker(),
-          const SizedBox(height: 24),
-
-          // ── ปุ่มวิเศษ 1 คลิก ──
-          _buildMasterPackButton(),
-          const SizedBox(height: 24),
-
-          // ── การ์ด Export แยกรายหมวด ──
-          _buildSectionTitle('📋 Export แยกรายหมวด (กรณีต้องการเฉพาะบางรายการ)'),
-          const SizedBox(height: 12),
-          _buildExportGrid(),
+          if (showMasterPack) ...[
+            const SizedBox(height: 24),
+            // ── ปุ่มวิเศษ 1 คลิก ──
+            _buildMasterPackButton(),
+          ],
+          if (reports.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            // ── การ์ด Export แยกรายหมวด ──
+            _buildSectionTitle('📋 Export แยกรายหมวด (กรณีต้องการเฉพาะบางรายการ)'),
+            const SizedBox(height: 12),
+            _buildExportGrid(reports),
+          ],
+          if (!showMasterPack && reports.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Text(
+                  'ยังไม่ได้รับสิทธิ์เข้าถึงรายงานหรือการส่งออกใดในแท็บนี้',
+                  style: TextStyle(fontSize: 16, color: Colors.grey),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -314,93 +328,109 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  Widget _buildExportGrid() {
-    final reports = [
-      _ReportItem(
-        id: 'vat_sales',
-        icon: Icons.receipt_long,
-        color: Colors.orange.shade700,
-        title: 'รายงานภาษีขาย',
-        subtitle: 'ยอดบิลตรงกับ POS • VAT ตามข้อมูลที่บันทึก',
-        filename: 'VAT_Sales_Tax_Report',
-        onExport: () async =>
-            await _svc.buildSalesTaxReportPublic(_start, _end),
-      ),
-      _ReportItem(
-        id: 'vat_purchase',
-        icon: Icons.local_shipping,
-        color: Colors.blue.shade700,
-        title: 'รายงานภาษีซื้อ',
-        subtitle: 'ยอด PO รับแล้วตรงหน้าการเงิน • รอตรวจภาษีซื้อ',
-        filename: 'VAT_Purchase_Tax_Report',
-        onExport: () async =>
-            await _svc.buildPurchaseTaxReportPublic(_start, _end),
-      ),
-      _ReportItem(
-        id: 'stock_card',
-        icon: Icons.inventory_2,
-        color: Colors.teal.shade700,
-        title: 'ความเคลื่อนไหวสต็อกตาม POS',
-        subtitle: 'ความเคลื่อนไหวสินค้าทุกรายการ',
-        filename: 'Stock_Card_Sec87',
-        onExport: () async =>
-            await _svc.buildStockCardReportPublic(_start, _end),
-      ),
-      _ReportItem(
-        id: 'ending_inv',
-        icon: Icons.warehouse,
-        color: Colors.purple.shade700,
-        title: 'สินค้าคงเหลือปัจจุบัน',
-        subtitle: 'จำนวน × ทุนปัจจุบัน • ไม่ใช่ยอดย้อนหลัง',
-        filename: 'Ending_Inventory',
-        onExport: () async =>
-            await _svc.buildEndingInventoryReportPublic(_end),
-      ),
-      _ReportItem(
-        id: 'sales_recon',
-        icon: Icons.account_balance_wallet,
-        color: Colors.green.shade700,
-        title: 'กระทบยอดรายรับ',
-        subtitle: 'รับเงินจริงตาม POS • หักเงินทอน + รับชำระหนี้',
-        filename: 'Sales_Payment_Recon',
-        onExport: () async =>
-            await _svc.buildSalesPaymentReconReportPublic(_start, _end),
-      ),
-      _ReportItem(
-        id: 'ar_aging',
-        icon: Icons.people_alt,
-        color: Colors.red.shade700,
-        title: 'ลูกหนี้คงค้าง (AR Aging)',
-        subtitle: 'ยอดปัจจุบัน • แยกอายุบิล ไม่ใช่ยอดย้อนหลัง',
-        filename: 'AR_Aging_Report',
-        onExport: () async => await _svc.buildArAgingReportPublic(_end),
-      ),
-          _ReportItem(
-        id: 'wht_summary',
-        icon: Icons.description,
-        color: Colors.deepPurple.shade700,
-        title: 'ภาษีหัก ณ ที่จ่าย (WHT)',
-        subtitle: 'รายจ่ายจริงจาก POS • รอจำแนก WHT โดยบัญชี',
-        filename: 'WHT_Summary_PND3_53',
-        onExport: () async => await _svc.buildWhtSummaryReportPublic(_start, _end),
-      ),
-      _ReportItem(
-        id: 'payroll_summary',
-        icon: Icons.badge,
-        color: Colors.blueGrey.shade800,
-        title: 'เงินเดือน & ประกันสังคม',
-        subtitle: 'ยอดงวดเงินเดือนที่บันทึกจริง • ไม่ประมาณการ',
-        filename: 'Monthly_Payroll_Ledger',
-        onExport: () async => await _svc.buildPayrollSummaryReportPublic(_start, _end),
-      ),
+  List<_ReportItem> _getPermittedReports(AuthState auth) {
+    return [
+      if (auth.hasSubPermission('access_tax_documents', 'tax_export_vat_sales'))
+        _ReportItem(
+          id: 'vat_sales',
+          icon: Icons.receipt_long,
+          color: Colors.orange.shade700,
+          title: 'รายงานภาษีขาย',
+          subtitle: 'ยอดบิลตรงกับ POS • VAT ตามข้อมูลที่บันทึก',
+          filename: 'VAT_Sales_Tax_Report',
+          onExport: () async =>
+              await _svc.buildSalesTaxReportPublic(_start, _end),
+        ),
+      if (auth.hasSubPermission(
+          'access_tax_documents', 'tax_export_vat_purchase'))
+        _ReportItem(
+          id: 'vat_purchase',
+          icon: Icons.local_shipping,
+          color: Colors.blue.shade700,
+          title: 'รายงานภาษีซื้อ',
+          subtitle: 'ยอด PO รับแล้วตรงหน้าการเงิน • รอตรวจภาษีซื้อ',
+          filename: 'VAT_Purchase_Tax_Report',
+          onExport: () async =>
+              await _svc.buildPurchaseTaxReportPublic(_start, _end),
+        ),
+      if (auth.hasSubPermission('access_tax_documents', 'tax_export_stock_card'))
+        _ReportItem(
+          id: 'stock_card',
+          icon: Icons.inventory_2,
+          color: Colors.teal.shade700,
+          title: 'ความเคลื่อนไหวสต็อกตาม POS',
+          subtitle: 'ความเคลื่อนไหวสินค้าทุกรายการ',
+          filename: 'Stock_Card_Sec87',
+          onExport: () async =>
+              await _svc.buildStockCardReportPublic(_start, _end),
+        ),
+      if (auth.hasSubPermission('access_tax_documents', 'tax_export_ending_inv'))
+        _ReportItem(
+          id: 'ending_inv',
+          icon: Icons.warehouse,
+          color: Colors.purple.shade700,
+          title: 'สินค้าคงเหลือปัจจุบัน',
+          subtitle: 'จำนวน × ทุนปัจจุบัน • ไม่ใช่ยอดย้อนหลัง',
+          filename: 'Ending_Inventory',
+          onExport: () async =>
+              await _svc.buildEndingInventoryReportPublic(_end),
+        ),
+      if (auth.hasSubPermission(
+          'access_tax_documents', 'tax_export_sales_recon'))
+        _ReportItem(
+          id: 'sales_recon',
+          icon: Icons.account_balance_wallet,
+          color: Colors.green.shade700,
+          title: 'กระทบยอดรายรับ',
+          subtitle: 'รับเงินจริงตาม POS • หักเงินทอน + รับชำระหนี้',
+          filename: 'Sales_Payment_Recon',
+          onExport: () async =>
+              await _svc.buildSalesPaymentReconReportPublic(_start, _end),
+        ),
+      if (auth.hasSubPermission('access_tax_documents', 'tax_export_ar_aging'))
+        _ReportItem(
+          id: 'ar_aging',
+          icon: Icons.people_alt,
+          color: Colors.red.shade700,
+          title: 'ลูกหนี้คงค้าง (AR Aging)',
+          subtitle: 'ยอดปัจจุบัน • แยกอายุบิล ไม่ใช่ยอดย้อนหลัง',
+          filename: 'AR_Aging_Report',
+          onExport: () async => await _svc.buildArAgingReportPublic(_end),
+        ),
+      if (auth.hasSubPermission(
+          'access_tax_documents', 'tax_export_wht_summary'))
+        _ReportItem(
+          id: 'wht_summary',
+          icon: Icons.description,
+          color: Colors.deepPurple.shade700,
+          title: 'ภาษีหัก ณ ที่จ่าย (WHT)',
+          subtitle: 'รายจ่ายจริงจาก POS • รอจำแนก WHT โดยบัญชี',
+          filename: 'WHT_Summary_PND3_53',
+          onExport: () async =>
+              await _svc.buildWhtSummaryReportPublic(_start, _end),
+        ),
+      if (auth.hasSubPermission(
+          'access_tax_documents', 'tax_export_payroll_summary'))
+        _ReportItem(
+          id: 'payroll_summary',
+          icon: Icons.badge,
+          color: Colors.blueGrey.shade800,
+          title: 'เงินเดือน & ประกันสังคม',
+          subtitle: 'ยอดงวดเงินเดือนที่บันทึกจริง • ไม่ประมาณการ',
+          filename: 'Monthly_Payroll_Ledger',
+          onExport: () async =>
+              await _svc.buildPayrollSummaryReportPublic(_start, _end),
+        ),
     ];
+  }
 
+  Widget _buildExportGrid(List<_ReportItem> reports) {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 380,
-        mainAxisExtent: 180,
+        mainAxisExtent: 190,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
@@ -410,7 +440,9 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
   }
 
   Widget _buildReportCard(_ReportItem item) {
-    final isLoading = _loading[item.id] == true;
+    final isExporting = _loading[item.id] == true;
+    final isPreviewing = _loading['${item.id}_pdf'] == true;
+    final isBusy = isExporting || isPreviewing;
     return Card(
       elevation: 3,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -442,26 +474,61 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
               ],
             ),
             const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: item.color,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: item.color,
+                      side: BorderSide(color: item.color),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 10, horizontal: 8),
+                    ),
+                    icon: isPreviewing
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                color: item.color, strokeWidth: 2))
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(isPreviewing
+                          ? 'กำลังสร้าง...'
+                          : 'ดูตัวอย่าง PDF / พิมพ์'),
+                    ),
+                    onPressed: isBusy ? null : () => _runSinglePreview(item),
+                  ),
                 ),
-                icon: isLoading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.download, size: 18),
-                label: Text(isLoading ? 'กำลังสร้าง...' : 'Export .xlsx'),
-                onPressed: isLoading ? null : () => _runSingleExport(item),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: item.color,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 10, horizontal: 8),
+                    ),
+                    icon: isExporting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                color: Colors.white, strokeWidth: 2))
+                        : const Icon(Icons.download, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                          isExporting ? 'กำลังสร้าง...' : 'Export .xlsx'),
+                    ),
+                    onPressed: isBusy ? null : () => _runSingleExport(item),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -469,9 +536,56 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
     );
   }
 
+  Future<void> _runSinglePreview(_ReportItem item) async {
+    final loadingKey = '${item.id}_pdf';
+    setState(() => _loading[loadingKey] = true);
+    File? file;
+    try {
+      _svc.lastError = null;
+      file = await item.onExport();
+      if (!mounted) return;
+      if (file == null) {
+        AlertService.show(
+          context: context,
+          message: _svc.lastError ?? '❌ ไม่สามารถสร้างไฟล์ได้ กรุณาลองใหม่',
+          type: 'error',
+        );
+        return;
+      }
+      final bytes = await AccountingPackPdf().generate(
+        [Excel.decodeBytes(await file.readAsBytes())],
+        start: _start,
+        end: _end,
+      );
+      if (!mounted) return;
+      await showAccountingPackPreview(
+        context,
+        bytes: bytes,
+        title: item.title,
+        workbook: file,
+      );
+    } catch (e) {
+      if (mounted) {
+        AlertService.show(
+          context: context,
+          message: '❌ สร้างตัวอย่าง PDF ไม่สำเร็จ: $e',
+          type: 'error',
+        );
+      }
+    } finally {
+      if (file != null) {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
+      if (mounted) setState(() => _loading[loadingKey] = false);
+    }
+  }
+
   Future<void> _runSingleExport(_ReportItem item) async {
     setState(() => _loading[item.id] = true);
     try {
+      _svc.lastError = null;
       final file = await item.onExport();
       if (!mounted) return;
       if (file != null) {
@@ -484,7 +598,7 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
       } else {
         AlertService.show(
           context: context,
-          message: '❌ ไม่สามารถสร้างไฟล์ได้ กรุณาลองใหม่',
+          message: _svc.lastError ?? '❌ ไม่สามารถสร้างไฟล์ได้ กรุณาลองใหม่',
           type: 'error',
         );
       }
@@ -500,187 +614,6 @@ class _AccountingExportTabState extends State<AccountingExportTab> {
         fontWeight: FontWeight.bold,
         fontSize: 15,
         color: Colors.black87,
-      ),
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // 🗓️ ศูนย์ควบคุมไทม์ไลน์การสลับหัวบิล & สต๊อกบริษัท 1,734 รายการ (พ.ย. 69 – 1 ม.ค. 70)
-  // ══════════════════════════════════════════════════════════════════════════
-  Widget _buildCutoverTimelineControlCard() {
-    final settings = SettingsService();
-    final currentShopName = settings.shopName;
-    final isCompanyCutover = currentShopName.contains('บริษัท');
-    final isReseeding = _loading['reseed_1734'] == true;
-
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: isCompanyCutover ? Colors.teal.shade400 : Colors.amber.shade600,
-          width: 1.5,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  isCompanyCutover ? Icons.verified_rounded : Icons.schedule_send_rounded,
-                  color: isCompanyCutover ? Colors.teal.shade700 : Colors.amber.shade800,
-                  size: 28,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '🗓️ ไทม์ไลน์การสลับหัวบิล POS & โอนสต๊อกบิล VAT เข้าบริษัท (${CompanyBeginningInventoryData.items.length} รายการ)',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        isCompanyCutover
-                            ? 'สถานะปัจจุบัน: 🏢 โหมดบริษัทเต็มตัว (ตั้งแต่ 1 ม.ค. 2570) — หัวบิลหลัก: "$currentShopName"'
-                            : 'สถานะปัจจุบัน: 🔄 ช่วงเปลี่ยนผ่าน (พ.ย. – ธ.ค. 2569) — ขาขายหน้าร้านยังใช้ชื่อร้านเดิม ("$currentShopName") / ขารับ PO เข้ากอง A (COMPANY)',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isCompanyCutover ? Colors.teal.shade800 : Colors.brown.shade800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: !isCompanyCutover ? Colors.amber.shade800 : Colors.grey.shade200,
-                    foregroundColor: !isCompanyCutover ? Colors.white : Colors.black87,
-                  ),
-                  icon: const Icon(Icons.storefront, size: 18),
-                  label: const Text('1. โหมดช่วงเปลี่ยนผ่าน (พ.ย. 69: แยกบิล VAT งวด 1 + PO บริษัท ออกจากสต๊อกบุคคล)'),
-                  onPressed: () async {
-                    setState(() => _loading['reseed_1734'] = true);
-                    try {
-                      await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
-                      await DatabaseInitializer.applyTransitionStockSeparation(includeVatLot2Dec69: false);
-                      if (mounted) {
-                        setState(() {});
-                        AlertService.show(
-                          context: context,
-                          message: '✅ แยกสต๊อกช่วงเปลี่ยนผ่าน พ.ย. 69 สำเร็จ! (ล็อกบิล VAT งวด 1 จำนวน 4 รายการ + PO บริษัท พ.ย. 69 แยกออกจากสต๊อกบุคคลเรียบร้อย)',
-                          type: 'success',
-                        );
-                      }
-                    } finally {
-                      if (mounted) setState(() => _loading['reseed_1734'] = false);
-                    }
-                  },
-                ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
-                  label: const Text('1.2 เพิ่มล็อกบิล VAT งวด 2 (ธ.ค. 69: +53 รายการ เข้าสต๊อกบริษัท)'),
-                  onPressed: isReseeding
-                      ? null
-                      : () async {
-                          setState(() => _loading['reseed_1734'] = true);
-                          try {
-                            await settings.set('shop_name', 'ร้าน ส.บริการ ท่าข้าม');
-                            await DatabaseInitializer.applyTransitionStockSeparation(includeVatLot2Dec69: true);
-                            if (mounted) {
-                              setState(() {});
-                              AlertService.show(
-                                context: context,
-                                message: '✅ ล็อกสต๊อกบิล VAT งวดที่ 1 (4 รายการ) + งวดที่ 2 (53 รายการ) + PO บริษัท แยกออกจากสต๊อกบุคคลสำเร็จ!',
-                                type: 'success',
-                              );
-                            }
-                          } finally {
-                            if (mounted) setState(() => _loading['reseed_1734'] = false);
-                          }
-                        },
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isCompanyCutover ? Colors.teal.shade700 : Colors.indigo.shade700,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(Icons.business_rounded, size: 18),
-                  label: const Text('2. วัน Cutover (1 ม.ค. 70: สลับหัวบิล "บริษัท ส.บริการ ท่าข้าม จำกัด" + บิล VAT งวด 3)'),
-                  onPressed: () async {
-                    await settings.set('shop_name', 'บริษัท ส.บริการ ท่าข้าม จำกัด');
-                    await DatabaseInitializer.forceReseedCompanyInventoryFlags();
-                    if (mounted) {
-                      setState(() {});
-                      AlertService.show(
-                        context: context,
-                        message: '🎉 สลับหัวบิลหลักเป็น "บริษัท ส.บริการ ท่าข้าม จำกัด" และตั้งต้นสต๊อกบิล VAT ครบทั้ง 3 งวด (5 แสนบาท) เรียบร้อยแล้ว!',
-                        type: 'success',
-                      );
-                    }
-                  },
-                ),
-                OutlinedButton.icon(
-                  icon: isReseeding
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.sync_rounded, size: 18),
-                  label: Text('ซิงค์/รีเซ็ตสต๊อกตั้งต้น กอง A (${CompanyBeginningInventoryData.items.length} รายการ ตามบิล VAT 5 แสน)'),
-                  onPressed: isReseeding
-                      ? null
-                      : () async {
-                          setState(() => _loading['reseed_1734'] = true);
-                          try {
-                            await DatabaseInitializer.forceReseedCompanyInventoryFlags();
-                            if (mounted) {
-                              AlertService.show(
-                                context: context,
-                                message: '✅ ซิงค์สถานะ กอง A (บิล VAT ${CompanyBeginningInventoryData.items.length} รายการ) และ PO บริษัท สำเร็จ!',
-                                type: 'success',
-                              );
-                            }
-                          } finally {
-                            if (mounted) setState(() => _loading['reseed_1734'] = false);
-                          }
-                        },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.blueGrey.shade50,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                '📌 แผนโอนสต๊อก VAT บุคคลธรรมดาเข้าบริษัท 3 งวด (รวม ~500,000 บ.): '
-                'งวดที่ 1 (พ.ย. 69) = 100,000 บ. (4 รายการ) • '
-                'งวดที่ 2 (ธ.ค. 69) = 150,000 บ. (53 รายการ) • '
-                'งวดที่ 3 (1 ม.ค. 70 Cutover) = 249,999.79 บ. (80 รายการ ปิดสต๊อกบุคคลเข้าบริษัท)\n'
-                '• สต๊อกเก่าส่วนที่เหลือในร้านเดิมบุคคลธรรมดา ให้หน้าร้านขายและตรวจนับตัดยอดออก โดยไม่ผูกเป็นภาระซื้อของบริษัท\n'
-                '✅ รายงาน Excel และ PDF ทุกปุ่มด้านล่างจะดึงเฉพาะข้อมูล กอง A (COMPANY) และเอกสารภาษีที่ถูกต้องตามกฎหมายเท่านั้น',
-                style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.4),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

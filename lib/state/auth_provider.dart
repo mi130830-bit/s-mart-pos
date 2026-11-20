@@ -10,6 +10,349 @@ import '../services/api_service.dart';
 import 'package:dbcrypt/dbcrypt.dart';
 import '../repositories/activity_repository.dart';
 
+class PermissionItem {
+  final String key;
+  final String label;
+  final bool defaultForNewUser;
+
+  const PermissionItem({
+    required this.key,
+    required this.label,
+    this.defaultForNewUser = false,
+  });
+}
+
+class PermissionGroup {
+  final String parentKey;
+  final String title;
+  final String description;
+  final List<PermissionItem> children;
+  final bool defaultForNewUser;
+
+  const PermissionGroup({
+    required this.parentKey,
+    required this.title,
+    required this.description,
+    required this.children,
+    this.defaultForNewUser = false,
+  });
+}
+
+const List<PermissionGroup> kAppPermissionGroups = [
+  PermissionGroup(
+    parentKey: 'menu_pos',
+    title: '1. หน้าขาย (POS)',
+    description: 'เข้าหน้าจอคิดเงินขายสินค้าหน้าร้านและสิทธิ์การทำรายการขาย',
+    defaultForNewUser: true,
+    children: [
+      PermissionItem(key: 'sale', label: 'ขายสินค้า / คิดเงิน', defaultForNewUser: true),
+      PermissionItem(key: 'pos_discount', label: 'ทำส่วนลด'),
+      PermissionItem(key: 'void_item', label: 'ลบรายการ (Item)', defaultForNewUser: true),
+      PermissionItem(key: 'void_bill', label: 'ยกเลิกบิล'),
+      PermissionItem(key: 'open_drawer', label: 'เปิดลิ้นชัก', defaultForNewUser: true),
+      PermissionItem(key: 'issue_tax_invoice', label: 'ออกใบกำกับภาษีเต็มรูป'),
+      PermissionItem(key: 'view_cost', label: 'ดูต้นทุน'),
+      PermissionItem(key: 'view_profit', label: 'ดูกำไร/ยอด'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'manage_stock',
+    title: '2. สินค้า/คลัง (เมนูสินค้า/คลัง)',
+    description: 'เข้าเมนูสินค้า/คลัง และเลือกการ์ดย่อยที่อนุญาตให้ใช้งาน',
+    defaultForNewUser: true,
+    children: [
+      PermissionItem(key: 'manage_product', label: 'การ์ด: รายการสินค้า'),
+      PermissionItem(key: 'stock_alert', label: 'การ์ด: แจ้งของหมด/แจ้งซ่อม', defaultForNewUser: true),
+      PermissionItem(key: 'receive_stock', label: 'การ์ด: รับเข้าสินค้า'),
+      PermissionItem(key: 'return_stock', label: 'การ์ด: รับคืนสินค้า'),
+      PermissionItem(key: 'adjust_stock', label: 'การ์ด: เช็ค/ปรับสต็อก'),
+      PermissionItem(key: 'stock_write_off_claims', label: 'การ์ด: ตัดใช้เอง/ชำรุด/รอเคลม'),
+      PermissionItem(key: 'view_stock_card', label: 'การ์ด: ความเคลื่อนไหว (Stock Card)'),
+      PermissionItem(key: 'dead_stock', label: 'การ์ด: สินค้าไม่เคลื่อนไหว'),
+      PermissionItem(key: 'import_product', label: 'การ์ด: นำเข้าสินค้า (Excel)'),
+      PermissionItem(key: 'print_barcode', label: 'การ์ด: พิมพ์บาร์โค้ด', defaultForNewUser: true),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'access_customer_menu',
+    title: '3. ลูกค้า & ลูกหนี้ (เมนูลูกค้า)',
+    description: 'เข้าเมนูลูกค้า และเลือกการ์ดย่อยที่อนุญาตให้ใช้งาน',
+    defaultForNewUser: true,
+    children: [
+      PermissionItem(key: 'manage_customer', label: 'การ์ด: รายชื่อลูกค้า/ลูกหนี้', defaultForNewUser: true),
+      PermissionItem(key: 'customer_debt', label: 'การ์ด: รายการลูกหนี้'),
+      PermissionItem(key: 'billing_note', label: 'การ์ด: ใบวางบิล'),
+      PermissionItem(key: 'import_customer', label: 'การ์ด: นำเข้าข้อมูล (CSV)'),
+      PermissionItem(key: 'reset_customer_points', label: 'การ์ด: ล้างคะแนนสะสม'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'view_sales_history',
+    title: '4. ประวัติการขาย (เมนูประวัติการขาย)',
+    description: 'เข้าเมนูประวัติการขาย แท็บรายงาน และการจัดการบิลย้อนหลัง',
+    defaultForNewUser: true,
+    children: [
+      PermissionItem(key: 'dashboard_view_daily', label: 'แท็บ: รายการวันนี้', defaultForNewUser: true),
+      PermissionItem(key: 'dashboard_view_summary', label: 'แท็บ: สรุปยอดขาย'),
+      PermissionItem(key: 'dashboard_view_trend', label: 'แท็บ: สรุปบัญชีการเงิน/กราฟ'),
+      PermissionItem(key: 'dashboard_view_ai', label: 'แท็บ: วิเคราะห์ AI'),
+      PermissionItem(key: 'dashboard_view_best_selling', label: 'แท็บ: สินค้าขายดี'),
+      PermissionItem(key: 'dashboard_view_returns_audit', label: 'แท็บ: ตรวจสอบการคืน'),
+      PermissionItem(key: 'history_view_detail', label: 'ประวัติ: ดูบิล', defaultForNewUser: true),
+      PermissionItem(key: 'history_reprint', label: 'ประวัติ: พิมพ์ซ้ำ'),
+      PermissionItem(key: 'history_send_delivery', label: 'ประวัติ: ส่งขนส่ง'),
+      PermissionItem(key: 'history_send_pickup', label: 'ประวัติ: ส่งหลังร้าน'),
+      PermissionItem(key: 'history_edit_customer', label: 'ประวัติ: แก้ไขลูกค้า'),
+      PermissionItem(key: 'history_mark_unpaid', label: 'ประวัติ: แก้เป็นค้างจ่าย'),
+      PermissionItem(key: 'edit_unpaid_order', label: 'ประวัติ: แก้ไขรายการบิล'),
+      PermissionItem(key: 'history_delete_bill', label: 'ประวัติ: ลบบิล'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'access_suppliers_menu',
+    title: '5. จัดการผู้ขาย (เมนูจัดการผู้ขาย)',
+    description: 'เข้าเมนูผู้ขาย (Suppliers) และสร้างใบสั่งซื้อสินค้า (PO)',
+    children: [
+      PermissionItem(key: 'manage_supplier', label: 'ดู/จัดการรายชื่อผู้ขาย'),
+      PermissionItem(key: 'create_po', label: 'สร้างใบสั่งซื้อ (PO)'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'view_delivery_report',
+    title: '6. ระบบขนส่ง (เมนูขนส่ง)',
+    description: 'เข้าเมนูขนส่ง การ์ดติดตามงานส่ง รายงาน และจัดการข้อมูลหลัก',
+    children: [
+      PermissionItem(key: 'delivery_dashboard', label: 'การ์ด: ติดตามงานส่ง'),
+      PermissionItem(key: 'delivery_report', label: 'การ์ด: รายงานขนส่ง'),
+      PermissionItem(key: 'delivery_pending', label: 'รอส่ง/กำลังส่ง'),
+      PermissionItem(key: 'delivery_report_reminder', label: 'แจ้งเตือนสิ้นเดือน'),
+      PermissionItem(key: 'delivery_report_export', label: 'Export ขนส่ง'),
+      PermissionItem(key: 'manage_master_data', label: 'จัดการข้อมูลหลัก (Master Data)'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'access_hr_menu',
+    title: '7. บุคคล (เมนูบุคคล / HR)',
+    description: 'เข้าเมนูบุคคล (HR) และเลือกแท็บย่อยที่อนุญาตให้ใช้งาน',
+    children: [
+      PermissionItem(key: 'hr_summary', label: 'แท็บ: ภาพรวม'),
+      PermissionItem(key: 'hr_employees', label: 'แท็บ: พนักงาน'),
+      PermissionItem(key: 'hr_attendance', label: 'แท็บ: ลงเวลา (Attendance)'),
+      PermissionItem(key: 'hr_leave', label: 'แท็บ: วันลา'),
+      PermissionItem(key: 'hr_advance', label: 'แท็บ: เบิกล่วงหน้า'),
+      PermissionItem(key: 'hr_payroll', label: 'แท็บ: เงินเดือน (Payroll)'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'access_tax_documents',
+    title: '8. เอกสารภาษี (เมนูเอกสารภาษี)',
+    description: 'เข้าเมนูเอกสารภาษี เลือกการ์ดเอกสาร และศูนย์ส่งออกบัญชีรายหมวด',
+    children: [
+      PermissionItem(key: 'tax_manage_persons', label: 'จัดการรายชื่อบุคคล (ภาษี)'),
+      PermissionItem(key: 'tax_expense_plan', label: 'การ์ด: แผนค่าใช้จ่าย 3 หมวด'),
+      PermissionItem(key: 'tax_substitute_receipt', label: 'การ์ด: ใบรับรองแทนใบเสร็จ (บ.ช.111)'),
+      PermissionItem(key: 'tax_weekly_payroll', label: 'การ์ด: ใบสำคัญจ่ายค่าแรงรายสัปดาห์'),
+      PermissionItem(key: 'tax_po_slip_audit', label: 'การ์ด: ตรวจสลิปสินค้า (PO)'),
+      PermissionItem(key: 'tax_export_master_pack', label: 'Export ชุดข้อมูลส่งบัญชี (.ZIP)'),
+      PermissionItem(key: 'tax_export_vat_sales', label: 'การ์ด: รายงานภาษีขาย'),
+      PermissionItem(key: 'tax_export_vat_purchase', label: 'การ์ด: รายงานภาษีซื้อ'),
+      PermissionItem(key: 'tax_export_stock_card', label: 'การ์ด: ความเคลื่อนไหวสต็อก'),
+      PermissionItem(key: 'tax_export_ending_inv', label: 'การ์ด: สินค้าคงเหลือปัจจุบัน'),
+      PermissionItem(key: 'tax_export_sales_recon', label: 'การ์ด: กระทบยอดรายรับ'),
+      PermissionItem(key: 'tax_export_ar_aging', label: 'การ์ด: ลูกหนี้คงค้าง (AR)'),
+      PermissionItem(key: 'tax_export_wht_summary', label: 'การ์ด: ภาษีหัก ณ ที่จ่าย (WHT)'),
+      PermissionItem(key: 'tax_export_payroll_summary', label: 'การ์ด: เงินเดือน & ประกันสังคม'),
+      PermissionItem(key: 'tax_wht_filing', label: 'แท็บ: หัก ณ ที่จ่าย (50 ทวิ & e-Filing)'),
+    ],
+  ),
+  PermissionGroup(
+    parentKey: 'access_settings_menu',
+    title: '9. ตั้งค่าระบบ (เมนูตั้งค่า)',
+    description: 'เข้าเมนูตั้งค่าและเลือกการ์ดตั้งค่าย่อยที่อนุญาตให้เข้าถึง',
+    children: [
+      PermissionItem(key: 'settings_shop_info', label: 'การ์ด: ข้อมูลร้านค้า'),
+      PermissionItem(key: 'settings_payment', label: 'การ์ด: การรับเงิน & QR'),
+      PermissionItem(key: 'settings_printer', label: 'การ์ด: เครื่องพิมพ์'),
+      PermissionItem(key: 'settings_general', label: 'การ์ด: ทั่วไป (VAT)'),
+      PermissionItem(key: 'settings_display', label: 'การ์ด: หน้าจอ & ธีม'),
+      PermissionItem(key: 'settings_system', label: 'การ์ด: ระบบ & ผู้ใช้'),
+      PermissionItem(key: 'manage_user', label: 'จัดการผู้ใช้งาน (พนักงาน)'),
+      PermissionItem(key: 'manage_settings', label: 'ความปลอดภัย & ล้างข้อมูล'),
+      PermissionItem(key: 'settings_scanner', label: 'การ์ด: เครื่องอ่านบาร์โค้ด'),
+      PermissionItem(key: 'settings_expenses', label: 'การ์ด: จัดการค่าใช้จ่าย'),
+      PermissionItem(key: 'settings_connection', label: 'การ์ด: การเชื่อมต่อ'),
+      PermissionItem(key: 'settings_backup', label: 'การ์ด: จัดการข้อมูล (Backup)'),
+      PermissionItem(key: 'audit_log', label: 'การ์ด: Log ระบบ'),
+      PermissionItem(key: 'settings_fuel', label: 'การ์ด: จัดการน้ำมัน'),
+      PermissionItem(key: 'settings_rewards', label: 'การ์ด: จัดการของรางวัล'),
+      PermissionItem(key: 'settings_fingerprint', label: 'การ์ด: แสกนลายนิ้วมือ'),
+    ],
+  ),
+];
+
+bool resolveMenuAccess(
+  Map<String, bool> permissions,
+  String parentKey, {
+  String? role,
+  bool canViewProfit = false,
+}) {
+  if (role == 'ADMIN') return true;
+  final bool hasV2Schema = permissions.containsKey('menu_pos');
+
+  if (parentKey == 'manage_stock') {
+    if (hasV2Schema) {
+      return permissions['manage_stock'] ?? false;
+    }
+    return true;
+  }
+
+  if (permissions.containsKey(parentKey)) {
+    return permissions[parentKey] ?? false;
+  }
+
+  switch (parentKey) {
+    case 'menu_pos':
+      return true;
+    case 'access_customer_menu':
+      return true;
+    case 'view_sales_history':
+      return canViewProfit || (permissions['view_sales_history'] == true);
+    case 'access_suppliers_menu':
+      return (permissions['manage_supplier'] == true) ||
+          (permissions['create_po'] == true);
+    case 'view_delivery_report':
+      return permissions['view_delivery_report'] == true;
+    case 'access_hr_menu':
+      return role == 'HR';
+    case 'access_tax_documents':
+      return permissions['access_tax_documents'] == true;
+    case 'access_settings_menu':
+      return permissions['access_settings_menu'] == true;
+    default:
+      return false;
+  }
+}
+
+bool resolveSubPermission(
+  Map<String, bool> permissions,
+  String parentKey,
+  String subKey, {
+  String? role,
+  bool canViewProfit = false,
+}) {
+  if (role == 'ADMIN') return true;
+  if (!resolveMenuAccess(
+    permissions,
+    parentKey,
+    role: role,
+    canViewProfit: canViewProfit,
+  )) {
+    return false;
+  }
+  if (permissions.containsKey(subKey)) {
+    return permissions[subKey] ?? false;
+  }
+  if (permissions.containsKey('menu_pos')) {
+    return false;
+  }
+
+  // Backward compatibility for legacy users before 2-level permission keys existed
+  switch (subKey) {
+    case 'stock_alert':
+      return true;
+    case 'stock_write_off_claims':
+      return (permissions['adjust_stock'] == true) ||
+          (permissions['manage_product'] == true);
+    case 'dead_stock':
+      return (permissions['view_stock_card'] == true) ||
+          (permissions['manage_product'] == true);
+    case 'customer_debt':
+    case 'reset_customer_points':
+      return permissions['manage_customer'] == true;
+    case 'dashboard_view_daily':
+      return true;
+    case 'dashboard_view_returns_audit':
+      return false;
+    case 'manage_supplier':
+      return permissions['access_suppliers_menu'] == true;
+    case 'hr_summary':
+    case 'hr_employees':
+    case 'hr_attendance':
+    case 'hr_leave':
+    case 'hr_advance':
+    case 'hr_payroll':
+      return role == 'HR' || permissions['access_hr_menu'] == true;
+    case 'tax_manage_persons':
+    case 'tax_expense_plan':
+    case 'tax_substitute_receipt':
+    case 'tax_weekly_payroll':
+    case 'tax_po_slip_audit':
+    case 'tax_export_master_pack':
+    case 'tax_export_vat_sales':
+    case 'tax_export_vat_purchase':
+    case 'tax_export_stock_card':
+    case 'tax_export_ending_inv':
+    case 'tax_export_sales_recon':
+    case 'tax_export_ar_aging':
+    case 'tax_export_wht_summary':
+    case 'tax_export_payroll_summary':
+    case 'tax_wht_filing':
+      return permissions['access_tax_documents'] == true;
+    case 'settings_backup':
+    case 'settings_rewards':
+    case 'settings_fingerprint':
+    case 'manage_settings':
+      return permissions['settings_system'] == true;
+    case 'audit_log':
+      return (permissions['audit_log'] == true) ||
+          (permissions['settings_system'] == true);
+    case 'settings_fuel':
+      return permissions['settings_expenses'] == true;
+    default:
+      return false;
+  }
+}
+
+Map<String, bool> normalizePermissionsForEditor(
+  Map<String, bool> rawPerms, {
+  String? role,
+  bool canViewProfit = false,
+}) {
+  final Map<String, bool> normalized = Map<String, bool>.from(rawPerms);
+  for (final group in kAppPermissionGroups) {
+    final parentEnabled = resolveMenuAccess(
+      rawPerms,
+      group.parentKey,
+      role: role,
+      canViewProfit: canViewProfit,
+    );
+    normalized[group.parentKey] = parentEnabled;
+    for (final item in group.children) {
+      normalized[item.key] = parentEnabled
+          ? resolveSubPermission(
+              rawPerms,
+              group.parentKey,
+              item.key,
+              role: role,
+              canViewProfit: canViewProfit,
+            )
+          : false;
+    }
+  }
+  return normalized;
+}
+
+Map<String, bool> defaultNewUserPermissions() {
+  final Map<String, bool> defaults = {};
+  for (final group in kAppPermissionGroups) {
+    defaults[group.parentKey] = group.defaultForNewUser;
+    for (final item in group.children) {
+      defaults[item.key] = group.defaultForNewUser && item.defaultForNewUser;
+    }
+  }
+  return defaults;
+}
+
 class AuthState {
   final User? currentUser;
   final bool isLoading;
@@ -35,6 +378,27 @@ class AuthState {
       return permissions[key] ?? false;
     }
     return false;
+  }
+
+  bool hasMenuAccess(String parentKey) {
+    if (currentUser == null) return false;
+    return resolveMenuAccess(
+      permissions,
+      parentKey,
+      role: currentUser!.role,
+      canViewProfit: currentUser!.canViewProfit,
+    );
+  }
+
+  bool hasSubPermission(String parentKey, String subKey) {
+    if (currentUser == null) return false;
+    return resolveSubPermission(
+      permissions,
+      parentKey,
+      subKey,
+      role: currentUser!.role,
+      canViewProfit: currentUser!.canViewProfit,
+    );
   }
 
   AuthState copyWith({

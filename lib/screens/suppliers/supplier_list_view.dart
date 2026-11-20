@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/supplier.dart';
 import '../../services/alert_service.dart';
+import '../../state/auth_provider.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/confirm_dialog.dart';
 import 'supplier_form_dialog.dart';
@@ -58,6 +59,9 @@ class _SupplierListViewState extends ConsumerState<SupplierListView> {
   @override
   Widget build(BuildContext context) {
     final provider = ref.watch(supplierProvider);
+    final auth = ref.watch(authProvider);
+    final bool canManageSupplier =
+        auth.hasSubPermission('access_suppliers_menu', 'manage_supplier');
     final totalPages = (provider.totalItems / provider.pageSize).ceil();
     int currentPage = provider.currentPage;
     
@@ -66,10 +70,12 @@ class _SupplierListViewState extends ConsumerState<SupplierListView> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('ข้อมูลผู้ขาย')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showForm(),
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: canManageSupplier
+          ? FloatingActionButton(
+              onPressed: () => _showForm(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: Column(
         children: [
           // Search Bar
@@ -100,21 +106,23 @@ class _SupplierListViewState extends ConsumerState<SupplierListView> {
                             title: Text(s.name),
                             subtitle:
                                 Text('${s.phone ?? ''} ${s.address ?? ''}'),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.edit,
-                                      color: Colors.blue),
-                                  onPressed: () => _showForm(s),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete,
-                                      color: Colors.red),
-                                  onPressed: () => _confirmDelete(s),
-                                ),
-                              ],
-                            ),
+                            trailing: canManageSupplier
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.edit,
+                                            color: Colors.blue),
+                                        onPressed: () => _showForm(s),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete,
+                                            color: Colors.red),
+                                        onPressed: () => _confirmDelete(s),
+                                      ),
+                                    ],
+                                  )
+                                : null,
                           );
                         },
                       ),

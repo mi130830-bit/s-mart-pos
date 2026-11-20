@@ -19,6 +19,7 @@ import 'activity_log_screen.dart';
 import 'fuel_management_screen.dart';
 import '../promotions/reward_management_screen.dart';
 import 'fingerprint_settings_screen.dart';
+import '../reports/dialogs/tax_persons_manager_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -71,7 +72,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               // Define all menu items
               final List<Widget> menuItems = [];
 
-              if (auth.hasPermission('settings_shop_info')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_shop_info')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'ข้อมูลร้านค้า\n(Shop Profile)',
@@ -84,7 +85,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_payment')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_payment')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'การรับเงิน & QR\n(Payment)',
@@ -97,7 +98,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_printer')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_printer')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'เครื่องพิมพ์\n(Printers)',
@@ -110,7 +111,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_general')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_general')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'ทั่วไป (VAT)\n(General)',
@@ -123,7 +124,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_display')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_display')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'หน้าจอ & ธีม\n(Display)',
@@ -136,7 +137,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_system')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_system')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'ระบบ & ผู้ใช้\n(System)',
@@ -149,7 +150,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_scanner')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_scanner')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'เครื่องอ่านบาร์โค้ด\n(Scanner)',
@@ -162,7 +163,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_expenses')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_expenses')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'จัดการค่าใช้จ่าย\n(Expenses)',
@@ -175,7 +176,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_connection')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_connection')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'การเชื่อมต่อ\n(Connection)',
@@ -188,7 +189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_system')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_backup')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'จัดการข้อมูล\n(Backup & DB)',
@@ -201,7 +202,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ));
               }
 
-              if (auth.hasPermission('settings_system')) {
+              if (auth.hasSubPermission('access_tax_documents', 'tax_manage_persons')) {
+                menuItems.add(_buildMenuCard(
+                  context,
+                  label: 'รายชื่อบุคคล (ภาษี)\n(Tax Persons)',
+                  icon: Icons.badge_outlined,
+                  color: Colors.indigo,
+                  onTap: () => TaxPersonsManagerDialog.show(context),
+                ));
+              }
+
+              if (auth.hasSubPermission('access_settings_menu', 'audit_log')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'Log ระบบ\n(System Log)',
@@ -215,7 +226,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               }
 
               // ⛽ Fuel Management
-              if (auth.hasPermission('settings_expenses')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_fuel')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'จัดการน้ำมัน\n(Fuel & Vehicles)',
@@ -229,7 +240,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               }
 
               // 🎁 Reward Management
-              if (auth.hasPermission('settings_system')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_rewards')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'จัดการของรางวัล\n(Rewards Backend)',
@@ -243,7 +254,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               }
 
               // 👆 Fingerprint Scanner Settings
-              if (auth.hasPermission('settings_system')) {
+              if (auth.hasSubPermission('access_settings_menu', 'settings_fingerprint')) {
                 menuItems.add(_buildMenuCard(
                   context,
                   label: 'แสกนลายนิ้วมือ\n(Fingerprint)',
@@ -254,6 +265,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       MaterialPageRoute(
                           builder: (_) => const FingerprintSettingsScreen())),
                 ));
+              }
+
+              if (menuItems.isEmpty) {
+                return const Center(
+                  child: Text(
+                    'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดตั้งค่าระบบ',
+                    style: TextStyle(fontSize: 16, color: Colors.grey),
+                  ),
+                );
               }
 
               return GridView.count(
