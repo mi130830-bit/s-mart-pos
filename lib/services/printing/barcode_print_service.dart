@@ -44,13 +44,15 @@ class BarcodePrintService {
     if (jsonList.isEmpty) {
       final default406 = createBarcode406x108();
       final default32x25 = createDefault32x25();
-      templates = [default406, default32x25];
+      final default30x20 = createDefault30x20();
+      templates = [default406, default32x25, default30x20];
       await prefs.setStringList(
           _keyTemplates, templates.map((t) => t.toJson()).toList());
     } else {
       // ✅ Surgical update: Apply fixes once to existing standard templates
       bool sharedNeedsUpdate = false;
       bool has32x25 = false;
+      bool has30x20 = false;
 
       for (var t in templates) {
         if (t.name == 'barcode (4.06 x 1.08 in)') {
@@ -62,11 +64,18 @@ class BarcodePrintService {
         if (t.name.contains('32x25') || t.name.contains('3 แถว')) {
           has32x25 = true;
         }
+        if (t.name.contains('30x20')) {
+          has30x20 = true;
+        }
       }
 
-      // ✅ ถ้ายังไม่มีตัว 32x25 หรือมีการเพิ่มใหม่ ให้บันทึก
+      // ✅ ถ้ายังไม่มีตัว 32x25 หรือ 30x20 ให้เพิ่มเข้าลิสต์มาตรฐานอัตโนมัติ
       if (!has32x25) {
         templates.add(createDefault32x25());
+        sharedNeedsUpdate = true;
+      }
+      if (!has30x20) {
+        templates.add(createDefault30x20());
         sharedNeedsUpdate = true;
       }
 
@@ -169,6 +178,58 @@ class BarcodePrintService {
           width: 28,
           height: 6,
           fontSize: 11,
+          dataSource: BarcodeDataSource.retailPrice,
+        ),
+      ],
+    );
+  }
+
+  BarcodeTemplate createDefault30x20() {
+    final id = const Uuid().v4();
+    return BarcodeTemplate(
+      id: id,
+      name: '30x20มม (Standard 3 Columns)',
+      paperWidth: 98.0,
+      paperHeight: 20.0,
+      rows: 1,
+      columns: 3,
+      labelWidth: 30.0,
+      labelHeight: 20.0,
+      horizontalGap: 2.0,
+      verticalGap: 0.0,
+      marginLeft: 1.5,
+      marginTop: 0.0,
+      marginRight: 0.0,
+      marginBottom: 0.0,
+      shape: 'rounded',
+      elements: [
+        BarcodeElement(
+          id: 'name',
+          type: BarcodeElementType.text,
+          x: 1.5,
+          y: 1.0,
+          width: 27,
+          height: 4.5,
+          fontSize: 7.0,
+          dataSource: BarcodeDataSource.productName,
+        ),
+        BarcodeElement(
+          id: 'barcode',
+          type: BarcodeElementType.barcode,
+          x: 1.5,
+          y: 5.8,
+          width: 27,
+          height: 8.5,
+          dataSource: BarcodeDataSource.barcode,
+        ),
+        BarcodeElement(
+          id: 'price',
+          type: BarcodeElementType.text,
+          x: 1.5,
+          y: 14.8,
+          width: 27,
+          height: 4.5,
+          fontSize: 10.0,
           dataSource: BarcodeDataSource.retailPrice,
         ),
       ],

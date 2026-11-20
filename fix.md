@@ -1,7 +1,150 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-20]
+
+### 1. เพิ่มกฎเหล็กการทำงาน 2 ข้อ และปรับปรุงหน้าศูนย์ส่งออกบัญชีและภาษี (`AccountingExportTab`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `lib/screens/reports/accounting_export_tab.dart`, `lib/services/accounting_export_service.dart` และ `lib/services/pdf/accounting_pack_pdf.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-20\` (และหมุนเวียนผ่าน `scripts/rotate_backups.ps1`) เรียบร้อย ไม่มีไฟล์ `.bak` ค้างใน `lib/`
+- **เพิ่มกฎเหล็กการทำงาน 2 ข้อใหม่** ใน `AGENTS.md`, `GEMINI.md` และ `c:\s_link\GEMINI.md` ภายใต้หัวข้อ `3. คุยก่อน ทำทีหลัง`:
+  1. ต้องการข้อมูลอะไรเพิ่มให้ถามก่อน
+  2. ถ้าไม่มั่นใจหรืออยากได้รายละเอียดให้ถามก่อน
+- **ปรับปรุงหน้าจอคลังส่งออกเอกสาร (`lib/screens/reports/accounting_export_tab.dart`)**:
+  - ถอดกล่องไทม์ไลน์การสลับหัวบิล & ทยอยโอนสต็อก 3 งวด (`_buildCutoverTimelineControlCard`) และ import ที่ไม่ได้ใช้ ออกทั้งหมด เพื่อรองรับแนวทางใช้ฐานข้อมูลเดียว (`sorborikan`) และเปลี่ยนแค่หัวชื่อร้านเมื่อเริ่มบริษัท
+  - เพิ่มปุ่ม **ดูตัวอย่าง PDF / พิมพ์** (`_runSinglePreview`) คู่กับปุ่ม **Export .xlsx** ในการ์ดรายงานทั้ง 8 หมวด โดยใช้ `AccountingPackPdf` ร่วมกับหน้าต่าง `showAccountingPackPreview` และปรับความสูงการ์ดเป็น `mainAxisExtent: 190`
+- **ปรับปรุงการดึงข้อมูลฐานข้อมูลเดียวและสต็อกจริงทุกตัว (`lib/services/accounting_export_service.dart`, `lib/services/pdf/accounting_pack_pdf.dart`)**:
+  - ยกเลิกการกรองแยกกอง (`owner_type = 'COMPANY'`, `bill_entity = 'COMPANY'`, `cashBillRows`) ใน `_buildSalesTaxReport`, `_buildPurchaseTaxReport` และ `_buildSalesPaymentReconReport`
+  - ปรับ `_buildStockCardReport` และ `_buildEndingInventoryReport` ให้ดึงจากสต็อกจริง (`p.stockQuantity`) ของสินค้าที่เปิดใช้งานและติดตามสต็อกทุกตัว (`p.isActive = 1 AND p.trackStock = 1 AND p.deletedAt IS NULL` ไม่รวมสินค้าประกอบ)
+  - เพิ่ม `'เลขที่ 50 ทวิ'` ในการตรวจหาหัวตารางใน `AccountingPackPdf` เพื่อรองรับการดูตัวอย่าง PDF ของหมวดภาษีหัก ณ ที่จ่าย (WHT)
+- **การตรวจสอบ**: รัน `flutter analyze lib/screens/reports/accounting_export_tab.dart lib/services/accounting_export_service.dart lib/services/pdf/accounting_pack_pdf.dart` ผลลัพธ์ `No issues found!`
+
+## [2026-11-20]
+
+### 1. แก้ไขระบบตั้งค่าและออกแบบบาร์โค้ด + เพิ่มแม่แบบมาตรฐาน 30x20 มม. (3 คอลัมน์)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์ทั้งหมด 7 ไฟล์ (arcode_print_service.dart, arcode_print_setup_controller.dart, arcode_print_setup_screen.dart, arcode_designer_controller.dart, arcode_designer_screen.dart, arcode_label_pdf.dart, arcode_printing_controller.dart) ไว้ใน c:\pos_desktop\backup_archive\2026-11-20\ ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
+- **เพิ่มแม่แบบมาตรฐาน 30x20 มม. (lib/services/printing/barcode_print_service.dart)**:
+  - เพิ่ม createDefault30x20() (30x20มม (Standard 3 Columns), ขนาดกระดาษ 98.0 x 20.0 มม., 1 แถว x 3 คอลัมน์, labelWidth: 30.0, labelHeight: 20.0, horizontalGap: 2.0, marginLeft: 1.5, ขอบมน, ครบองค์ประกอบชื่อสินค้า/บาร์โค้ด/ราคา)
+  - อัปเดต getAllTemplates() ให้สร้างแม่แบบ 30x20 มม. อัตโนมัติทั้งกรณีเริ่มใหม่และกรณีมีแม่แบบเดิมอยู่แล้ว
+- **แก้ไขหน้าตั้งค่าแม่แบบบาร์โค้ด (arcode_print_setup_screen.dart, arcode_print_setup_controller.dart)**:
+  - เปลี่ยนกลุ่มตัวเลือก **รูปทรง** และ **การวางแนว (Orientation)** ให้ใช้ Flutter RadioGroup<T> ที่ทำงานสมบูรณ์ และเพิ่ม InkWell ให้คลิกเลือกได้ทั้งปุ่มและข้อความข้างเคียง รวมถึง Checkbox ทุกจุด (อัตโนมัติ, พิมพ์เส้นขอบ, โหมดทดสอบ (Debug))
+  - เพิ่ม previewTick และอัปเดต State ใน onFieldChanged() และ utoCalculateGaps() ให้ภาพตัวอย่างด้านขวาอัปเดตแบบ Real-time ทันทีเมื่อแก้ตัวเลขหรือกดปุ่ม "คำนวณ"
+  - อัปเกรด _buildPreview ให้แสดงเส้นขอบจริงเมื่อติ๊ก พิมพ์เส้นขอบ, แสดงกรอบแดงเมื่อติ๊ก โหมดทดสอบ (Debug), แสดงสัดส่วนตามการวางแนว, แสดงองค์ประกอบภายในดวงสติ๊กเกอร์ และลบป้าย Label ที่ซ้ำซ้อนบนขอบช่องกรอกข้อมูลออก
+  - ทำ Deep Copy แม่แบบใน init และซิงค์ค่ากลับ Controller หลังปิดหน้า BarcodeDesignerScreen
+- **แก้ไขหน้าออกแบบบาร์โค้ดเอง (arcode_designer_screen.dart, arcode_designer_controller.dart)**:
+  - ทำ Deep Copy แม่แบบก่อนเปิดหน้าออกแบบ เพื่อให้กด "ยกเลิก" แล้วคืนค่าเดิมได้ 100%
+  - ย้าย TextEditingController ของแผงคุณสมบัติ (contentCtrl, ontSizeCtrl, xCtrl, yCtrl, widthCtrl, heightCtrl) มาจัดการใน Controller แยกจากจังหวะ Rebuild เพื่อแก้ปัญหาเคอร์เซอร์เด้งขณะพิมพ์
+  - เชื่อมตัวเลือก **สี** (lack/lue/ed), **จัดวางข้อความ** (left/center/ight), และแก้ Label wholesalePrice เป็น ราคาส่ง (Wholesale) พร้อมใส่ Key ให้ Dropdown อัปเดตตรงตามองค์ประกอบที่เลือก
+  - ปรับการลากย้าย (Drag) ให้คลิกลากได้ทันทีในจังหวะเดียว และปรับขอบเขต Wrapper ของ Resize Handles ทั้ง 8 จุดให้อยู่ในพื้นที่ Hit-Test เพื่อดึงย่อ/ขยายได้แม่นยำ
+- **อัปเดตการสร้างไฟล์ PDF (arcode_label_pdf.dart, arcode_printing_controller.dart)**:
+  - รองรับการหมุนหน้ากระดาษทั้ง portrait และ landscape, ซิงค์ orientation จากหน้าพิมพ์บาร์โค้ดก่อนสร้าง PDF, รองรับราคาส่ง (wholesalePrice), สีข้อความ/บาร์โค้ด/QR, กรอบสี่เหลี่ยม (ectangle), โลโก้ร้าน (logo) และมุมโค้งมนเมื่อเปิดพิมพ์เส้นขอบ
+- **การตรวจสอบ**: รัน lutter analyze บนไฟล์ที่เกี่ยวข้องทั้งหมด 8 ไฟล์ ผ่านสะอาด (No issues found!)
+
+## [2026-11-19]
+
+### 1. จัดหมวดหมู่และปรับราคาทุนสินค้ากลุ่ม "เกษตรและสวน" (`sorborikan.product`)
+- **สร้างจุดเซฟก่อนแก้ไข**: สำรองตาราง `product` ทั้งหมดเป็น `sorborikan.product_bak_20261119_agri` (6,341 แถว ตรงกับตารางจริง)
+- **ย้ายหมวดหมู่หลัก (`productType = 36` เกษตรและสวน) จำนวน 14 รายการ**: ย้ายรายการจาก `ทั่วไป` (`985, 986, 1206, 5999`) และ `ข้อต่อ` (`1972, 1973, 2010-2017`) เข้ากลุ่ม `เกษตรและสวน` รวมเป็น 183 รายการที่เปิดใช้งาน
+- **ปรับปรุงราคาทุน (`costPrice` และ `averageCostPrice`) ตามแนวทางที่ 1 พร้อมบันทึก `product_price_history` (`referenceId = 'AGRI_COST_ADJUST_20261119'`)**:
+  - **เติมทุนสินค้าที่เดิมเป็น `0.00` และมีสต็อก (2 รายการ)**: `6680` ตัวดึงปลายน้ำหยด (`0.00 -> 3.08`), `6713` ยางเปอร์เมท25 (`0.00 -> 3.85`)
+  - **ปรับลดทุนสินค้าที่สูงกว่าราคาขาย เป็น `ราคาขาย / 1.3` (6 รายการ)**: `1979` สายส่งน้ำ2"100ม.ไชโย ดำ (`2300.00 -> 1384.62`), `1978` สายส่งน้ำ3"100ม.ไชโย ดำ (`3400.00 -> 2076.92`), `1943` สายน้ำพุ่ง1/2"*35 3รู (`280.00 -> 161.54`), `1974` เทปน้ำหยด.30ซม. (`1400.00 -> 846.15`), `1976` เทปน้ำหยด10ซม. (`1850.00 -> 1076.92`), `1975` เทปน้ำหยด20ซม. (`1465.00 -> 923.08`)
+  - **ไม่แตะรายการที่มีใบ PO จริงและกลุ่มปัดเศษ** เพื่อรักษาความถูกต้องของต้นทุนบัญชี
+- **การตรวจสอบหลังอัปเดต**: ยืนยัน 14 รายการอยู่ `productType = 36`, ราคาทุนทั้ง 8 รายการอัปเดตตรงตามแผน, มูลค่าสต็อกรวมของ `sorborikan` เปลี่ยนจาก `8,666,227.53` เป็น `8,662,301.93` บาท (`-3,925.60` บาท)
+
+## [2026-11-18]
+
+### 1. เพิ่มปุ่มยกเลิกใบเคลมของ (คืนสต็อกอัตโนมัติแบบ Atomic Transaction)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `lib/repositories/stock/special_stock_write_off_extension.dart` และ `lib/screens/products/stock_write_off_claims_screen.dart` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **เพิ่ม `cancelClaim` (`lib/repositories/stock/special_stock_write_off_extension.dart`)**: ทำงานภายใน `START TRANSACTION ... FOR UPDATE ... COMMIT` คืนสต็อกกลับเข้าคลัง (`+quantity`) ลง `stockledger` ประเภท `CLAIM_CANCELLED` และอัปเดตสถานะใน `stock_claims` เป็น `CANCELLED`
+- **เพิ่มปุ่ม "ยกเลิก" (`lib/screens/products/stock_write_off_claims_screen.dart`)**: แสดงปุ่มยกเลิกในแถบเครื่องมือของรายการสถานะ `PENDING` และ `SENT_SUPPLIER` พร้อม Dialog ยืนยันและกรอกเหตุผล
+
+### 2. ย่อขนาดรูปสลิปแนบอัตโนมัติบน POS Desktop (`SlipStorageService`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `lib/services/slip_storage_service.dart` และ `pubspec.yaml` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **บีบอัดรูปสลิปใน Background Isolate (`lib/services/slip_storage_service.dart`)**: เพิ่ม `package:image` (`^4.3.0`) ย่อภาพสลิปด้านยาวไม่เกิน `1000px` และบีบอัด JPEG `quality: 70` ก่อนบันทึกไฟล์ลงเครื่องและอัปโหลดขึ้น Server (ยกเว้นไฟล์ `.pdf`)
+
+### 3. ระบบประวัติรูปถ่ายสินค้าและการอัปเดตรูปล่าสุดจากการเช็คสต็อก (POS + Backend + S-Link)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `backend/lib/controllers/product_controller.dart`, `lib/screens/products/dialogs/product_form/layouts/product_form_left_column.dart`, `c:\s_link\lib\features\pos\screens\stock_check_screen.dart` และ `pos_api_product_extension.dart` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **Backend (`backend/lib/controllers/product_controller.dart`)**: เพิ่มตาราง `product_photo_logs` บันทึกประวัติรูปถ่ายทุกครั้งที่มีการอัปโหลด พร้อมอัปเดต `product.imageUrl` เป็นรูปล่าสุด และเพิ่ม Endpoint `GET /api/v1/products/:id/photos`
+- **S-Link (`stock_check_screen.dart`, `pos_api_product_extension.dart`)**: ส่ง `source: 'STOCK_CHECK'`, `capturedBy`, และ `note` แนบไปพร้อมรูปถ่ายตอนเช็คสต็อก
+- **POS Desktop (`product_form_left_column.dart`)**: เพิ่มปุ่ม "ประวัติรูป" ใต้กรอบรูปสินค้าในหน้าแก้ไขสินค้า เพื่อเปิดดูไทม์ไลน์รูปถ่ายย้อนหลังทั้งหมด
+
+## [2026-11-16]
+
+### เพิ่มรายการคืนสินค้า/ลดหนี้ขาย และเคลม/คืนซัพพลายเออร์ในชุด Export บัญชีรายเดือน (AccountingExportService)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง lib/services/accounting_export_service.dart ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
+- **เพิ่มชีตคืนสินค้าและลดหนี้ขาย (01_VAT_Sales_Tax_Report)**: ดึงบิลที่มีรายการรับคืนสินค้า (orderitem.quantity < 0) เพื่อใช้ตรวจประกอบการออกใบลดหนี้ (Credit Note) และหักยอดขาย/VAT
+- **เพิ่มชีตเคลมและคืนซัพพลายเออร์ (02_VAT_Purchase_Tax_Report)**: ดึงรายการจาก stock_claims เพื่อใช้ตรวจติดตามใบลดหนี้ซื้อจากผู้ขายก่อนหักภาษีซื้อ ภ.พ.30
+- **การตรวจสอบ**: รัน flutter analyze lib/services/accounting_export_service.dart และ flutter test test/services/accounting_export_service_test.dart test/services/accounting_pack_preview_test.dart ผ่านทั้งหมด 13/13 เคส
+
+### ปรับปรุงแบบฟอร์ม Export รายงานการลงเวลาพนักงานส่งสำนักงานบัญชี (AttendanceReportExport)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง lib/services/hr/attendance_report_export.dart ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
+- **เพิ่มข้อมูลนิติบุคคลและชีตรับรองเอกสาร**: เพิ่มชื่อ บริษัท ส.บริการ ท่าข้าม จำกัด (เลขประจำตัวผู้เสียภาษี 0675569002388) บนหัวรายงาน สรุป / รายละเอียดรายวัน และเพิ่มชีต รับรองเอกสาร พร้อมช่องลงนามผู้จัดทำ/ผู้อนุมัติ
+- **การตรวจสอบ**: รัน flutter analyze lib/services/hr/attendance_report_export.dart และ flutter test test/attendance_report_test.dart ผ่านทั้งหมด 8/8 เคส
+
+### แสดงสินค้าที่ปิดขาย (`isActive = 0`) เมื่อค้นหาในหน้ารายการสินค้า (`ProductListSection`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**:
+  - สำรอง `product_repository_queries.dart`, `product_list_view.dart`, และ `product_table.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-16\` เรียบร้อย
+- **ปรับ Query ค้นหา (`lib/repositories/product/product_repository_queries.dart`)**:
+  - เพิ่มพารามิเตอร์ `includeInactive` (ค่าเริ่มต้น `false` เพื่อไม่ให้กระทบการค้นหาหน้าขาย POS ที่ต้องซ่อนของปิดขายไว้)
+- **หน้ารายการสินค้า (`lib/screens/products/product_list_view.dart`, `lib/screens/products/widgets/product_table.dart`)**:
+  - เมื่อพิมพ์ค้นหาในหน้ารายการสินค้า ให้ส่ง `includeInactive: true` เพื่อแสดงสินค้าที่ปิดขายแล้วด้วย พร้อมป้ายกำกับ `ปิดขาย (Inactive)` สีแดงชัดเจน เพื่อให้กดเปิดขายอีกครั้งได้สะดวก
+
+### อัปเกรดระบบขายเชื่อ (เลือกระยะเวลาเครดิต 0-60 วัน + เบี้ยปรับล่าช้า 1.25%/เดือน) และเช็คข้อมูลสาขาลูกค้า
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**:
+  - สำรอง `payment_modal.dart`, `payment_modal_controller.dart`, `payment_method_input_section.dart`, และ `receipt_service.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-16\` เรียบร้อย
+- **เพิ่มตัวเลือกวันเครดิตและเบี้ยปรับล่าช้าในหน้าชำระเงิน (`payment_method_input_section.dart`, `payment_modal.dart`, `payment_modal_controller.dart`)**:
+  - เมื่อเลือกชำระด้วย **เงินเชื่อ (Credit)** แสดงตัวเลือกวันเครดิต `0 วัน (จ่ายทันที/หน้างาน)` เป็นค่าเริ่มต้น พร้อม `7 / 15 / 30 / 45 / 60 วัน` และคำนวณวันครบกำหนดชำระให้อัตโนมัติ
+  - เพิ่มตัวเลือกพิมพ์ข้อความเงื่อนไขเบี้ยปรับชำระล่าช้า `1.25% ต่อเดือน` (เปิดเริ่มต้นและปิดได้สำหรับหน่วยงานราชการ/อบต.) ลงในหมายเหตุบิล, ใบส่งของ, และใบกำกับภาษีอัตโนมัติ
+  - ส่งค่า `isCreditSale` อัตโนมัติไปยัง `TaxInvoicePdf` เมื่อเป็นบิลขายเชื่อ เพื่อให้หัวบิลขึ้นเป็น `ใบส่งของ / ใบกำกับภาษี`
+- **ปรับการดึงข้อมูลสาขาลูกค้า (`tax_invoice_pdf.dart`)**:
+  - ดึงค่า `customer.branch` จริงสำหรับลูกค้านิติบุคคล (บริษัท/ห้างหุ้นส่วน/หจก.) และแสดง `-` สำหรับบุคคลธรรมดา/หน่วยงานราชการ
+
+### อัปเกรดระบบออกใบเสนอราคา / ใบกำกับภาษีเต็มรูป / ใบวางบิล มาตรฐานกรมสรรพากร & อบต. และเพิ่มหน้าประวัติตัดใช้เอง/ชำรุด/รอเคลม
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**:
+  - สำรองไฟล์ทั้งหมดไว้ที่ `c:\pos_desktop\backup_archive\2026-11-16\` เรียบร้อย
+- **แก้ไขที่อยู่มาตรฐานของร้านและบริษัท (`lib/services/settings_service.dart`, ฐานข้อมูล `sorborikan` & `sorborikan_company`, และไฟล์ PDF ทั้งหมด)**:
+  - อัปเดตที่อยู่เป็น `923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150` ครบทุกจุด
+- **อัปเกรดใบกำกับภาษีเต็มรูป (`lib/services/pdf/tax_invoice_pdf.dart`) และใบส่งของ (`lib/services/pdf/delivery_note_pdf.dart`)**:
+  - ปรับการแสดงสาขาผู้ซื้อให้แสดง `สำนักงานใหญ่` เฉพาะกรณีลูกค้าเป็นนิติบุคคล (บริษัท/หจก.) และแสดง `-` สำหรับหน่วยงานราชการ/อบต./บุคคลธรรมดา
+  - รองรับโหมดขายเชื่อ (`isCreditSale`) แสดงหัวเอกสาร `ใบส่งของ / ใบกำกับภาษี (DELIVERY ORDER / TAX INVOICE)`
+  - แก้ `DeliveryNotePdf` ไม่ให้เติมคำว่า `ร้าน` ซ้ำหน้าชื่อที่ขึ้นต้นด้วย `บริษัท` หรือ `หจก`
+- **อัปเกรดใบวางบิลมาตรฐาน 6 คอลัมน์ (`lib/services/pdf/billing_note_pdf.dart`)**:
+  - ดึงที่อยู่และเลขประจำตัวผู้เสียภาษี 13 หลักของลูกค้าอัตโนมัติ แสดงตาราง 6 ช่อง (`ลำดับ`, `เลขที่ใบกำกับภาษี/รายการ`, `วันที่เอกสาร`, `ครบกำหนด`, `จำนวนเงิน`, `หมายเหตุ`) พร้อมยอดรวมตัวอักษรภาษาไทย (`ThaiBahtText`) และช่องลงนามมาตรฐาน
+- **สร้างระบบออกใบเสนอราคาใหม่ (`lib/services/pdf/quotation_pdf.dart`, `lib/screens/pos/dialogs/quotation_dialog.dart`, `lib/screens/pos/pos_payment_panel.dart`)**:
+  - เพิ่มปุ่ม `ใบเสนอราคา` บนแผงคิดเงินหน้าขาย POS พร้อมหน้าต่างระบุชื่อหน่วยงาน/อบต., กำหนดวันยืนราคา, เงื่อนไขเครดิต, ดูตัวอย่าง PDF และพิมพ์ใบเสนอราคา A4
+- **เพิ่มหน้าประวัติการตัดใช้เอง / ชำรุด / รอเคลม พร้อมหมายเหตุค่าใช้จ่าย (`lib/screens/products/stock_write_off_claims_screen.dart`, `lib/repositories/stock/special_stock_write_off_extension.dart`)**:
+  - เพิ่มตัวเลือก `💰 มีค่าใช้จ่ายเพิ่มเติม (ค่าซ่อม/ค่าส่งเคลม/ค่าอะไหล่)` พร้อมช่องระบุจำนวนเงินและหมายเหตุในฟอร์มบันทึกตัดสต็อกพิเศษ
+  - เพิ่มแท็บ `ประวัติตัดใช้เอง / ชำรุด / รอเคลม` ในหน้า `StockWriteOffClaimsScreen` แสดงยอดรวมต้นทุนสินค้าที่ตัดออก, ตัวกรองตามหมวดและรายการที่มีค่าใช้จ่าย, ค้นหา และปุ่มแก้ไขหมายเหตุ/ระบุค่าใช้จ่ายย้อนหลัง
+
+## [2026-11-15]
+
+### เพิ่มใบสำคัญจ่าย / ทะเบียนจ่ายค่าแรงรายสัปดาห์ (เงินสด) พร้อมปุ่มดูตัวอย่างใน `TaxDocumentHubScreen`
+- **สร้าง PDF Generator (`lib/services/pdf/weekly_payroll_voucher_pdf.dart`)**:
+  - ฟอร์ม A4 แนวนอนมาตรฐานสำหรับลงนามรับค่าแรงรายสัปดาห์ (ชื่อบริษัท, เลขผู้เสียภาษี, งวดวันที่, รายชื่อ, เลขบัตร ปชช., วันทำงาน, ค่าแรง/วัน, OT/เบี้ยเลี้ยง, หัก, ยอดสุทธิ + ตัวอักษร `ThaiBahtText`, ช่องลายมือชื่อผู้รับเงิน, วันที่รับ, และช่องลงนามผู้จ่าย/ผู้ตรวจสอบ/ผู้อนุมัติ)
+- **สร้าง Dialog จัดการและดูตัวอย่าง (`lib/screens/reports/dialogs/weekly_payroll_voucher_dialog.dart`)**:
+  - ดึงรายชื่อพนักงานรายวัน Active จาก `EmployeeRepository().getAll(activeOnly: true)` อัตโนมัติ (มีข้อมูลตัวอย่าง 7 คนกรณีฐานข้อมูลบริษัทยังไม่มีพนักงาน) แก้ไขวันทำงาน/OT/หักได้ มีปุ่ม **ดูตัวอย่าง (Preview)** ผ่าน `showAccountingPackPreview` และปุ่ม **พิมพ์ใบสำคัญจ่าย**
+- **เชื่อมต่อในหน้าเอกสารภาษี (`lib/screens/reports/tax_document_hub_screen.dart`)**:
+  - เพิ่มการ์ด `2.1 ใบสำคัญจ่าย / ทะเบียนจ่ายค่าแรงรายสัปดาห์ (เงินสด)` ใต้หมวด บช.111 พร้อมปุ่ม **ดูตัวอย่าง** และ **สร้าง / แก้ไข & พิมพ์**
+
+### ปรับปรุงหมวดที่ 3 เงินเดือนกรรมการบริหาร (ม.40(1) / ภ.ง.ด.1 / ไม่หัก ปกส.) ใน `TaxDocumentHubScreen`
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**:
+  - สำรอง `tax_document_hub_screen.dart` และ `accounting_plan_reference.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-15\` เรียบร้อย
+- **อัปเดตโครงสร้างและคำนวณภาษี ภ.ง.ด.1 (`lib/screens/reports/tax_document_hub_screen.dart`, `lib/services/accounting_plan_reference.dart`)**:
+  - เพิ่มฟิลด์ `fixedWhtAmount` (optional) ใน `TaxExpenseItem` สำหรับเก็บยอดภาษีหัก ณ ที่จ่ายขั้นบันไดรายเดือนของ ภ.ง.ด.1
+  - ปรับหัวข้อและคำแนะนำของคุณแอริคในหมวดที่ 3 ให้ระบุชัดเจนว่าเป็น **เงินเดือนกรรมการบริหาร (ไม่หัก ปกส. = 0 บาท)** เนื่องจากกรรมการบริหาร (แม้ไม่เป็นผู้ลงนาม) ไม่มีสถานะลูกจ้าง
+  - เพิ่มการอัปเดตอัตโนมัติแบบ One-time (`tax_cat3_director_2026_v1`) สำหรับ 3 รายการในหมวดที่ 3 (นายมิติ สิริอารีย์ 5,000 บ. ภ.ง.ด.1 = 0 บ., นางสาวอรพรรณ ยิ้มเปีย 25,000 บ. ภ.ง.ด.1 = 0 บ., นางสาวณภัทร สิริอารีย์ 40,000 บ. ภ.ง.ด.1 = 791.67 บ./ด.) โดยคงข้อมูลหมวดอื่นไว้ครบถ้วน
+
 ## [2026-11-13]
 
+### สรุปยอดรับเข้าเป็นรายเดือนในหน้าประวัติการรับเข้า (PurchaseOrderHistoryTab) และส่งออก Excel
+- **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
+  - สำรอง purchase_order_query_extension.dart, purchase_order_history_controller.dart, และ purchase_order_history_tab.dart ไว้ที่ c:\pos_desktop\backup_archive\2026-11-13\ เรียบร้อย
+- **เพิ่ม Query สรุปยอดรับเข้า (lib/repositories/stock/purchase_order_query_extension.dart)**:
+  - แยก Helper _buildPurchaseOrderFilter ใช้ร่วมกันระหว่างรายการบิลและสรุปยอด
+  - เพิ่ม getPurchaseOrderSummary คำนวณจำนวนบิล ยอดรับเข้ารวม ยอดจ่ายแล้ว และยอดค้างจ่ายตามตัวกรองทั้งหมด (ไม่จำกัดแค่ 25 บิลต่อหน้า)
+  - เพิ่ม getPurchaseOrderMonthlySummary สรุปยอดรับเข้ารายเดือน (DATE_FORMAT(po.createdAt, '%Y-%m')) แยกจำนวนบิล ยอดรวม จ่ายแล้ว ค้างจ่าย
+- **Controller & UI (purchase_order_history_controller.dart, purchase_order_history_tab.dart)**:
+  - เพิ่มแถบสรุปยอดตามตัวกรอง (_buildSummaryStrip) แสดงจำนวนบิล ยอดรับเข้ารวม จ่ายแล้ว และค้างจ่าย ด้านบนตาราง
+  - เพิ่มปุ่ม **"สรุปรายเดือน"** ในแถบ Filter เปิด Dialog ตารางสรุปรายเดือน (คลิกเดือนเพื่อกรองดูบิลในเดือนนั้นได้ทันที และมีปุ่ม Export Excel จากหน้าจอ)
+- **ส่งออกไฟล์ Excel รายเดือน (c:\Users\msiri\Downloads\TaxPlaning\สรุปยอดรับเข้าและยอดขายรายเดือน_sorborikan.xlsx)**:
+  - ดึงข้อมูล sorborikan ทุกปี/ทุกเดือน (รับเข้า purchase_order.status = 'RECEIVED' และยอดขาย order.status IN ('COMPLETED', 'UNPAID', 'PAID') ไม่รวม VOID)
 ### ระบบทะเบียนหัก ณ ที่จ่าย (WHT), ใบ 50 ทวิ (PDF มาตรฐาน) และผู้ช่วยยื่น e-Filing (`TaxDocumentHubScreen`)
 - **สร้างจุดเซฟและสำรองไฟล์เดิม (Backup & Save Points)**:
   - สำรอง `tax_document_hub_screen.dart` และ `accounting_export_service.dart` ผ่าน `scripts/rotate_backups.ps1` เก็บเข้า `c:\pos_desktop\backup_archive\` เรียบร้อย
@@ -177,7 +320,8 @@
   - สำรองไฟล์ pp_version_policy.dart และ ersion_check_service.dart หมุนเวียนเข้า c:\pos_desktop\backup_archive\ ด้วย scripts/rotate_backups.ps1
 - **1. ปรับเงื่อนไขใน AppVersionPolicy และ VersionCheckService**:
   - อัปเดต lib/core/services/app_version_policy.dart:
-    - เพิ่ม shouldEnforceUpdate(role) อนุญาตให้บังคับอัปเดตเฉพาะ 3 บทบาท: dmin, hr, และ equester เท่านั้น
+    - เพิ่ม shouldEnforceUpdate(role) อนุญาตให้บังคับอัปเดตเฉพาะ 3 บทบาท: dmin, hr, และ 
+equester เท่านั้น
     - บทบาทอื่น เช่น driver (คนขับรถ) และ gasStation (พนักงานปั๊ม) จะคืนค่าเกณฑ์ขั้นต่ำเป็น   เพื่อไม่ให้ถูกบังคับ Immediate Update หรือ Dialog บล็อกหน้าจอ
   - อัปเดต lib/core/services/version_check_service.dart:
     - เพิ่มการตรวจสอบ isEnforcedRole เพื่อป้องกันการเรียก Immediate Update และ Fallback Dialog กับบทบาทที่ไม่เข้าเกณฑ์
@@ -8272,3 +8416,26 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
    - จัดทำใบปะหน้า `00_ใบปะหน้าสรุปส่งสำนักงานบัญชี_Checklist.html` กำหนดส่งทุกวันที่ 1-7 ของเดือน
 4. **ยืนยันตัวติดตั้งหน้าร้าน (`S_MartPOS_Setup_v2.0.6.exe`)**:
    - บิลด์สำเร็จ 100% จัดเก็บที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v2.0.6.exe`
+
+
+## [2026-11-15]
+### 1. แยกฐานข้อมูลบริษัท `sorborikan_company` + ผูกไอดี `admin_company` + ปรับระบบรับเข้าตาม SQL ของไอดี
+- **ย้ายบิลรับเข้าย้อนหลังในอาทิตย์ที่ผ่านมา (`PO #394`–`#400`) กลับเป็นร้านเดิม (`PERSONAL_OLD`)**:
+  - สำรองข้อมูลที่ `c:\pos_desktop\backup_archive\2026-11-15\po_394_400_backup.json`
+  - ปรับ `purchase_order.owner_type` ของ `PO #394`–`#398` (5 บิล) และ `stockledger.owner_type` / `note` ของ `PO #394`–`#400` (17 รายการ) กลับเป็น `PERSONAL_OLD` พร้อมหักคืน `product.company_stock_qty` ของ `PO #394`–`#398`
+- **สร้างฐานข้อมูล `sorborikan_company` บน `192.168.1.201:3306`**:
+  - โคลนโครงสร้าง 95 ตารางหลัก (ไม่รวมตารางสำรอง `*_bak_*`) และ Master Data จาก `sorborikan`
+  - คัดลอกรายการสินค้าทั้งหมด 6,329 รายการ โดยตั้งค่า `stockQuantity = 0.00`, `company_stock_qty = 0.00`, `owner_type = 'COMPANY'`
+  - ล้างตารางธุรกรรม (`order`, `purchase_order`, `stockledger` ฯลฯ) ให้เป็น 0 แถว และสร้าง User `admin_company` (Role: `ADMIN`)
+- **ปรับระบบ Login และหน้ารับเข้าสินค้าใน `pos_desktop`**:
+  - `lib/services/mysql/mysql_connection_pool.dart`, `lib/services/mysql_service.dart`: เพิ่ม `currentDatabaseName`, `isCompanyDatabase`, และ `switchDatabase(targetDbName)`
+  - `lib/state/auth_provider.dart`: ผูก `admin_company` ให้สลับไปยัง `sorborikan_company` และ Login ตรงกับฐานข้อมูลบริษัทอัตโนมัติ (User อื่นสลับไป `sorborikan`)
+  - `lib/screens/products/stock_in/pages/stock_in_create_page.dart` และ `lib/screens/suppliers/create_purchase_order_screen.dart`: ถอดตัวเลือกกอง A/B (`ChoiceChip`) ออก และกำหนด `owner_type` อัตโนมัติตาม DB ที่ไอดีนั้นเชื่อมต่ออยู่
+  - `lib/repositories/stock/purchase_order_receiving_extension.dart`: ส่งค่า `ownerType: poOwnerType` เข้า `_adjustRecursive` ให้ตรงกับหัวบิลเสมอ
+  - `lib/services/local_db_service.dart` และ `lib/services/mysql/mysql_connection_pool.dart`: เพิ่ม `clearProductCache()` เพื่อล้าง Isar `productCollections` และ `productBarcodeCollections` อัตโนมัติเมื่อสลับฐานข้อมูล
+  - Build `pos_desktop` Windows Release (`v2.0.6` เลขเดิม) และแพ็กตัวติดตั้ง `S_MartPOS_Setup_v2.0.6.exe` ไปที่ `Desktop\SmartPOS_Builds`
+  - `lib/screens/dashboard/main_screen.dart`: ย่อขนาดแถบเมนูซ้าย (`_buildRailLeading`) ปรับชื่อร้านเป็น `fontSize: 13` และจำกัดความกว้าง `User: $displayName` (`width: 96, maxLines: 1, ellipsis`) เพื่อไม่ให้ `NavigationRail` ขยายกว้างเกินไป
+  - `lib/screens/pos/pos_state_manager.dart`: ตั้งค่าเริ่มต้นการขาย (`_vatType`) อัตโนมัติเป็น `VatType.included` (Vat In) เมื่อเชื่อมต่อฐานข้อมูลบริษัท (`sorborikan_company`) และคงเป็น `VatType.none` สำหรับร้านเดิม (`sorborikan`)
+  - `lib/screens/dashboard/main_screen.dart`: ซ่อนเมนู `เอกสารภาษี` (`TaxDocumentHubScreen`) ออกจากฝั่งบุคคล (`sorborikan`) โดยแสดงเฉพาะเมื่อเชื่อมต่อฐานข้อมูลบริษัท (`sorborikan_company`)
+  - `lib/screens/reports/tax_document_hub_screen.dart`: อัปเดตเลขบัตรประชาชนและที่อยู่จริงทั้ง 5 ท่านใน `_familyMasterPersons` จากไฟล์ `บัตรปชช1-5.pdf`
+  - `lib/screens/reports/dialogs/tax_persons_manager_dialog.dart`, `lib/screens/reports/tax_document_hub_screen.dart`, `lib/screens/settings/settings_screen.dart`: สร้างระบบจัดการรายชื่อบุคคล & บัตรประชาชน (ภาษี) เก็บลง `system_settings` (`tax_master_persons`) ในฐานข้อมูลบริษัท พร้อมปุ่มเข้าถึงทั้งจากหน้าเอกสารภาษีและหน้าตั้งค่า

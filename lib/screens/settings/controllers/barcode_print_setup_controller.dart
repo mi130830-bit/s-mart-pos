@@ -10,6 +10,7 @@ class BarcodePrintSetupState {
   final bool printBorder;
   final bool printDebug;
   final bool autoGap;
+  final int previewTick;
 
   BarcodePrintSetupState({
     this.template,
@@ -17,6 +18,7 @@ class BarcodePrintSetupState {
     this.printBorder = false,
     this.printDebug = false,
     this.autoGap = false,
+    this.previewTick = 0,
   });
 
   BarcodePrintSetupState copyWith({
@@ -32,6 +34,7 @@ class BarcodePrintSetupState {
       printBorder: printBorder ?? this.printBorder,
       printDebug: printDebug ?? this.printDebug,
       autoGap: autoGap ?? this.autoGap,
+      previewTick: previewTick + 1,
     );
   }
 }
@@ -77,13 +80,21 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
   void init(BarcodeTemplate? initialTemplate, BarcodePrintService service) {
     if (state.template != null) return; // Already initialized
 
-    BarcodeTemplate template;
-    if (initialTemplate != null) {
-      template = initialTemplate;
-    } else {
-      template = service.createBarcode406x108();
-    }
-    
+    final BarcodeTemplate template = initialTemplate != null
+        ? BarcodeTemplate.fromMap(initialTemplate.toMap())
+        : service.createBarcode406x108();
+
+    _syncControllersFromTemplate(template);
+
+    state = state.copyWith(
+      template: template,
+      isRound: template.shape == 'rounded',
+      printBorder: template.printBorder,
+      printDebug: template.printDebug,
+    );
+  }
+
+  void _syncControllersFromTemplate(BarcodeTemplate template) {
     nameCtrl.text = template.name;
     paperWidthCtrl.text = template.paperWidth.toString();
     paperHeightCtrl.text = template.paperHeight.toString();
@@ -98,13 +109,6 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
     hGapCtrl.text = template.horizontalGap.toString();
     vGapCtrl.text = template.verticalGap.toString();
     borderWidthCtrl.text = template.borderWidth.toString();
-    
-    state = state.copyWith(
-      template: template,
-      isRound: template.shape == 'rounded',
-      printBorder: template.printBorder,
-      printDebug: template.printDebug,
-    );
   }
 
   void updateTemplateFromUI() {
@@ -113,8 +117,10 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
     state.template!.name = nameCtrl.text;
     state.template!.paperWidth = double.tryParse(paperWidthCtrl.text) ?? 100;
     state.template!.paperHeight = double.tryParse(paperHeightCtrl.text) ?? 30;
-    state.template!.rows = int.tryParse(rowsCtrl.text) ?? 1;
-    state.template!.columns = int.tryParse(colsCtrl.text) ?? 3;
+    final parsedRows = int.tryParse(rowsCtrl.text) ?? 1;
+    final parsedCols = int.tryParse(colsCtrl.text) ?? 3;
+    state.template!.rows = parsedRows < 1 ? 1 : parsedRows;
+    state.template!.columns = parsedCols < 1 ? 1 : parsedCols;
     state.template!.marginTop = double.tryParse(marginTopCtrl.text) ?? 0;
     state.template!.marginBottom = double.tryParse(marginBottomCtrl.text) ?? 0;
     state.template!.marginLeft = double.tryParse(marginLeftCtrl.text) ?? 0;
@@ -138,11 +144,19 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
 
   void onFieldChanged() {
     if (state.autoGap) {
-      autoCalculateGaps();
+      _calculateGapControllers();
     }
+    updateTemplateFromUI();
+    state = state.copyWith();
   }
 
   void autoCalculateGaps() {
+    _calculateGapControllers();
+    updateTemplateFromUI();
+    state = state.copyWith();
+  }
+
+  void _calculateGapControllers() {
     double pw = double.tryParse(paperWidthCtrl.text) ?? 100;
     double ph = double.tryParse(paperHeightCtrl.text) ?? 30;
     int rows = int.tryParse(rowsCtrl.text) ?? 1;
@@ -160,8 +174,9 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
       double totalLabelsW = lw * cols;
       double hGap = (availableW - totalLabelsW) / (cols - 1);
       if (hGap < 0) hGap = 0;
-      if (hGapCtrl.text != hGap.toStringAsFixed(2)) {
-         hGapCtrl.text = hGap.toStringAsFixed(2);
+      final formatted = hGap.toStringAsFixed(2);
+      if (hGapCtrl.text != formatted) {
+        hGapCtrl.text = formatted;
       }
     } else {
       if (hGapCtrl.text != '0') hGapCtrl.text = '0';
@@ -173,8 +188,9 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
       double totalLabelsH = lh * rows;
       double vGap = (availableH - totalLabelsH) / (rows - 1);
       if (vGap < 0) vGap = 0;
-      if (vGapCtrl.text != vGap.toStringAsFixed(2)) {
-         vGapCtrl.text = vGap.toStringAsFixed(2);
+      final formatted = vGap.toStringAsFixed(2);
+      if (vGapCtrl.text != formatted) {
+        vGapCtrl.text = formatted;
       }
     } else {
       if (vGapCtrl.text != '0') vGapCtrl.text = '0';
@@ -182,6 +198,7 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
   }
 
   void setTemplateShape(bool round) {
+    state.template?.shape = round ? 'rounded' : 'rectangle';
     state = state.copyWith(isRound: round);
   }
 
@@ -193,15 +210,23 @@ class BarcodePrintSetupController extends AutoDisposeNotifier<BarcodePrintSetupS
   }
 
   void setPrintBorder(bool value) {
+    state.template?.printBorder = value;
     state = state.copyWith(printBorder: value);
   }
 
   void setPrintDebug(bool value) {
+    state.template?.printDebug = value;
     state = state.copyWith(printDebug: value);
   }
 
   void updateTemplate(BarcodeTemplate newTemplate) {
-    state = state.copyWith(template: newTemplate);
+    _syncControllersFromTemplate(newTemplate);
+    state = state.copyWith(
+      template: newTemplate,
+      isRound: newTemplate.shape == 'rounded',
+      printBorder: newTemplate.printBorder,
+      printDebug: newTemplate.printDebug,
+    );
   }
 }
 

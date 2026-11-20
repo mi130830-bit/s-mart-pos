@@ -200,9 +200,11 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
 
   Widget _buildCanvas(BarcodeDesignerController controller, BarcodeDesignerState state) {
     final template = state.template!;
-    double scale = 12.0; // Scale mm to pixels
-    double w = template.labelWidth * scale;
-    double h = template.labelHeight * scale;
+    const double scale = 12.0; // Scale mm to pixels
+    const double handleSize = 12.0;
+    const double handlePad = handleSize / 2;
+    final double w = template.labelWidth * scale;
+    final double h = template.labelHeight * scale;
 
     return Container(
       width: w,
@@ -223,50 +225,64 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
       child: Stack(
         clipBehavior: Clip.none,
         children: template.elements.map((e) {
-          bool isSelected = state.selectedElement?.id == e.id;
+          final bool isSelected = state.selectedElement?.id == e.id;
+          final double elW = (e.width > 0 ? e.width : 1) * scale;
+          final double elH = (e.height > 0 ? e.height : 1) * scale;
           return Positioned(
-            left: e.x * scale,
-            top: e.y * scale,
-            child: SizedBox(
-              width: e.width * scale,
-              height: e.height * scale,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Actual Content & Move Handle
-                  GestureDetector(
-                    onTap: () => controller.selectElement(e),
-                    onPanUpdate: isSelected
-                        ? (details) {
-                            controller.updateElementPosition(
-                              e, 
-                              details.delta.dx / scale, 
-                              details.delta.dy / scale
-                            );
-                          }
-                        : null,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: isSelected
-                            ? Border.all(color: Colors.blue, width: 1.5)
-                            : Border.all(color: Colors.transparent),
+            left: e.x * scale - handlePad,
+            top: e.y * scale - handlePad,
+            width: elW + handleSize,
+            height: elH + handleSize,
+            child: Stack(
+              children: [
+                // Actual Content & Move Handle
+                Positioned(
+                  left: handlePad,
+                  top: handlePad,
+                  width: elW,
+                  height: elH,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.move,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        controller.selectElement(e);
+                        _focusNode.requestFocus();
+                      },
+                      onPanStart: (_) {
+                        controller.selectElement(e);
+                        _focusNode.requestFocus();
+                      },
+                      onPanUpdate: (details) {
+                        controller.updateElementPosition(
+                          e,
+                          details.delta.dx / scale,
+                          details.delta.dy / scale,
+                        );
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: isSelected
+                              ? Border.all(color: Colors.blue, width: 1.5)
+                              : Border.all(color: Colors.transparent),
+                        ),
+                        child: _buildElementContent(e),
                       ),
-                      child: Center(child: _buildElementContent(e)),
                     ),
                   ),
-                  // Resize Handles
-                  if (isSelected) ...[
-                    _buildResizeHandle(controller, e, Alignment.topLeft, scale),
-                    _buildResizeHandle(controller, e, Alignment.topCenter, scale),
-                    _buildResizeHandle(controller, e, Alignment.topRight, scale),
-                    _buildResizeHandle(controller, e, Alignment.centerLeft, scale),
-                    _buildResizeHandle(controller, e, Alignment.centerRight, scale),
-                    _buildResizeHandle(controller, e, Alignment.bottomLeft, scale),
-                    _buildResizeHandle(controller, e, Alignment.bottomCenter, scale),
-                    _buildResizeHandle(controller, e, Alignment.bottomRight, scale),
-                  ],
+                ),
+                // Resize Handles (all inside wrapper bounds for reliable hit-testing)
+                if (isSelected) ...[
+                  _buildResizeHandle(controller, e, Alignment.topLeft, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.topCenter, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.topRight, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.centerLeft, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.centerRight, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.bottomLeft, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.bottomCenter, scale, elW, elH, handleSize),
+                  _buildResizeHandle(controller, e, Alignment.bottomRight, scale, elW, elH, handleSize),
                 ],
-              ),
+              ],
             ),
           );
         }).toList(),
@@ -275,41 +291,51 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
   }
 
   Widget _buildResizeHandle(
-      BarcodeDesignerController controller, BarcodeElement e, Alignment alignment, double scale) {
-    const double handleSize = 12.0;
+    BarcodeDesignerController controller,
+    BarcodeElement e,
+    Alignment alignment,
+    double scale,
+    double elW,
+    double elH,
+    double handleSize,
+  ) {
+    final double? left = (alignment == Alignment.topLeft ||
+            alignment == Alignment.centerLeft ||
+            alignment == Alignment.bottomLeft)
+        ? 0.0
+        : (alignment == Alignment.topCenter || alignment == Alignment.bottomCenter)
+            ? elW / 2
+            : null;
+    final double? right = (alignment == Alignment.topRight ||
+            alignment == Alignment.centerRight ||
+            alignment == Alignment.bottomRight)
+        ? 0.0
+        : null;
+    final double? top = (alignment == Alignment.topLeft ||
+            alignment == Alignment.topCenter ||
+            alignment == Alignment.topRight)
+        ? 0.0
+        : (alignment == Alignment.centerLeft || alignment == Alignment.centerRight)
+            ? elH / 2
+            : null;
+    final double? bottom = (alignment == Alignment.bottomLeft ||
+            alignment == Alignment.bottomCenter ||
+            alignment == Alignment.bottomRight)
+        ? 0.0
+        : null;
+
     return Positioned(
-      left: alignment == Alignment.topLeft ||
-              alignment == Alignment.bottomLeft ||
-              alignment == Alignment.centerLeft
-          ? -handleSize / 2
-          : (alignment == Alignment.topCenter ||
-                  alignment == Alignment.bottomCenter
-              ? (e.width * scale / 2) - handleSize / 2
-              : null),
-      right: alignment == Alignment.topRight ||
-              alignment == Alignment.bottomRight ||
-              alignment == Alignment.centerRight
-          ? -handleSize / 2
-          : null,
-      top: alignment == Alignment.topLeft ||
-              alignment == Alignment.topRight ||
-              alignment == Alignment.topCenter
-          ? -handleSize / 2
-          : (alignment == Alignment.centerLeft ||
-                  alignment == Alignment.centerRight
-              ? (e.height * scale / 2) - handleSize / 2
-              : null),
-      bottom: alignment == Alignment.bottomLeft ||
-              alignment == Alignment.bottomRight ||
-              alignment == Alignment.bottomCenter
-          ? -handleSize / 2
-          : null,
+      left: left,
+      right: right,
+      top: top,
+      bottom: bottom,
       child: MouseRegion(
         cursor: _getCursorForAlignment(alignment),
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onPanUpdate: (details) {
-            double dx = details.delta.dx / scale;
-            double dy = details.delta.dy / scale;
+            final double dx = details.delta.dx / scale;
+            final double dy = details.delta.dy / scale;
 
             controller.updateElementSizeVertical(e, dy, alignment);
             controller.updateElementSizeHorizontal(e, dx, alignment);
@@ -350,33 +376,100 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
     return SystemMouseCursors.move;
   }
 
+  Color _parseElementColor(String colorName) {
+    switch (colorName) {
+      case 'blue':
+      case 'สีน้ำเงิน':
+        return Colors.blue;
+      case 'red':
+      case 'สีแดง':
+        return Colors.red;
+      case 'black':
+      case 'สีดำ':
+      default:
+        return Colors.black;
+    }
+  }
+
+  String _normalizeColorKey(String colorName) {
+    switch (colorName) {
+      case 'blue':
+      case 'สีน้ำเงิน':
+        return 'blue';
+      case 'red':
+      case 'สีแดง':
+        return 'red';
+      default:
+        return 'black';
+    }
+  }
+
+  String _normalizeAlignKey(String align) {
+    if (align == 'left' || align == 'right' || align == 'center') {
+      return align;
+    }
+    return 'center';
+  }
+
+  String _getDisplayText(BarcodeElement e) {
+    if (e.dataSource != BarcodeDataSource.none &&
+        (e.content.isEmpty || e.content == 'ข้อความ')) {
+      switch (e.dataSource) {
+        case BarcodeDataSource.productName:
+          return 'ชื่อสินค้า';
+        case BarcodeDataSource.barcode:
+          return '885000011111';
+        case BarcodeDataSource.retailPrice:
+          return '฿125.00';
+        case BarcodeDataSource.wholesalePrice:
+          return '฿100.00';
+        case BarcodeDataSource.none:
+          break;
+      }
+    }
+    return e.content;
+  }
+
   Widget _buildElementContent(BarcodeElement e) {
+    final elColor = _parseElementColor(e.color);
     switch (e.type) {
       case BarcodeElementType.text:
-        return Center(
+        final align = _normalizeAlignKey(e.textAlign);
+        return Align(
+          alignment: align == 'left'
+              ? Alignment.centerLeft
+              : (align == 'right' ? Alignment.centerRight : Alignment.center),
           child: Text(
-            e.content,
-            style: TextStyle(fontSize: e.fontSize, fontWeight: FontWeight.bold),
+            _getDisplayText(e),
+            overflow: TextOverflow.ellipsis,
+            textAlign: align == 'left'
+                ? TextAlign.left
+                : (align == 'right' ? TextAlign.right : TextAlign.center),
+            style: TextStyle(
+              fontSize: e.fontSize,
+              fontWeight: FontWeight.bold,
+              color: elColor,
+            ),
           ),
         );
       case BarcodeElementType.barcode:
         return Container(
           color: Colors.grey[200],
-          child: const Center(
-            child: Icon(Icons.barcode_reader, size: 40),
+          child: Center(
+            child: Icon(Icons.barcode_reader, size: 40, color: elColor),
           ),
         );
       case BarcodeElementType.qrCode:
         return Container(
           color: Colors.grey[200],
-          child: const Center(
-            child: Icon(Icons.qr_code, size: 40),
+          child: Center(
+            child: Icon(Icons.qr_code, size: 40, color: elColor),
           ),
         );
       case BarcodeElementType.rectangle:
         return Container(
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.black),
+            border: Border.all(color: elColor),
           ),
         );
       case BarcodeElementType.logo:
@@ -390,11 +483,12 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
   }
 
   Widget _buildPropertiesPanel(BarcodeDesignerController controller, BarcodeDesignerState state) {
+    final selected = state.selectedElement;
     return Container(
       width: 300,
       color: Colors.white,
       padding: const EdgeInsets.all(16),
-      child: state.selectedElement == null
+      child: selected == null
           ? const Center(child: Text('กรุณาเลือกองค์ประกอบ'))
           : SingleChildScrollView(
               child: Column(
@@ -405,19 +499,59 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
                           TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   const Divider(),
                   _propDropdown<String>(
-                      'สี', 'สีดำ', ['สีดำ', 'สีน้ำเงิน', 'สีแดง']),
-                  if (state.selectedElement!.type == BarcodeElementType.text) ...[
-                    _propTextField('ข้อความ', state.selectedElement!.content, (v) {
-                      controller.updateElementContent(v);
-                    }),
-                    _propNumberField('ขนาด Font', state.selectedElement!.fontSize,
-                        (v) {
-                      controller.updateElementFontSize(v);
-                    }),
+                    fieldKey: '${selected.id}_color',
+                    label: 'สี',
+                    value: _normalizeColorKey(selected.color),
+                    items: const ['black', 'blue', 'red'],
+                    labelMapper: (v) {
+                      switch (v) {
+                        case 'blue':
+                          return 'สีน้ำเงิน';
+                        case 'red':
+                          return 'สีแดง';
+                        default:
+                          return 'สีดำ';
+                      }
+                    },
+                    onChanged: (v) {
+                      if (v != null) controller.updateElementColor(v);
+                    },
+                  ),
+                  if (selected.type == BarcodeElementType.text) ...[
+                    _propTextField(
+                      'ข้อความ',
+                      controller.contentCtrl,
+                      (v) => controller.updateElementContent(v),
+                    ),
+                    _propNumberField(
+                      'ขนาด Font',
+                      controller.fontSizeCtrl,
+                      (v) => controller.updateElementFontSize(v > 0 ? v : 1),
+                    ),
+                    _propDropdown<String>(
+                      fieldKey: '${selected.id}_align',
+                      label: 'จัดวาง',
+                      value: _normalizeAlignKey(selected.textAlign),
+                      items: const ['left', 'center', 'right'],
+                      labelMapper: (v) {
+                        switch (v) {
+                          case 'left':
+                            return 'ชิดซ้าย';
+                          case 'right':
+                            return 'ชิดขวา';
+                          default:
+                            return 'กึ่งกลาง';
+                        }
+                      },
+                      onChanged: (v) {
+                        if (v != null) controller.updateElementTextAlign(v);
+                      },
+                    ),
                     _propDropdown<BarcodeDataSource>(
-                      'เชื่อมข้อมูล',
-                      state.selectedElement!.dataSource,
-                      BarcodeDataSource.values,
+                      fieldKey: '${selected.id}_ds',
+                      label: 'เชื่อมข้อมูล',
+                      value: selected.dataSource,
+                      items: BarcodeDataSource.values,
                       labelMapper: (v) {
                         switch (v) {
                           case BarcodeDataSource.none:
@@ -429,37 +563,59 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
                           case BarcodeDataSource.retailPrice:
                             return 'ราคาสินค้า';
                           case BarcodeDataSource.wholesalePrice:
-                            return 'แค็ตตาล็อก';
+                            return 'ราคาส่ง (Wholesale)';
                         }
                       },
-                      onChanged: (v) =>
-                          controller.updateElementDataSource(v!),
+                      onChanged: (v) {
+                        if (v != null) controller.updateElementDataSource(v);
+                      },
                     ),
                   ],
-                  if (state.selectedElement!.type == BarcodeElementType.barcode ||
-                      state.selectedElement!.type == BarcodeElementType.qrCode) ...[
+                  if (selected.type == BarcodeElementType.barcode ||
+                      selected.type == BarcodeElementType.qrCode) ...[
                     _propDropdown<BarcodeDataSource>(
-                      'เชื่อมข้อมูล',
-                      state.selectedElement!.dataSource,
-                      [BarcodeDataSource.none, BarcodeDataSource.barcode],
+                      fieldKey: '${selected.id}_ds_code',
+                      label: 'เชื่อมข้อมูล',
+                      value: selected.dataSource == BarcodeDataSource.barcode
+                          ? BarcodeDataSource.barcode
+                          : BarcodeDataSource.none,
+                      items: const [
+                        BarcodeDataSource.none,
+                        BarcodeDataSource.barcode,
+                      ],
                       labelMapper: (v) => v == BarcodeDataSource.none
                           ? 'ไม่ลิ้งข้อมูล'
                           : 'บาร์โค้ด',
-                      onChanged: (v) =>
-                          controller.updateElementDataSource(v!),
+                      onChanged: (v) {
+                        if (v != null) controller.updateElementDataSource(v);
+                      },
                     ),
                   ],
                   const SizedBox(height: 16),
                   const Text('ตำแหน่งและขนาด (มม.)',
                       style: TextStyle(fontWeight: FontWeight.bold)),
-                  _propNumberField('X', state.selectedElement!.x,
-                      (v) => controller.updateElementProperty(() => state.selectedElement!.x = v)),
-                  _propNumberField('Y', state.selectedElement!.y,
-                      (v) => controller.updateElementProperty(() => state.selectedElement!.y = v)),
-                  _propNumberField('กว้าง', state.selectedElement!.width,
-                      (v) => controller.updateElementProperty(() => state.selectedElement!.width = v)),
-                  _propNumberField('สูง', state.selectedElement!.height,
-                      (v) => controller.updateElementProperty(() => state.selectedElement!.height = v)),
+                  _propNumberField(
+                    'X',
+                    controller.xCtrl,
+                    (v) => controller.updateElementProperty(() => selected.x = v),
+                  ),
+                  _propNumberField(
+                    'Y',
+                    controller.yCtrl,
+                    (v) => controller.updateElementProperty(() => selected.y = v),
+                  ),
+                  _propNumberField(
+                    'กว้าง',
+                    controller.widthCtrl,
+                    (v) => controller.updateElementProperty(
+                        () => selected.width = v < 1 ? 1 : v),
+                  ),
+                  _propNumberField(
+                    'สูง',
+                    controller.heightCtrl,
+                    (v) => controller.updateElementProperty(
+                        () => selected.height = v < 1 ? 1 : v),
+                  ),
                   const SizedBox(height: 24),
                   SizedBox(
                     width: double.infinity,
@@ -479,7 +635,10 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
   }
 
   Widget _propTextField(
-      String label, String value, Function(String) onChanged) {
+    String label,
+    TextEditingController textController,
+    Function(String) onChanged,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
@@ -487,10 +646,8 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
           SizedBox(width: 80, child: Text(label)),
           Expanded(
             child: CustomTextField(
-              controller: TextEditingController(text: value)
-                ..selection = TextSelection.fromPosition(
-                    TextPosition(offset: value.length)),
-              label: label,
+              controller: textController,
+              hint: label,
               onChanged: onChanged,
             ),
           ),
@@ -500,7 +657,10 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
   }
 
   Widget _propNumberField(
-      String label, double value, Function(double) onChanged) {
+    String label,
+    TextEditingController textController,
+    Function(double) onChanged,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
@@ -508,9 +668,10 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
           SizedBox(width: 80, child: Text(label)),
           Expanded(
             child: CustomTextField(
-              controller: TextEditingController(text: value.toStringAsFixed(1)),
-              keyboardType: TextInputType.number,
-              label: label,
+              controller: textController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true, signed: true),
+              hint: label,
               onChanged: (v) {
                 final d = double.tryParse(v);
                 if (d != null) onChanged(d);
@@ -522,8 +683,14 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
     );
   }
 
-  Widget _propDropdown<T>(String label, T value, List<T> items,
-      {String Function(T)? labelMapper, Function(T?)? onChanged}) {
+  Widget _propDropdown<T>({
+    required String fieldKey,
+    required String label,
+    required T value,
+    required List<T> items,
+    String Function(T)? labelMapper,
+    ValueChanged<T?>? onChanged,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
@@ -531,6 +698,7 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
           SizedBox(width: 80, child: Text(label)),
           Expanded(
             child: DropdownButtonFormField<T>(
+              key: ValueKey('$fieldKey-$value'),
               initialValue: value,
               decoration: const InputDecoration(
                   isDense: true, border: OutlineInputBorder()),
@@ -542,7 +710,7 @@ class _BarcodeDesignerScreenState extends ConsumerState<BarcodeDesignerScreen> {
                             : i.toString()),
                       ))
                   .toList(),
-              onChanged: onChanged ?? (v) {},
+              onChanged: onChanged,
             ),
           ),
         ],

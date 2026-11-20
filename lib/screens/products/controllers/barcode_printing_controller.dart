@@ -205,11 +205,12 @@ class BarcodePrintingController extends AutoDisposeNotifier<BarcodePrintingState
     }
 
     try {
-      final template = await _barcodePrintService.getSelectedTemplate();
-      if (template == null) {
+      final selectedTemplate = await _barcodePrintService.getSelectedTemplate();
+      if (selectedTemplate == null) {
         throw Exception('กรุณาเลือกแม่แบบบาร์โค้ดในหน้าตั้งค่าก่อน');
       }
 
+      final template = selectedTemplate.copyWith(orientation: state.orientation);
       final pdfBytes = await BarcodeLabelPdf.generateFromTemplate(
         template: template,
         products: productData,

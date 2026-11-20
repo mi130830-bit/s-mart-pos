@@ -3,6 +3,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'pdf_helper.dart';
 import '../../models/barcode_template.dart';
+import '../printing/utils/print_data_helper.dart';
 
 class BarcodeLabelPdf {
   /// ฟังก์ชันหลักสำหรับพิมพ์จาก Template พร้อมระบบแก้ปัญหาขอบขาด
@@ -13,6 +14,15 @@ class BarcodeLabelPdf {
   }) async {
     final font = await PdfHelper.getFontRegular();
     final fontBold = await PdfHelper.getFontBold();
+
+    pw.MemoryImage? shopLogoImage;
+    if (template.elements.any((e) => e.type == BarcodeElementType.logo)) {
+      final logoBytes = await PrintDataHelper.getShopLogoBytes();
+      if (logoBytes != null && logoBytes.isNotEmpty) {
+        shopLogoImage = pw.MemoryImage(logoBytes);
+      }
+    }
+
     final pdf = pw.Document(
       theme: pw.ThemeData.withFont(
         base: font,
@@ -33,9 +43,13 @@ class BarcodeLabelPdf {
     // ✅ เพิ่มการหมุนตามการตั้งค่าแม่แบบ
     if (template.orientation == 'landscape') {
       pageFormat = pageFormat.landscape;
+    } else if (template.orientation == 'portrait') {
+      pageFormat = pageFormat.portrait;
     }
 
-    int perPage = template.columns * template.rows;
+    final int cols = template.columns > 0 ? template.columns : 1;
+    final int rows = template.rows > 0 ? template.rows : 1;
+    final int perPage = cols * rows;
     for (int i = 0; i < products.length; i += perPage) {
       final chunk = products.skip(i).take(perPage).toList();
 
@@ -64,8 +78,8 @@ class BarcodeLabelPdf {
 
                 ...List.generate(chunk.length, (index) {
                   final product = chunk[index];
-                  int col = index % template.columns;
-                  int row = index ~/ template.columns;
+                  int col = index % cols;
+                  int row = index ~/ cols;
 
                   // ✅ คำนวณตำแหน่ง X, Y โดยอ้างอิงจากระยะภายใน Margin (0,0 คือหลังขอบซ้าย/บน)
                   double xOffset =
@@ -76,11 +90,20 @@ class BarcodeLabelPdf {
                   return pw.Positioned(
                     left: xOffset * PdfPageFormat.mm,
                     top: yOffset * PdfPageFormat.mm,
-                    child: _buildLabel(template, product, font, fontBold),
+                    child: _buildLabel(
+                      template,
+                      product,
+                      font,
+                      fontBold,
+                      shopLogoImage: shopLogoImage,
+                    ),
                   );
                 }),
                 if (showRuler)
-                  _buildPageRuler(template.paperWidth, template.paperHeight),
+                  _buildPageRuler(
+                    pageFormat.width / PdfPageFormat.mm,
+                    pageFormat.height / PdfPageFormat.mm,
+                  ),
               ],
             );
           },
@@ -156,14 +179,37 @@ class BarcodeLabelPdf {
     );
   }
 
-  static pw.Widget _buildLabel(BarcodeTemplate template,
-      Map<String, dynamic> product, pw.Font font, pw.Font fontBold) {
+  static PdfColor _parsePdfColor(String colorName) {
+    switch (colorName) {
+      case 'blue':
+      case 'สีน้ำเงิน':
+        return PdfColors.blue;
+      case 'red':
+      case 'สีแดง':
+        return PdfColors.red;
+      case 'black':
+      case 'สีดำ':
+      default:
+        return PdfColors.black;
+    }
+  }
+
+  static pw.Widget _buildLabel(
+    BarcodeTemplate template,
+    Map<String, dynamic> product,
+    pw.Font font,
+    pw.Font fontBold, {
+    pw.MemoryImage? shopLogoImage,
+  }) {
     return pw.Container(
       width: template.labelWidth * PdfPageFormat.mm,
       height: template.labelHeight * PdfPageFormat.mm,
       decoration: pw.BoxDecoration(
         border: template.printBorder
             ? pw.Border.all(width: template.borderWidth * PdfPageFormat.mm)
+            : null,
+        borderRadius: template.printBorder && template.shape == 'rounded'
+            ? pw.BorderRadius.circular(2 * PdfPageFormat.mm)
             : null,
       ),
       child: pw.Stack(
@@ -176,6 +222,10 @@ class BarcodeLabelPdf {
           } else if (el.dataSource == BarcodeDataSource.retailPrice) {
             double price = (product['retailPrice'] as num?)?.toDouble() ?? 0.0;
             content = '฿${price.toStringAsFixed(2)}';
+          } else if (el.dataSource == BarcodeDataSource.wholesalePrice) {
+            double price =
+                (product['wholesalePrice'] as num?)?.toDouble() ?? 0.0;
+            content = '฿${price.toStringAsFixed(2)}';
           }
 
           return pw.Positioned(
@@ -184,7 +234,13 @@ class BarcodeLabelPdf {
             child: pw.SizedBox(
               width: el.width * PdfPageFormat.mm,
               height: el.height * PdfPageFormat.mm,
-              child: _buildElement(el, content, font, fontBold),
+              child: _buildElement(
+                el,
+                content,
+                font,
+                fontBold,
+                shopLogoImage: shopLogoImage,
+              ),
             ),
           );
         }).toList(),
@@ -193,7 +249,13 @@ class BarcodeLabelPdf {
   }
 
   static pw.Widget _buildElement(
-      BarcodeElement el, String content, pw.Font font, pw.Font fontBold) {
+    BarcodeElement el,
+    String content,
+    pw.Font font,
+    pw.Font fontBold, {
+    pw.MemoryImage? shopLogoImage,
+  }) {
+    final pdfColor = _parsePdfColor(el.color);
     switch (el.type) {
       case BarcodeElementType.text:
         return pw.Align(
@@ -204,7 +266,11 @@ class BarcodeLabelPdf {
                   : pw.Alignment.centerLeft),
           child: pw.Text(
             content,
-            style: pw.TextStyle(font: fontBold, fontSize: el.fontSize),
+            style: pw.TextStyle(
+              font: fontBold,
+              fontSize: el.fontSize,
+              color: pdfColor,
+            ),
             textAlign: el.textAlign == 'center'
                 ? pw.TextAlign.center
                 : (el.textAlign == 'right'
@@ -219,16 +285,28 @@ class BarcodeLabelPdf {
         return pw.BarcodeWidget(
           barcode: pw.Barcode.code128(),
           data: cleanData,
+          color: pdfColor,
           drawText: true,
-          textStyle: pw.TextStyle(font: font, fontSize: 7),
+          textStyle: pw.TextStyle(font: font, fontSize: 7, color: pdfColor),
         );
       case BarcodeElementType.qrCode:
+        final cleanData = content.trim();
+        if (cleanData.isEmpty) return pw.SizedBox();
+
         return pw.BarcodeWidget(
           barcode: pw.Barcode.qrCode(),
-          data: content,
+          data: cleanData,
+          color: pdfColor,
         );
-      default:
-        return pw.SizedBox();
+      case BarcodeElementType.rectangle:
+        return pw.Container(
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: pdfColor, width: 0.5),
+          ),
+        );
+      case BarcodeElementType.logo:
+        if (shopLogoImage == null) return pw.SizedBox();
+        return pw.Image(shopLogoImage, fit: pw.BoxFit.contain);
     }
   }
 
