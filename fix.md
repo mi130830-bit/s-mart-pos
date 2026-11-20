@@ -2,6 +2,77 @@
 
 ## [2026-11-20]
 
+### 1. ปรับราคาขายสินค้ากลุ่มทุน >= ขาย (+30% ปัดขึ้นลงท้าย 5/0) และย้ายรายการโม่ปูน (`sorborikan`)
+- **สร้างจุดเซฟก่อนแก้ไข**: สำรองตาราง `product_bak_20261120_pricefix` (6,342 แถว), `stockledger_bak_20261120_mopoon` (ID `40132`), และ `stock_claims_bak_20261120_mopoon` (ID `2`)
+- **ปรับราคาขาย (`retailPrice`) จำนวน 10 รายการ พร้อมบันทึก `product_price_history` (`referenceId = 'COST_PLUS_30_20261120'`)**:
+  - `920` สกรู3"#7 ปลายสว่านF 250ตัว (`200.00 -> 290.00`), `1820` ตะปูคอนกรีต3" (ถุง) (`10.00 -> 20.00`), `6079` ตะไบกลม5.5 3อัน (`80.00 -> 130.00`), `6227` สปริงเกอร์ต่อสายยาง เหลืองเขียว MV (`0.00 -> 80.00`)
+  - กลุ่มทุนเท่ากับขาย 6 รายการ: `3298` (`15 -> 20`), `5535` (`500 -> 650`), `5503` (`120 -> 160`), `3085` (`95 -> 125`), `6083` (`600 -> 780`), `1211` (`20 -> 30`)
+- **ย้าย `โม่ปูน` (`6708`) จาก `CLAIM_PENDING` เป็น `USE_INTERNAL`**: แก้ `stockledger` ID `40132` เป็น `USE_INTERNAL` และปรับ `stock_claims` ID `2` (`CLM-20261118-0001`) เป็น `CANCELLED`
+- **ปิดใช้งานสินค้าติดลบปลอม**: ปิด `355` (`ส่วนลดโปรเบเยอร์ 100`) เป็น `isActive = 0`, `trackStock = 0`, `stockQuantity = 0.00`
+
+### 2. ระบบการ์ดโปรโมชันเชื่อมรายการสินค้า & แถบแจ้งเตือนของแถมหน้าจอ POS (แบบ ก: กดรับ/ไม่แถม/ปิดโปรได้)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์ทั้ง 8 ไฟล์และ `price_calculation_service_test.dart` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **อัปเกรดเครื่องมือคำนวณโปรโมชัน (`lib/services/sales/price_calculation_service.dart`)**:
+  - รองรับเชื่อมหลายสินค้าใน `buy_items` (`product_ids`), รองรับเงื่อนไข `target_products` ร่วมกับ `min_spend` / `min_qty` และตัวเลือกทบสิทธิ์ `repeatable`
+  - กรองรายการของแถม (`🎁`) และรายการคืนสินค้าออกจากการคำนวณเงื่อนไข และรองรับ `dismissedPromoIds` สำหรับปิดโปรเฉพาะบิล
+- **หน้าจัดการการ์ดโปรโมชัน (`lib/screens/promotions/promotion_edit_screen.dart`, `promotion_edit_controller.dart`, `promotion_list_screen.dart`)**:
+  - แสดงรายการโปรเป็นรูปแบบการ์ดพร้อมป้ายเชื่อมสินค้า/เงื่อนไข/รางวัล และเพิ่มช่องกำหนดยอดขั้นต่ำ/จำนวนขั้นต่ำของกลุ่มสินค้า + สวิตช์ทบสิทธิ์อัตโนมัติ
+- **แถบการ์ดแจ้งเตือนโปรโมชันและของแถมหน้า POS (`lib/screens/pos/widgets/pos_promotion_card_banner.dart`, `pos_state_manager.dart`, `pos_pricing_mixin.dart`, `pos_cart_mixin.dart`, `pos_checkout_screen.dart`)**:
+  - เมื่อเข้าเงื่อนไขของแถม ระบบไม่ยัดของแถมลงบิลอัตโนมัติ แต่ขึ้นการ์ดแจ้งเตือนพร้อมปุ่ม **`เพิ่มของแถมลงบิล (฿0)`**, **`ไม่แถม`**, **`ปิดโปรบิลนี้`**, และ **`เปิดใช้โปรอีกครั้ง`**
+- **การตรวจสอบ**: รัน `flutter analyze` 8 ไฟล์หลักผ่าน `No issues found!` และรัน `flutter test test/services/price_calculation_service_test.dart test/state/pos_state_manager_test.dart` ผ่านทั้งหมด 23/23 เคส
+
+### 3. ดึงจำนวนวันทำงานจากระบบลงเวลาเข้างานอัตโนมัติในใบสำคัญจ่ายค่าแรงรายสัปดาห์ (`WeeklyPayrollVoucherDialog` & `WeeklyPayrollVoucherPdfGenerator`)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง `lib/screens/reports/dialogs/weekly_payroll_voucher_dialog.dart` และ `lib/services/pdf/weekly_payroll_voucher_pdf.dart` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **ดึงวันทำงานจริงจาก `attendance_log` (`lib/screens/reports/dialogs/weekly_payroll_voucher_dialog.dart`)**:
+  - เพิ่ม `roundPayrollWorkDays` และ `calculateVoucherWorkDaysForLogs` ดึงข้อมูลลงเวลาช่วงงวด จันทร์-เสาร์ (ข้ามวันหยุดพิเศษ/สถานะ `ABSENT`) โดยปัดเศษ `>= 0.9` ขึ้นเป็น `1.0` วันทั้งรายวันและผลรวมงวด
+  - เพิ่มปุ่ม **`ดึงวันเข้างาน`** และอัปเดตช่อง "วัน" อัตโนมัติทันทีเมื่อเลือกงวดวันที่ใหม่
+  - เพิ่มการจำชื่อ-นามสกุลจริง (`employee_profile.full_name`) และเลขบัตรประชาชน 13 หลัก (`id_card`) อัตโนมัติเมื่อพิมพ์แก้ไขและกดดูตัวอย่าง/พิมพ์ PDF
+- **ยกระดับแบบฟอร์ม PDF ให้ถูกต้องตามหลักสรรพากรและสำนักงานบัญชี (`lib/services/pdf/weekly_payroll_voucher_pdf.dart`)**:
+  - แสดงเลขผู้เสียภาษีบริษัท (`0675569002388` กรณียังไม่ตั้งค่า), อ้างอิงประมวลรัษฎากร ม.65 ตรี (3), (18) และ ม.40(1), วิธีจ่ายเงิน (เงินสด)
+  - ปรับตารางเป็น **12 คอลัมน์มาตรฐานบัญชี** แยกคอลัมน์ **ค่าแรงปกติ**, **OT/เพิ่ม**, **รวมรับ (Gross)**, **หัก สปส./เบิก**, **รับสุทธิ (Net)** พร้อมรวมยอดวันทำงานและทุกคอลัมน์ในแถวสรุป
+  - เพิ่มกล่อง **คำรับรองผู้รับเงิน/หลักฐานอ้างอิง** คู่กับกล่อง **สรุปรายการบันทึกบัญชี (Dr. ค่าแรงงาน / Cr. หัก สปส.-เบิกล่วงหน้า / Cr. เงินสด)**
+- **การตรวจสอบ**: เพิ่มชุดทดสอบ `test/services/weekly_payroll_voucher_days_test.dart` รัน `flutter test` ผ่าน 6/6 เคส และ `flutter analyze` 4 ไฟล์ผ่าน `No issues found!`
+
+### 4. ปรับปรุงระบบลงเวลาออกก่อนเวลา (ก่อน 16:40 น.) เชื่อมใบลาอัตโนมัติ + ช่วงยืดหยุ่นครึ่งวัน 11:45–13:15 น. และย้อนแก้ข้อมูลเอ็ม (`18/11/2026`)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - ฐานข้อมูล `sorborikan`: สำรองตาราง `attendance_log_bak_20261120_earlyleave` (925 แถว) และ `leave_request_bak_20261120_earlyleave` (119 แถว)
+  - โค้ด 14 ไฟล์ (POS Desktop + Backend + S-Link): สำรองผ่าน `scripts/rotate_backups.ps1` เรียบร้อย ไม่มี `.bak` ค้างในโค้ด
+  - เซิร์ฟเวอร์ LXC 101: สำรอง `bin/server_bin.bak` และไฟล์ Controller เดิมใน `/opt/pos_backend/backup_20261120/`
+- **ฐานข้อมูล & แก้ข้อมูลย้อนหลัง "เอ็ม" (`employee_id = 1`)**:
+  - เพิ่มคอลัมน์ `leave_request.requested_clock_out DATETIME NULL` ทั้งใน `sorborikan` และ `sorborikan_company`
+  - ย้อนลงเวลาออก `2026-11-18 13:15:20` ให้เอ็ม (`attendance_log` ID `102236`, `leave_request` ID `123`) -> ผลตรวจจริงจาก DB: วันทำงาน จ.–ศ. = **`4.5 วัน`** + ลา **`0.5 วัน`**
+- **ปรับเกณฑ์คำนวณวันทำงาน & กันพลาดวันลาทับซ้อน (POS Desktop)**:
+  - `lib/services/hr/attendance_calculation_service.dart`: ปรับเวลาปัดเลิกงานเป็น **`16:40 น.`** (ตรงกับเครื่องสแกนนิ้วและ S-Link), เพิ่มช่วงยืดหยุ่นครึ่งวัน **`11:45–13:15 น.`** (นับ 0.5 วัน), เพิ่ม `calculateEarlyLeaveMeta` และ `applyApprovedLeaveCap`
+  - `lib/repositories/hr/leave_repository.dart` & `lib/models/hr/leave_request.dart`: รองรับ `requested_clock_out` และเมื่ออนุมัติใบลาผ่าน POS Desktop ให้ย้อนลง `attendance_log.clock_out` ตามเวลาที่กดขออัตโนมัติ
+  - `lib/repositories/hr/attendance_repository.dart` & `lib/screens/reports/dialogs/weekly_payroll_voucher_dialog.dart`: เพิ่ม `getApprovedLeaveDaysByDateRange` และจำกัดวันทำงานไม่ให้ทับซ้อนกับวันลาที่อนุมัติแล้วหาก `clock_out` ว่าง
+  - `lib/services/hr/attendance_report_service.dart`: รองรับทั้ง `HALF_DAY_MORNING/AFTERNOON` และ `HALF_MORNING/AFTERNOON` ครบถ้วน
+- **Backend API & Deploy ขึ้น LXC 101 (`smartpos-backend`)**:
+  - เพิ่ม `backend/lib/services/leave_clockout_helper.dart` ใช้ร่วมกันใน `chat_controller.dart` และ `hr_controller.dart`: บันทึก `requested_clock_out` ตอนส่งคำขอลา และย้อนลง `attendance_log.clock_out` อัตโนมัติทันทีที่กดอนุมัติ (ไม่ว่าจะอนุมัติเวลาใด)
+  - อัปเดต `attendance_controller.dart` (`/hr/attendance/today`) ส่งสถานะ `today_leave` ให้ S-Link แสดงสถานะรออนุมัติ
+  - คอมไพล์บน Linux LXC 101 และรีสตาร์ต `smartpos-backend` สำเร็จ (`active`, ตอบกลับ `200 OK`)
+- **ฝั่งมือถือ S-Link (`c:\s_link`)**:
+  - `attendance_screen.dart` & `attendance_service.dart`: กดออกงานก่อน **`16:40 น.`** เด้งหน้าต่างขอลากลับก่อน (เลือก `ลากิจ`/`ลาป่วย` + เหตุผล, คำนวณครึ่งวัน `11:45–13:15` หรือรายชั่วโมงอัตโนมัติ) พร้อมแสดงการ์ดรออนุมัติกันกดซ้ำ (หากมีใบลาอนุมัติแล้วกดออกได้เลย)
+  - `leave_request_dialog.dart`, `chat_provider.dart`, `leave_request_card.dart`: ใบลาล่วงหน้าทำงานเหมือนเดิม เพิ่มตัวเลือกแนบเวลาออกงานอัตโนมัติเมื่อลาในวันที่เข้างานแล้ว และแสดงป้ายเวลาขอออก/เวลาออกที่ลงแล้วบนการ์ดใบลาในห้องแชท
+- **การตรวจสอบ**:
+  - POS Desktop: `flutter analyze` (7 ไฟล์) -> `No issues found!`, `flutter test test/services/weekly_payroll_voucher_days_test.dart test/attendance_report_test.dart` -> ผ่าน **16/16 เคส**
+  - Backend: `dart analyze` (5 ไฟล์) -> `No issues found!`, `dart test test/hr_workflows_test.dart` -> ผ่าน **9/9 เคส**
+  - S-Link: `flutter analyze` (5 ไฟล์) -> `No issues found!`, `flutter test` -> ผ่าน **7/7 เคส**
+  - **ทดสอบการทำงานจริง (Live E2E บน MySQL `sorborikan` + Live API `https://api.namecheap.work`)**: ผ่านครบทุกเคส (เคสเอ็ม `18/11` ได้ `13:15:20`, ลากลับก่อน -> `PENDING` -> `APPROVED` ลง `clock_out` ตามเวลาที่ขออัตโนมัติ, `REJECTED` ไม่ลง `clock_out`, ลบข้อมูลเทสสะอาด 0 แถว, Health API `200 OK`)
+- **แก้ไข & บิลด์เวอร์ชันใหม่เก็บที่ `Desktop\SmartPOS_Builds`**:
+  - แก้ `await _cartService.removeItem(i)` (`void`) ใน `lib/screens/pos/mixins/pos_pricing_mixin.dart` (บรรทัด 139) ให้คอมไพล์ Windows Release ผ่าน
+  - **POS Desktop `v2.0.7`** (`pubspec.yaml` + `pos_desktop.iss`): `S_MartPOS_Setup_v2.0.7.exe` (50.5 MB)
+  - **S-Link Mobile `v5.1.17+156`** (`pubspec.yaml`): `S_Link_v5.1.17_156.aab` (113.2 MB) *(ลบ `.apk` ออกตามคำสั่ง)*
+  - **จุดเซฟถาวร (Permanent Save Points)**: สำรอง `S_MartPOS_Setup_v2.0.7_PermanentSavePoint.exe` และ `S_Link_v5.1.17_156_PermanentSavePoint.aab` ไว้ที่ `c:\pos_desktop\backup_archive\` พร้อมทำ Git Commit ทั้ง `pos_desktop` และ `s_link`
+
+### อัปเกรดใบรับเคลมสินค้า 80mm + เพิ่มฟอร์มมาตรฐาน A4 แนบกล่อง (ClaimSlipPdf & StockWriteOffClaimsScreen)
+- **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรอง lib/services/pdf/claim_slip_pdf.dart และ lib/screens/products/stock_write_off_claims_screen.dart ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
+- **ปรับปรุงสลิป 80mm (lib/services/pdf/claim_slip_pdf.dart)**: ดึงข้อมูล ShopInfoService แสดงชื่อบริษัท, ที่อยู่, และเลขประจำตัวผู้เสียภาษีบนหัวสลิปทั้งใบรับเคลมและใบตัดสต็อกพิเศษ
+- **เพิ่มฟอร์มมาตรฐาน A4 (ClaimSlipPdf.generateClaimA4)**: สร้างใบรับเคลม/ส่งเคลมซัพพลายเออร์ขนาด A4 (CLAIM / RMA FORM) มีหัวบริษัท, บาร์โค้ดเลขเคลม, ตารางสินค้า/Serial No./สาเหตุ, หมายเหตุติดตามใบลดหนี้ และช่องลงนาม 3 ฝ่าย
+- **หน้าจอจัดการเคลม (lib/screens/products/stock_write_off_claims_screen.dart)**: เพิ่มปุ่มพิมพ์ 80mm (เก็บที่ร้าน/แปะเครื่อง) และ A4 (แนบกล่อง) ทั้งในหน้าต่างยืนยันหลังบันทึกและบนการ์ดรายการเคลม
+- **การตรวจสอบ**: รัน lutter analyze lib/services/pdf/claim_slip_pdf.dart lib/screens/products/stock_write_off_claims_screen.dart ผ่าน 0 errors
+
+## [2026-11-20]
+
 ### 1. แก้ไขระบบตั้งค่าและออกแบบบาร์โค้ด + เพิ่มแม่แบบมาตรฐาน 30x20 มม. (3 คอลัมน์)
 - **สร้างจุดเซฟและสำรองไฟล์เดิม**: สำรองไฟล์ทั้งหมด 7 ไฟล์ (`barcode_print_service.dart`, `barcode_print_setup_controller.dart`, `barcode_print_setup_screen.dart`, `barcode_designer_controller.dart`, `barcode_designer_screen.dart`, `barcode_label_pdf.dart`, `barcode_printing_controller.dart`) ไว้ใน `c:\pos_desktop\backup_archive\2026-11-20\` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
 - **เพิ่มแม่แบบมาตรฐาน 30x20 มม. (`lib/services/printing/barcode_print_service.dart`)**:

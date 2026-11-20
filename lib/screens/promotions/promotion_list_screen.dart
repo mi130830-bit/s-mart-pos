@@ -45,16 +45,69 @@ class PromotionListScreen extends ConsumerWidget {
                   itemBuilder: (context, index) {
                     final p = state.promotions[index];
 
-                    String conditionStr = 'ตามยอดรวม';
-                    if (p.conditions.containsKey('buy_items')) conditionStr = 'ซื้อสินค้ากำหนด';
-                    if (p.conditions.containsKey('target_products')) conditionStr = 'ลดเฉพาะสินค้า';
+                    String linkChip = '🧾 ทั้งบิล';
+                    String conditionStr = 'ยอดรวมขั้นต่ำ ฿${NumberFormat('#,##0.##').format(double.tryParse(p.conditions['min_spend']?.toString() ?? '0') ?? 0)}';
 
-                    String rewardStr = 'ลดเป็นบาท';
-                    if (p.rewards.containsKey('discount_percent')) rewardStr = 'ลดเป็นเปอร์เซ็นต์';
-                    if (p.rewards.containsKey('get_items')) rewardStr = 'แถมฟรีสินค้า';
+                    if (p.conditions.containsKey('buy_items')) {
+                      final buyList = p.conditions['buy_items'];
+                      int linkedCount = 0;
+                      double qty = 1;
+                      if (buyList is List && buyList.isNotEmpty) {
+                        final first = buyList.first as Map;
+                        qty = double.tryParse(first['qty']?.toString() ?? '1') ?? 1;
+                        if (first['product_ids'] is List) {
+                          linkedCount = (first['product_ids'] as List).length;
+                        } else if ((int.tryParse(first['product_id']?.toString() ?? '0') ?? 0) > 0) {
+                          linkedCount = 1;
+                        }
+                      }
+                      linkChip = linkedCount > 0 ? '🔗 เชื่อมสินค้า $linkedCount รายการ' : '🧾 สินค้าทั้งหมด';
+                      conditionStr = 'ซื้อครบ ${NumberFormat('#,##0.##').format(qty)} ชิ้น';
+                    } else if (p.conditions.containsKey('target_products')) {
+                      final list = p.conditions['target_products'] as List? ?? [];
+                      linkChip = '🔗 เชื่อมสินค้า ${list.length} รายการ';
+                      final minSpend = double.tryParse(p.conditions['min_spend']?.toString() ?? '0') ?? 0;
+                      final minQty = double.tryParse(p.conditions['min_qty']?.toString() ?? '0') ?? 0;
+                      if (minSpend > 0) {
+                        conditionStr = 'ซื้อสินค้าในกลุ่มครบ ฿${NumberFormat('#,##0.##').format(minSpend)}';
+                      } else if (minQty > 0) {
+                        conditionStr = 'ซื้อสินค้าในกลุ่มครบ ${NumberFormat('#,##0.##').format(minQty)} ชิ้น';
+                      } else {
+                        conditionStr = 'ซื้อสินค้าที่เชื่อมรายการใดก็ได้';
+                      }
+                    }
+
+                    String rewardChip = '💰 ส่วนลด';
+                    bool isFreeGift = false;
+                    if (p.rewards.containsKey('discount_amount')) {
+                      final amt = double.tryParse(p.rewards['discount_amount']?.toString() ?? '0') ?? 0;
+                      rewardChip = '💰 ลดราคา ฿${NumberFormat('#,##0.##').format(amt)}';
+                    } else if (p.rewards.containsKey('discount_percent')) {
+                      final pct = double.tryParse(p.rewards['discount_percent']?.toString() ?? '0') ?? 0;
+                      rewardChip = '💰 ลดราคา ${NumberFormat('#,##0.##').format(pct)}%';
+                    } else if (p.rewards.containsKey('get_items')) {
+                      isFreeGift = true;
+                      final items = p.rewards['get_items'];
+                      double giftQty = 1;
+                      if (items is List && items.isNotEmpty) {
+                        giftQty = double.tryParse((items.first as Map)['qty']?.toString() ?? '1') ?? 1;
+                      }
+                      rewardChip = '🎁 มีของแถมเพิ่ม (${NumberFormat('#,##0.##').format(giftQty)} ชิ้น)';
+                    }
 
                     return Card(
+                      elevation: p.isActive ? 2 : 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: p.isActive
+                              ? (isFreeGift ? Colors.green.shade300 : Colors.purple.shade200)
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                         title: Row(
                           children: [
                             Expanded(
@@ -62,6 +115,7 @@ class PromotionListScreen extends ConsumerWidget {
                                 p.name,
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
+                                  fontSize: 16,
                                   color: p.isActive ? Colors.black : Colors.grey,
                                   decoration: p.isActive ? null : TextDecoration.lineThrough,
                                 ),
@@ -83,7 +137,32 @@ class PromotionListScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('เงื่อนไข: $conditionStr → รางวัล: $rewardStr', style: const TextStyle(fontSize: 14)),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.indigo.shade50,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: Colors.indigo.shade200),
+                                    ),
+                                    child: Text(linkChip, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.indigo.shade800)),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: isFreeGift ? Colors.green.shade50 : Colors.amber.shade50,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: isFreeGift ? Colors.green.shade300 : Colors.amber.shade300),
+                                    ),
+                                    child: Text(rewardChip, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isFreeGift ? Colors.green.shade800 : Colors.amber.shade900)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text('เงื่อนไข: $conditionStr', style: const TextStyle(fontSize: 13)),
                               const SizedBox(height: 4),
                               Text(
                                 'ระยะเวลา: ${p.startDate != null ? DateFormat('dd/MM/yyyy').format(p.startDate!) : 'ไม่ระบุ'} - ${p.endDate != null ? DateFormat('dd/MM/yyyy').format(p.endDate!) : 'ไม่ระบุ'}',

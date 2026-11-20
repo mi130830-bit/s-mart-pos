@@ -10,6 +10,7 @@ class LeaveRequest {
   final String status; // 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'
   final int? approvedBy;
   final DateTime? approvedAt;
+  final DateTime? requestedClockOut;
   final String? rejectReason;
   final DateTime? createdAt;
   
@@ -28,6 +29,7 @@ class LeaveRequest {
     required this.status,
     this.approvedBy,
     this.approvedAt,
+    this.requestedClockOut,
     this.rejectReason,
     this.createdAt,
     this.employeeName,
@@ -46,6 +48,7 @@ class LeaveRequest {
       status: json['status']?.toString() ?? 'PENDING',
       approvedBy: int.tryParse(json['approved_by']?.toString() ?? ''),
       approvedAt: DateTime.tryParse(json['approved_at']?.toString() ?? ''),
+      requestedClockOut: DateTime.tryParse(json['requested_clock_out']?.toString() ?? ''),
       rejectReason: json['reject_reason']?.toString(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       employeeName: json['employeeName']?.toString(),
@@ -65,6 +68,7 @@ class LeaveRequest {
       'status': status,
       'approved_by': approvedBy,
       'approved_at': approvedAt?.toIso8601String(),
+      'requested_clock_out': requestedClockOut?.toIso8601String(),
       'reject_reason': rejectReason,
     };
   }

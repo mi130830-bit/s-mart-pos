@@ -148,13 +148,25 @@ class PriceCalculationService {
 
   /// ✅ คำนวณโปรโมชั่น — Priority-Only (apply แค่โปรอันดับสูงสุดที่ qualify)
   PromotionResult calculatePromotions(
-      List<OrderItem> cart, List<Promotion> activePromotions) {
+    List<OrderItem> cart,
+    List<Promotion> activePromotions, {
+    Set<int> dismissedPromoIds = const {},
+  }) {
     if (activePromotions.isEmpty || cart.isEmpty) {
       return PromotionResult();
     }
 
+    // ไม่นับรายการของแถม (🎁) และรายการรับคืนสินค้าเข้ามาคำนวณเงื่อนไขซ้ำ
+    final eligibleItems = cart
+        .where((item) =>
+            item.quantity > Decimal.zero && !item.comment.contains('🎁'))
+        .toList();
+    if (eligibleItems.isEmpty) {
+      return PromotionResult();
+    }
+
     Decimal cartTotal = Decimal.zero;
-    for (var item in cart) {
+    for (var item in eligibleItems) {
       cartTotal += item.total;
     }
 
@@ -167,59 +179,99 @@ class PriceCalculationService {
 
     for (var promo in sorted) {
       if (!promo.isValid) continue;
+      if (dismissedPromoIds.contains(promo.id)) continue;
 
       final conditions = promo.conditions;
       final rewards = promo.rewards;
+      final bool isRepeatable = conditions['repeatable'] != false;
 
       bool requirementsMet = false;
       int sets = 0;
+      Decimal matchingTotal = Decimal.zero;
+      List<int> matchedTargetIds = [];
 
-      // --- A. ยอดขั้นต่ำ (min_spend) ---
-      if (conditions.containsKey('min_spend')) {
-        final minSpend =
-            toDecimal(double.tryParse(conditions['min_spend'].toString()) ?? 0);
-        if (cartTotal >= minSpend) {
-          requirementsMet = true;
-          sets = 1;
-        }
-      }
-
-      // --- B. ซื้อตามจำนวน (buy_items) ---
-      else if (conditions.containsKey('buy_items')) {
+      // --- A. ซื้อตามจำนวน (buy_items) รองรับหลายสินค้า (product_ids) ---
+      if (conditions.containsKey('buy_items')) {
         final buyItems = conditions['buy_items'];
         if (buyItems is List && buyItems.isNotEmpty) {
           final req = buyItems.first;
-          final reqProdId = int.tryParse(req['product_id'].toString()) ?? 0;
+          final rawIds = req['product_ids'];
+          if (rawIds is List) {
+            matchedTargetIds = rawIds
+                .map((e) => int.tryParse(e.toString()) ?? 0)
+                .where((id) => id > 0)
+                .toList();
+          }
+          if (matchedTargetIds.isEmpty && req['product_id'] != null) {
+            final legacyId = int.tryParse(req['product_id'].toString()) ?? 0;
+            if (legacyId > 0) matchedTargetIds = [legacyId];
+          }
           final reqQty = toDecimal(double.tryParse(req['qty'].toString()) ?? 0);
 
           Decimal foundQty = Decimal.zero;
-          for (var item in cart) {
-            if (item.productId == reqProdId || reqProdId == 0) {
+          for (var item in eligibleItems) {
+            if (matchedTargetIds.isEmpty ||
+                matchedTargetIds.contains(item.productId)) {
               foundQty += item.quantity;
+              matchingTotal += item.total;
             }
           }
 
           if (foundQty >= reqQty && reqQty > Decimal.zero) {
             requirementsMet = true;
             sets = (foundQty.toDouble() / reqQty.toDouble()).floor();
+            if (!isRepeatable && sets > 1) sets = 1;
           }
         }
       }
 
-      // --- C. ลดสินค้าเฉพาะ (per_product) ---
+      // --- B. เชื่อมรายการสินค้า (target_products) รองรับ min_spend / min_qty ---
       else if (conditions.containsKey('target_products')) {
-        final targetIds = (conditions['target_products'] as List? ?? [])
+        matchedTargetIds = (conditions['target_products'] as List? ?? [])
             .map((e) => int.tryParse(e.toString()) ?? 0)
             .where((id) => id > 0)
             .toList();
-        bool anyFound = false;
-        for (var item in cart) {
-          if (targetIds.contains(item.productId)) {
-            anyFound = true;
-            break;
+
+        Decimal matchingQty = Decimal.zero;
+        for (var item in eligibleItems) {
+          if (matchedTargetIds.contains(item.productId)) {
+            matchingQty += item.quantity;
+            matchingTotal += item.total;
           }
         }
-        if (anyFound) {
+
+        final double minSpendVal =
+            double.tryParse(conditions['min_spend']?.toString() ?? '') ?? 0.0;
+        final double minQtyVal =
+            double.tryParse(conditions['min_qty']?.toString() ?? '') ?? 0.0;
+
+        if (minSpendVal > 0) {
+          final minSpend = toDecimal(minSpendVal);
+          if (matchingTotal >= minSpend) {
+            requirementsMet = true;
+            sets = (matchingTotal.toDouble() / minSpendVal).floor();
+          }
+        } else if (minQtyVal > 0) {
+          final minQty = toDecimal(minQtyVal);
+          if (matchingQty >= minQty) {
+            requirementsMet = true;
+            sets = (matchingQty.toDouble() / minQtyVal).floor();
+          }
+        } else if (matchingQty > Decimal.zero) {
+          requirementsMet = true;
+          sets = 1;
+        }
+
+        if (!isRepeatable && sets > 1) {
+          sets = 1;
+        }
+      }
+
+      // --- C. ยอดขั้นต่ำทั้งบิล (min_spend) ---
+      else if (conditions.containsKey('min_spend')) {
+        final minSpend =
+            toDecimal(double.tryParse(conditions['min_spend'].toString()) ?? 0);
+        if (cartTotal >= minSpend) {
           requirementsMet = true;
           sets = 1;
         }
@@ -238,6 +290,10 @@ class PriceCalculationService {
         final amt = toDecimal(
             double.tryParse(rewards['discount_amount'].toString()) ?? 0);
         discount = amt * toDecimal(sets.toDouble());
+        if (conditions.containsKey('target_products') &&
+            discount > matchingTotal) {
+          discount = matchingTotal;
+        }
       } else if (rewardType == 'discount_percent' ||
           rewards.containsKey('discount_percent')) {
         final pct = (toDecimal(
@@ -246,24 +302,14 @@ class PriceCalculationService {
                 toDecimal(100))
             .toDecimal(scaleOnInfinitePrecision: 10);
 
-        if (conditions.containsKey('min_spend')) {
-          // ลด % จากยอดรวม
+        if (conditions.containsKey('target_products')) {
+          discount = matchingTotal * pct;
+        } else if (conditions.containsKey('min_spend')) {
           discount = cartTotal * pct;
-        } else if (conditions.containsKey('target_products')) {
-          // ลด % เฉพาะสินค้าเป้าหมาย
-          final targetIds = (conditions['target_products'] as List? ?? [])
-              .map((e) => int.tryParse(e.toString()) ?? 0)
-              .toList();
-          for (var item in cart) {
-            if (targetIds.contains(item.productId)) {
-              discount += item.total * pct;
-            }
-          }
         } else {
           discount = cartTotal * pct;
         }
       } else if (rewards.containsKey('get_items')) {
-        // ✅ Free Item — ไม่หักเงิน แต่ส่งขอให้ PosStateManager เพิ่มลงตะกร้า
         final getItems = rewards['get_items'];
         if (getItems is List) {
           for (var gi in getItems) {

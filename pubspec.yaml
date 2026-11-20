@@ -4,7 +4,7 @@ description: "Hybrid POS (S_MartPOS) for Desktop/Windows."
 
 publish_to: 'none'
 
-version: 2.0.6
+version: 2.0.7
 
 environment:
   sdk: '>=3.2.3 <4.0.0'
@@ -19,6 +19,7 @@ dependencies:
   csv: ^7.2.0
   excel: ^4.0.6
   image_picker: ^1.2.1
+  image: ^4.3.0
   firebase_core: ^4.3.0
   cloud_firestore: ^6.1.0
   firebase_auth: ^6.1.0

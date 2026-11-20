@@ -9,6 +9,7 @@ class PromotionEditState {
   final List<int> conditionProductIds;
   final String rewardType;
   final List<int> rewardProductIds;
+  final bool repeatable;
   final DateTime? startDate;
   final DateTime? endDate;
   final TimeOfDay? startTime;
@@ -22,6 +23,7 @@ class PromotionEditState {
     this.conditionProductIds = const [],
     this.rewardType = 'discount_percent',
     this.rewardProductIds = const [],
+    this.repeatable = true,
     this.startDate,
     this.endDate,
     this.startTime,
@@ -36,6 +38,7 @@ class PromotionEditState {
     List<int>? conditionProductIds,
     String? rewardType,
     List<int>? rewardProductIds,
+    bool? repeatable,
     DateTime? startDate,
     DateTime? endDate,
     TimeOfDay? startTime,
@@ -49,6 +52,7 @@ class PromotionEditState {
       conditionProductIds: conditionProductIds ?? this.conditionProductIds,
       rewardType: rewardType ?? this.rewardType,
       rewardProductIds: rewardProductIds ?? this.rewardProductIds,
+      repeatable: repeatable ?? this.repeatable,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
       startTime: startTime ?? this.startTime,
@@ -89,21 +93,38 @@ class PromotionEditController extends AutoDisposeNotifier<PromotionEditState> {
     List<int> cIds = [];
     String rType = 'discount_percent';
     List<int> rIds = [];
+    bool isRepeatable = true;
 
     if (promotion != null) {
-      if (promotion.conditions.containsKey('min_spend')) {
-        cType = 'min_spend';
-        minSpendCtrl.text = promotion.conditions['min_spend'].toString();
-      } else if (promotion.conditions.containsKey('buy_items')) {
+      isRepeatable = promotion.conditions['repeatable'] != false;
+      if (promotion.conditions.containsKey('buy_items')) {
         cType = 'buy_items';
         final list = promotion.conditions['buy_items'] as List;
         if (list.isNotEmpty) {
-          cIds = [int.parse(list[0]['product_id'].toString())];
-          buyQtyCtrl.text = list[0]['qty'].toString();
+          final first = list[0] as Map;
+          if (first['product_ids'] is List) {
+            cIds = (first['product_ids'] as List)
+                .map((e) => int.tryParse(e.toString()) ?? 0)
+                .where((id) => id > 0)
+                .toList();
+          } else if (first['product_id'] != null) {
+            final legacyId = int.tryParse(first['product_id'].toString()) ?? 0;
+            if (legacyId > 0) cIds = [legacyId];
+          }
+          buyQtyCtrl.text = first['qty'].toString();
         }
       } else if (promotion.conditions.containsKey('target_products')) {
         cType = 'target_products';
-        cIds = (promotion.conditions['target_products'] as List).map((e) => int.parse(e.toString())).toList();
+        cIds = (promotion.conditions['target_products'] as List)
+            .map((e) => int.tryParse(e.toString()) ?? 0)
+            .where((id) => id > 0)
+            .toList();
+        minSpendCtrl.text =
+            (promotion.conditions['min_spend'] ?? '0').toString();
+        buyQtyCtrl.text = (promotion.conditions['min_qty'] ?? '0').toString();
+      } else if (promotion.conditions.containsKey('min_spend')) {
+        cType = 'min_spend';
+        minSpendCtrl.text = promotion.conditions['min_spend'].toString();
       }
 
       if (promotion.rewards.containsKey('discount_amount')) {
@@ -140,6 +161,7 @@ class PromotionEditController extends AutoDisposeNotifier<PromotionEditState> {
         conditionProductIds: cIds,
         rewardType: rType,
         rewardProductIds: rIds,
+        repeatable: isRepeatable,
         startDate: promotion?.startDate,
         endDate: promotion?.endDate,
         startTime: sTime,
@@ -158,6 +180,7 @@ class PromotionEditController extends AutoDisposeNotifier<PromotionEditState> {
   }
 
   void setMemberOnly(bool value) => state = state.copyWith(memberOnly: value);
+  void setRepeatable(bool value) => state = state.copyWith(repeatable: value);
   void setConditionType(String value) => state = state.copyWith(conditionType: value);
   void setRewardType(String value) => state = state.copyWith(rewardType: value);
   void setStartDate(DateTime? date) => state = state.copyWith(startDate: date);
@@ -185,36 +208,53 @@ class PromotionEditController extends AutoDisposeNotifier<PromotionEditState> {
 
     Map<String, dynamic> conditions = {};
     if (state.conditionType == 'min_spend') {
-      conditions['min_spend'] = double.parse(minSpendCtrl.text);
+      conditions['min_spend'] = double.tryParse(minSpendCtrl.text) ?? 0.0;
     } else if (state.conditionType == 'buy_items') {
       conditions['buy_items'] = [
-        {'product_id': state.conditionProductIds.isNotEmpty ? state.conditionProductIds.first : 0, 'qty': double.parse(buyQtyCtrl.text)}
+        {
+          'product_ids': state.conditionProductIds,
+          'product_id': state.conditionProductIds.isNotEmpty
+              ? state.conditionProductIds.first
+              : 0,
+          'qty': double.tryParse(buyQtyCtrl.text) ?? 1.0,
+        }
       ];
+      conditions['repeatable'] = state.repeatable;
     } else if (state.conditionType == 'target_products') {
       conditions['target_products'] = state.conditionProductIds;
+      conditions['min_spend'] = double.tryParse(minSpendCtrl.text) ?? 0.0;
+      conditions['min_qty'] = double.tryParse(buyQtyCtrl.text) ?? 0.0;
+      conditions['repeatable'] = state.repeatable;
     }
 
     Map<String, dynamic> rewards = {};
     if (state.rewardType == 'discount_amount') {
       rewards['type'] = 'discount_amount';
-      rewards['discount_amount'] = double.parse(rewardValCtrl.text);
+      rewards['discount_amount'] = double.tryParse(rewardValCtrl.text) ?? 0.0;
     } else if (state.rewardType == 'discount_percent') {
       rewards['type'] = 'discount_percent';
-      rewards['discount_percent'] = double.parse(rewardValCtrl.text);
+      rewards['discount_percent'] = double.tryParse(rewardValCtrl.text) ?? 0.0;
     } else if (state.rewardType == 'get_items') {
       rewards['type'] = 'get_items';
       rewards['get_items'] = [
-        {'product_id': state.rewardProductIds.isNotEmpty ? state.rewardProductIds.first : 0, 'qty': double.parse(rewardValCtrl.text)}
+        {
+          'product_id': state.rewardProductIds.isNotEmpty
+              ? state.rewardProductIds.first
+              : 0,
+          'qty': double.tryParse(rewardValCtrl.text) ?? 1.0,
+        }
       ];
     }
 
     String? startT;
     String? endT;
     if (state.startTime != null) {
-      startT = "\${state.startTime!.hour.toString().padLeft(2, '0')}:\${state.startTime!.minute.toString().padLeft(2, '0')}";
+      startT =
+          "${state.startTime!.hour.toString().padLeft(2, '0')}:${state.startTime!.minute.toString().padLeft(2, '0')}";
     }
     if (state.endTime != null) {
-      endT = "\${state.endTime!.hour.toString().padLeft(2, '0')}:\${state.endTime!.minute.toString().padLeft(2, '0')}";
+      endT =
+          "${state.endTime!.hour.toString().padLeft(2, '0')}:${state.endTime!.minute.toString().padLeft(2, '0')}";
     }
 
     final newP = Promotion(

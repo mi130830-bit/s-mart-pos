@@ -43,6 +43,8 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
         PaymentModalControllerMixin {
   bool _isTaxInvoiceRequested = false;
   String _taxInvoicePaperFormat = 'a4';
+  int _creditDays = 0;
+  bool _applyLateFee = true;
   StreamSubscription? _paymentSub;
 
   @override
@@ -286,6 +288,12 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                           slipVerificationMsg: slipVerificationMsg,
                           slipVerificationSuccess: slipVerificationSuccess,
                           noteCtrl: noteCtrl,
+                          creditDays: _creditDays,
+                          applyLateFee: _applyLateFee,
+                          onCreditDaysChanged: (days) =>
+                              setState(() => _creditDays = days),
+                          onApplyLateFeeChanged: (val) =>
+                              setState(() => _applyLateFee = val),
                           onAmountChanged: (val) {
                             if (val.isEmpty) {
                               sessionNotifier.setReceivedAmount(Decimal.zero);
@@ -301,6 +309,8 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                             taxInvoicePaperFormat: _taxInvoicePaperFormat,
                             canIssueTaxInvoiceDirectly:
                                 canIssueTaxInvoiceDirectly,
+                            creditDays: _creditDays,
+                            applyLateFee: _applyLateFee,
                           ),
                           onPaymentTypeChanged: (type) {
                             if (type == PaymentType.credit) {
@@ -368,6 +378,8 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                     isTaxInvoiceRequested: _isTaxInvoiceRequested,
                     taxInvoicePaperFormat: _taxInvoicePaperFormat,
                     canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly,
+                    creditDays: _creditDays,
+                    applyLateFee: _applyLateFee,
                   ),
                   onAddPayment: () {
                     sessionNotifier.addPayment();

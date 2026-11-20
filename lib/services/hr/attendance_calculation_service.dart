@@ -1,6 +1,50 @@
 import '../../models/hr/attendance_log.dart';
 
 class AttendanceCalculationService {
+  /// เวลาเลิกงานตัดรอบปัดเป็นเต็มวัน (16:40 น. ตรงกับเครื่องสแกนนิ้วและ S-Link)
+  static const int endOfDayHour = 16;
+  static const int endOfDayMinute = 40;
+  static const int endOfDayMinutes = endOfDayHour * 60 + endOfDayMinute; // 1000
+
+  /// ช่วงยืดหยุ่นครึ่งวันบ่าย (11:45–13:15 น. นับเป็นครึ่งวัน 0.5 วัน)
+  static const int halfDayFlexStartMinutes = 11 * 60 + 45; // 705
+  static const int halfDayFlexEndMinutes = 13 * 60 + 15; // 795
+
+  static bool isHalfDayFormat(String? format) {
+    final upper = format?.toUpperCase() ?? '';
+    return upper == 'HALF_MORNING' ||
+        upper == 'HALF_AFTERNOON' ||
+        upper == 'HALF_DAY_MORNING' ||
+        upper == 'HALF_DAY_AFTERNOON';
+  }
+
+  /// คำนวณรูปแบบและจำนวนวันลาจากการขอออกงานก่อนเวลา (ก่อน 16:40 น.)
+  static ({String leaveFormat, double totalDays}) calculateEarlyLeaveMeta(
+    DateTime requestTime,
+  ) {
+    final minutes = requestTime.hour * 60 + requestTime.minute;
+    if (minutes >= halfDayFlexStartMinutes && minutes <= halfDayFlexEndMinutes) {
+      return (leaveFormat: 'HALF_DAY_AFTERNOON', totalDays: 0.5);
+    }
+    final earlyMinutes = ((17 * 60) - minutes).clamp(0, 10 * 60);
+    int deductionHours = earlyMinutes ~/ 60;
+    if (earlyMinutes % 60 > 10) deductionHours += 1;
+    deductionHours = deductionHours.clamp(1, 10);
+    return (leaveFormat: 'HOURLY', totalDays: deductionHours / 10.0);
+  }
+
+  /// กันพลาด: หากวันนั้นมีใบลาอนุมัติแล้วแต่ไม่มี clock_out (เช่น ลาล่วงหน้าแล้วลืมกดออก)
+  /// ให้จำกัดวันทำงานไม่เกิน (1.0 - วันลา) เพื่อไม่ให้ทับซ้อนกับวันลา
+  static double applyApprovedLeaveCap(
+    double workDays, {
+    required bool hasClockOut,
+    required double approvedLeaveDays,
+  }) {
+    if (hasClockOut || approvedLeaveDays <= 0) return workDays;
+    final maxAllowed = (1.0 - approvedLeaveDays).clamp(0.0, 1.0);
+    return workDays > maxAllowed ? maxAllowed : workDays;
+  }
+
   /// แมป roleType → เวลาเข้างาน (กะเริ่มงาน)
   ///   - DRIVER (หลังบ้าน) → 07:30
   ///   - REQUESTER, GAS_STATION, ADMIN, อื่นๆ (หน้าบ้าน/ปั้ม) → 07:00
@@ -57,11 +101,17 @@ class AttendanceCalculationService {
       actualOut = DateTime(actualIn.year, actualIn.month, actualIn.day, 17, 0);
     } else {
       actualOut = log.clockOut!;
-      // ออก 16:45–17:00 หรือหลัง 17:00 → ปัดเป็น 17:00 (ไม่มี OT)
-      if ((actualOut.hour == 16 && actualOut.minute >= 45) ||
-          actualOut.hour >= 17) {
+      final outMinutes = actualOut.hour * 60 + actualOut.minute;
+      // ออก 16:40–17:00 หรือหลัง 17:00 → ปัดเป็น 17:00 (ไม่มี OT)
+      if (outMinutes >= endOfDayMinutes) {
         actualOut = DateTime(
           actualOut.year, actualOut.month, actualOut.day, 17, 0,
+        );
+      } else if (outMinutes >= halfDayFlexStartMinutes &&
+          outMinutes <= halfDayFlexEndMinutes) {
+        // ช่วงยืดหยุ่นครึ่งวัน 11:45–13:15 → ปัดเป็น 12:00 (หัก 5 ชม. = 0.5 วัน)
+        actualOut = DateTime(
+          actualOut.year, actualOut.month, actualOut.day, 12, 0,
         );
       }
     }

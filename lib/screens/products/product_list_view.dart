@@ -79,17 +79,20 @@ class _ProductListSectionState extends ConsumerState<ProductListSection> {
     try {
       String searchTerm = _searchCtrl.text.trim();
 
-      // 1. Initial Search
+      // 1. Initial Search (รวมสินค้าที่ปิดขายแล้วด้วยเมื่อมีการค้นหา เพื่อเช็ค/เปิดขายซ้ำได้)
+      final bool includeInactive = searchTerm.isNotEmpty;
       var products = await _productRepo.getProductsPaginated(
         _currentPage,
         _pageSize,
         searchTerm: searchTerm.isEmpty ? null : searchTerm,
         productTypeId: _filterTypeId,
         sortOption: _currentSort,
+        includeInactive: includeInactive,
       );
       var total = await _productRepo.getProductCount(
         searchTerm: searchTerm.isEmpty ? null : searchTerm,
         productTypeId: _filterTypeId,
+        includeInactive: includeInactive,
       );
 
       // 2. Barcode Fix Logic (if no result and looks like Thai)
@@ -104,12 +107,16 @@ class _ProductListSectionState extends ConsumerState<ProductListSection> {
             searchTerm: fixedTerm,
             productTypeId: _filterTypeId,
             sortOption: _currentSort,
+            includeInactive: true,
           );
           // If found with fixed term, use it
           if (fixedProducts.isNotEmpty) {
             products = fixedProducts;
             total = await _productRepo.getProductCount(
-                searchTerm: fixedTerm, productTypeId: _filterTypeId);
+              searchTerm: fixedTerm,
+              productTypeId: _filterTypeId,
+              includeInactive: true,
+            );
           }
         }
       }

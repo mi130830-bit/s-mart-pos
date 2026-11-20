@@ -143,7 +143,9 @@ class DeliveryNotePdf {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                    shopInfo.name.trim().startsWith('ร้าน')
+                    (shopInfo.name.trim().startsWith('ร้าน') ||
+                            shopInfo.name.trim().startsWith('บริษัท') ||
+                            shopInfo.name.trim().startsWith('หจก'))
                         ? shopInfo.name.trim()
                         : 'ร้าน ${shopInfo.name.trim()}',
                     style: pw.TextStyle(

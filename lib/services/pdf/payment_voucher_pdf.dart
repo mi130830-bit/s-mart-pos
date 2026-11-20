@@ -53,8 +53,8 @@ class PaymentVoucherPdfGenerator extends PdfTemplate {
         : 'รอยืนยันชื่อกิจการ';
     final shopAddress = shopInfo.address.isNotEmpty
         ? shopInfo.address
-        : 'ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี';
-    final shopPhone = shopInfo.phone.isNotEmpty ? shopInfo.phone : '077-XXXXXX';
+        : '923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150';
+    final shopPhone = shopInfo.phone.isNotEmpty ? shopInfo.phone : '-';
     final shopTaxId = shopInfo.taxId.isNotEmpty ? shopInfo.taxId : 'XXXXXXXXXXXXX';
 
     double grossTotal = 0.0;

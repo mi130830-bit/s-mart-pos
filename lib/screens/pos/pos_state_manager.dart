@@ -63,6 +63,9 @@ class PosState {
   final List<Promotion> activePromotions;
   final Decimal promoDiscount;
   final Promotion? appliedPromotion;
+  final List<FreeItemRequest> pendingFreeItems;
+  final Set<int> dismissedPromoIds;
+  final Set<int> declinedFreeGiftPromoIds;
   final int pointsToRedeem;
   final double couponDiscountAmount;
   final String? appliedCouponCode;
@@ -91,6 +94,9 @@ class PosState {
     this.activePromotions = const [],
     required this.promoDiscount,
     this.appliedPromotion,
+    this.pendingFreeItems = const [],
+    this.dismissedPromoIds = const {},
+    this.declinedFreeGiftPromoIds = const {},
     this.pointsToRedeem = 0,
     this.couponDiscountAmount = 0.0,
     this.appliedCouponCode,
@@ -126,6 +132,9 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
       activePromotions: List.unmodifiable(_activePromotions),
       promoDiscount: _promoDiscount,
       appliedPromotion: _appliedPromotion,
+      pendingFreeItems: List.unmodifiable(_pendingFreeItems),
+      dismissedPromoIds: Set.unmodifiable(_dismissedPromoIds),
+      declinedFreeGiftPromoIds: Set.unmodifiable(_declinedFreeGiftPromoIds),
       pointsToRedeem: _pointsToRedeem,
       couponDiscountAmount: _couponDiscountAmount,
       appliedCouponCode: _appliedCouponCode,
@@ -197,6 +206,14 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
   Decimal _promoDiscount = Decimal.zero;
   Promotion? _appliedPromotion;
   Promotion? get appliedPromotion => _appliedPromotion;
+  List<FreeItemRequest> _pendingFreeItems = const [];
+  final Set<int> _dismissedPromoIds = {};
+  final Set<int> _declinedFreeGiftPromoIds = {};
+  List<FreeItemRequest> get pendingFreeItems =>
+      List.unmodifiable(_pendingFreeItems);
+  Set<int> get dismissedPromoIds => Set.unmodifiable(_dismissedPromoIds);
+  Set<int> get declinedFreeGiftPromoIds =>
+      Set.unmodifiable(_declinedFreeGiftPromoIds);
 
   // ✅ Point Redemption State
   int _pointsToRedeem = 0;
@@ -326,6 +343,10 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
     _isPercentDiscount = false;
     _extraBillDiscount = 0.0;
     _promoDiscount = Decimal.zero;
+    _appliedPromotion = null;
+    _pendingFreeItems = const [];
+    _dismissedPromoIds.clear();
+    _declinedFreeGiftPromoIds.clear();
     _pointsToRedeem = 0;
     _couponDiscountAmount = 0.0;
     _appliedCouponCode = null;

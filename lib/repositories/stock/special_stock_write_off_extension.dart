@@ -258,6 +258,95 @@ extension SpecialStockWriteOffExtension on StockRepository {
     }
   }
 
+  /// ยกเลิกใบเคลมและคืนสต็อกกลับเข้าคลังแบบ Atomic Transaction
+  Future<Map<String, dynamic>> cancelClaim({
+    required int claimId,
+    int? cancelledBy,
+    String? cancelledByName,
+    String? cancelReason,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    if (!_dbService.isConnected()) {
+      return {'success': false, 'error': 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้'};
+    }
+
+    await _dbService.execute('START TRANSACTION;');
+
+    try {
+      final claimRows = await _dbService.query(
+        'SELECT * FROM stock_claims WHERE id = :id FOR UPDATE;',
+        {'id': claimId},
+      );
+
+      if (claimRows.isEmpty) {
+        await _dbService.execute('ROLLBACK;');
+        return {'success': false, 'error': 'ไม่พบใบเคลม #$claimId'};
+      }
+
+      final claim = claimRows.first;
+      final currentStatus = claim['status']?.toString();
+      if (currentStatus != 'PENDING' && currentStatus != 'SENT_SUPPLIER') {
+        await _dbService.execute('ROLLBACK;');
+        return {
+          'success': false,
+          'error': 'ไม่สามารถยกเลิกได้ (สถานะปัจจุบัน: $currentStatus)',
+        };
+      }
+
+      final int productId = int.tryParse(claim['product_id'].toString()) ?? 0;
+      final double quantity =
+          double.tryParse(claim['quantity'].toString()) ?? 1.0;
+      final String claimNo = claim['claim_no']?.toString() ?? '';
+      final String productName = claim['product_name']?.toString() ?? '';
+      final String cleanReason = cancelReason?.trim() ?? '';
+
+      // คืนสต็อกกลับเข้าคลัง (+quantity)
+      final note =
+          'ยกเลิกใบเคลม ($claimNo)${cleanReason.isNotEmpty ? ': $cleanReason' : ''}';
+      await _adjustRecursive(
+        productId,
+        quantity,
+        'CLAIM_CANCELLED',
+        note,
+        null,
+        maxDepth: 10,
+      );
+
+      await _dbService.execute(
+        '''
+        UPDATE stock_claims
+        SET status = 'CANCELLED',
+            resolved_by = :cancelledBy,
+            resolved_by_name = :cancelledByName,
+            resolved_at = NOW(),
+            resolved_note = :cancelReason,
+            updated_at = NOW()
+        WHERE id = :id;
+        ''',
+        {
+          'id': claimId,
+          'cancelledBy': cancelledBy,
+          'cancelledByName': cancelledByName,
+          'cancelReason': cleanReason.isNotEmpty ? cleanReason : 'ยกเลิกใบเคลม',
+        },
+      );
+
+      await _dbService.execute('COMMIT;');
+
+      ActivityRepository().log(
+        action: 'CANCEL_CLAIM',
+        details:
+            'ClaimNo: $claimNo, Product: $productName, Qty: +$quantity, Reason: $cleanReason, By: ${cancelledByName ?? "-"}',
+      );
+
+      return {'success': true};
+    } catch (e, stack) {
+      await _dbService.execute('ROLLBACK;');
+      debugPrint('Error in cancelClaim: $e\n$stack');
+      return {'success': false, 'error': 'ยกเลิกใบเคลมไม่สำเร็จ: $e'};
+    }
+  }
+
   /// ดึงรายการของรอเคลม (Stock Claims)
   Future<List<Map<String, dynamic>>> getStockClaims({
     String? status,
@@ -299,19 +388,75 @@ extension SpecialStockWriteOffExtension on StockRepository {
     }
   }
 
-  /// ดึงประวัติการตัดสต็อกพิเศษจาก stockledger
+  /// ดึงประวัติการตัดสต็อกพิเศษจาก stockledger พร้อมราคาทุนและตัวกรอง
   Future<List<Map<String, dynamic>>> getSpecialStockHistory({
-    int limit = 50,
+    String? typeFilter,
+    String? search,
+    bool onlyWithExpense = false,
+    int limit = 200,
   }) async {
-    return await getStockLedger(
-      types: [
-        'USE_INTERNAL',
-        'DAMAGE_LOSS',
-        'CLAIM_PENDING',
-        'CLAIM_RESOLVED',
-      ],
-      limit: limit,
-    );
+    if (!_dbService.isConnected()) await _dbService.connect();
+    if (!_dbService.isConnected()) return [];
+
+    try {
+      final List<String> conditions = [];
+      final Map<String, dynamic> params = {'limit': limit};
+
+      if (typeFilter != null &&
+          typeFilter.isNotEmpty &&
+          typeFilter != 'ALL') {
+        conditions.add('sl.transactionType = :typeFilter');
+        params['typeFilter'] = typeFilter;
+      } else {
+        conditions.add(
+            "sl.transactionType IN ('USE_INTERNAL', 'DAMAGE_LOSS', 'CLAIM_PENDING', 'CLAIM_RESOLVED')");
+      }
+
+      if (onlyWithExpense) {
+        conditions.add("sl.note LIKE '%[มีค่าใช้จ่าย%'");
+      }
+
+      if (search != null && search.trim().isNotEmpty) {
+        conditions.add(
+            '(p.name LIKE :search OR sl.note LIKE :search)');
+        params['search'] = '%${search.trim()}%';
+      }
+
+      final whereClause = 'WHERE ${conditions.join(' AND ')}';
+      final sql = '''
+        SELECT sl.*, 
+               COALESCE(p.name, CONCAT('สินค้า #', sl.productId)) AS productName,
+               COALESCE(p.costPrice, 0) AS costPrice
+        FROM stockledger sl
+        LEFT JOIN product p ON sl.productId = p.id
+        $whereClause
+        ORDER BY sl.createdAt DESC
+        LIMIT :limit;
+      ''';
+
+      return await _dbService.query(sql, params);
+    } catch (e) {
+      debugPrint('Error getting special stock history: $e');
+      return [];
+    }
+  }
+
+  /// อัปเดตหมายเหตุ / บันทึกค่าใช้จ่ายเพิ่มเติมย้อนหลังใน stockledger
+  Future<bool> updateSpecialStockLedgerNote({
+    required int ledgerId,
+    required String note,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final res = await _dbService.execute(
+        'UPDATE stockledger SET note = :note WHERE id = :id;',
+        {'id': ledgerId, 'note': note},
+      );
+      return res.affectedRows.toInt() > 0;
+    } catch (e) {
+      debugPrint('Error updating stockledger note: $e');
+      return false;
+    }
   }
 
   /// แจ้งเตือน Telegram เมื่อมีการตัดสต็อกพิเศษ

@@ -338,7 +338,6 @@ class AccountingExportService {
         $snapshotJoin
         WHERE o.createdAt BETWEEN :start AND :end
           AND o.status IN ('COMPLETED', 'UNPAID', 'PAID')
-          AND COALESCE(o.bill_entity, 'COMPANY') = 'COMPANY'
         ORDER BY o.createdAt, o.id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final excel = Excel.createExcel();
@@ -402,6 +401,62 @@ class AccountingExportService {
           IntCellValue(entry.value[0].toInt()), DoubleCellValue(entry.value[1]),
           DoubleCellValue(entry.value[2]), DoubleCellValue(entry.value[3]), IntCellValue(entry.value[4].toInt())]);
       }
+
+      // ชีตรายการคืนสินค้า / ลดหนี้ฝั่งขาย (เพื่อให้บัญชีหักยอดขายและ VAT ให้ครบ)
+      List<Map<String, dynamic>> returnRows = [];
+      try {
+        returnRows = await _db.query('''
+          SELECT o.id AS orderId, o.createdAt AS returnDate,
+            COALESCE(ti.invoice_number, CONCAT('POS-', o.id)) AS docNo,
+            o.status AS billStatus,
+            COALESCE(ti.customer_name, c.firstName, 'ลูกค้าทั่วไป') AS customerName,
+            COALESCE(ti.customer_tax_id, c.taxId, '') AS customerTaxId,
+            $netSql AS netAmount, $vatSql AS vatAmount,
+            o.grandTotal AS grandTotal
+          FROM `order` o
+          LEFT JOIN customer c ON c.id = o.customerId
+          LEFT JOIN tax_invoices ti ON ti.id = (
+            SELECT MAX(t.id) FROM tax_invoices t
+            WHERE t.order_id = o.id AND t.is_cancelled = 0
+          )
+          $snapshotJoin
+          WHERE o.createdAt BETWEEN :start AND :end
+            AND o.status NOT IN ('VOID', 'CANCELLED')
+            AND EXISTS (SELECT 1 FROM orderitem oi WHERE oi.orderId = o.id AND oi.quantity < 0)
+          ORDER BY o.createdAt, o.id
+        ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      } catch (_) {
+        returnRows = [];
+      }
+      final returnSheet = excel['คืนสินค้าและลดหนี้ขาย'];
+      _writeContext(returnSheet, start, end);
+      returnSheet.appendRow([TextCellValue('บิลที่มีการรับคืนสินค้าจากลูกค้า ใช้ตรวจประกอบการออกใบลดหนี้ (Credit Note) และหักยอดขาย/VAT')]);
+      _writeHeader(returnSheet, [
+        'ลำดับ', 'วันที่บิลคืน', 'เลขเอกสารอ้างอิง', 'สถานะ',
+        'ชื่อลูกค้า / ผู้ซื้อ', 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
+        'มูลค่าก่อน VAT (บาท)', 'VAT ตามเอกสาร (บาท)', 'ยอดสุทธิบิลคืน (บาท)',
+      ]);
+      double retTotal = 0;
+      for (int i = 0; i < returnRows.length; i++) {
+        final r = returnRows[i];
+        final total = _toDouble(r['grandTotal']);
+        retTotal += total;
+        returnSheet.appendRow([
+          TextCellValue('${i + 1}'),
+          TextCellValue(_fmtDate(r['returnDate'])),
+          TextCellValue(r['docNo']?.toString() ?? ''),
+          TextCellValue(r['billStatus']?.toString() ?? ''),
+          TextCellValue(r['customerName']?.toString() ?? 'ลูกค้าทั่วไป'),
+          TextCellValue(r['customerTaxId']?.toString() ?? ''),
+          r['netAmount'] == null ? TextCellValue('รอตรวจเอกสาร') : DoubleCellValue(_toDouble(r['netAmount'])),
+          r['vatAmount'] == null ? TextCellValue('รอตรวจเอกสาร') : DoubleCellValue(_toDouble(r['vatAmount'])),
+          DoubleCellValue(total),
+        ]);
+      }
+      _writeSumRow(returnSheet, returnRows.length + 3, [
+        '', '', '', '', '', 'รวมยอดบิลคืน', '', '', _nf.format(retTotal),
+      ]);
+
       return await _saveExcel(excel, 'tmp_vat_sales');
     } catch (e) {
       debugPrint('❌ [AccountingExport] _buildSalesTaxReport: $e');
@@ -441,7 +496,6 @@ class AccountingExportService {
         LEFT JOIN supplier s ON po.supplierId = s.id
         WHERE po.createdAt BETWEEN :start AND :end
           AND po.status IN ('RECEIVED', 'COMPLETED')
-          AND COALESCE(po.owner_type, 'COMPANY') = 'COMPANY'
         ORDER BY po.createdAt ASC
       ''', {
         'start': start.toIso8601String(),
@@ -518,6 +572,48 @@ class AccountingExportService {
       expenseSheet.appendRow([TextCellValue('รวม'), TextCellValue(''), TextCellValue(''),
         TextCellValue(''), TextCellValue(''), DoubleCellValue(expenseTotal)]);
 
+      // ชีตเคลมและส่งคืนสินค้าให้ซัพพลายเออร์ (stock_claims)
+      List<Map<String, dynamic>> claimRows = [];
+      try {
+        claimRows = await _db.query('''
+          SELECT sc.claim_no AS claimNo, sc.created_at AS claimDate,
+            COALESCE(sc.supplier_name, s.name, '') AS supplierName,
+            COALESCE(s.taxId, '') AS supplierTaxId,
+            sc.product_name AS productName, sc.quantity AS quantity,
+            COALESCE(sc.unit, '') AS unit, sc.status AS claimStatus,
+            COALESCE(sc.reason, '') AS reason
+          FROM stock_claims sc
+          LEFT JOIN supplier s ON s.id = sc.supplier_id
+          WHERE sc.created_at BETWEEN :start AND :end
+            AND sc.status != 'CANCELLED'
+          ORDER BY sc.created_at, sc.id
+        ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
+      } catch (_) {
+        claimRows = [];
+      }
+      final claimSheet = excel['เคลมและคืนซัพพลายเออร์'];
+      _writeContext(claimSheet, start, end);
+      claimSheet.appendRow([TextCellValue('รายการเคลม/ส่งคืนสินค้าให้ผู้ขาย ใช้ตรวจติดตามใบลดหนี้ซื้อ (Credit Note) ก่อนหักภาษีซื้อ ภ.พ.30')]);
+      _writeHeader(claimSheet, [
+        'ลำดับ', 'วันที่ส่งเคลม', 'เลขที่ใบเคลม', 'ชื่อผู้ขาย / ซัพพลายเออร์',
+        'เลขผู้เสียภาษีผู้ขาย', 'ชื่อสินค้า', 'จำนวน', 'หน่วย', 'สถานะเคลม', 'เหตุผล/หมายเหตุ',
+      ]);
+      for (var i = 0; i < claimRows.length; i++) {
+        final r = claimRows[i];
+        claimSheet.appendRow([
+          TextCellValue('${i + 1}'),
+          TextCellValue(_fmtDate(r['claimDate'])),
+          TextCellValue('${r['claimNo'] ?? ''}'),
+          TextCellValue('${r['supplierName'] ?? ''}'),
+          TextCellValue('${r['supplierTaxId'] ?? ''}'),
+          TextCellValue('${r['productName'] ?? ''}'),
+          DoubleCellValue(_toDouble(r['quantity'])),
+          TextCellValue('${r['unit'] ?? ''}'),
+          TextCellValue('${r['claimStatus'] ?? ''}'),
+          TextCellValue('${r['reason'] ?? ''}'),
+        ]);
+      }
+
       return await _saveExcel(excel, 'tmp_vat_purchase');
     } catch (e) {
       debugPrint('❌ [AccountingExport] _buildPurchaseTaxReport: $e');
@@ -535,7 +631,7 @@ class AccountingExportService {
 
   Future<File?> _buildStockCardReport(DateTime start, DateTime end) async {
     try {
-      // ดึงเฉพาะสินค้า กอง A (COMPANY) เท่านั้น ไม่เอา PERSONAL_OLD และไม่ติดลบ
+      // ดึงสต็อกจริงของสินค้าที่เปิดใช้งานทุกตัว (ฐานข้อมูลเดียว)
       final rows = await _db.query('''
         SELECT
           p.id AS productId,
@@ -543,11 +639,10 @@ class AccountingExportService {
           p.name AS productName,
           COALESCE(u.name, '-') AS unitName,
           GREATEST(0, COALESCE(
-            p.company_stock_qty - COALESCE(
+            p.stockQuantity - COALESCE(
               (SELECT SUM(sl_after.quantityChange)
                FROM stockledger sl_after
                WHERE sl_after.productId = p.id
-                 AND COALESCE(sl_after.owner_type, 'COMPANY') = 'COMPANY'
                  AND sl_after.createdAt >= :start), 0
             ), 0
           )) AS openingQty,
@@ -555,7 +650,6 @@ class AccountingExportService {
             (SELECT SUM(sl3.quantityChange)
              FROM stockledger sl3
              WHERE sl3.productId = p.id
-               AND COALESCE(sl3.owner_type, 'COMPANY') = 'COMPANY'
                AND sl3.quantityChange > 0
                AND sl3.createdAt BETWEEN :start AND :end), 0
           ) AS receivedQty,
@@ -563,17 +657,21 @@ class AccountingExportService {
             (SELECT ABS(SUM(sl4.quantityChange))
              FROM stockledger sl4
              WHERE sl4.productId = p.id
-               AND COALESCE(sl4.owner_type, 'COMPANY') = 'COMPANY'
                AND sl4.quantityChange < 0
                AND sl4.createdAt BETWEEN :start AND :end), 0
           ) AS soldQty,
           0 AS adjustQty,
-          GREATEST(0, COALESCE(p.company_stock_qty, 0)) AS currentStock,
+          GREATEST(0, COALESCE(p.stockQuantity, 0)) AS currentStock,
           p.costPrice AS costPerUnit
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
-        WHERE p.trackStock = 1
-          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
+        WHERE p.isActive = 1
+          AND p.trackStock = 1
+          AND p.deletedAt IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM product_components pc
+            WHERE pc.parent_product_id = p.id
+          )
         ORDER BY p.name ASC
       ''', {
         'start': start.toIso8601String(),
@@ -622,9 +720,13 @@ class AccountingExportService {
         SELECT sl.id, sl.productId, p.barcode AS code, p.name, sl.createdAt,
           sl.transactionType, sl.quantityChange, sl.orderId, sl.note
         FROM stockledger sl JOIN product p ON p.id = sl.productId
-        WHERE p.trackStock = 1
-          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
-          AND COALESCE(sl.owner_type, 'COMPANY') = 'COMPANY'
+        WHERE p.isActive = 1
+          AND p.trackStock = 1
+          AND p.deletedAt IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM product_components pc
+            WHERE pc.parent_product_id = p.id
+          )
           AND sl.createdAt BETWEEN :start AND :end
         ORDER BY sl.productId, sl.createdAt, sl.id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
@@ -668,15 +770,14 @@ class AccountingExportService {
         SELECT
           p.id, p.barcode AS code, p.name,
           COALESCE(u.name, '-') AS unitName,
-          GREATEST(0, COALESCE(p.company_stock_qty, 0)) AS qtyOnHand,
+          GREATEST(0, COALESCE(p.stockQuantity, 0)) AS qtyOnHand,
           p.costPrice AS costPerUnit,
-          GREATEST(0, COALESCE(p.company_stock_qty, 0)) * p.costPrice AS totalValue
+          GREATEST(0, COALESCE(p.stockQuantity, 0)) * p.costPrice AS totalValue
         FROM product p
         LEFT JOIN unit u ON p.unitId = u.id
         WHERE p.isActive = 1
           AND p.trackStock = 1
-          AND COALESCE(p.owner_type, 'PERSONAL_OLD') = 'COMPANY'
-          AND COALESCE(p.company_stock_qty, 0) > 0
+          AND COALESCE(p.stockQuantity, 0) > 0
           AND p.deletedAt IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM product_components pc
@@ -744,14 +845,7 @@ class AccountingExportService {
 
   Future<File?> _buildSalesPaymentReconReport(DateTime start, DateTime end) async {
     try {
-      final allOrders = await PaymentTotalsService(_db).byOrder(start, end, strictLegacy: true);
-      final cashBillRows = await _db.query('''
-        SELECT id FROM `order`
-        WHERE createdAt BETWEEN :start AND :end
-          AND COALESCE(bill_entity, 'COMPANY') = 'PERSONAL_OLD'
-      ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
-      final cashBillIds = {for (final r in cashBillRows) int.tryParse('${r['id']}') ?? -1};
-      final orders = allOrders.where((o) => !cashBillIds.contains(int.tryParse('${o['id']}') ?? -2)).toList();
+      final orders = await PaymentTotalsService(_db).byOrder(start, end, strictLegacy: true);
       final debt = await _db.query('''
         SELECT id, createdAt, orderId, -amount AS receivedAmount
         FROM debtor_transaction

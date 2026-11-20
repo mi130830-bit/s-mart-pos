@@ -14,6 +14,7 @@ class ProductController {
     router.get('/search', _searchProducts);
     router.get('/id/<id>', _getProductById);
     router.post('/<id>/image', _updateProductImage);
+    router.get('/<id>/photos', _getProductPhotoLogs);
     router.get('/<id>/sales-history', _getProductSalesHistory);
     router.put('/<id>/price', _updateProductPrice);
     router.get('/<barcode>', _getProductByBarcode);
@@ -129,6 +130,24 @@ class ProductController {
         'id': productId,
       });
 
+      final source = payload['source']?.toString().trim();
+      final capturedBy = payload['capturedBy']?.toString().trim();
+      final note = payload['note']?.toString().trim();
+
+      await _ensurePhotoLogsTable(conn);
+      await conn.execute(
+        '''INSERT INTO product_photo_logs (product_id, image_url, source, captured_by, note)
+           VALUES (:productId, :url, :source, :capturedBy, :note)''',
+        {
+          'productId': productId,
+          'url': relativeUrl,
+          'source': (source != null && source.isNotEmpty) ? source : 'GENERAL',
+          'capturedBy':
+              (capturedBy != null && capturedBy.isNotEmpty) ? capturedBy : null,
+          'note': (note != null && note.isNotEmpty) ? note : null,
+        },
+      );
+
       return Response.ok(
         jsonEncode({'success': true, 'url': relativeUrl}),
         headers: {'content-type': 'application/json'},
@@ -140,6 +159,72 @@ class ProductController {
     } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Image upload failed: $e'}),
+      );
+    }
+  }
+
+  bool _photoLogsTableEnsured = false;
+
+  Future<void> _ensurePhotoLogsTable(dynamic conn) async {
+    if (_photoLogsTableEnsured) return;
+    await conn.execute('''
+      CREATE TABLE IF NOT EXISTS product_photo_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        product_id INT NOT NULL,
+        image_url VARCHAR(500) NOT NULL,
+        source VARCHAR(50) NOT NULL DEFAULT 'GENERAL',
+        captured_by VARCHAR(100) NULL,
+        note VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_product_created (product_id, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ''');
+    _photoLogsTableEnsured = true;
+  }
+
+  /// GET /api/v1/products/:id/photos
+  Future<Response> _getProductPhotoLogs(Request request, String id) async {
+    try {
+      final productId = int.tryParse(id);
+      if (productId == null || productId <= 0) {
+        return Response.badRequest(
+          body: jsonEncode({'error': 'Invalid product id'}),
+        );
+      }
+
+      final conn = await DbConfig().connection;
+      await _ensurePhotoLogsTable(conn);
+      final result = await conn.execute(
+        '''SELECT id, product_id, image_url, source, captured_by, note, created_at
+           FROM product_photo_logs
+           WHERE product_id = :id
+           ORDER BY created_at DESC, id DESC
+           LIMIT 50''',
+        {'id': productId},
+      );
+
+      final photos = result.rows
+          .map((row) {
+            final map = row.assoc();
+            return {
+              'id': int.tryParse(map['id']?.toString() ?? '0') ?? 0,
+              'productId': int.tryParse(map['product_id']?.toString() ?? '0') ?? 0,
+              'imageUrl': map['image_url']?.toString() ?? '',
+              'source': map['source']?.toString() ?? 'GENERAL',
+              'capturedBy': map['captured_by']?.toString(),
+              'note': map['note']?.toString(),
+              'createdAt': map['created_at']?.toString() ?? '',
+            };
+          })
+          .toList();
+
+      return Response.ok(
+        jsonEncode({'success': true, 'photos': photos}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to load product photos: $e'}),
       );
     }
   }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'pos_state_manager.dart';
 import 'payment_modal.dart';
 import 'widgets/held_bills_dialog.dart';
+import 'dialogs/quotation_dialog.dart';
 import '../customers/customer_search_dialog.dart';
 import '../customers/customer_form_dialog.dart';
 import '../../models/customer.dart';
@@ -194,7 +195,24 @@ class PosPaymentPanel extends ConsumerWidget {
                           : null,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ActionButton(
+                      label: 'ใบเสนอราคา',
+                      icon: Icons.request_quote_outlined,
+                      colors: const [Color(0xFF3949AB), Color(0xFF5C6BC0)],
+                      onPressed: posState.cart.isNotEmpty
+                          ? () => showQuotationDialog(
+                                context,
+                                items: List.of(posState.cart),
+                                customer: posState.currentCustomer,
+                                discount: posState.discountAmount,
+                                grandTotal: finalTotal,
+                                includeVat: selectedVat != VatType.none,
+                              )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: ActionButton(
                       label: 'ยกเลิก',

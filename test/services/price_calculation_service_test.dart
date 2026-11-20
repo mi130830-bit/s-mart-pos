@@ -4,6 +4,7 @@ import 'package:pos_desktop/services/sales/price_calculation_service.dart';
 
 import 'package:pos_desktop/models/order_item.dart';
 import 'package:pos_desktop/models/product.dart';
+import 'package:pos_desktop/models/promotion.dart';
 
 void main() {
   late PriceCalculationService calcService;
@@ -261,6 +262,232 @@ void main() {
       // 99.5 * 1.07 = 106.465 → ceil → 107
       expect(result.grandTotal.toDouble(), 107.0,
           reason: 'roundingMode=up ต้อง ceil grand total');
+    });
+  });
+
+  group('PriceCalculationService - calculatePromotions (Product-Linked Cards & Free Gifts)', () {
+    OrderItem createLinkedItem(
+      int productId,
+      double price,
+      double qty, {
+      String comment = '',
+    }) {
+      return OrderItem(
+        productId: productId,
+        productName: 'Product #$productId',
+        price: Decimal.parse(price.toString()),
+        quantity: Decimal.parse(qty.toString()),
+        total: Decimal.parse((price * qty).toString()),
+        discount: Decimal.zero,
+        comment: comment,
+      );
+    }
+
+    test('Multi-product buy_items clumping + get_items + repeatable sets', () {
+      final promoRepeatable = Promotion(
+        id: 10,
+        name: 'ซื้อสีคละรุ่นครบ 2 ถัง แถมกลอน 1 ชิ้น',
+        type: 'simple',
+        isActive: true,
+        conditions: {
+          'buy_items': [
+            {
+              'product_ids': [101, 102],
+              'product_id': 101,
+              'qty': 2.0,
+            }
+          ],
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'get_items',
+          'get_items': [
+            {'product_id': 5060, 'qty': 1.0}
+          ],
+        },
+      );
+
+      final cartTwoMixed = [
+        createLinkedItem(101, 500, 1),
+        createLinkedItem(102, 500, 1),
+      ];
+      final resOneSet = calcService.calculatePromotions(
+        cartTwoMixed,
+        [promoRepeatable],
+      );
+      expect(resOneSet.appliedPromotion?.id, 10);
+      expect(resOneSet.freeItems.length, 1);
+      expect(resOneSet.freeItems.first.productId, 5060);
+      expect(resOneSet.freeItems.first.quantity, 1.0);
+
+      final cartFourMixed = [
+        createLinkedItem(101, 500, 2),
+        createLinkedItem(102, 500, 2),
+      ];
+      final resTwoSets = calcService.calculatePromotions(
+        cartFourMixed,
+        [promoRepeatable],
+      );
+      expect(resTwoSets.freeItems.first.quantity, 2.0);
+
+      final promoNonRepeatable = Promotion(
+        id: 11,
+        name: 'ซื้อสีคละรุ่นครบ 2 ถัง แถมสูงสุด 1 ชิ้น',
+        type: 'simple',
+        isActive: true,
+        conditions: {
+          'buy_items': [
+            {
+              'product_ids': [101, 102],
+              'product_id': 101,
+              'qty': 2.0,
+            }
+          ],
+          'repeatable': false,
+        },
+        rewards: promoRepeatable.rewards,
+      );
+      final resClamped = calcService.calculatePromotions(
+        cartFourMixed,
+        [promoNonRepeatable],
+      );
+      expect(resClamped.freeItems.first.quantity, 1.0);
+    });
+
+    test('target_products with min_spend and pre-VAT calculation (e.g. โปรสีเบเยอร์)', () {
+      final promoBeger = Promotion(
+        id: 20,
+        name: 'โปรสีเบเยอร์ ครบ 1,000 ลด 100',
+        type: 'per_product',
+        isActive: true,
+        conditions: {
+          'target_products': [201, 202],
+          'min_spend': 1000.0,
+          'min_qty': 0.0,
+          'repeatable': false,
+        },
+        rewards: {
+          'type': 'discount_amount',
+          'discount_amount': 100.0,
+        },
+      );
+
+      // Unrelated product 999 (500฿) + 201 (600฿) -> matchingTotal = 600 < 1000 -> no promo
+      final cartBelow = [
+        createLinkedItem(201, 600, 1),
+        createLinkedItem(999, 500, 1),
+      ];
+      final resBelow = calcService.calculatePromotions(cartBelow, [promoBeger]);
+      expect(resBelow.appliedPromotion, isNull);
+      expect(resBelow.discountAmount, Decimal.zero);
+
+      // Matching 201 (600฿) + 202 (500฿) -> matchingTotal = 1100 >= 1000 -> discount 100
+      final cartQualify = [
+        createLinkedItem(201, 600, 1),
+        createLinkedItem(202, 500, 1),
+      ];
+      final resQualify = calcService.calculatePromotions(cartQualify, [promoBeger]);
+      expect(resQualify.appliedPromotion?.id, 20);
+      expect(resQualify.discountAmount.toDouble(), 100.0);
+
+      // Verify VatType.included computes VAT after deducting 100฿ promo discount
+      final totals = calcService.calculateTotals(
+        cart: cartQualify,
+        billDiscountVal: 0,
+        isPercentDiscount: false,
+        promoDiscountVal: resQualify.discountAmount.toDouble(),
+        vatType: VatType.included,
+      );
+      expect(totals.promoDiscountAmount.toDouble(), 100.0);
+      expect(totals.grandTotal.toDouble(), 1000.0);
+      expect(totals.netTotal.toDouble(), closeTo(934.58, 0.01));
+      expect(totals.vatAmount.toDouble(), closeTo(65.42, 0.01));
+    });
+
+    test('Excludes free gift (🎁) and return items from promotion matching', () {
+      final promo = Promotion(
+        id: 30,
+        name: 'ซื้อครบ 2 ชิ้น ลด 50',
+        type: 'per_product',
+        isActive: true,
+        conditions: {
+          'target_products': [301],
+          'min_qty': 2.0,
+          'min_spend': 0.0,
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'discount_amount',
+          'discount_amount': 50.0,
+        },
+      );
+
+      final cart = [
+        createLinkedItem(301, 100, 1), // normal paid item (1)
+        createLinkedItem(301, 0, 1, comment: '🎁 แถมฟรี (โปรอื่น)'), // must ignore
+        createLinkedItem(301, 100, -1), // return item, must ignore
+      ];
+      final res = calcService.calculatePromotions(cart, [promo]);
+      expect(res.appliedPromotion, isNull);
+      expect(res.discountAmount, Decimal.zero);
+    });
+
+    test('Skips dismissed promotion IDs (ปิดโปรบิลนี้)', () {
+      final promo = Promotion(
+        id: 40,
+        name: 'ซื้อครบ 500 ลด 50',
+        type: 'simple',
+        isActive: true,
+        conditions: {'min_spend': 500.0},
+        rewards: {'type': 'discount_amount', 'discount_amount': 50.0},
+      );
+
+      final cart = [createLinkedItem(401, 600, 1)];
+      final resDismissed = calcService.calculatePromotions(
+        cart,
+        [promo],
+        dismissedPromoIds: {40},
+      );
+      expect(resDismissed.appliedPromotion, isNull);
+      expect(resDismissed.discountAmount, Decimal.zero);
+    });
+
+    test('Promotion JSON serialization roundtrip preserves linked rules', () {
+      final original = Promotion(
+        id: 50,
+        name: 'การ์ดโปรทดสอบ Roundtrip',
+        type: 'per_product',
+        memberOnly: true,
+        priority: 5,
+        isActive: true,
+        conditions: {
+          'target_products': [201, 202],
+          'min_spend': 1000.0,
+          'min_qty': 2.0,
+          'repeatable': false,
+        },
+        rewards: {
+          'type': 'get_items',
+          'get_items': [
+            {'product_id': 5060, 'qty': 1.0}
+          ],
+        },
+      );
+
+      final jsonMap = original.toJson();
+      final decoded = Promotion.fromJson(jsonMap);
+
+      expect(decoded.id, 50);
+      expect(decoded.name, 'การ์ดโปรทดสอบ Roundtrip');
+      expect(decoded.type, 'per_product');
+      expect(decoded.memberOnly, true);
+      expect(decoded.priority, 5);
+      expect(decoded.conditions['target_products'], [201, 202]);
+      expect(decoded.conditions['min_spend'], 1000.0);
+      expect(decoded.conditions['min_qty'], 2.0);
+      expect(decoded.conditions['repeatable'], false);
+      expect(decoded.rewards['type'], 'get_items');
+      expect((decoded.rewards['get_items'] as List).first['product_id'], 5060);
     });
   });
 }

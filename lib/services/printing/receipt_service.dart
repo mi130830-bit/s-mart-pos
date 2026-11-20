@@ -189,6 +189,7 @@ class ReceiptService {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    bool isCreditSale = false,
     String? invoiceNumberOverride,
   }) async {
     return TaxInvoiceHandler.printTaxInvoice(
@@ -205,6 +206,7 @@ class ReceiptService {
       cashierName: cashierName,
       remark: remark,
       isCopy: isCopy,
+      isCreditSale: isCreditSale,
       invoiceNumberOverride: invoiceNumberOverride,
     );
   }

@@ -11,6 +11,7 @@ import 'pos_payment_panel.dart';
 // Extracted widgets & dialogs
 import 'widgets/pos_shortcut_bar.dart';
 import 'widgets/pos_layout_selector.dart';
+import 'widgets/pos_promotion_card_banner.dart';
 import 'dialogs/pos_quantity_dialog.dart';
 import 'dialogs/pos_edit_item_dialog.dart';
 import 'dialogs/pos_return_selection_dialog.dart';
@@ -157,6 +158,7 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
               ),
             ),
           ),
+        PosPromotionCardBanner(posState: posState),
         Expanded(
           child: PosCartList(
       items: posState.cart,

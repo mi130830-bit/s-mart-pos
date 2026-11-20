@@ -18,6 +18,20 @@ class LocalDbService {
     return _isar;
   }
 
+  /// Clears cached product & barcode collections when switching SQL databases.
+  Future<void> clearProductCache() async {
+    if (!_isInit) return;
+    try {
+      await _isar.writeTxn(() async {
+        await _isar.productCollections.clear();
+        await _isar.productBarcodeCollections.clear();
+      });
+      debugPrint('🧹 [LocalDbService] Cleared Isar product & barcode cache');
+    } catch (e) {
+      debugPrint('⚠️ [LocalDbService] Failed to clear Isar cache: $e');
+    }
+  }
+
   Future<void> init() async {
     if (_isInit) return;
 

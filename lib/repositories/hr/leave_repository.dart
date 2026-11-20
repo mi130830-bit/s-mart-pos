@@ -25,8 +25,9 @@ class LeaveRepository {
       )
     ''');
     
-    // Auto-migrate: Add leave_format column if it doesn't exist
+    // Auto-migrate: Add leave_format & requested_clock_out columns if they don't exist
     await _db.ensureColumn('leave_request', 'leave_format', "VARCHAR(50) DEFAULT 'FULL_DAY' AFTER leave_type");
+    await _db.ensureColumn('leave_request', 'requested_clock_out', 'DATETIME NULL AFTER approved_at');
   }
 
   Future<int> create(LeaveRequest req) async {
@@ -40,9 +41,9 @@ class LeaveRepository {
 
     final result = await _db.execute('''
       INSERT INTO leave_request (
-        employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status
+        employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status, requested_clock_out
       ) VALUES (
-        :emp_id, :type, :format, :start, :end, :days, :reason, :status
+        :emp_id, :type, :format, :start, :end, :days, :reason, :status, :req_out
       )
     ''', {
       'emp_id': req.employeeId,
@@ -53,6 +54,7 @@ class LeaveRepository {
       'days': days,
       'reason': req.reason,
       'status': req.status,
+      'req_out': req.requestedClockOut?.toIso8601String().replaceAll('T', ' ').substring(0, 19),
     });
     return result.lastInsertID.toInt();
   }
@@ -63,6 +65,84 @@ class LeaveRepository {
       SET status = 'APPROVED', approved_by = :by, approved_at = NOW() 
       WHERE id = :id
     ''', {'id': id, 'by': approvedBy});
+
+    // ลงเวลาออกให้อัตโนมัติตามเวลาที่กดขอ (requested_clock_out หรือ created_at สำหรับลาออกก่อนเวลาในวันนั้น)
+    await _applyApprovedLeaveClockOut(id);
+  }
+
+  Future<void> _applyApprovedLeaveClockOut(int leaveId) async {
+    final rows = await _db.query('''
+      SELECT id, employee_id, leave_type, leave_format, start_date, end_date,
+             requested_clock_out, created_at
+      FROM leave_request
+      WHERE id = :id AND status = 'APPROVED'
+      LIMIT 1
+    ''', {'id': leaveId});
+    if (rows.isEmpty) return;
+
+    final row = rows.first;
+    final empId = int.tryParse(row['employee_id']?.toString() ?? '');
+    if (empId == null) return;
+
+    final leaveType = row['leave_type']?.toString().toUpperCase() ?? 'PERSONAL';
+    final leaveFormat = row['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+    final startDate = DateTime.tryParse(row['start_date']?.toString() ?? '');
+    final endDate = DateTime.tryParse(row['end_date']?.toString() ?? '');
+    final reqClockOut = DateTime.tryParse(row['requested_clock_out']?.toString() ?? '');
+    final createdAt = DateTime.tryParse(row['created_at']?.toString() ?? '');
+
+    DateTime? effectiveClockOut = reqClockOut;
+    if (effectiveClockOut == null &&
+        startDate != null &&
+        endDate != null &&
+        createdAt != null) {
+      final sameDay = startDate.year == endDate.year &&
+          startDate.month == endDate.month &&
+          startDate.day == endDate.day &&
+          startDate.year == createdAt.year &&
+          startDate.month == createdAt.month &&
+          startDate.day == createdAt.day;
+      final createdMins = createdAt.hour * 60 + createdAt.minute;
+      final isEarlyOrAfternoon = leaveFormat == 'HOURLY' ||
+          ((leaveFormat == 'HALF_DAY_AFTERNOON' || leaveFormat == 'HALF_AFTERNOON') &&
+              createdMins >= 11 * 60 + 45);
+      if (sameDay && isEarlyOrAfternoon && createdMins < 16 * 60 + 40) {
+        effectiveClockOut = createdAt;
+      }
+    }
+    if (effectiveClockOut == null) return;
+
+    final targetDateStr =
+        '${effectiveClockOut.year.toString().padLeft(4, '0')}-${effectiveClockOut.month.toString().padLeft(2, '0')}-${effectiveClockOut.day.toString().padLeft(2, '0')}';
+    final clockOutStr = effectiveClockOut.toIso8601String().replaceAll('T', ' ').substring(0, 19);
+    final leaveLabel = switch (leaveType) {
+      'SICK' => 'ลาป่วย',
+      'PERSONAL' => 'ลากิจ',
+      'VACATION' => 'ลาพักร้อน',
+      _ => 'ลางาน',
+    };
+    final noteTag = 'ออกก่อนเวลา ($leaveLabel - ใบลา #$leaveId)';
+
+    await _db.execute('''
+      UPDATE attendance_log
+      SET clock_out = :clockOut,
+          note = CASE
+            WHEN note IS NULL OR note = '' THEN :noteTag
+            WHEN note LIKE :notePattern THEN note
+            ELSE CONCAT(note, ' | ', :noteTag)
+          END
+      WHERE employee_id = :empId
+        AND DATE(date) = :targetDate
+        AND clock_in IS NOT NULL
+        AND clock_out IS NULL
+        AND :clockOut >= clock_in
+    ''', {
+      'clockOut': clockOutStr,
+      'noteTag': noteTag,
+      'notePattern': '%ใบลา #$leaveId%',
+      'empId': empId,
+      'targetDate': targetDateStr,
+    });
   }
 
   Future<void> reject(int id, String reason) async {

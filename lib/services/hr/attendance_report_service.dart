@@ -20,9 +20,9 @@ const attendanceLeaveTypes = {
 };
 
 String attendanceLeaveLabel(LeaveRequest leave) {
-  final format = switch (leave.leaveFormat) {
-    'HALF_MORNING' => 'ครึ่งวันเช้า',
-    'HALF_AFTERNOON' => 'ครึ่งวันบ่าย',
+  final format = switch (leave.leaveFormat.toUpperCase()) {
+    'HALF_MORNING' || 'HALF_DAY_MORNING' => 'ครึ่งวันเช้า',
+    'HALF_AFTERNOON' || 'HALF_DAY_AFTERNOON' => 'ครึ่งวันบ่าย',
     'HOURLY' => 'รายชั่วโมง',
     _ => 'เต็มวัน',
   };
@@ -154,8 +154,12 @@ class AttendanceReportService {
       if (eligible && holiday == null && !date.isAfter(today)) {
         var remaining = 1.0;
         for (final leave in dayLeaves.where((l) => l.status == 'APPROVED')) {
-          final fraction = switch (leave.leaveFormat) {
-            'HALF_MORNING' || 'HALF_AFTERNOON' => 0.5,
+          final fraction = switch (leave.leaveFormat.toUpperCase()) {
+            'HALF_MORNING' ||
+            'HALF_AFTERNOON' ||
+            'HALF_DAY_MORNING' ||
+            'HALF_DAY_AFTERNOON' =>
+              0.5,
             'HOURLY' => leave.totalDays /
                 (attendanceDate(leave.endDate)
                         .difference(attendanceDate(leave.startDate))

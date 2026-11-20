@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../models/stock_claim_model.dart';
 import '../../services/settings_service.dart';
+import '../shop_info_service.dart';
 import 'pdf_helper.dart';
 
 class ClaimSlipPdf {
@@ -23,7 +24,9 @@ class ClaimSlipPdf {
     final double titleSize = is80mm ? 13.0 : 16.0;
 
     final doc = pw.Document();
-    final shopName = storeName ?? SettingsService().shopName;
+    final shopInfo = await ShopInfoService().getShopInfo();
+    final shopName = storeName ??
+        (shopInfo.name.isNotEmpty ? shopInfo.name : SettingsService().shopName);
     final dateFormat = DateFormat('dd/MM/yyyy HH:mm');
 
     doc.addPage(
@@ -40,6 +43,18 @@ class ClaimSlipPdf {
                 style: pw.TextStyle(font: fontBold, fontSize: headerSize),
                 textAlign: pw.TextAlign.center,
               ),
+              if (shopInfo.address.isNotEmpty)
+                pw.Text(
+                  shopInfo.address,
+                  style: pw.TextStyle(font: font, fontSize: bodySize - 1.5, color: PdfColors.grey700),
+                  textAlign: pw.TextAlign.center,
+                ),
+              if (shopInfo.taxId.isNotEmpty)
+                pw.Text(
+                  'เลขประจำตัวผู้เสียภาษี: ${shopInfo.taxId}',
+                  style: pw.TextStyle(font: font, fontSize: bodySize - 1.5),
+                  textAlign: pw.TextAlign.center,
+                ),
               pw.SizedBox(height: 4),
               pw.Text(
                 'ใบรับเคลมสินค้า / ส่งโรงงาน',
@@ -173,7 +188,9 @@ class ClaimSlipPdf {
     final double titleSize = is80mm ? 13.0 : 16.0;
 
     final doc = pw.Document();
-    final shopName = storeName ?? SettingsService().shopName;
+    final shopInfo = await ShopInfoService().getShopInfo();
+    final shopName = storeName ??
+        (shopInfo.name.isNotEmpty ? shopInfo.name : SettingsService().shopName);
     final dateFormat = DateFormat('dd/MM/yyyy HH:mm');
 
     doc.addPage(
@@ -189,6 +206,18 @@ class ClaimSlipPdf {
                 style: pw.TextStyle(font: fontBold, fontSize: headerSize),
                 textAlign: pw.TextAlign.center,
               ),
+              if (shopInfo.address.isNotEmpty)
+                pw.Text(
+                  shopInfo.address,
+                  style: pw.TextStyle(font: font, fontSize: bodySize - 1.5, color: PdfColors.grey700),
+                  textAlign: pw.TextAlign.center,
+                ),
+              if (shopInfo.taxId.isNotEmpty)
+                pw.Text(
+                  'เลขประจำตัวผู้เสียภาษี: ${shopInfo.taxId}',
+                  style: pw.TextStyle(font: font, fontSize: bodySize - 1.5),
+                  textAlign: pw.TextAlign.center,
+                ),
               pw.SizedBox(height: 4),
               pw.Text(
                 title,
@@ -243,6 +272,233 @@ class ClaimSlipPdf {
     );
 
     return doc.save();
+  }
+
+  /// สร้างฟอร์มมาตรฐาน A4 ใบรับเคลม / ใบส่งเคลมซัพพลายเออร์ (สำหรับแนบกล่อง & แฟ้มบัญชี)
+  static Future<Uint8List> generateClaimA4({
+    required StockClaim claim,
+    String? storeName,
+    String? cashierName,
+  }) async {
+    final font = await PdfHelper.getFontRegular();
+    final fontBold = await PdfHelper.getFontBold();
+    final shopInfo = await ShopInfoService().getShopInfo();
+    final shopName = storeName ??
+        (shopInfo.name.isNotEmpty
+            ? shopInfo.name
+            : 'บริษัท ส.บริการ ท่าข้าม จำกัด');
+    final shopAddress = shopInfo.address.isNotEmpty
+        ? shopInfo.address
+        : '923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150';
+    final shopTaxId = shopInfo.taxId.isNotEmpty ? shopInfo.taxId : '0675569002388';
+    final dateFmt = DateFormat('dd/MM/yyyy HH:mm');
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Expanded(
+                  flex: 3,
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('$shopName (สำนักงานใหญ่)',
+                          style: pw.TextStyle(font: fontBold, fontSize: 14)),
+                      pw.SizedBox(height: 2),
+                      pw.Text(shopAddress,
+                          style: pw.TextStyle(font: font, fontSize: 10)),
+                      pw.Text('เลขประจำตัวผู้เสียภาษีอากร: $shopTaxId',
+                          style: pw.TextStyle(font: fontBold, fontSize: 10)),
+                      if (shopInfo.phone.isNotEmpty)
+                        pw.Text('โทร: ${shopInfo.phone}',
+                            style: pw.TextStyle(font: font, fontSize: 10)),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(width: 16),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('ใบรับเคลม / ส่งเคลมสินค้า',
+                          style: pw.TextStyle(font: fontBold, fontSize: 15)),
+                      pw.Text('CLAIM / RMA FORM',
+                          style: pw.TextStyle(
+                              font: fontBold,
+                              fontSize: 10,
+                              color: PdfColors.grey700)),
+                      pw.SizedBox(height: 6),
+                      pw.BarcodeWidget(
+                        barcode: pw.Barcode.code128(),
+                        data: claim.claimNo,
+                        width: 150,
+                        height: 36,
+                        drawText: true,
+                        textStyle: pw.TextStyle(font: font, fontSize: 8),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 10),
+            pw.Divider(thickness: 1, color: PdfColors.grey700),
+            pw.SizedBox(height: 8),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.grey400, width: 0.7),
+                borderRadius: pw.BorderRadius.circular(4),
+              ),
+              child: pw.Column(
+                children: [
+                  _a4MetaRow('เลขที่ใบเคลม:', claim.claimNo, 'วันที่บันทึก:',
+                      dateFmt.format(claim.createdAt), font, fontBold),
+                  _a4MetaRow(
+                      'ซัพพลายเออร์ / ผู้จำหน่าย:',
+                      (claim.supplierName?.isNotEmpty ?? false)
+                          ? claim.supplierName!
+                          : '-',
+                      'สถานะ:',
+                      claim.status.label,
+                      font,
+                      fontBold),
+                  _a4MetaRow(
+                      'ผู้ทำรายการ:',
+                      claim.createdByName ?? cashierName ?? 'แคชเชียร์',
+                      'รหัสสินค้า (ID):',
+                      claim.productId > 0 ? '${claim.productId}' : '-',
+                      font,
+                      fontBold),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 14),
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey500, width: 0.7),
+              columnWidths: const {
+                0: pw.FlexColumnWidth(0.7),
+                1: pw.FlexColumnWidth(2.8),
+                2: pw.FlexColumnWidth(1.6),
+                3: pw.FlexColumnWidth(1.0),
+                4: pw.FlexColumnWidth(2.4),
+              },
+              children: [
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                  children: [
+                    _a4Cell('ลำดับ', fontBold, align: pw.TextAlign.center),
+                    _a4Cell('รายการสินค้า', fontBold),
+                    _a4Cell('Serial No.', fontBold),
+                    _a4Cell('จำนวน', fontBold, align: pw.TextAlign.right),
+                    _a4Cell('สาเหตุ / อาการชำรุด', fontBold),
+                  ],
+                ),
+                pw.TableRow(
+                  children: [
+                    _a4Cell('1', font, align: pw.TextAlign.center),
+                    _a4Cell(claim.productName, fontBold),
+                    _a4Cell(
+                        (claim.serialNumber?.isNotEmpty ?? false)
+                            ? claim.serialNumber!
+                            : '-',
+                        font),
+                    _a4Cell(
+                        '${claim.quantity.toStringAsFixed(0)} ${claim.unit}',
+                        font,
+                        align: pw.TextAlign.right),
+                    _a4Cell(claim.reason, font),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(8),
+              decoration: pw.BoxDecoration(
+                color: PdfColors.grey100,
+                border: pw.Border.all(color: PdfColors.grey300),
+                borderRadius: pw.BorderRadius.circular(4),
+              ),
+              child: pw.Text(
+                'หมายเหตุทางบัญชี: เอกสารฉบับนี้ใช้แนบกล่องส่งเคลมสินค้า และเป็นหลักฐานประกอบการติดตามใบลดหนี้ (Credit Note) หรือสินค้าทดแทนจากผู้จำหน่าย',
+                style: pw.TextStyle(font: font, fontSize: 9.5),
+              ),
+            ),
+            pw.Spacer(),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+              children: [
+                _a4SignBox('ผู้ส่งของ / ผู้แจ้งเคลม', font),
+                _a4SignBox('ผู้รับของ / พนักงานขาย', font),
+                _a4SignBox('ผู้อนุมัติ / ผู้ตรวจสอบ', font),
+              ],
+            ),
+            pw.SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  static pw.Widget _a4MetaRow(String l1, String v1, String l2, String v2,
+      pw.Font font, pw.Font fontBold) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 2),
+      child: pw.Row(
+        children: [
+          pw.Expanded(
+            child: pw.Row(children: [
+              pw.Text('$l1 ', style: pw.TextStyle(font: fontBold, fontSize: 10)),
+              pw.Expanded(
+                  child: pw.Text(v1, style: pw.TextStyle(font: font, fontSize: 10))),
+            ]),
+          ),
+          pw.SizedBox(width: 12),
+          pw.Expanded(
+            child: pw.Row(children: [
+              pw.Text('$l2 ', style: pw.TextStyle(font: fontBold, fontSize: 10)),
+              pw.Expanded(
+                  child: pw.Text(v2, style: pw.TextStyle(font: font, fontSize: 10))),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _a4Cell(String text, pw.Font font,
+      {pw.TextAlign align = pw.TextAlign.left}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(6),
+      child: pw.Text(text,
+          style: pw.TextStyle(font: font, fontSize: 10), textAlign: align),
+    );
+  }
+
+  static pw.Widget _a4SignBox(String title, pw.Font font) {
+    return pw.Column(
+      children: [
+        pw.Container(width: 130, height: 1, color: PdfColors.black),
+        pw.SizedBox(height: 4),
+        pw.Text(title, style: pw.TextStyle(font: font, fontSize: 9.5)),
+        pw.SizedBox(height: 2),
+        pw.Text('วันที่ ......./......./.............',
+            style: pw.TextStyle(
+                font: font, fontSize: 8.5, color: PdfColors.grey700)),
+      ],
+    );
   }
 
   static pw.Widget _buildRow(String label, String value, pw.Font font, double size) {

@@ -3,6 +3,7 @@ import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 import 'package:backend/controllers/hr_controller.dart';
 import 'package:backend/controllers/attendance_controller.dart';
+import 'package:backend/services/leave_clockout_helper.dart';
 
 class Row {
   Row(this.values);
@@ -84,4 +85,43 @@ void main() {
     expect(res.statusCode,200);
     expect(db.inserts.single['empId'],7);
   });
+
+  test('Approving early leave stamps attendance_log.clock_out from requested_clock_out', () async {
+    final updates = <Map<String, dynamic>>[];
+    final mockDb = _EarlyLeaveMockDb(updates);
+    final applied = await LeaveClockOutHelper.applyApprovedLeaveClockOut(mockDb, 123);
+    expect(applied, '2026-11-18 13:15:20');
+    expect(updates.length, 1);
+    expect(updates.first['empId'], 1);
+    expect(updates.first['targetDate'], '2026-11-18');
+    expect(updates.first['clockOut'], '2026-11-18 13:15:20');
+    expect(updates.first['noteTag'], 'ออกก่อนเวลา (ลากิจ - ใบลา #123)');
+  });
+}
+
+class _EarlyLeaveMockDb {
+  _EarlyLeaveMockDb(this.updates);
+  final List<Map<String, dynamic>> updates;
+
+  Future<Result> execute(String sql, [Map<String, dynamic>? params]) async {
+    if (sql.contains('FROM leave_request')) {
+      return Result([
+        Row({
+          'id': '123',
+          'employee_id': '1',
+          'leave_type': 'PERSONAL',
+          'leave_format': 'HALF_DAY_AFTERNOON',
+          'start_date': '2026-11-18',
+          'end_date': '2026-11-18',
+          'requested_clock_out': '2026-11-18 13:15:20',
+          'created_at': '2026-11-18 13:15:20',
+        }),
+      ]);
+    }
+    if (sql.contains('UPDATE attendance_log')) {
+      updates.add(Map<String, dynamic>.from(params!));
+      return Result([], 1);
+    }
+    return Result();
+  }
 }

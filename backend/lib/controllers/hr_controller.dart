@@ -5,6 +5,7 @@ import 'package:shelf_router/shelf_router.dart';
 
 import '../db_config.dart';
 import '../services/employee_identity.dart';
+import '../services/leave_clockout_helper.dart';
 
 /// HR APIs used by S-Link.  MySQL is the source of truth for the POS and the
 /// mobile app; Firebase must not be used as a second HR database.
@@ -52,6 +53,9 @@ class HrController {
                 'total_days': row.colByName('total_days')?.toString(),
                 'reason': row.colByName('reason')?.toString() ?? '',
                 'status': row.colByName('status')?.toString() ?? 'PENDING',
+                'requested_clock_out':
+                    row.colByName('requested_clock_out')?.toString(),
+                'created_at': row.colByName('created_at')?.toString(),
               },
             )
             .toList(),
@@ -98,11 +102,20 @@ class HrController {
         } catch (_) {}
       }
 
+      final requestedClockOut = await LeaveClockOutHelper.resolveRequestedClockOut(
+        conn,
+        employeeId: employeeId,
+        leaveFormat: format,
+        startDate: start,
+        endDate: end,
+        rawRequestedClockOut: data['requested_clock_out'],
+      );
+
       await conn.execute(
         '''
         INSERT INTO leave_request
-          (employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status)
-        VALUES (:employeeId, :type, :format, :start, :end, :days, :reason, 'PENDING')
+          (employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status, requested_clock_out)
+        VALUES (:employeeId, :type, :format, :start, :end, :days, :reason, 'PENDING', :requestedClockOut)
       ''',
         {
           'employeeId': employeeId,
@@ -112,9 +125,13 @@ class HrController {
           'end': data['end_date'],
           'days': days,
           'reason': data['reason'] ?? '',
+          'requestedClockOut': requestedClockOut,
         },
       );
-      return _ok({'status': 'success'});
+      return _ok({
+        'status': 'success',
+        if (requestedClockOut != null) 'requested_clock_out': requestedClockOut,
+      });
     } catch (e) {
       return _error(e);
     }
@@ -137,6 +154,9 @@ class HrController {
       ''',
         {'id': id, 'status': status},
       );
+      if (result.affectedRows > BigInt.zero && status == 'APPROVED') {
+        await LeaveClockOutHelper.applyApprovedLeaveClockOut(conn, id);
+      }
       return await _statusResult(conn, 'leave_request', id, status!, result);
     } catch (e) {
       return _error(e);

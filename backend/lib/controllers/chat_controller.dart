@@ -8,6 +8,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../services/leave_clockout_helper.dart';
 
 class ChatController {
   static final StreamController<String> _chatSseController =
@@ -265,12 +266,30 @@ class ChatController {
             }
             metadata['total_days'] = days;
 
+            final parsedStart = DateTime.tryParse(startStr ?? '');
+            final parsedEnd = DateTime.tryParse(endStr ?? '');
+            String? requestedClockOut;
+            if (parsedStart != null && parsedEnd != null) {
+              requestedClockOut =
+                  await LeaveClockOutHelper.resolveRequestedClockOut(
+                conn,
+                employeeId: employeeId,
+                leaveFormat: format,
+                startDate: parsedStart,
+                endDate: parsedEnd,
+                rawRequestedClockOut: metadata['requested_clock_out'],
+              );
+              if (requestedClockOut != null) {
+                metadata['requested_clock_out'] = requestedClockOut;
+              }
+            }
+
             final leaveInsertRes = await conn.execute(
               '''
               INSERT INTO leave_request
-                (employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status)
+                (employee_id, leave_type, leave_format, start_date, end_date, total_days, reason, status, requested_clock_out)
               VALUES
-                (:empId, :type, :format, :start, :end, :days, :reason, 'PENDING')
+                (:empId, :type, :format, :start, :end, :days, :reason, 'PENDING', :requestedClockOut)
               ''',
               {
                 'empId': employeeId,
@@ -280,6 +299,7 @@ class ChatController {
                 'end': metadata['end_date'],
                 'days': days,
                 'reason': metadata['reason'] ?? '',
+                'requestedClockOut': requestedClockOut,
               },
             );
             metadata['leave_id'] = leaveInsertRes.lastInsertID.toInt();
@@ -464,6 +484,17 @@ class ChatController {
           ''',
           {'status': action, 'approver': approverUserId, 'leaveId': leaveId},
         );
+
+        if (action == 'APPROVED') {
+          final appliedClockOut =
+              await LeaveClockOutHelper.applyApprovedLeaveClockOut(
+            conn,
+            leaveId,
+          );
+          if (appliedClockOut != null) {
+            metadata['applied_clock_out'] = appliedClockOut;
+          }
+        }
       }
 
       // 3. Update chat_messages metadata

@@ -27,6 +27,7 @@ class TaxInvoiceHandler {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    bool isCreditSale = false,
     String? invoiceNumberOverride,
   }) async {
     final format = pageFormat ?? PdfPageFormat.a4;
@@ -50,6 +51,7 @@ class TaxInvoiceHandler {
       cashierName: cashierName,
       remark: cleanRemark,
       isCopy: isCopy,
+      isCreditSale: isCreditSale,
       invoiceNumberOverride: invoiceNumberOverride,
     );
   }
@@ -69,6 +71,7 @@ class TaxInvoiceHandler {
     String? cashierName,
     String? remark,
     bool isCopy = false,
+    bool isCreditSale = false,
     String? invoiceNumberOverride,
   }) async {
     try {
@@ -85,6 +88,7 @@ class TaxInvoiceHandler {
         cashierName: cashierName,
         remark: remark,
         isCopy: isCopy,
+        isCreditSale: isCreditSale,
         invoiceNumberOverride: invoiceNumberOverride,
       );
 
@@ -194,7 +198,7 @@ class TaxInvoiceHandler {
       id: 1,
       firstName: 'บริษัท ส.บริการ รับเหมาก่อสร้าง',
       lastName: 'จำกัด',
-      address: '99/1 หมู่ 5 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67190',
+      address: '923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150',
       phone: '056-123456',
       taxId: '0675558001234',
       memberCode: 'MEM-001',

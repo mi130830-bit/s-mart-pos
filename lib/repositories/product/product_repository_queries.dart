@@ -249,17 +249,22 @@ extension ProductRepositoryQueries on ProductRepository {
   Future<List<Product>> getProductsPaginated(int page, int pageSize,
       {String? searchTerm,
       int? productTypeId,
-      ProductSortOption sortOption = ProductSortOption.recent}) async {
+      ProductSortOption sortOption = ProductSortOption.recent,
+      bool includeInactive = false}) async {
     try {
       if (!_dbService.isConnected()) await _dbService.connect();
 
-      String sql = 'SELECT * FROM product WHERE isActive = 1';
+      String sql = includeInactive
+          ? 'SELECT * FROM product WHERE 1=1'
+          : 'SELECT * FROM product WHERE isActive = 1';
       Map<String, dynamic> params = {};
 
       final offset = (page - 1) * pageSize;
 
       if (searchTerm != null && searchTerm.isNotEmpty) {
-        final filtered = await _getFuzzyFilteredProducts(searchTerm, productTypeId);
+        final filtered = await _getFuzzyFilteredProducts(
+            searchTerm, productTypeId,
+            includeInactive: includeInactive);
         final end = (offset + pageSize > filtered.length) ? filtered.length : offset + pageSize;
         if (offset >= filtered.length) return [];
         List<Product> products = filtered.sublist(offset, end);
@@ -358,15 +363,22 @@ extension ProductRepositoryQueries on ProductRepository {
         sortOption: sortOption);
   }
 
-  Future<int> getProductCount({String? searchTerm, int? productTypeId}) async {
+  Future<int> getProductCount(
+      {String? searchTerm,
+      int? productTypeId,
+      bool includeInactive = false}) async {
     try {
       if (!_dbService.isConnected()) await _dbService.connect();
 
-      String sql = 'SELECT COUNT(*) as count FROM product WHERE isActive = 1';
+      String sql = includeInactive
+          ? 'SELECT COUNT(*) as count FROM product WHERE 1=1'
+          : 'SELECT COUNT(*) as count FROM product WHERE isActive = 1';
       Map<String, dynamic> params = {};
 
       if (searchTerm != null && searchTerm.isNotEmpty) {
-        final filtered = await _getFuzzyFilteredProducts(searchTerm, productTypeId);
+        final filtered = await _getFuzzyFilteredProducts(
+            searchTerm, productTypeId,
+            includeInactive: includeInactive);
         return filtered.length;
       }
 
@@ -386,11 +398,15 @@ extension ProductRepositoryQueries on ProductRepository {
     return await _isar.productCollections.count();
   }
 
-  Future<List<Product>> _getFuzzyFilteredProducts(String searchTerm, int? productTypeId) async {
+  Future<List<Product>> _getFuzzyFilteredProducts(
+      String searchTerm, int? productTypeId,
+      {bool includeInactive = false}) async {
     List<Product> all = [];
     try {
       if (!_dbService.isConnected()) await _dbService.connect();
-      String sql = 'SELECT * FROM product WHERE isActive = 1';
+      String sql = includeInactive
+          ? 'SELECT * FROM product WHERE 1=1'
+          : 'SELECT * FROM product WHERE isActive = 1';
       Map<String, dynamic> params = {};
       if (productTypeId != null && productTypeId > 0) {
         sql += ' AND productType = :typeId';

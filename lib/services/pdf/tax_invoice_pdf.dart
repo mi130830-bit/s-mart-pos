@@ -26,6 +26,7 @@ class TaxInvoicePdf {
     String? remark,
     Uint8List? shopLogoBytes,
     bool isCopy = false,
+    bool isCreditSale = false,
     String? invoiceNumberOverride,
   }) async {
     final font = await PdfHelper.getFontRegular();
@@ -99,6 +100,7 @@ class TaxInvoicePdf {
                   timeStr: timeStr,
                   cashierName: cashierName,
                   isCopy: isCopy,
+                  isCreditSale: isCreditSale,
                   pageNumber: i + 1,
                   totalPages: totalPages,
                   font: font,
@@ -166,6 +168,7 @@ class TaxInvoicePdf {
                   remark: remark,
                   isA4: isA4,
                   isLastPage: isLastPage,
+                  isCreditSale: isCreditSale,
                 ),
               ],
             );
@@ -186,6 +189,7 @@ class TaxInvoicePdf {
     required String timeStr,
     required String? cashierName,
     required bool isCopy,
+    bool isCreditSale = false,
     required int pageNumber,
     required int totalPages,
     required pw.Font font,
@@ -218,7 +222,7 @@ class TaxInvoicePdf {
               pw.Text(
                 shopInfo.address.isNotEmpty
                     ? shopInfo.address
-                    : '115 หมู่ 2 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67190',
+                    : '923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150',
                 style: pw.TextStyle(font: font, fontSize: headerFontSize),
                 maxLines: 2,
               ),
@@ -259,11 +263,15 @@ class TaxInvoicePdf {
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
               pw.Text(
-                'ใบกำกับภาษี / ใบเสร็จรับเงิน',
+                isCreditSale
+                    ? 'ใบส่งของ / ใบกำกับภาษี'
+                    : 'ใบกำกับภาษี / ใบเสร็จรับเงิน',
                 style: pw.TextStyle(font: fontBold, fontSize: titleFontSize),
               ),
               pw.Text(
-                'TAX INVOICE / RECEIPT',
+                isCreditSale
+                    ? 'DELIVERY ORDER / TAX INVOICE'
+                    : 'TAX INVOICE / RECEIPT',
                 style: pw.TextStyle(font: font, fontSize: headerFontSize - 1),
               ),
               pw.SizedBox(height: 3),
@@ -374,7 +382,15 @@ class TaxInvoicePdf {
                 pw.Row(children: [
                   pw.Text('สาขา: ',
                       style: pw.TextStyle(font: fontBold, fontSize: fontSize)),
-                  pw.Text('สำนักงานใหญ่',
+                  pw.Text(
+                      (displayName.contains('บริษัท') ||
+                              displayName.contains('ห้างหุ้นส่วน') ||
+                              displayName.contains('หจก') ||
+                              displayName.contains('บจก'))
+                          ? ((customer.branch?.trim().isNotEmpty == true)
+                              ? customer.branch!.trim()
+                              : 'สำนักงานใหญ่')
+                          : '-',
                       style: pw.TextStyle(font: font, fontSize: fontSize)),
                 ]),
                 if ((customer.phone ?? '').isNotEmpty) ...[
@@ -512,6 +528,7 @@ class TaxInvoicePdf {
     required String? remark,
     required bool isA4,
     required bool isLastPage,
+    bool isCreditSale = false,
   }) {
     return pw.Column(
       children: [
@@ -605,7 +622,14 @@ class TaxInvoicePdf {
           mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
           children: [
             _buildSignatureBox('ผู้รับสินค้า / บริการ', '(..................................................)', font, fontBold, fontSize),
-            _buildSignatureBox('ผู้รับเงิน / ผู้มีอำนาจลงนาม', '(..................................................)', font, fontBold, fontSize),
+            _buildSignatureBox(
+                isCreditSale
+                    ? 'ผู้ส่งสินค้า / ผู้มีอำนาจลงนาม'
+                    : 'ผู้รับเงิน / ผู้มีอำนาจลงนาม',
+                '(..................................................)',
+                font,
+                fontBold,
+                fontSize),
           ],
         ),
       ],

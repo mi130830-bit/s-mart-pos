@@ -37,7 +37,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           ''', {'itemId': item['id'], 'poId': poId});
           await _adjustRecursive(productId, remaining, 'PURCHASE_IN',
               'Ref: $docNo | Cost: $cost | PO: #$poId | Entity: $poOwnerType', null,
-              maxDepth: 10);
+              maxDepth: 10, ownerType: poOwnerType);
           if (isCompanyPo && productId > 0) {
             try {
               await _dbService.execute('''
@@ -217,7 +217,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           });
           await _adjustRecursive(productId, quantity, 'PURCHASE_IN',
               'Ref: $docNo | Cost: $cost | PO: #$originalPoId (Partial) | Entity: $poOwnerType', null,
-              maxDepth: 10);
+              maxDepth: 10, ownerType: poOwnerType);
           if (isCompanyPo && productId > 0) {
             try {
               await _dbService.execute('''

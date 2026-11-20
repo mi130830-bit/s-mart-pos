@@ -61,6 +61,10 @@ extension PosCartExtension on PosStateNotifier {
     _billDiscount = 0.0;
     _isPercentDiscount = false;
     _promoDiscount = Decimal.zero;
+    _appliedPromotion = null;
+    _pendingFreeItems = const [];
+    _dismissedPromoIds.clear();
+    _declinedFreeGiftPromoIds.clear();
     _pointsToRedeem = 0;
     _couponDiscountAmount = 0.0;
     _appliedCouponCode = null;

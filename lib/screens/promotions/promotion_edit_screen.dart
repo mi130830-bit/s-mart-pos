@@ -159,12 +159,54 @@ class _PromotionEditScreenState extends ConsumerState<PromotionEditScreen> {
                           ),
                         ],
                       ),
-                    if (state.conditionType == 'target_products')
+                    if (state.conditionType == 'target_products') ...[
                       ElevatedButton.icon(
                         onPressed: () => _selectProducts(true),
                         icon: const Icon(Icons.list),
-                        label: Text('เลือกสินค้าที่ร่วมรายการ (${state.conditionProductIds.length} รายการ)'),
+                        label: Text(
+                            'เลือกสินค้าที่เชื่อมการ์ด (${state.conditionProductIds.length} รายการ)'),
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: controller.minSpendCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'ยอดซื้อขั้นต่ำของสินค้าที่เลือก (บาท, 0=ไม่กำหนด)',
+                                border: OutlineInputBorder(),
+                              ),
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: controller.buyQtyCtrl,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'จำนวนขั้นต่ำรวม (ชิ้น, 0=ไม่กำหนด)',
+                                border: OutlineInputBorder(),
+                              ),
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (state.conditionType != 'min_spend') ...[
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'ทบสิทธิ์อัตโนมัติเมื่อซื้อครบหลายชุด (เช่น ซื้อ 2 แถม 1 / ซื้อ 4 แถม 2)',
+                          style: TextStyle(fontSize: 14),
+                        ),
+                        value: state.repeatable,
+                        onChanged: (val) => controller.setRepeatable(val),
+                      ),
+                    ],
                   ],
                 ),
               ),

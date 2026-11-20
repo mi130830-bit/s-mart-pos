@@ -204,6 +204,64 @@ class AttendanceRepository {
     return results.map((row) => AttendanceLog.fromJson(row)).toList();
   }
 
+  /// สร้างแผนที่ `employeeId -> ('yyyy-MM-dd' -> approvedLeaveDays)` สำหรับช่วงวันที่กำหนด
+  Future<Map<int, Map<String, double>>> getApprovedLeaveDaysByDateRange(
+    DateTime start,
+    DateTime end, {
+    int? employeeId,
+  }) async {
+    final startStr = start.toIso8601String().split('T')[0];
+    final endStr = end.toIso8601String().split('T')[0];
+    String sql = '''
+      SELECT employee_id, leave_format, start_date, end_date, total_days
+      FROM leave_request
+      WHERE status = 'APPROVED'
+        AND DATE(start_date) <= :end
+        AND DATE(end_date) >= :start
+    ''';
+    final params = <String, dynamic>{'start': startStr, 'end': endStr};
+    if (employeeId != null) {
+      sql += ' AND employee_id = :emp_id';
+      params['emp_id'] = employeeId;
+    }
+
+    final rows = await _db.query(sql, params);
+    final result = <int, Map<String, double>>{};
+    final rangeStart = DateTime(start.year, start.month, start.day);
+    final rangeEnd = DateTime(end.year, end.month, end.day);
+
+    for (final row in rows) {
+      final empId = int.tryParse(row['employee_id']?.toString() ?? '');
+      final sRaw = DateTime.tryParse(row['start_date']?.toString() ?? '');
+      final eRaw = DateTime.tryParse(row['end_date']?.toString() ?? '');
+      if (empId == null || sRaw == null || eRaw == null) continue;
+
+      final leaveStart = DateTime(sRaw.year, sRaw.month, sRaw.day);
+      final leaveEnd = DateTime(eRaw.year, eRaw.month, eRaw.day);
+      final format = row['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+      final totalDays = double.tryParse(row['total_days']?.toString() ?? '') ?? 1.0;
+
+      final spanDays = leaveEnd.difference(leaveStart).inDays + 1;
+      final perDayFraction = AttendanceCalculationService.isHalfDayFormat(format)
+          ? 0.5
+          : (format == 'HOURLY'
+              ? (spanDays > 0 ? totalDays / spanDays : totalDays).clamp(0.0, 1.0)
+              : 1.0);
+
+      final clippedStart = leaveStart.isBefore(rangeStart) ? rangeStart : leaveStart;
+      final clippedEnd = leaveEnd.isAfter(rangeEnd) ? rangeEnd : leaveEnd;
+      final empMap = result.putIfAbsent(empId, () => <String, double>{});
+      for (var d = clippedStart;
+          !d.isAfter(clippedEnd);
+          d = DateTime(d.year, d.month, d.day + 1)) {
+        final key =
+            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+        empMap[key] = ((empMap[key] ?? 0.0) + perDayFraction).clamp(0.0, 1.0);
+      }
+    }
+    return result;
+  }
+
   Future<double> countWorkDays(int employeeId, DateTime start, DateTime end) async {
     // ดึง roleType ของพนักงาน เพื่อใช้คำนวณเวลากะเข้างานที่ถูกต้อง
     final empResult = await _db.query(
@@ -232,6 +290,14 @@ class AttendanceRepository {
     // ดึงรายการวันหยุดพิเศษในช่วงเวลานั้น เพื่อข้ามออกจากการนับวันทำงาน
     final holidays = await SpecialHolidayRepository().getHolidaysInRange(start, end);
     final holidayDates = holidays.map((h) => h.date.toIso8601String().split('T')[0]).toSet();
+
+    // ดึงวันลาที่อนุมัติแล้วในช่วงเดียวกันเพื่อกันพลาดกรณี clock_out IS NULL
+    final leaveMapByEmp = await getApprovedLeaveDaysByDateRange(
+      start,
+      end,
+      employeeId: employeeId,
+    );
+    final approvedLeaveByDate = leaveMapByEmp[employeeId] ?? const <String, double>{};
     
     double totalDays = 0.0;
     for (var row in results) {
@@ -241,10 +307,15 @@ class AttendanceRepository {
       bool isFinalDay = log.date.year == end.year &&
           log.date.month == end.month &&
           log.date.day == end.day;
-      totalDays += AttendanceCalculationService.calculateFractionalDays(
+      final rawDays = AttendanceCalculationService.calculateFractionalDays(
         log,
         isFinalDay: isFinalDay,
         roleType: roleType,
+      );
+      totalDays += AttendanceCalculationService.applyApprovedLeaveCap(
+        rawDays,
+        hasClockOut: log.clockOut != null,
+        approvedLeaveDays: approvedLeaveByDate[logDateStr] ?? 0.0,
       );
     }
     
@@ -373,12 +444,35 @@ class AttendanceRepository {
 
     final logsSql = 'SELECT * FROM attendance_log WHERE $dateCondition AND clock_in IS NOT NULL';
     final logsResult = await _db.query(logsSql);
+
+    // ดึงช่วงวันที่สำหรับคำนวณ cap วันลาที่อนุมัติแล้ว (กันพลาดกรณีมีใบลาครึ่งวันแต่ clock_out IS NULL)
+    final now = DateTime.now();
+    final DateTime rangeStart;
+    final DateTime rangeEnd;
+    if (filter == 'DAY') {
+      rangeStart = DateTime(now.year, now.month, now.day);
+      rangeEnd = rangeStart;
+    } else if (filter == 'WEEK') {
+      final today = DateTime(now.year, now.month, now.day);
+      rangeStart = today.subtract(Duration(days: today.weekday - 1));
+      rangeEnd = rangeStart.add(const Duration(days: 6));
+    } else {
+      rangeStart = DateTime(now.year, now.month, 1);
+      rangeEnd = DateTime(now.year, now.month + 1, 0);
+    }
+    final approvedLeaveMap = await getApprovedLeaveDaysByDateRange(rangeStart, rangeEnd);
     
     final Map<int, double> presentDaysMap = {};
     for (var row in logsResult) {
       final log = AttendanceLog.fromJson(row);
       final roleType = roleTypeMap[log.employeeId] ?? 'REQUESTER';
-      final days = AttendanceCalculationService.calculateFractionalDays(log, roleType: roleType);
+      final logDateStr = log.date.toIso8601String().split('T')[0];
+      final rawDays = AttendanceCalculationService.calculateFractionalDays(log, roleType: roleType);
+      final days = AttendanceCalculationService.applyApprovedLeaveCap(
+        rawDays,
+        hasClockOut: log.clockOut != null,
+        approvedLeaveDays: approvedLeaveMap[log.employeeId]?[logDateStr] ?? 0.0,
+      );
       presentDaysMap[log.employeeId] = (presentDaysMap[log.employeeId] ?? 0.0) + days;
     }
     

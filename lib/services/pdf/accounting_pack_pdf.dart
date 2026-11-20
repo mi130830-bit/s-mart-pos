@@ -67,7 +67,8 @@ class AccountingPackPdf extends PdfTemplate {
         final rows =
             entry.value.rows.map((row) => row.map(_text).toList()).toList();
         final headerIndex = rows.indexWhere((r) =>
-            r.isNotEmpty && ['ลำดับ', 'ประเภท', 'Ledger ID'].contains(r.first));
+            r.isNotEmpty &&
+            ['ลำดับ', 'ประเภท', 'Ledger ID', 'เลขที่ 50 ทวิ'].contains(r.first));
         if (headerIndex < 0) throw StateError('ไม่พบหัวตาราง ${entry.key}');
         final headers = rows[headerIndex];
         final notes = rows

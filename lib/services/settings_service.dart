@@ -169,7 +169,12 @@ class SettingsService {
   String get shopName => getString('shop_name') ?? 'ร้านส.บริการ ท่าข้าม';
   set shopName(String value) => set('shop_name', value);
 
-  String get shopAddress => getString('shop_address') ?? '';
+  String get shopAddress {
+    final val = getString('shop_address');
+    return (val != null && val.trim().isNotEmpty)
+        ? val
+        : '923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150';
+  }
   set shopAddress(String value) => set('shop_address', value);
 
   String get shopShortAddress => getString('shop_short_address') ?? '';

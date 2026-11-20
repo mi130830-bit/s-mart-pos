@@ -45,7 +45,7 @@ class SubstituteReceiptPdfGenerator extends PdfTemplate {
         : 'รอยืนยันชื่อกิจการ';
     final shopAddress = shopInfo.address.isNotEmpty
         ? shopInfo.address
-        : 'ท่าข้าม อ.พุนพิน จ.สุราษฎร์ธานี';
+        : '923/1 ม.1 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150';
     final shopTaxId = shopInfo.taxId.isNotEmpty ? shopInfo.taxId : 'XXXXXXXXXXXXX';
 
     double totalAmount = 0.0;

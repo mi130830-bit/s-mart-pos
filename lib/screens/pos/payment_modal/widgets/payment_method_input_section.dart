@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../../pos_payment_panel.dart'; // For PaymentType enum
 
@@ -16,6 +17,10 @@ class PaymentMethodInputSection extends StatelessWidget {
   final ValueChanged<PaymentType> onPaymentTypeChanged;
   final VoidCallback onVerifySlip;
   final bool isRefund;
+  final int creditDays;
+  final bool applyLateFee;
+  final ValueChanged<int>? onCreditDaysChanged;
+  final ValueChanged<bool>? onApplyLateFeeChanged;
 
   const PaymentMethodInputSection({
     super.key,
@@ -31,6 +36,10 @@ class PaymentMethodInputSection extends StatelessWidget {
     required this.onPaymentTypeChanged,
     required this.onVerifySlip,
     this.isRefund = false,
+    this.creditDays = 0,
+    this.applyLateFee = true,
+    this.onCreditDaysChanged,
+    this.onApplyLateFeeChanged,
   });
 
   @override
@@ -136,6 +145,80 @@ class PaymentMethodInputSection extends StatelessWidget {
           selected: {selectedPaymentType},
           onSelectionChanged: (val) => onPaymentTypeChanged(val.first),
         ),
+        if (!isRefund && selectedPaymentType == PaymentType.credit) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.amber.shade400),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '📅 ระยะเวลาเครดิต (วันครบกำหนดชำระ):',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    Text(
+                      'ครบกำหนด: ${DateFormat('dd/MM/yyyy').format(DateTime.now().add(Duration(days: creditDays)))}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                        color: Colors.red.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [0, 7, 15, 30, 45, 60].map((d) {
+                    final selected = creditDays == d;
+                    return ChoiceChip(
+                      label: Text(
+                        d == 0 ? '0 วัน (จ่ายทันที/หน้างาน)' : '$d วัน',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: Colors.amber.shade200,
+                      onSelected: (v) {
+                        if (v && onCreditDaysChanged != null) {
+                          onCreditDaysChanged!(d);
+                        }
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 6),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: Colors.deepOrange.shade700,
+                  title: const Text(
+                    'พิมพ์เงื่อนไขเบี้ยปรับชำระล่าช้า 1.25% ต่อเดือน ลงท้ายเอกสาร (ปิดได้สำหรับ อบต./ราชการ)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  value: applyLateFee,
+                  onChanged: (v) {
+                    if (onApplyLateFeeChanged != null) {
+                      onApplyLateFeeChanged!(v ?? true);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,

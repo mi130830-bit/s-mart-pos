@@ -354,6 +354,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     bool isTaxInvoiceRequested = false,
     String taxInvoicePaperFormat = 'a4',
     bool canIssueTaxInvoiceDirectly = false,
+    int creditDays = 0,
+    bool applyLateFee = true,
   }) async {
     if (_isFinishing) return;
     _isFinishing = true;
@@ -361,7 +363,9 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       await _processFinishLocked(posState,
         isTaxInvoiceRequested: isTaxInvoiceRequested,
         taxInvoicePaperFormat: taxInvoicePaperFormat,
-        canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly);
+        canIssueTaxInvoiceDirectly: canIssueTaxInvoiceDirectly,
+        creditDays: creditDays,
+        applyLateFee: applyLateFee);
     } finally {
       _isFinishing = false;
     }
@@ -372,6 +376,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     bool isTaxInvoiceRequested = false,
     String taxInvoicePaperFormat = 'a4',
     bool canIssueTaxInvoiceDirectly = false,
+    int creditDays = 0,
+    bool applyLateFee = true,
   }) async {
     final session = ref.read(paymentSessionProvider);
     final sessionNotifier = ref.read(paymentSessionProvider.notifier);
@@ -513,8 +519,33 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       sessionNotifier.retainCheckoutPayments(finalPayments);
       sessionNotifier.setLoading(true);
     }
-    final receiptNote = returnReferenceOrderId == null ? noteCtrl.text.trim()
-        : 'คืนสินค้า อ้างอิงบิล #$returnReferenceOrderId\n${noteCtrl.text.trim()}'.trim();
+    final bool hasCreditInBill = grandTotal >= Decimal.zero &&
+        finalPayments.any((p) =>
+            p.method.toUpperCase().contains('CREDIT') ||
+            p.method == 'เงินเชื่อ' ||
+            p.method == 'Credit');
+
+    String creditClause = '';
+    if (hasCreditInBill) {
+      final dueDate = DateTime.now().add(Duration(days: creditDays));
+      final dueStr = DateFormat('dd/MM/yyyy').format(dueDate);
+      final termText = creditDays == 0
+          ? 'เงื่อนไข: ชำระเมื่อรับสินค้า (เครดิต 0 วัน / ครบกำหนด $dueStr)'
+          : 'เงื่อนไข: เครดิต $creditDays วัน (ครบกำหนด $dueStr)';
+      final penaltyText = applyLateFee
+          ? ' | หากชำระล่าช้าเกินกำหนด บริษัทขอคิดเบี้ยปรับ/ดอกเบี้ยผิดนัดอัตราร้อยละ 1.25 ต่อเดือน'
+          : '';
+      creditClause = '$termText$penaltyText';
+    }
+
+    final baseNote = noteCtrl.text.trim();
+    final combinedNote = [
+      if (returnReferenceOrderId != null)
+        'คืนสินค้า อ้างอิงบิล #$returnReferenceOrderId',
+      if (baseNote.isNotEmpty) baseNote,
+      if (creditClause.isNotEmpty) creditClause,
+    ].join('\n');
+    final receiptNote = combinedNote.trim();
 
     try {
       // ✅ [NEW] โหมดแก้ไขบิล UNPAID — Flow แยกต่างหาก ไม่แตะ Flow เดิม
@@ -551,7 +582,10 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       }
 
       // ✅ ถ้าได้รับสัญญาณยืนยันจาก ESP32 ให้บันทึก [ESP32 Confirmed] ในฐานข้อมูล (ถูกกรองทิ้งตอนพิมพ์สลิปตามคำสั่งพี่ติ)
-      final rawNote = noteCtrl.text.trim();
+      final rawNote = [
+        if (baseNote.isNotEmpty) baseNote,
+        if (creditClause.isNotEmpty) creditClause,
+      ].join('\n').trim();
       final finalDbNote = _isEsp32Approved
           ? (rawNote.isEmpty ? '[ESP32 Confirmed]' : '[ESP32 Confirmed] $rawNote')
           : (rawNote.isEmpty ? null : rawNote);
@@ -671,6 +705,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               cashierName: cashierNameStr,
               remark: receiptNote,
               isCopy: false,
+              isCreditSale: hasCreditInBill,
               invoiceNumberOverride: officialInvoiceNum,
             );
           } catch (e, st) {

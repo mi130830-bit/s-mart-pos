@@ -1,0 +1,242 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../../repositories/product_repository.dart';
+import '../../../services/sales/price_calculation_service.dart';
+import '../pos_state_manager.dart';
+
+/// แถบการ์ดแจ้งเตือนโปรโมชันและของแถมหน้าจอแคชเชียร์ (แบบ ก: แจ้งเตือนพร้อมปุ่มกดรับ/ไม่แถม/ปิดโปร)
+class PosPromotionCardBanner extends StatefulWidget {
+  final PosStateNotifier posState;
+
+  const PosPromotionCardBanner({
+    super.key,
+    required this.posState,
+  });
+
+  @override
+  State<PosPromotionCardBanner> createState() => _PosPromotionCardBannerState();
+}
+
+class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
+  final ProductRepository _productRepo = ProductRepository();
+  final Map<int, String> _productNames = {};
+  final Set<int> _loadingIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _resolvePendingProductNames();
+  }
+
+  @override
+  void didUpdateWidget(covariant PosPromotionCardBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _resolvePendingProductNames();
+  }
+
+  Future<void> _resolvePendingProductNames() async {
+    final pending = widget.posState.pendingFreeItems;
+    for (final req in pending) {
+      if (_productNames.containsKey(req.productId) ||
+          _loadingIds.contains(req.productId)) {
+        continue;
+      }
+      _loadingIds.add(req.productId);
+      try {
+        final product = await _productRepo.getProductById(req.productId);
+        if (mounted && product != null) {
+          setState(() {
+            _productNames[req.productId] = product.name;
+          });
+        }
+      } catch (_) {
+      } finally {
+        _loadingIds.remove(req.productId);
+      }
+    }
+  }
+
+  String _formatFreeItemsSummary(List<FreeItemRequest> items) {
+    final qtyFmt = NumberFormat('#,##0.##');
+    return items.map((req) {
+      final name = _productNames[req.productId] ?? 'สินค้ารหัส #${req.productId}';
+      return '$name x ${qtyFmt.format(req.quantity)}';
+    }).join(', ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final promo = widget.posState.appliedPromotion;
+    final pendingFree = widget.posState.pendingFreeItems;
+    final hasDismissedOrDeclined =
+        widget.posState.dismissedPromoIds.isNotEmpty ||
+            widget.posState.declinedFreeGiftPromoIds.isNotEmpty;
+
+    if (promo == null) {
+      if (hasDismissedOrDeclined && widget.posState.cart.isNotEmpty) {
+        return Container(
+          margin: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, size: 16, color: Colors.grey.shade700),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'ปิดสิทธิ์โปรโมชัน/ของแถมในบิลนี้อยู่',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => widget.posState.restoreDismissedPromotions(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('เปิดใช้โปรอีกครั้ง'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    final hasDiscount = widget.posState.promoDiscount > 0;
+    final hasPendingGift = pendingFree.isNotEmpty;
+    final moneyFmt = NumberFormat('#,##0.00');
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: hasPendingGift ? Colors.green.shade50 : Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color:
+              hasPendingGift ? Colors.green.shade400 : Colors.purple.shade300,
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasPendingGift ? Icons.card_giftcard : Icons.local_offer,
+                size: 18,
+                color: hasPendingGift
+                    ? Colors.green.shade800
+                    : Colors.purple.shade800,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '🎯 การ์ดโปรโมชัน: ${promo.name}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: hasPendingGift
+                        ? Colors.green.shade900
+                        : Colors.purple.shade900,
+                  ),
+                ),
+              ),
+              if (hasDiscount) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.purple.shade700,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'ลดราคา -฿${moneyFmt.format(widget.posState.promoDiscount)}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (!hasPendingGift && hasDismissedOrDeclined) ...[
+                TextButton(
+                  onPressed: () => widget.posState.restoreDismissedPromotions(),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Text('เปิดรับของแถม', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+              TextButton.icon(
+                onPressed: () => widget.posState.dismissCurrentPromotion(),
+                icon: const Icon(Icons.close, size: 15, color: Colors.redAccent),
+                label: const Text(
+                  'ปิดโปรบิลนี้',
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+            ],
+          ),
+          if (hasPendingGift) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '🎁 มีของแถมเพิ่ม: ${_formatFreeItemsSummary(pendingFree)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: Colors.green.shade900,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: () => widget.posState.acceptPendingFreeItems(),
+                  icon: const Icon(Icons.add_shopping_cart, size: 16),
+                  label: const Text('เพิ่มของแถมลงบิล (฿0)'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: () => widget.posState.declinePendingFreeItems(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.grey.shade800,
+                    side: BorderSide(color: Colors.grey.shade400),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                  ),
+                  child: const Text('ไม่แถม'),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

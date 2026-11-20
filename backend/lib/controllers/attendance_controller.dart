@@ -124,6 +124,38 @@ class AttendanceController {
         } catch (_) {}
       }
 
+      // Check if employee has a PENDING or APPROVED leave for this date
+      Map<String, dynamic>? todayLeave;
+      try {
+        final leaveResult = await conn.execute(
+          '''
+          SELECT id, leave_type, leave_format, total_days, status,
+                 requested_clock_out, created_at
+          FROM leave_request
+          WHERE employee_id = :empId
+            AND DATE(start_date) <= :date
+            AND DATE(end_date) >= :date
+            AND status IN ('PENDING', 'APPROVED')
+          ORDER BY id DESC
+          LIMIT 1
+          ''',
+          {'empId': empId, 'date': dateStr},
+        );
+        if (leaveResult.rows.isNotEmpty) {
+          final lr = leaveResult.rows.first;
+          todayLeave = {
+            'id': lr.colByName('id')?.toString(),
+            'leave_type': lr.colByName('leave_type')?.toString(),
+            'leave_format': lr.colByName('leave_format')?.toString(),
+            'total_days': lr.colByName('total_days')?.toString(),
+            'status': lr.colByName('status')?.toString(),
+            'requested_clock_out':
+                lr.colByName('requested_clock_out')?.toString(),
+            'created_at': lr.colByName('created_at')?.toString(),
+          };
+        }
+      } catch (_) {}
+
       // We need to return it in the format Mobile expects (AttendanceLog model)
       final responseData = {
         'id': row.colByName('id')?.toString(),
@@ -150,6 +182,7 @@ class AttendanceController {
         'status': row.colByName('status'),
         'method': row.colByName('method'),
         'note': row.colByName('note'),
+        'today_leave': todayLeave,
       };
 
       return Response.ok(

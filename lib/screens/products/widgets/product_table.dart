@@ -94,14 +94,17 @@ class ProductTable extends StatelessWidget {
                   .name;
 
               // ---- กำหนดสี theme ตามสถานะสินค้า ----
-              final Color themeColor = isExpired
-                  ? Colors.red
-                  : (isLowStock ? Colors.deepOrange : Colors.teal);
+              final bool isInactive = !p.isActive;
+              final Color themeColor = isInactive
+                  ? Colors.grey.shade600
+                  : isExpired
+                      ? Colors.red
+                      : (isLowStock ? Colors.deepOrange : Colors.teal);
 
               return Container(
                 margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: isInactive ? Colors.grey.shade100 : Colors.white,
                   border: Border(
                     left: BorderSide(color: themeColor, width: 4),
                   ),
@@ -116,32 +119,49 @@ class ProductTable extends StatelessWidget {
                 child: ListTile(
                   onTap: () => onEditProduct(p),
                   leading: CircleAvatar(
-                    backgroundColor: isExpired
-                        ? Colors.red.shade100
-                        : (isLowStock
-                            ? Colors.orange.shade100
-                            : Colors.teal.shade100),
+                    backgroundColor: isInactive
+                        ? Colors.grey.shade300
+                        : isExpired
+                            ? Colors.red.shade100
+                            : (isLowStock
+                                ? Colors.orange.shade100
+                                : Colors.teal.shade100),
                     child: Icon(
-                      isExpired
-                          ? Icons.event_busy
-                          : (isLowStock
-                              ? Icons.warning_amber_rounded
-                              : Icons.inventory_2),
+                      isInactive
+                          ? Icons.visibility_off_outlined
+                          : isExpired
+                              ? Icons.event_busy
+                              : (isLowStock
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.inventory_2),
                       color: themeColor,
                     ),
                   ),
-                title: Text(
-                  p.name,
-                  style: TextStyle(
-                    fontWeight: (isLowStock || isExpired)
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                    color: isExpired
-                        ? Colors.red
-                        : (isLowStock
-                            ? Colors.deepOrange
-                            : Colors.black),
-                  ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        p.name,
+                        style: TextStyle(
+                          fontWeight: (isLowStock || isExpired)
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: isInactive
+                              ? Colors.grey.shade700
+                              : isExpired
+                                  ? Colors.red
+                                  : (isLowStock
+                                      ? Colors.deepOrange
+                                      : Colors.black),
+                        ),
+                      ),
+                    ),
+                    if (isInactive) ...[
+                      const SizedBox(width: 8),
+                      _buildFeatureBadge(
+                          'ปิดขาย (Inactive)', Icons.block, Colors.red.shade700),
+                    ],
+                  ],
                 ),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

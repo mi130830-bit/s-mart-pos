@@ -40,6 +40,9 @@ class _StockWriteOffClaimsScreenState
   final TextEditingController _qtyCtrl = TextEditingController(text: '1');
   final TextEditingController _reasonCtrl = TextEditingController();
   final TextEditingController _serialCtrl = TextEditingController();
+  bool _hasExtraExpense = false;
+  final TextEditingController _expenseAmountCtrl = TextEditingController();
+  final TextEditingController _expenseNoteCtrl = TextEditingController();
 
   Supplier? _selectedSupplier;
   List<Supplier> _suppliers = [];
@@ -47,11 +50,18 @@ class _StockWriteOffClaimsScreenState
   Uint8List? _attachedImageBytes;
   bool _isSubmitting = false;
 
-  // --- Board State ---
+  // --- Board & History State ---
+  int _rightTabIndex = 0; // 0 = กระดานรอเคลม, 1 = ประวัติตัดสต็อกทั้งหมด
   List<StockClaim> _claims = [];
   bool _isLoadingClaims = false;
   String _selectedStatusFilter = 'ALL';
   final TextEditingController _boardSearchCtrl = TextEditingController();
+
+  List<Map<String, dynamic>> _historyRows = [];
+  bool _isLoadingHistory = false;
+  String _historyTypeFilter = 'ALL';
+  bool _onlyWithExpenseFilter = false;
+  final TextEditingController _historySearchCtrl = TextEditingController();
 
   // Quick Chips
   final Map<SpecialStockType, List<String>> _quickChips = {
@@ -86,6 +96,7 @@ class _StockWriteOffClaimsScreenState
     super.initState();
     _loadSuppliers();
     _loadClaims();
+    _loadHistory();
   }
 
   @override
@@ -93,8 +104,29 @@ class _StockWriteOffClaimsScreenState
     _qtyCtrl.dispose();
     _reasonCtrl.dispose();
     _serialCtrl.dispose();
+    _expenseAmountCtrl.dispose();
+    _expenseNoteCtrl.dispose();
     _boardSearchCtrl.dispose();
+    _historySearchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHistory() async {
+    setState(() => _isLoadingHistory = true);
+    try {
+      final rows = await _stockRepo.getSpecialStockHistory(
+        typeFilter: _historyTypeFilter,
+        search: _historySearchCtrl.text.trim(),
+        onlyWithExpense: _onlyWithExpenseFilter,
+        limit: 200,
+      );
+      if (mounted) {
+        setState(() => _historyRows = rows);
+      }
+    } catch (e) {
+      debugPrint('Error loading special stock history: $e');
+    }
+    if (mounted) setState(() => _isLoadingHistory = false);
   }
 
   Future<void> _loadSuppliers() async {
@@ -217,14 +249,25 @@ class _StockWriteOffClaimsScreenState
       return;
     }
 
-    final reason = _reasonCtrl.text.trim();
-    if (reason.isEmpty) {
+    final rawReason = _reasonCtrl.text.trim();
+    if (rawReason.isEmpty) {
       AlertService.show(
         context: context,
         message: 'กรุณาระบุเหตุผลหรือสาเหตุ',
         type: 'warning',
       );
       return;
+    }
+
+    String reason = rawReason;
+    if (_hasExtraExpense) {
+      final expAmt = double.tryParse(_expenseAmountCtrl.text.trim()) ?? 0.0;
+      final expNote = _expenseNoteCtrl.text.trim();
+      final amtPart = expAmt > 0 ? '฿${expAmt.toStringAsFixed(2)}' : 'มีค่าใช้จ่าย';
+      final notePart = expNote.isNotEmpty ? ' - $expNote' : '';
+      reason = '$rawReason [มีค่าใช้จ่าย: $amtPart$notePart]';
+    } else if (_expenseNoteCtrl.text.trim().isNotEmpty) {
+      reason = '$rawReason [หมายเหตุ: ${_expenseNoteCtrl.text.trim()}]';
     }
 
     final auth = ref.read(authProvider);
@@ -277,8 +320,9 @@ class _StockWriteOffClaimsScreenState
           );
         }
 
-        // รีเฟรชกระดานเคลม
+        // รีเฟรชกระดานเคลมและประวัติ
         _loadClaims();
+        _loadHistory();
 
         // ถามพิมพ์สลิป/สติกเกอร์
         if (mounted) {
@@ -300,6 +344,9 @@ class _StockWriteOffClaimsScreenState
           _qtyCtrl.text = '1';
           _reasonCtrl.clear();
           _serialCtrl.clear();
+          _hasExtraExpense = false;
+          _expenseAmountCtrl.clear();
+          _expenseNoteCtrl.clear();
           _selectedSupplier = null;
           _attachedImageBytes = null;
         });
@@ -357,7 +404,7 @@ class _StockWriteOffClaimsScreenState
           ),
           ElevatedButton.icon(
             icon: const Icon(Icons.print),
-            label: const Text('พิมพ์เอกสาร (80mm)'),
+            label: const Text('พิมพ์สลิป (80mm)'),
             style: ElevatedButton.styleFrom(
               backgroundColor: type.color,
               foregroundColor: Colors.white,
@@ -375,6 +422,28 @@ class _StockWriteOffClaimsScreenState
               );
             },
           ),
+          if (type == SpecialStockType.claimPending && claimNo != null)
+            ElevatedButton.icon(
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('พิมพ์ใบเคลม A4 (แนบกล่อง)'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.indigo.shade700,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _executePrint(
+                  type: type,
+                  productName: productName,
+                  quantity: quantity,
+                  unit: unit,
+                  reason: reason,
+                  claimNo: claimNo,
+                  staffName: staffName,
+                  useA4: true,
+                );
+              },
+            ),
         ],
       ),
     );
@@ -388,29 +457,38 @@ class _StockWriteOffClaimsScreenState
     required String reason,
     String? claimNo,
     required String staffName,
+    bool useA4 = false,
+    StockClaim? claim,
   }) async {
     try {
       Uint8List bytes;
+      final pageFormat = useA4 ? PdfPageFormat.a4 : PdfPageFormat.roll80;
       if (type == SpecialStockType.claimPending && claimNo != null) {
-        final mockClaim = StockClaim(
-          id: 0,
-          claimNo: claimNo,
-          productId: 0,
-          productName: productName,
-          quantity: quantity,
-          unit: unit,
-          serialNumber: _serialCtrl.text.trim(),
-          supplierName: _selectedSupplier?.name,
-          reason: reason,
-          status: StockClaimStatus.pending,
-          createdByName: staffName,
-          createdAt: DateTime.now(),
-        );
-        bytes = await ClaimSlipPdf.generateClaimSlip(
-          claim: mockClaim,
-          pageFormat: PdfPageFormat.roll80,
-          cashierName: staffName,
-        );
+        final targetClaim = claim ??
+            StockClaim(
+              id: 0,
+              claimNo: claimNo,
+              productId: 0,
+              productName: productName,
+              quantity: quantity,
+              unit: unit,
+              serialNumber: _serialCtrl.text.trim(),
+              supplierName: _selectedSupplier?.name,
+              reason: reason,
+              status: StockClaimStatus.pending,
+              createdByName: staffName,
+              createdAt: DateTime.now(),
+            );
+        bytes = useA4
+            ? await ClaimSlipPdf.generateClaimA4(
+                claim: targetClaim,
+                cashierName: staffName,
+              )
+            : await ClaimSlipPdf.generateClaimSlip(
+                claim: targetClaim,
+                pageFormat: pageFormat,
+                cashierName: staffName,
+              );
       } else {
         bytes = await ClaimSlipPdf.generateWriteOffSlip(
           title: type.label,
@@ -426,7 +504,7 @@ class _StockWriteOffClaimsScreenState
       await PrintCoreService.printDocument(
         bytes: bytes,
         docName: claimNo ?? 'WriteOffSlip',
-        format: PdfPageFormat.roll80,
+        format: pageFormat,
       );
     } catch (e) {
       if (mounted) {
@@ -566,6 +644,92 @@ class _StockWriteOffClaimsScreenState
             ],
           );
         },
+      ),
+    );
+  }
+
+  void _showCancelClaimDialog(StockClaim claim) {
+    final reasonCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.cancel_outlined, color: Colors.red.shade700),
+            const SizedBox(width: 8),
+            Text('ยกเลิกใบเคลม: ${claim.claimNo}'),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'สินค้า: ${claim.productName} (${claim.quantity.toStringAsFixed(0)} ${claim.unit})',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'ระบบจะคืนสต็อกจำนวน +${claim.quantity.toStringAsFixed(0)} ${claim.unit} กลับเข้าคลัง และเปลี่ยนสถานะใบเคลมเป็น "ยกเลิก"',
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'เหตุผลการยกเลิก (ถ้ามี)',
+                  hintText: 'เช่น บันทึกผิดช่อง (จะลงเบิกใช้เอง)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('ปิด'),
+          ),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.undo_rounded, size: 16),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final auth = ref.read(authProvider);
+              final user = auth.currentUser;
+              final res = await _stockRepo.cancelClaim(
+                claimId: claim.id,
+                cancelledBy: user?.id,
+                cancelledByName: user?.displayName ?? 'แคชเชียร์',
+                cancelReason: reasonCtrl.text.trim(),
+              );
+              if (!mounted) return;
+              if (res['success'] == true) {
+                _loadClaims();
+                _loadHistory();
+                AlertService.show(
+                  context: context,
+                  message:
+                      'ยกเลิกใบเคลม ${claim.claimNo} และคืนสต็อกเรียบร้อย',
+                  type: 'success',
+                );
+              } else {
+                AlertService.show(
+                  context: context,
+                  message: res['error']?.toString() ?? 'ยกเลิกใบเคลมไม่สำเร็จ',
+                  type: 'error',
+                );
+              }
+            },
+            label: const Text('ยืนยันยกเลิกและคืนสต็อก'),
+          ),
+        ],
       ),
     );
   }
@@ -895,6 +1059,74 @@ class _StockWriteOffClaimsScreenState
                     EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               ),
             ),
+            const SizedBox(height: 10),
+
+            // Extra Expense & Note Section
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: _hasExtraExpense
+                    ? Colors.orange.shade50
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _hasExtraExpense
+                      ? Colors.orange.shade400
+                      : Colors.grey.shade300,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: Colors.orange.shade800,
+                    title: const Text(
+                      '💰 มีค่าใช้จ่ายเพิ่มเติม (ค่าซ่อม/ค่าส่งเคลม/ค่าอะไหล่)',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    value: _hasExtraExpense,
+                    onChanged: (v) =>
+                        setState(() => _hasExtraExpense = v ?? false),
+                  ),
+                  if (_hasExtraExpense) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 130,
+                          child: TextField(
+                            controller: _expenseAmountCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'จำนวนเงิน (฿)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _expenseNoteCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'หมายเหตุค่าใช้จ่าย (เช่น ค่าขนส่ง/ค่าซ่อม)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                ],
+              ),
+            ),
             const SizedBox(height: 14),
 
             // Conditional Inputs for CLAIM_PENDING
@@ -1029,7 +1261,7 @@ class _StockWriteOffClaimsScreenState
   }
 
   // ---------------------------------------------------------
-  // 📋 Right Pane: Claims Board
+  // 📋 Right Pane: Claims Board & Write-Off History
   // ---------------------------------------------------------
   Widget _buildBoardPane() {
     return Container(
@@ -1038,25 +1270,55 @@ class _StockWriteOffClaimsScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Bar
+          // Header Bar with Mode Switcher
           Row(
             children: [
-              Icon(Icons.dashboard_customize_rounded,
-                  color: Colors.indigo.shade700),
-              const SizedBox(width: 8),
-              const Text(
-                'กระดานติดตามของรอเคลมโรงงาน (Claim Pipeline)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              SegmentedButton<int>(
+                segments: [
+                  ButtonSegment<int>(
+                    value: 0,
+                    icon: const Icon(Icons.dashboard_customize_rounded, size: 16),
+                    label: Text(
+                      'กระดานของรอเคลม (${_claims.length})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                  ),
+                  ButtonSegment<int>(
+                    value: 1,
+                    icon: const Icon(Icons.history_edu_rounded, size: 16),
+                    label: Text(
+                      'ประวัติตัดใช้เอง / ชำรุด / รอเคลม (${_historyRows.length})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+                selected: {_rightTabIndex},
+                onSelectionChanged: (s) {
+                  setState(() => _rightTabIndex = s.first);
+                  if (s.first == 0) {
+                    _loadClaims();
+                  } else {
+                    _loadHistory();
+                  }
+                },
               ),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: 'รีเฟรชข้อมูล',
-                onPressed: _loadClaims,
+                onPressed: () {
+                  _loadClaims();
+                  _loadHistory();
+                },
               ),
             ],
           ),
           const SizedBox(height: 12),
+          if (_rightTabIndex == 1)
+            Expanded(child: _buildHistoryPane())
+          else ...[
 
           // Filters Row
           Row(
@@ -1131,7 +1393,418 @@ class _StockWriteOffClaimsScreenState
                         },
                       ),
           ),
+          ],
         ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------
+  // 📜 History Pane (ประวัติตัดใช้เอง / ชำรุด / รอเคลม + หมายเหตุค่าใช้จ่าย)
+  // ---------------------------------------------------------
+  Widget _buildHistoryPane() {
+    double totalCostVal = 0.0;
+    int expenseCount = 0;
+    for (final r in _historyRows) {
+      final qty = (double.tryParse((r['quantityChange'] ?? r['changeAmount'])?.toString() ?? '0') ?? 0.0).abs();
+      final cost = double.tryParse(r['costPrice']?.toString() ?? '0') ?? 0.0;
+      final type = r['transactionType']?.toString() ?? '';
+      if (type != 'CLAIM_RESOLVED') {
+        totalCostVal += qty * cost;
+      }
+      final note = r['note']?.toString() ?? '';
+      if (note.contains('มีค่าใช้จ่าย')) {
+        expenseCount++;
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Summary strip
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.indigo.shade50,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.indigo.shade100),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('รายการทั้งหมด: ${_historyRows.length} รายการ',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                'รายการที่มีค่าใช้จ่าย: $expenseCount รายการ',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange.shade900),
+              ),
+              Text(
+                'มูลค่าต้นทุนสินค้าที่ตัดรวม: ฿${totalCostVal.toStringAsFixed(2)}',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.indigo.shade900),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // Filters + Search
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _historySearchCtrl,
+                decoration: InputDecoration(
+                  hintText: 'ค้นหาชื่อสินค้า, สาเหตุ, หมายเหตุค่าใช้จ่าย...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _historySearchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _historySearchCtrl.clear();
+                            _loadHistory();
+                          },
+                        )
+                      : null,
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onSubmitted: (_) => _loadHistory(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Wrap(
+              spacing: 6,
+              children: [
+                _buildHistoryTypeChip('ทั้งหมด', 'ALL'),
+                _buildHistoryTypeChip('🏢 ใช้เอง', 'USE_INTERNAL'),
+                _buildHistoryTypeChip('⚠️ ชำรุด', 'DAMAGE_LOSS'),
+                _buildHistoryTypeChip('🔧 รอเคลม', 'CLAIM_PENDING'),
+                FilterChip(
+                  label: const Text('💰 มีค่าใช้จ่าย',
+                      style: TextStyle(fontSize: 11)),
+                  selected: _onlyWithExpenseFilter,
+                  selectedColor: Colors.orange.shade100,
+                  onSelected: (val) {
+                    setState(() => _onlyWithExpenseFilter = val);
+                    _loadHistory();
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        const Divider(height: 20),
+
+        Expanded(
+          child: _isLoadingHistory
+              ? const Center(child: CircularProgressIndicator())
+              : _historyRows.isEmpty
+                  ? Center(
+                      child: Text(
+                        'ไม่พบประวัติการตัดสต็อกในตัวกรองนี้',
+                        style: TextStyle(
+                            color: Colors.grey.shade500, fontSize: 14),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: _historyRows.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) =>
+                          _buildHistoryCard(_historyRows[idx]),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistoryTypeChip(String label, String typeCode) {
+    final isSelected = _historyTypeFilter == typeCode;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11)),
+      selected: isSelected,
+      onSelected: (val) {
+        if (val) {
+          setState(() => _historyTypeFilter = typeCode);
+          _loadHistory();
+        }
+      },
+    );
+  }
+
+  Widget _buildHistoryCard(Map<String, dynamic> row) {
+    final int id = int.tryParse(row['id']?.toString() ?? '0') ?? 0;
+    final String type = row['transactionType']?.toString() ?? '';
+    final String productName = row['productName']?.toString() ?? '-';
+    final double changeAmt =
+        double.tryParse((row['quantityChange'] ?? row['changeAmount'])?.toString() ?? '0') ?? 0.0;
+    final double cost =
+        double.tryParse(row['costPrice']?.toString() ?? '0') ?? 0.0;
+    final String note = row['note']?.toString() ?? '-';
+    final String createdAt =
+        row['createdAt']?.toString().substring(0, 16) ?? '-';
+    final bool hasExpense = note.contains('มีค่าใช้จ่าย');
+
+    Color badgeColor = Colors.blueGrey;
+    String typeLabel = type;
+    IconData icon = Icons.inventory_2_outlined;
+    if (type == 'USE_INTERNAL') {
+      badgeColor = Colors.teal.shade700;
+      typeLabel = '🏢 เบิกใช้เองในร้าน';
+      icon = Icons.storefront_rounded;
+    } else if (type == 'DAMAGE_LOSS') {
+      badgeColor = Colors.red.shade700;
+      typeLabel = '⚠️ ของชำรุดเสียหาย';
+      icon = Icons.broken_image_outlined;
+    } else if (type == 'CLAIM_PENDING') {
+      badgeColor = Colors.orange.shade800;
+      typeLabel = '🔧 ของรอเคลมโรงงาน';
+      icon = Icons.build_circle_outlined;
+    } else if (type == 'CLAIM_RESOLVED') {
+      badgeColor = Colors.green.shade700;
+      typeLabel = '🟢 เคลมสำเร็จ (รับคืนสต็อก)';
+      icon = Icons.check_circle_outline;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: hasExpense ? Colors.orange.shade50.withValues(alpha: 0.4) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasExpense ? Colors.orange.shade300 : Colors.grey.shade200,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: badgeColor, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        typeLabel,
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: badgeColor),
+                      ),
+                    ),
+                    if (hasExpense) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade800,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          '💰 มีค่าใช้จ่าย',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    Text(createdAt,
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade600)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  productName,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'สาเหตุ / หมายเหตุ: $note',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${changeAmt > 0 ? "+" : ""}${changeAmt.toStringAsFixed(0)} ชิ้น',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  color: changeAmt < 0 ? Colors.red.shade700 : Colors.green.shade700,
+                ),
+              ),
+              if (cost > 0)
+                Text(
+                  'ทุนรวม ฿${(changeAmt.abs() * cost).toStringAsFixed(2)}',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                ),
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.edit_note, size: 15),
+                label: const Text('หมายเหตุ/ค่าใช้จ่าย',
+                    style: TextStyle(fontSize: 11)),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+                onPressed: () =>
+                    _showEditHistoryNoteDialog(id, productName, note),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditHistoryNoteDialog(
+      int ledgerId, String productName, String currentNote) {
+    final noteCtrl = TextEditingController(text: currentNote);
+    final expAmtCtrl = TextEditingController();
+    final expDetailCtrl = TextEditingController();
+    bool addExpenseTag = currentNote.contains('มีค่าใช้จ่าย');
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.edit_note, color: Colors.indigo),
+                SizedBox(width: 8),
+                Text('แก้ไขหมายเหตุ / บันทึกค่าใช้จ่าย'),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('สินค้า: $productName',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'สาเหตุ / หมายเหตุหลัก',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                        '💰 แนบป้าย "มีค่าใช้จ่าย" เพิ่มเติมในรายการนี้'),
+                    value: addExpenseTag,
+                    onChanged: (v) =>
+                        setModalState(() => addExpenseTag = v ?? false),
+                  ),
+                  if (addExpenseTag) ...[
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: TextField(
+                            controller: expAmtCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'จำนวนเงิน (฿)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: expDetailCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'รายละเอียดค่าใช้จ่าย (เช่น ค่าซ่อม/ค่าส่ง)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ยกเลิก'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  String updated = noteCtrl.text.trim();
+                  if (addExpenseTag && !updated.contains('[มีค่าใช้จ่าย')) {
+                    final amt = double.tryParse(expAmtCtrl.text.trim()) ?? 0.0;
+                    final det = expDetailCtrl.text.trim();
+                    final amtStr =
+                        amt > 0 ? '฿${amt.toStringAsFixed(2)}' : 'มีค่าใช้จ่าย';
+                    final detStr = det.isNotEmpty ? ' - $det' : '';
+                    updated = '$updated [มีค่าใช้จ่าย: $amtStr$detStr]';
+                  }
+                  Navigator.pop(ctx);
+                  final ok = await _stockRepo.updateSpecialStockLedgerNote(
+                    ledgerId: ledgerId,
+                    note: updated,
+                  );
+                  if (ok) {
+                    _loadHistory();
+                    if (mounted) {
+                      AlertService.show(
+                        context: this.context,
+                        message: 'อัปเดตหมายเหตุเรียบร้อยแล้ว',
+                        type: 'success',
+                      );
+                    }
+                  }
+                },
+                child: const Text('บันทึก'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1278,10 +1951,10 @@ class _StockWriteOffClaimsScreenState
                 // Actions Toolbar
                 Row(
                   children: [
-                    // พิมพ์สลิป
+                    // พิมพ์สลิป 80mm
                     IconButton(
                       icon: const Icon(Icons.print_outlined, size: 20),
-                      tooltip: 'พิมพ์ใบเคลม / สติกเกอร์',
+                      tooltip: 'พิมพ์สลิปเคลม 80mm (เก็บที่ร้าน/แปะเครื่อง)',
                       onPressed: () {
                         _executePrint(
                           type: SpecialStockType.claimPending,
@@ -1291,6 +1964,25 @@ class _StockWriteOffClaimsScreenState
                           reason: claim.reason,
                           claimNo: claim.claimNo,
                           staffName: claim.createdByName ?? 'แคชเชียร์',
+                          claim: claim,
+                        );
+                      },
+                    ),
+                    // พิมพ์ฟอร์มมาตรฐาน A4
+                    IconButton(
+                      icon: const Icon(Icons.description_outlined, size: 20),
+                      tooltip: 'พิมพ์ใบเคลมมาตรฐาน A4 (แนบกล่อง)',
+                      onPressed: () {
+                        _executePrint(
+                          type: SpecialStockType.claimPending,
+                          productName: claim.productName,
+                          quantity: claim.quantity,
+                          unit: claim.unit,
+                          reason: claim.reason,
+                          claimNo: claim.claimNo,
+                          staffName: claim.createdByName ?? 'แคชเชียร์',
+                          useA4: true,
+                          claim: claim,
                         );
                       },
                     ),
@@ -1306,7 +1998,7 @@ class _StockWriteOffClaimsScreenState
                         ),
                         onPressed: () => _updateClaimStatus(claim, 'SENT_SUPPLIER'),
                       ),
-                    // ปุ่มปิดงานเคลม
+                    // ปุ่มปิดงานเคลม & ยกเลิก
                     if (claim.status == StockClaimStatus.pending ||
                         claim.status == StockClaimStatus.sentSupplier) ...[
                       const SizedBox(width: 6),
@@ -1319,6 +2011,17 @@ class _StockWriteOffClaimsScreenState
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         ),
                         onPressed: () => _showResolveClaimDialog(claim),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.cancel_outlined, size: 14),
+                        label: const Text('ยกเลิก', style: TextStyle(fontSize: 11)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red.shade700,
+                          side: BorderSide(color: Colors.red.shade300),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        onPressed: () => _showCancelClaimDialog(claim),
                       ),
                     ],
                   ],

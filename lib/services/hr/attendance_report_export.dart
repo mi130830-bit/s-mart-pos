@@ -15,7 +15,10 @@ class AttendanceReportExport {
     final period =
         '${DateFormat('dd/MM/yyyy').format(start)} - ${DateFormat('dd/MM/yyyy').format(end)}';
     for (final sheet in [summary, detail]) {
-      sheet.appendRow([TextCellValue('รายงานลงเวลา $period')]);
+      sheet.appendRow([
+        TextCellValue(
+            'บริษัท ส.บริการ ท่าข้าม จำกัด (เลขประจำตัวผู้เสียภาษี 0675569002388) — รายงานลงเวลา $period')
+      ]);
       sheet.appendRow([
         TextCellValue(
             'ข้อมูล ณ ${DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)}; ยอดถึงวันนี้; วันมาทำงานนับวันที่มีเวลาเข้า; 0.5 วัน = ครึ่งวัน; วันลาและวันขาดนับตามสัดส่วน ไม่รวมวันหยุด')
@@ -111,6 +114,29 @@ class AttendanceReportExport {
                 backgroundColorHex: ExcelColor.fromHexString('#E2EFDA'));
       }
     }
+    final signOff = book['รับรองเอกสาร'];
+    signOff.appendRow([
+      TextCellValue('บริษัท ส.บริการ ท่าข้าม จำกัด (เลขประจำตัวผู้เสียภาษี 0675569002388)')
+    ]);
+    signOff.appendRow([TextCellValue('ใบรับรองรายงานการลงเวลาทำงาน ประจำงวด $period')]);
+    signOff.appendRow([
+      TextCellValue(
+          'จำนวนพนักงานในรายงาน ${reports.length} คน | ข้อมูล ณ ${DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)}')
+    ]);
+    signOff.appendRow([]);
+    signOff.appendRow([
+      TextCellValue('ลงชื่อ .................................................... ผู้จัดทำ'),
+      TextCellValue(''),
+      TextCellValue('ลงชื่อ .................................................... ผู้อนุมัติ'),
+    ]);
+    signOff.appendRow([
+      TextCellValue('(นางสาวอรพรรณ ยิ้มเปีย) ผู้จัดการฝ่ายทรัพยากรบุคคล/การเงิน'),
+      TextCellValue(''),
+      TextCellValue('(นายมิติ สิริอารีย์) กรรมการผู้จัดการ'),
+    ]);
+    signOff.setColumnWidth(0, 42);
+    signOff.setColumnWidth(1, 10);
+    signOff.setColumnWidth(2, 42);
     book.setDefaultSheet('สรุป');
     return book;
   }

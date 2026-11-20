@@ -24,20 +24,43 @@ extension ProductFormLeftColumnExtension on _ProductFormDialogState {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Image Picker Box
-            InkWell(
-              onTap: _pickImage,
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  border: Border.all(color: Colors.grey[400]!),
-                  borderRadius: BorderRadius.circular(8),
+            // Image Picker Box + Photo History Button
+            Column(
+              children: [
+                InkWell(
+                  onTap: _pickImage,
+                  child: Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      border: Border.all(color: Colors.grey[400]!),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: _buildProductImagePreview(),
+                  ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: _buildProductImagePreview(),
-              ),
+                if (widget.product != null && widget.product!.id > 0) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: 120,
+                    child: TextButton.icon(
+                      onPressed: () => _showProductPhotoHistoryDialog(
+                        widget.product!.id,
+                        widget.product!.name,
+                      ),
+                      icon: const Icon(Icons.photo_library_outlined, size: 14),
+                      label: const Text('ประวัติรูป', style: TextStyle(fontSize: 11)),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -556,6 +579,247 @@ extension ProductFormLeftColumnExtension on _ProductFormDialogState {
         Icon(Icons.add_a_photo, size: 32, color: Colors.grey),
         SizedBox(height: 4),
         Text('เลือกรูป', style: TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+
+  Future<void> _showProductPhotoHistoryDialog(
+      int productId, String productName) async {
+    showDialog(
+      context: context,
+      builder: (ctx) => _ProductPhotoHistoryDialog(
+        productId: productId,
+        productName: productName,
+        fallbackImageUrl: widget.product?.imageUrl,
+      ),
+    );
+  }
+}
+
+class _ProductPhotoHistoryDialog extends StatefulWidget {
+  final int productId;
+  final String productName;
+  final String? fallbackImageUrl;
+
+  const _ProductPhotoHistoryDialog({
+    required this.productId,
+    required this.productName,
+    this.fallbackImageUrl,
+  });
+
+  @override
+  State<_ProductPhotoHistoryDialog> createState() =>
+      _ProductPhotoHistoryDialogState();
+}
+
+class _ProductPhotoHistoryDialogState
+    extends State<_ProductPhotoHistoryDialog> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _photos = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPhotos();
+  }
+
+  Future<void> _loadPhotos() async {
+    try {
+      final res = await ApiService().get('/products/${widget.productId}/photos');
+      if (!mounted) return;
+      if (res is Map && res['photos'] is List) {
+        setState(() {
+          _photos = (res['photos'] as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _photos = [];
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  String _sourceLabel(String source) {
+    switch (source) {
+      case 'STOCK_CHECK':
+        return 'เช็คสต็อก S-Link';
+      case 'STOCK_RECEIVE':
+        return 'รับของเข้า';
+      default:
+        return 'อัปเดตทั่วไป';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.photo_library_outlined, color: Colors.teal),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'ประวัติรูปถ่าย: ${widget.productName}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 680,
+        height: 460,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? Center(child: Text('โหลดข้อมูลไม่สำเร็จ: $_error'))
+                : _photos.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.fallbackImageUrl != null &&
+                                widget.fallbackImageUrl!.isNotEmpty) ...[
+                              const Text(
+                                  'ยังไม่มีประวัติใหม่ (แสดงรูปหลักปัจจุบัน):'),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: 220,
+                                height: 220,
+                                child: Image(
+                                  image: ProductImageHelper.getImageProvider(
+                                      widget.fallbackImageUrl!)!,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ] else
+                              const Text('ยังไม่มีประวัติรูปถ่ายสินค้านี้'),
+                          ],
+                        ),
+                      )
+                    : GridView.builder(
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          childAspectRatio: 0.78,
+                        ),
+                        itemCount: _photos.length,
+                        itemBuilder: (ctx, i) {
+                          final item = _photos[i];
+                          final rawUrl = item['imageUrl']?.toString() ?? '';
+                          final provider =
+                              ProductImageHelper.getImageProvider(rawUrl);
+                          final source = item['source']?.toString() ?? 'GENERAL';
+                          final capturedBy =
+                              item['capturedBy']?.toString() ?? '-';
+                          final createdAt = item['createdAt']?.toString() ?? '';
+                          final dt = DateTime.tryParse(createdAt);
+                          final dateStr = dt != null
+                              ? DateFormat('dd/MM/yyyy HH:mm').format(dt)
+                              : createdAt;
+
+                          return InkWell(
+                            onTap: provider == null
+                                ? null
+                                : () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => Dialog(
+                                        child: Stack(
+                                          children: [
+                                            InteractiveViewer(
+                                              child: Image(
+                                                image: provider,
+                                                fit: BoxFit.contain,
+                                              ),
+                                            ),
+                                            Positioned(
+                                              top: 8,
+                                              right: 8,
+                                              child: IconButton.filled(
+                                                onPressed: () =>
+                                                    Navigator.pop(context),
+                                                icon: const Icon(Icons.close),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            child: Card(
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: provider != null
+                                        ? Image(
+                                            image: provider,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                const Icon(Icons.broken_image),
+                                          )
+                                        : const Icon(Icons.image_not_supported),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(6),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _sourceLabel(source),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Text(
+                                          dateStr,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.grey.shade700,
+                                          ),
+                                        ),
+                                        Text(
+                                          'โดย: $capturedBy',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ปิด'),
+        ),
       ],
     );
   }

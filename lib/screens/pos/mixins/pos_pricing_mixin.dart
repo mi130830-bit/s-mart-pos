@@ -77,34 +77,104 @@ extension PosPricingExtension on PosStateNotifier {
   }
 
   void _calculatePromotions() {
-    final result =
-        _priceCalcService.calculatePromotions(cart, _activePromotions);
+    final result = _priceCalcService.calculatePromotions(
+      cart,
+      _activePromotions,
+      dismissedPromoIds: _dismissedPromoIds,
+    );
     _promoDiscount = result.discountAmount;
     _appliedPromotion = result.appliedPromotion;
-    if (result.freeItems.isNotEmpty) {
-      unawaited(_applyFreeItems(result.freeItems));
+
+    final promo = result.appliedPromotion;
+    if (promo != null &&
+        result.freeItems.isNotEmpty &&
+        !_declinedFreeGiftPromoIds.contains(promo.id)) {
+      final pending = <FreeItemRequest>[];
+      for (final req in result.freeItems) {
+        double existingFreeQty = 0.0;
+        for (final item in cart) {
+          if (item.productId == req.productId && item.comment.contains('🎁')) {
+            existingFreeQty += item.quantity.toDouble();
+          }
+        }
+        final remaining = req.quantity - existingFreeQty;
+        if (remaining > 0.0001) {
+          pending.add(FreeItemRequest(
+            productId: req.productId,
+            quantity: remaining,
+          ));
+        }
+      }
+      _pendingFreeItems = pending;
+    } else {
+      _pendingFreeItems = const [];
     }
+  }
+
+  Future<void> acceptPendingFreeItems() async {
+    if (_pendingFreeItems.isEmpty) return;
+    final toApply = List<FreeItemRequest>.from(_pendingFreeItems);
+    _pendingFreeItems = const [];
+    await _applyFreeItems(toApply);
+    _invalidateCalcCache();
+    _notify();
+  }
+
+  void declinePendingFreeItems() {
+    final promo = _appliedPromotion;
+    if (promo != null) {
+      _declinedFreeGiftPromoIds.add(promo.id);
+    }
+    _pendingFreeItems = const [];
+    _notify();
+  }
+
+  Future<void> dismissCurrentPromotion() async {
+    final promo = _appliedPromotion;
+    if (promo != null) {
+      _dismissedPromoIds.add(promo.id);
+    }
+    for (int i = cart.length - 1; i >= 0; i--) {
+      if (cart[i].comment.contains('🎁')) {
+        _cartService.removeItem(i);
+      }
+    }
+    _calculatePromotions();
+    _invalidateCalcCache();
+    _notify();
+  }
+
+  void restoreDismissedPromotions() {
+    _dismissedPromoIds.clear();
+    _declinedFreeGiftPromoIds.clear();
+    _calculatePromotions();
+    _invalidateCalcCache();
+    _notify();
   }
 
   Future<void> _applyFreeItems(List<FreeItemRequest> requests) async {
     for (final req in requests) {
-      final alreadyFree = cart.any((item) =>
-          item.productId == req.productId && item.comment.contains('🎁'));
-      if (alreadyFree) continue;
       try {
         final product = await _productRepo.getProductById(req.productId);
         if (product == null) continue;
+        final existingIdx = cart.indexWhere(
+          (item) =>
+              item.productId == req.productId && item.comment.contains('🎁'),
+        );
         await _cartService.addProduct(
           product: product,
           quantity: Decimal.parse(req.quantity.toString()),
           overridePrice: Decimal.zero,
+          overrideUnit: 'ของแถม',
           customer: _currentCustomer,
           tier: currentTier,
         );
-        final newIndex = cart.length - 1;
-        if (newIndex >= 0) {
-          _cartService.updateItemComment(newIndex,
-              "🎁 แถมฟรี (${_appliedPromotion?.name ?? 'โปรโมชั่น'})");
+        final targetIdx = existingIdx >= 0 ? existingIdx : cart.length - 1;
+        if (targetIdx >= 0 && targetIdx < cart.length) {
+          _cartService.updateItemComment(
+            targetIdx,
+            "🎁 แถมฟรี (${_appliedPromotion?.name ?? 'โปรโมชั่น'})",
+          );
         }
       } catch (e) {
         debugPrint('⚠️ Free item error: $e');
