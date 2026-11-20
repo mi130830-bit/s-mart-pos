@@ -42,7 +42,8 @@ Source: "{#BuildPath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 ; 2. ไฟล์ประกอบทั้งหมดของ POS (DLL, data, flutter_assets)
 Source: "{#BuildPath}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#ProjectPath}\build\installer_dependencies\vc_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion
+; ไม่ฝัง vc_redist.x64.exe (~24.5 MB) เพื่อให้ตัวติดตั้งเบา (~27 MB); เปิดใช้เฉพาะเมื่อต้องลงเครื่อง Windows ใหม่ที่ยังไม่มี VC++ Runtime
+; Source: "{#ProjectPath}\build\installer_dependencies\vc_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 ; ==============================================================================
 ; [STANDBY / LOCAL SERVER FALLBACK] 
@@ -86,10 +87,10 @@ begin
 end;
 
 [Run]
-; 1. ✅ ติดตั้ง VC++ Redistributable อัตโนมัติหากยังไม่มี (แก้ปัญหาเปิดแอปไม่ได้)
-Filename: "{app}\vc_redist.x64.exe"; Parameters: "/quiet /norestart"; \
-    StatusMsg: "Installing Visual C++ 2015-2022 Redistributable..."; \
-    Check: not IsVCInstalled; Flags: runhidden
+; 1. (ปิดไว้ในโหมดตัวเบา - เปิดใช้คู่กับ Source ด้านบนหากต้องลงเครื่องใหม่)
+; Filename: "{app}\vc_redist.x64.exe"; Parameters: "/quiet /norestart"; \
+;     StatusMsg: "Installing Visual C++ 2015-2022 Redistributable..."; \
+;     Check: not IsVCInstalled; Flags: runhidden
 
 ; 2. เปิดโปรแกรมหลังติดตั้งเสร็จ
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch S-Mart POS"; Flags: nowait postinstall skipifsilent

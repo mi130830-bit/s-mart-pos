@@ -60,7 +60,7 @@
   - **ทดสอบการทำงานจริง (Live E2E บน MySQL `sorborikan` + Live API `https://api.namecheap.work`)**: ผ่านครบทุกเคส (เคสเอ็ม `18/11` ได้ `13:15:20`, ลากลับก่อน -> `PENDING` -> `APPROVED` ลง `clock_out` ตามเวลาที่ขออัตโนมัติ, `REJECTED` ไม่ลง `clock_out`, ลบข้อมูลเทสสะอาด 0 แถว, Health API `200 OK`)
 - **แก้ไข & บิลด์เวอร์ชันใหม่เก็บที่ `Desktop\SmartPOS_Builds`**:
   - แก้ `await _cartService.removeItem(i)` (`void`) ใน `lib/screens/pos/mixins/pos_pricing_mixin.dart` (บรรทัด 139) ให้คอมไพล์ Windows Release ผ่าน
-  - **POS Desktop `v2.0.7`** (`pubspec.yaml` + `pos_desktop.iss`): `S_MartPOS_Setup_v2.0.7.exe` (50.5 MB)
+  - **POS Desktop `v2.0.7`** (`pubspec.yaml` + `pos_desktop.iss`): `S_MartPOS_Setup_v2.0.7.exe` (27.67 MB — ปิดการฝัง `vc_redist.x64.exe` เพื่อให้ตัวติดตั้งเบาลงกว่าเท่าตัว)
   - **S-Link Mobile `v5.1.17+156`** (`pubspec.yaml`): `S_Link_v5.1.17_156.aab` (113.2 MB) *(ลบ `.apk` ออกตามคำสั่ง)*
   - **จุดเซฟถาวร (Permanent Save Points)**: สำรอง `S_MartPOS_Setup_v2.0.7_PermanentSavePoint.exe` และ `S_Link_v5.1.17_156_PermanentSavePoint.aab` ไว้ที่ `c:\pos_desktop\backup_archive\` พร้อมทำ Git Commit ทั้ง `pos_desktop` และ `s_link`
 
