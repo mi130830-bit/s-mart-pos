@@ -154,4 +154,48 @@ void main() {
       isFalse,
     );
   });
+
+  test('preserves specNote (cutBreakdown, colorCode, customNote) and decimal meters without trusting client price/name', () {
+    final body = orderBody()
+      ..['items'] = [
+        {
+          'productId': 6556,
+          'quantity': 12.5,
+          'name': 'Spoofed Cheap Sheet',
+          'price': 1,
+          'cutBreakdown': '3.5ม.x2, 5.5ม.x1',
+          'colorCode': 'แดง',
+          'customNote': 'ความหนา 0.35 มม.',
+        },
+        {
+          'productId': 6556,
+          'quantity': 5.0,
+          'cutBreakdown': '2.5ม.x2',
+        },
+        {
+          'productId': 6549,
+          'quantity': 2,
+          'name': 'Spoofed Paint',
+          'price': 0.5,
+          'colorCode': 'OW-4-3',
+          'customNote': '1 แกลลอน (~3.5 ลิตร)',
+        },
+      ];
+
+    final parsed = OnlineOrderRules.parseInput(body);
+    final paintItem = parsed.items.firstWhere((e) => e.productId == 6549);
+    final sheetItem = parsed.items.firstWhere((e) => e.productId == 6556);
+
+    expect(sheetItem.quantity, closeTo(17.5, 0.001));
+    expect(sheetItem.specNote, contains('ตัด 3.5ม.x2, 5.5ม.x1'));
+    expect(sheetItem.specNote, contains('ตัด 2.5ม.x2'));
+    expect(sheetItem.specNote, contains('รหัสสี แดง'));
+    expect(sheetItem.specNote, contains('ความหนา 0.35 มม.'));
+    expect(sheetItem.specNote, isNot(contains('Spoofed')));
+
+    expect(paintItem.quantity, 2);
+    expect(paintItem.specNote, contains('รหัสสี OW-4-3'));
+    expect(paintItem.specNote, contains('1 แกลลอน (~3.5 ลิตร)'));
+    expect(paintItem.specNote, isNot(contains('Spoofed')));
+  });
 }

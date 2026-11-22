@@ -31,9 +31,20 @@ function liffBearerHeaders(includeJson = false, lineOnly = false) {
     return headers;
 }
 function loadSavedMemberSession() {
-    // Cached profile is display data, never proof of authentication.
+    // Cached personal details alone never authenticate without a live session token.
     currentUser.isLoggedIn = false;
     currentMember = null;
+    if (localStorage.getItem(LOGGED_OUT_KEY)) return;
+    const sessionToken = localStorage.getItem(PHONE_SESSION_KEY);
+    const savedProfile = localStorage.getItem(MEMBER_PROFILE_STORAGE_KEY);
+    if (!sessionToken || !savedProfile) return;
+    try {
+        const cust = JSON.parse(savedProfile);
+        if (cust && typeof cust === "object" && (cust.id || cust.phone || cust.memberCode)) {
+            currentMember = cust;
+            currentUser = { ...currentUser, ...cust, isLoggedIn: true };
+        }
+    } catch (_) {}
 }
 function saveMemberSession(memberData) {
     localStorage.setItem(MEMBER_PROFILE_STORAGE_KEY, JSON.stringify(memberData));
@@ -46,14 +57,19 @@ function acceptMemberResult(json) {
     currentUser = {...currentUser, ...cust, isLoggedIn: true};
     saveMemberSession(cust);
     prefillCustomerForm(currentUser); updateUserUI(); renderMemberHome();
+    if (typeof renderMemberProfileView === "function" && document.getElementById("memberProfileHub")) {
+        renderMemberProfileView();
+    }
 }
 function clearMemberSession() {
     localStorage.removeItem(MEMBER_PROFILE_STORAGE_KEY);
     localStorage.removeItem(MEMBER_TOKEN_STORAGE_KEY);
     localStorage.removeItem(PHONE_SESSION_KEY);
+    if (typeof window !== "undefined") window._pinSetupPrompted = false;
     liffIdToken = null; currentMember = null;
     currentUser = {lineUserId:'', lineDisplayName:'', linePictureUrl:'', name:'', phone:'', address:'', shippingAddress:'', gpsLocation:'', distanceKm:0, memberTier:'ลูกค้าทั่วไป', points:0, isLoggedIn:false};
     myRedeemedCoupons = [];
+    if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
     for (const id of ['custNameInput','custPhoneInput','custAddressInput','custGpsInput']) {
         const element = document.getElementById(id); if (element) element.value = '';
     }
@@ -64,24 +80,51 @@ async function refreshMemberCatalog() {
 }
 async function initLiffAuth() {
     loadSavedMemberSession();
-    if (localStorage.getItem(LOGGED_OUT_KEY)) { updateUserUI(); return; }
-    if (localStorage.getItem(PHONE_SESSION_KEY)) {
-        try { if (await fetchCustomerProfile()) { await refreshMemberCatalog(); return; } } catch (_) {}
+    if (localStorage.getItem(LOGGED_OUT_KEY)) {
+        updateUserUI();
+        renderMemberHome();
+        return;
     }
+
+    let authenticated = false;
     try {
-        if (typeof liff === 'undefined') return;
-        await liff.init({liffId: LIFF_ID});
-        if (liff.isLoggedIn()) {
-            liffIdToken = liff.getIDToken();
-            const profile = await liff.getProfile();
-            currentUser.lineUserId = profile.userId;
-            currentUser.lineDisplayName = profile.displayName;
-            currentUser.linePictureUrl = profile.pictureUrl || '';
-            await fetchCustomerProfile();
-            await refreshMemberCatalog();
+        if (typeof liff !== 'undefined') {
+            await liff.init({ liffId: LIFF_ID });
+            if (liff.isLoggedIn()) {
+                liffIdToken = liff.getIDToken();
+                try {
+                    const profile = await liff.getProfile();
+                    currentUser.lineUserId = profile.userId || '';
+                    currentUser.lineDisplayName = profile.displayName || '';
+                    currentUser.linePictureUrl = profile.pictureUrl || '';
+                } catch (_) {}
+                authenticated = await fetchCustomerProfile();
+            } else if (typeof liff.isInClient === 'function' && liff.isInClient()) {
+                liff.login({ redirectUri: window.location.href });
+                return;
+            }
         }
-    } catch (error) { console.warn('Member authentication unavailable', error); }
-    finally { updateUserUI(); renderMemberHome(); }
+    } catch (error) {
+        console.warn('Member authentication unavailable', error);
+    }
+
+    if (!authenticated && localStorage.getItem(PHONE_SESSION_KEY)) {
+        try {
+            authenticated = await fetchCustomerProfile();
+        } catch (_) {}
+    }
+
+    try {
+        if (authenticated) {
+            await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
+        }
+    } finally {
+        updateUserUI();
+        renderMemberHome();
+        if (typeof renderMemberProfileView === "function" && document.getElementById("memberProfileHub")) {
+            renderMemberProfileView();
+        }
+    }
 }
 async function fetchCustomerProfile() {
     const res = await fetch('/api/v1/shop-member/me', {headers:liffBearerHeaders()});
@@ -90,7 +133,11 @@ async function fetchCustomerProfile() {
     if (!res.ok) throw new Error('ไม่สามารถตรวจสอบสมาชิกได้ กรุณาลองใหม่');
     if (json.exists && json.customer) {
         acceptMemberResult(json);
-        if (json.customer.requireSetPin && liffIdToken) setTimeout(() => promptFirstTimePinSetup(json.customer.phone), 600);
+        const alreadyPrompted = typeof window !== "undefined" && window._pinSetupPrompted;
+        if (!alreadyPrompted && json.customer.requireSetPin && (liffIdToken || localStorage.getItem(PHONE_SESSION_KEY))) {
+            if (typeof window !== "undefined") window._pinSetupPrompted = true;
+            setTimeout(() => promptFirstTimePinSetup(json.customer.phone), 600);
+        }
         return true;
     }
     currentMember = null; currentUser.isLoggedIn = false; currentUser.points = 0;
@@ -295,27 +342,47 @@ function promptPhoneLogin(initialPhone = "") {
         console.log("User is already logged in, ignoring login prompt.");
         return;
     }
+    const hasLine = Boolean(liffIdToken && currentUser.lineUserId);
     Swal.fire({
-        title: "📱 เชื่อมโยงเบอร์โทรศัพท์ / เข้าสู่ระบบ",
+        title: "📱 เข้าสู่ระบบ / เชื่อมโยงเบอร์สมาชิก",
         html: `
             <div style="text-align:left;font-size:13px;padding:4px 0;">
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">📱 เบอร์โทรศัพท์ที่เคยใช้กับทางร้าน</label>
                 <input id="swalLoginPhone" class="swal2-input" type="tel" style="margin:0 0 12px;width:100%;font-size:15px;" placeholder="เช่น 0812345678" value="${escapeHtml(initialPhone)}" autofocus>
                 
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔒 รหัส PIN (4-6 หลัก)</label>
-                <input id="swalLoginPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:15px;letter-spacing:2px;" placeholder="กรอกรหัส PIN">
+                <input id="swalLoginPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:15px;letter-spacing:2px;" placeholder="กรอกรหัส PIN ที่ตั้งไว้">
                 
-                <div style="background:#f0fdf4;border:1px solid #d1fae5;border-radius:8px;padding:8px 10px;margin-top:6px;">
-                    <small style="color:#047857;display:block;font-size:11px;line-height:1.4;">
-                        💡 <strong>สำหรับลูกค้าทุกคน:</strong> หากยังไม่เคยเปลี่ยนรหัส รหัสเริ่มต้นคือ <strong>เลขท้าย 4 ตัวของเบอร์โทรศัพท์</strong> ครับ
+                <div style="background:#f0fdf4;border:1px solid #d1fae5;border-radius:10px;padding:10px 12px;margin-top:8px;">
+                    <small style="color:#047857;display:block;font-size:11.5px;line-height:1.5;">
+                        💡 <strong>ยังไม่เคยตั้งรหัส PIN หรือจำไม่ได้?</strong><br>
+                        ${hasLine
+                            ? 'ท่านเปิดผ่าน LINE แล้ว สามารถกดปุ่มสีเขียวด้านล่างเพื่อ <strong>ผูกเบอร์ผ่าน LINE โดยไม่ต้องใช้รหัส PIN</strong> ได้เลยครับ'
+                            : 'แนะนำให้เปิดผ่าน <strong>LINE OA ของร้าน</strong> เพื่อผูกเบอร์และตั้งรหัส PIN ใหม่ หรือติดต่อหน้าร้านเพื่อขอรีเซ็ตรหัสครับ'}
                     </small>
+                    ${hasLine ? `
+                        <button type="button" id="swalQuickLinkLineBtn" style="margin-top:8px;width:100%;background:#06c755;color:#fff;border:none;padding:9px 12px;border-radius:8px;font-weight:800;font-size:12.5px;cursor:pointer;">
+                            🟢 ผูกเบอร์นี้กับ LINE (ไม่ต้องใช้ PIN เดิม)
+                        </button>
+                    ` : ''}
                 </div>
             </div>
         `,
         showCancelButton: true,
-        confirmButtonText: "🔗 ยืนยันเชื่อมโยง & เข้าสู่ระบบ",
+        confirmButtonText: "🔗 เข้าสู่ระบบด้วย PIN",
         cancelButtonText: "ยกเลิก",
         confirmButtonColor: "#059669",
+        didOpen: () => {
+            document.getElementById("swalQuickLinkLineBtn")?.addEventListener("click", async () => {
+                const phone = document.getElementById("swalLoginPhone")?.value?.trim() || "";
+                if (!phone || phone.length < 9) {
+                    Swal.showValidationMessage("กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง (9-10 หลัก) ครับ");
+                    return;
+                }
+                Swal.close();
+                await linkPhoneViaLineAndSetupPin(phone);
+            });
+        },
         preConfirm: () => {
             const phone = document.getElementById("swalLoginPhone")?.value?.trim() || "";
             const pin = document.getElementById("swalLoginPin")?.value?.trim() || "";
@@ -334,6 +401,59 @@ function promptPhoneLogin(initialPhone = "") {
             await performPhoneLogin(result.value.phone, result.value.pin);
         }
     });
+}
+
+async function linkPhoneViaLineAndSetupPin(phoneNumber) {
+    if (!liffIdToken) {
+        loginWithLine();
+        return;
+    }
+    try {
+        Swal.fire({
+            title: "กำลังเชื่อมโยงเบอร์กับบัญชี LINE...",
+            allowOutsideClick: false,
+            didOpen: () => Swal.showLoading()
+        });
+        const res = await fetch(`/api/v1/membership-member/signup`, {
+            method: "POST",
+            headers: liffBearerHeaders(true, true),
+            body: JSON.stringify({
+                phone: phoneNumber,
+                name: currentUser.lineDisplayName || "สมาชิก",
+                requestUuid: pendingMemberRequest("line-link", { phone: phoneNumber })
+            })
+        });
+        const json = await res.json();
+        if (res.status === 202 && json.success) {
+            finishMemberRequest("line-link");
+            Swal.fire({
+                title: "ส่งคำขอเชื่อมโยงแล้ว",
+                text: json.message || "เบอร์นี้มีการใช้งานอยู่ พนักงานจะตรวจสอบและอนุมัติให้ครับ",
+                icon: "info",
+                confirmButtonColor: "#059669"
+            });
+            return;
+        }
+        if (res.ok && json.success) {
+            finishMemberRequest("line-link");
+            const loaded = await fetchCustomerProfile();
+            await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
+            if (loaded) {
+                Swal.fire({
+                    title: "🎉 เชื่อมโยง LINE สำเร็จ!",
+                    text: `ยินดีต้อนรับ ${currentUser.name || ''} ระบบกำลังเปิดหน้าตั้งรหัส PIN สำหรับใช้งานบนเว็บครับ`,
+                    icon: "success",
+                    timer: 1600,
+                    showConfirmButton: false
+                });
+            }
+        } else {
+            Swal.fire("ไม่สามารถเชื่อมโยงได้", json.error || json.message || "กรุณาติดต่อพนักงานหน้าร้านครับ", "warning");
+        }
+    } catch (e) {
+        console.error("LINE link error:", e);
+        Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้", "error");
+    }
 }
 
 async function performPhoneLogin(phoneNumber, pin) {
@@ -376,7 +496,7 @@ async function performPhoneLogin(phoneNumber, pin) {
             prefillCustomerForm(currentUser);
             updateUserUI();
             renderMemberHome();
-            await refreshMemberCatalog();
+            await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
 
             const isLinked = json.linkedLine || !!currentUser.lineUserId;
             Swal.fire({
@@ -393,13 +513,36 @@ async function performPhoneLogin(phoneNumber, pin) {
             }).then(() => {
                 if (typeof switchTab === "function") switchTab("shop");
             });
+        } else if (json.code === "PIN_SETUP_REQUIRED") {
+            const hasLine = Boolean(liffIdToken && currentUser.lineUserId);
+            Swal.fire({
+                title: "🔒 บัญชีนี้ยังไม่ได้ตั้งรหัส PIN ส่วนตัว",
+                html: `
+                    <div style="text-align:left;font-size:13px;line-height:1.6;color:#334155;">
+                        เพื่อความปลอดภัย ระบบไม่อนุญาตให้ใช้รหัสเริ่มต้นในการเข้าสู่ระบบโดยตรง<br><br>
+                        ${hasLine
+                            ? 'ท่านสามารถกดปุ่มด้านล่างเพื่อ <strong>ยืนยันตัวตนผ่าน LINE และตั้งรหัส PIN ใหม่</strong> ได้ทันทีครับ'
+                            : 'กรุณาเปิดร้านค้าออนไลน์ผ่าน <strong>LINE App</strong> เพื่อยืนยันตัวตนและตั้งรหัส PIN หรือติดต่อพนักงานหน้าร้านช่วยตั้ง PIN ให้ครับ'}
+                    </div>
+                `,
+                icon: "info",
+                showCancelButton: true,
+                confirmButtonText: hasLine ? "🟢 ยืนยันผ่าน LINE & ตั้ง PIN" : "🟢 เปิดผ่าน LINE",
+                cancelButtonText: "ปิด",
+                confirmButtonColor: "#06c755"
+            }).then((r) => {
+                if (r.isConfirmed) {
+                    if (hasLine) linkPhoneViaLineAndSetupPin(phoneNumber);
+                    else loginWithLine();
+                }
+            });
         } else if (json.code === "INVALID_PIN") {
             Swal.fire({
                 title: "รหัส PIN ไม่ถูกต้อง",
                 html: `
                     รหัส PIN ที่ระบุไม่ถูกต้องครับ<br>
                     <small style="color:#64748b;display:block;margin-top:6px;">
-                        💡 หากยังไม่มี PIN กรุณาเข้า LINE ที่ผูกไว้ หรือติดต่อพนักงาน
+                        💡 หากลืม PIN กรุณาเข้าผ่าน LINE ที่ผูกไว้ หรือติดต่อพนักงานหน้าร้านช่วยรีเซ็ต PIN ให้ครับ
                     </small>
                 `,
                 icon: "error",
@@ -534,7 +677,7 @@ async function performNewMemberRegister(name, phone, pin) {
             prefillCustomerForm(currentUser);
             updateUserUI();
             renderMemberHome();
-            await refreshMemberCatalog();
+            await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
 
             Swal.fire({
                 title: "🎉 สมัครสมาชิกสำเร็จ!",
@@ -585,6 +728,7 @@ function logoutMember() {
         if (result.isConfirmed) {
             try { await fetch('/api/v1/shop-member/logout', {method:'POST', headers:liffBearerHeaders(true)}); } catch (_) {}
             localStorage.setItem(LOGGED_OUT_KEY, '1');
+            localStorage.removeItem('smartpos_shop_last_tab');
             if (typeof liff !== 'undefined' && liff.isLoggedIn() && !liff.isInClient()) liff.logout();
             clearMemberSession();
             if (typeof cart !== 'undefined') { cart = {}; saveCartToStorage(); updateCartUI(); }
@@ -717,10 +861,12 @@ async function fetchStoreRewards() {
     }
 }
 
-async function fetchMyCoupons() {
+async function fetchMyCoupons(options = {}) {
+    const silent = Boolean(options && options.silent);
     if (!currentUser.isLoggedIn) {
         myRedeemedCoupons = [];
         updateMyCouponsBadge();
+        if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
         return;
     }
     try {
@@ -731,11 +877,13 @@ async function fetchMyCoupons() {
         const json = await res.json();
         myRedeemedCoupons = Array.isArray(json) ? json : (json.coupons || []);
         updateMyCouponsBadge();
+        if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
     } catch (e) {
         console.error("Error fetching my coupons:", e);
-        Swal.fire("โหลดคูปองไม่สำเร็จ", e.message, "warning");
+        if (!silent) Swal.fire("โหลดคูปองไม่สำเร็จ", e.message, "warning");
         myRedeemedCoupons = [];
         updateMyCouponsBadge();
+        if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
     }
 }
 
@@ -886,9 +1034,14 @@ function renderMyCouponsList() {
                         <strong style="font-family:monospace;font-size:15px;color:#0f172a;letter-spacing:1px;">${escapeHtml(c.coupon_code || '')}</strong>
                     </div>
                     ${isActive ? `
-                        <button type="button" onclick="copyCouponCode('${escapeHtml(c.coupon_code || '')}')" style="background:#059669;color:#fff;border:none;padding:6px 12px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">
-                            📋 คัดลอก
-                        </button>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button type="button" onclick="applyCouponToCheckout('${escapeHtml(c.coupon_code || '')}')" style="background:#059669;color:#fff;border:none;padding:6px 12px;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;">
+                                🛒 ใช้คูปองนี้
+                            </button>
+                            <button type="button" onclick="copyCouponCode('${escapeHtml(c.coupon_code || '')}')" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;padding:6px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">
+                                📋 คัดลอก
+                            </button>
+                        </div>
                     ` : ''}
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94a3b8;">
@@ -1171,15 +1324,30 @@ function renderMemberProfileView() {
                 </span>
             </div>
             
-            <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:20px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.2);">
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:20px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.2);gap:10px;flex-wrap:wrap;">
                 <div>
                     <span style="font-size:11px;color:#d1fae5;display:block;">แต้มสะสมพร้อมใช้</span>
                     <strong style="font-size:28px;letter-spacing:-0.5px;color:#fff;">💎 ${Number(currentUser.points || 0).toLocaleString('th-TH')}</strong>
                 </div>
-                <button type="button" onclick="switchTab('rewards')" style="background:#fff;color:#065f46;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.15);">
-                    🎁 แลกของรางวัล
-                </button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" onclick="switchTab('rewards')" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.35);padding:9px 13px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer;">
+                        🎁 แลกรางวัล
+                    </button>
+                    <button type="button" onclick="switchTab('shop')" style="background:#fff;color:#065f46;border:none;padding:9px 16px;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,0.18);">
+                        🛒 ไปหน้าร้าน / สั่งซื้อสินค้า
+                    </button>
+                </div>
             </div>
+        </div>
+
+        <!-- Quick Navigation CTA Bar -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+            <button type="button" onclick="switchTab('shop')" style="background:linear-gradient(135deg,#059669,#047857);color:#fff;border:none;padding:13px 14px;border-radius:14px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(5,150,105,0.22);display:flex;align-items:center;justify-content:center;gap:6px;">
+                🛒 เริ่มสั่งซื้อสินค้า
+            </button>
+            <button type="button" onclick="switchTab('history')" style="background:#fff;color:#065f46;border:1.5px solid #a7f3d0;padding:13px 14px;border-radius:14px;font-size:14px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
+                📋 ประวัติคำสั่งซื้อ
+            </button>
         </div>
 
         <!-- Member Barcode & QR Pass (Scan at Counter like 7-Eleven / Punthai) -->
@@ -1430,6 +1598,107 @@ function promptEditDeliveryAddress() {
    MEMBER HISTORY
    ========================================================= */
 
+let memberHistoryOrders = [];
+let memberHistoryRewards = [];
+let activeHistoryView = "orders";
+
+function switchHistorySubView(view) {
+    activeHistoryView = view === "rewards" ? "rewards" : "orders";
+    renderMemberHistoryContent();
+}
+
+function renderMemberHistoryContent() {
+    const listEl = document.getElementById("historyContent");
+    if (!listEl) return;
+
+    const statusMap = {
+        PENDING: { label: "⏳ รอร้านยืนยัน", bg: "#fef3c7", color: "#92400e" },
+        CONFIRMED: { label: "✅ ร้านยืนยันแล้ว", bg: "#dcfce7", color: "#166534" },
+        PREPARING: { label: "📦 กำลังจัดเตรียม", bg: "#e0f2fe", color: "#0369a1" },
+        READY: { label: "🛍️ พร้อมรับ/รอจัดส่ง", bg: "#dbeafe", color: "#1d4ed8" },
+        DISPATCHED: { label: "🚚 กำลังจัดส่ง", bg: "#ede9fe", color: "#5b21b6" },
+        SHIPPING: { label: "🚚 กำลังจัดส่ง", bg: "#ede9fe", color: "#5b21b6" },
+        PAID: { label: "💳 ชำระเงินแล้ว", bg: "#dcfce7", color: "#166534" },
+        COMPLETED: { label: "🎉 เสร็จสมบูรณ์", bg: "#dcfce7", color: "#166534" },
+        CANCELLED: { label: "❌ ยกเลิก", bg: "#fee2e2", color: "#991b1b" },
+        REJECTED: { label: "❌ ปฏิเสธ", bg: "#fee2e2", color: "#991b1b" }
+    };
+
+    const toggleHtml = `
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <button type="button" onclick="switchHistorySubView('orders')" style="flex:1;padding:10px 12px;border-radius:12px;border:1.5px solid ${activeHistoryView === 'orders' ? '#059669' : '#e2e8f0'};background:${activeHistoryView === 'orders' ? '#ecfdf5' : '#fff'};color:${activeHistoryView === 'orders' ? '#065f46' : '#475569'};font-weight:800;font-size:13px;cursor:pointer;">
+                📦 คำสั่งซื้อ (${memberHistoryOrders.length})
+            </button>
+            <button type="button" onclick="switchHistorySubView('rewards')" style="flex:1;padding:10px 12px;border-radius:12px;border:1.5px solid ${activeHistoryView === 'rewards' ? '#059669' : '#e2e8f0'};background:${activeHistoryView === 'rewards' ? '#ecfdf5' : '#fff'};color:${activeHistoryView === 'rewards' ? '#065f46' : '#475569'};font-weight:800;font-size:13px;cursor:pointer;">
+                🎁 ประวัติแลกแต้ม (${memberHistoryRewards.length})
+            </button>
+        </div>
+    `;
+
+    if (activeHistoryView === "rewards") {
+        if (!memberHistoryRewards.length) {
+            listEl.innerHTML = toggleHtml + '<div class="member-empty">ยังไม่มีประวัติการแลกของรางวัลหรือคูปอง</div>';
+            return;
+        }
+        listEl.innerHTML = toggleHtml + memberHistoryRewards.map(r => {
+            const dt = new Date(r.redeemed_at || Date.now()).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+            const isCoupon = r.reward_type === "COUPON" || r.reward_type === "DISCOUNT_COUPON" || r.reward_type === "FREE_DELIVERY" || Boolean(r.coupon_code);
+            const couponUsed = r.coupon_status === "USED";
+            const badgeText = isCoupon
+                ? (couponUsed ? "🎟️ ใช้แล้ว" : r.coupon_status === "EXPIRED" ? "⌛ หมดอายุ" : "✅ พร้อมใช้")
+                : (r.status === "FULFILLED" ? "✅ รับของแล้ว" : "⏳ รอรับของ");
+            const badgeBg = (couponUsed || r.status === "FULFILLED") ? "#dcfce7" : r.coupon_status === "EXPIRED" ? "#f1f5f9" : "#fef3c7";
+            const badgeColor = (couponUsed || r.status === "FULFILLED") ? "#166534" : r.coupon_status === "EXPIRED" ? "#64748b" : "#92400e";
+            return `
+                <div class="history-row" style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;flex-direction:column;gap:6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;">
+                        <div>
+                            <strong style="font-size:14px;color:#0f172a;">${escapeHtml(r.reward_name || "ของรางวัล")}</strong>
+                            <small style="color:#64748b;display:block;margin-top:2px;">วันที่ ${dt} · ${Number(r.points_used || 0) > 0 ? `ใช้ ${Number(r.points_used).toLocaleString("th-TH")} แต้ม` : "รับสิทธิ์ฟรี"}</small>
+                        </div>
+                        <span style="font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:${badgeBg};color:${badgeColor};white-space:nowrap;">
+                            ${badgeText}
+                        </span>
+                    </div>
+                    ${r.coupon_code ? `<div style="font-size:12px;color:#047857;font-family:monospace;font-weight:700;background:#f0fdf4;padding:4px 8px;border-radius:6px;width:fit-content;">🎟️ ${escapeHtml(r.coupon_code)}${Number(r.discount_value || 0) > 0 ? ` (ลด ฿${Number(r.discount_value).toLocaleString("th-TH")})` : ""}</div>` : ""}
+                </div>
+            `;
+        }).join("");
+        return;
+    }
+
+    if (!memberHistoryOrders.length) {
+        listEl.innerHTML = toggleHtml + '<div class="member-empty">ยังไม่มีประวัติคำสั่งซื้อออนไลน์</div>';
+        return;
+    }
+
+    listEl.innerHTML = toggleHtml + memberHistoryOrders.map(item => {
+        const stKey = String(item.status || "PENDING").toUpperCase();
+        const st = statusMap[stKey] || { label: escapeHtml(stKey), bg: "#f0fdf4", color: "#047857" };
+        const itemsList = Array.isArray(item.items) ? item.items : [];
+        const itemsPreview = itemsList.map(it => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#475569;padding:2px 0;"><span>• ${escapeHtml(it.name || "สินค้า")} x ${Number(it.quantity || 0)}</span><strong style="color:#0f172a;">฿${Number(it.subtotal || 0).toLocaleString("th-TH", { minimumFractionDigits: 2 })}</strong></div>`).join("");
+        const couponDisc = Number(item.couponReservation?.discount || item.couponDiscount || 0);
+        return `
+            <div class="history-row" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:14px;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;">
+                    <div>
+                        <strong style="font-size:14px;color:#0f172a;">${escapeHtml(item.orderNumber || "คำสั่งซื้อ")}</strong>
+                        <small style="color:#64748b;display:block;margin-top:2px;">${new Date(item.createdAt || Date.now()).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })} · ${item.deliveryType === "pickup" ? "🏪 รับเองที่ร้าน" : "🚚 จัดส่งถึงที่"}</small>
+                    </div>
+                    <span style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:${st.bg};color:${st.color};white-space:nowrap;">
+                        ${st.label}
+                    </span>
+                </div>
+                ${itemsPreview ? `<div style="width:100%;background:#f8fafc;border-radius:10px;padding:8px 10px;border:1px solid #f1f5f9;">${itemsPreview}</div>` : ""}
+                <div style="display:flex;justify-content:space-between;align-items:center;width:100%;padding-top:4px;border-top:1px dashed #e2e8f0;font-size:12px;">
+                    <span style="color:#64748b;">${couponDisc > 0 ? `🎟️ ใช้ส่วนลด -฿${couponDisc.toLocaleString("th-TH")}` : `ค่าจัดส่ง ฿${Number(item.deliveryFee || 0).toLocaleString("th-TH")}`}</span>
+                    <strong style="font-size:15px;color:#059669;">รวม ฿${Number(item.grandTotal || 0).toLocaleString("th-TH", { minimumFractionDigits: 2 })}</strong>
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
 async function loadMemberHistory() {
     const listEl = document.getElementById("historyContent");
     if (!listEl) return;
@@ -1454,26 +1723,19 @@ async function loadMemberHistory() {
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "โหลดประวัติไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่");
-        const history = Array.isArray(json) ? json : (json.data || []);
+        memberHistoryOrders = Array.isArray(json) ? json : (json.data || []);
 
-        if (!history.length) {
-            listEl.innerHTML = '<div class="member-empty">ยังไม่มีประวัติการสั่งซื้อหรือการแลกรางวัล</div>';
-            return;
-        }
+        try {
+            const rewRes = await fetch(`/api/v1/rewards-member/my-history`, {
+                headers: liffBearerHeaders()
+            });
+            if (rewRes.ok) {
+                const rewJson = await rewRes.json();
+                memberHistoryRewards = Array.isArray(rewJson) ? rewJson : (rewJson.data || []);
+            }
+        } catch (_) {}
 
-        listEl.innerHTML = history.map(item => {
-            return `
-                <div class="history-row" style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;">
-                    <div>
-                        <strong style="font-size:14px;color:#0f172a;">${escapeHtml(item.orderNumber || 'คำสั่งซื้อ')}</strong>
-                        <small style="color:#64748b;display:block;margin-top:2px;">${escapeHtml('ยอด ' + Number(item.grandTotal || 0).toLocaleString('th-TH') + ' บาท')} · ${new Date(item.createdAt || Date.now()).toLocaleDateString('th-TH')}</small>
-                    </div>
-                    <span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#f0fdf4;color:#047857;">
-                        ${escapeHtml(item.status || 'สำเร็จ')}
-                    </span>
-                </div>
-            `;
-        }).join('');
+        renderMemberHistoryContent();
     } catch (e) {
         console.error("Error loading history:", e);
         listEl.innerHTML = '<div class="member-empty">ไม่สามารถโหลดประวัติได้ในขณะนี้</div>';
@@ -1523,7 +1785,7 @@ function promptFirstTimePinSetup(phone = "") {
                 const targetPhone = phone || currentUser.phone;
                 const postRes = await fetch(`${API_BASE}/change-pin`, {
                     method: "POST",
-                    headers: liffBearerHeaders(true, true),
+                    headers: liffBearerHeaders(true),
                     body: JSON.stringify({
                         phone: targetPhone,
                         newPin: res.value

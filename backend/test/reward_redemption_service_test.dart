@@ -56,4 +56,13 @@ void main() {
       ),
     );
   });
+
+  test('isCouponRewardType recognizes COUPON, DISCOUNT_COUPON, and FREE_DELIVERY', () {
+    expect(RewardRedemptionRules.isCouponRewardType('COUPON'), isTrue);
+    expect(RewardRedemptionRules.isCouponRewardType('DISCOUNT_COUPON'), isTrue);
+    expect(RewardRedemptionRules.isCouponRewardType('FREE_DELIVERY'), isTrue);
+    expect(RewardRedemptionRules.isCouponRewardType(' discount_coupon '), isTrue);
+    expect(RewardRedemptionRules.isCouponRewardType('GIFT'), isFalse);
+    expect(RewardRedemptionRules.isCouponRewardType(null), isFalse);
+  });
 }

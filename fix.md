@@ -1,5 +1,31 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-22]
+
+### 1. ปรับปรุงและอัปเกรดระบบร้านค้าออนไลน์ ส.บริการ ท่าข้าม (Web Storefront & LINE LIFF + Backend API) พร้อม Deployment บน LXC 101
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์ทั้ง 13 ไฟล์ (หน้าเว็บ 8 ไฟล์ + Backend 4 ไฟล์ + Git working state) ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-22\shop_modernize\`
+  - สำรองไฟล์เดิมบน Production Server LXC 101 (`192.168.1.202`) ไว้ที่ `/opt/pos_backend/backup_20261122_shop/` และ `/opt/pos_backend/bin/server_bin.bak`
+- **เข้าหน้า "สมาชิก" เป็นด่านแรก + ตรวจจับ LINE LIFF อัตโนมัติ + จำสถานะบนเว็บเบราว์เซอร์ (`index.html`, `shop.js`, `shop-member.js`, `member_session_service.dart`)**:
+  - ตั้งค่า `#memberTab` เป็นหน้าเริ่มต้นแรกสุดเสมอเมื่อเปิดเว็บ เพื่อลดการกระพริบและยืนยันตัวตนสมาชิกก่อนแสดงราคา/สั่งซื้อ
+  - กรณีเปิดจาก LINE OA (`liff.isInClient()`): ทำ `liff.init` และตรวจสอบตัวตนอัตโนมัติผ่าน `/api/v1/shop-member/me` พร้อมแสดงข้อมูลสมาชิก แต้มสะสม คูปอง และปุ่มเข้าหน้าร้าน/แลกรางวัลในทันที (หรือผูกเบอร์ผ่าน LINE 1 คลิก + ตั้งรหัส PIN เมื่อยังไม่ผูกบัญชี) และป้องกัน `promptFirstTimePinSetup()` เด้งซ้ำด้วย `window._pinSetupPrompted`
+  - กรณีเปิดจากเว็บเบราว์เซอร์ปกติ: ขยายอายุ `member_session` เป็น 30 วันแบบ Sliding Expiry (`lib/services/member_session_service.dart`) และจดจำแท็บล่าสุด (`smartpos_shop_last_tab`) รวมถึงโหมดสั่งซื้อล่าสุด (`smartpos_shop_last_mode`) ข้ามการปิด/เปิดเบราว์เซอร์ พร้อมล้างค่าที่จำไว้เมื่อกดออกจากระบบ (`logoutMember()`)
+- **จัดระเบียบ UI ใหม่แบบแท็บ 4 โหมดสั่งซื้อที่สะอาดตาและทันสมัย (`index.html`, `shop.css`, `shop.js`)**:
+  - ยุบกลุ่มปุ่ม `.shop-quick-actions` และแบนเนอร์ซ้อนทับเดิม เปลี่ยนเป็นแถบ **Segmented Mode Tabs 4 โหมด**: `🛒 สินค้าทั่วไป` (`catalog`), `🎨 ผสมสี Beger` (`paint`), `🔨 ตัดเมทัลชีท` (`metalsheet`) และ `📐 คำนวณวัสดุ / ชุดเซ็ต` (`tools`)
+  - เปิดใช้งานปุ่มล้างคำค้น `#clearSearchBtn`, ระบบโหลดสินค้าเพิ่ม `#loadMoreProductsWrap` (Page Limit 80 รายการ), แก้ปัญหา `#featuredSheet` (ชี้ไปยัง `#featuredCarousel` และจัดการคลาส `.is-open` + `closeShopSheets()`) และอัปเดต CSS Responsive ของ `.product-card-body` / `.product-title` / `.product-card-footer` บนมือถือ
+- **ระบบแต้มสะสม คูปองส่วนลด และการคำนวณ/ส่งสเปกสินค้าเข้า POS ให้ถูกต้อง 100%**:
+  - `lib/services/reward_redemption_service.dart`: เพิ่ม `RewardRedemptionRules.isCouponRewardType` รองรับ `COUPON`, `DISCOUNT_COUPON` และ `FREE_DELIVERY` เพื่อออกรหัสคูปองใน `reward_coupon` ครบทุกประเภท
+  - `public/shop/cart.js` & `index.html`: เชื่อม `#checkoutCouponSelect` (`populateCheckoutCoupons()`, `applyCouponToCheckout()`) หักส่วนลดคูปองลงใน `#summaryCouponRow` และ `#summaryTotal` จริง, แก้ไขปุ่มบวก/ลบ/ลบรายการใน `renderCartItems()` ให้ส่ง `cartKey` แทน `it.id`, และแยก `id <= 0` (รายการรอเช็คราคา/งานสั่งทำเพิ่มเติม) แนบเข้า `order.notes` เพื่อไม่ให้ติด `400 INVALID_ITEMS`
+  - `public/shop/metalsheet-studio.js`: ส่งปริมาณรวมเป็นความยาวเมตรจริง (`quantity: totalMeters`, `unit: 'เมตร'`) พร้อม `cutBreakdown` / `colorCode` / `customNote` และแยกฉนวนกันร้อน PE/PU เป็นรายการสินค้าแยก ID เพื่อให้ Backend คำนวณราคาตรงกับ POS
+  - `public/shop/paint-studio.js`: แยก `cartKey` ตามรหัสสี (`paint_<id>_<code>`) ไม่ให้ทับสีคนละเบอร์ของแกลลอนขนาดเดียวกัน
+  - `public/shop/concal-calculator.js`: จับคู่ `productId` จริงกับตารางสินค้าและค้นหาผ่าน API (`resolveStoreProductForConcal()`) พร้อมตรวจสิทธิ์สมาชิกก่อนกดเพิ่มลงตะกร้าทั้ง BOQ และ Smart Bundles
+  - `lib/services/online_order_service.dart` & `lib/controllers/shop_controller.dart`: รองรับ `specNote` (`cutBreakdown`, `colorCode`, `customNote`) ต่อท้ายชื่อสินค้าในบิลและส่งข้อความยืนยันออเดอร์เข้า LINE ทั้งผู้ใช้ LIFF และสมาชิกที่ผูก `customer.line_user_id`
+- **การตรวจสอบและ Deployment (Verification & Production Deploy)**:
+  - `backend` (`dart analyze` + `dart test`): `No issues found!`, ทดสอบผ่าน **115/115 เคส** (รวมเคสใหม่ใน `online_order_rules_test.dart` และ `reward_redemption_service_test.dart`)
+  - Storefront VM E2E Simulation & Unit Tests (`node.exe --test test\shop_member_browser_test.cjs test\legacy_liff_member_test.cjs test\shop_e2e_simulation_test.cjs`): ทดสอบผ่าน **21/21 เคส** (ครอบคลุม Member-first gate, LINE auto-verify, Browser session/tab/mode persistence, 4 mode tabs + search clear + pagination + featured sheet, Coupon redeem + checkout deduction, Paint/MetalSheet/ConCal Bundle order payload และ Unified history)
+  - POS Desktop (`flutter analyze lib\models\online_order_model.dart lib\screens\online_orders\helpers\online_order_cart_transfer_helper.dart`): `No issues found!`
+  - Deploy ขึ้น LXC 101 (`192.168.1.202`): คอมไพล์ `dart compile exe bin/server.dart -o bin/server_bin_new` และรีสตาร์ท `smartpos-backend` สถานะ `active` พร้อม Smoke Test ผ่านทั้ง `http://192.168.1.202:8080/shop/` และ `https://api.namecheap.work/shop/`
+
 ## [2026-11-20]
 
 ### 1. ปรับราคาขายสินค้ากลุ่มทุน >= ขาย (+30% ปัดขึ้นลงท้าย 5/0) และย้ายรายการโม่ปูน (`sorborikan`)

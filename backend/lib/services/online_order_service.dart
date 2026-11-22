@@ -18,14 +18,20 @@ class OnlineOrderException implements Exception {
 }
 
 class OnlineOrderItemInput {
-  const OnlineOrderItemInput({required this.productId, required this.quantity});
+  const OnlineOrderItemInput({
+    required this.productId,
+    required this.quantity,
+    this.specNote = '',
+  });
 
   final int productId;
   final double quantity;
+  final String specNote;
 
   Map<String, dynamic> toCanonicalJson() => {
     'productId': productId,
     'quantity': quantity,
+    if (specNote.isNotEmpty) 'specNote': specNote,
   };
 }
 
@@ -214,6 +220,7 @@ class OnlineOrderRules {
       );
     }
     final quantities = <int, double>{};
+    final specs = <int, List<String>>{};
     for (final value in raw) {
       if (value is! Map) {
         throw const OnlineOrderException(
@@ -245,12 +252,31 @@ class OnlineOrderRules {
         );
       }
       quantities[productId] = combined;
+
+      final cutBreakdown = _optionalText(value['cutBreakdown'], 500);
+      final colorCode = _optionalText(value['colorCode'], 100);
+      final customNote = _optionalText(value['customNote'], 500);
+      final specParts = <String>[
+        if (colorCode.isNotEmpty) 'รหัสสี $colorCode',
+        if (cutBreakdown.isNotEmpty) 'ตัด $cutBreakdown',
+        if (customNote.isNotEmpty) customNote,
+      ];
+      if (specParts.isNotEmpty) {
+        final combinedSpec = specParts.join(' · ');
+        final list = specs.putIfAbsent(productId, () => <String>[]);
+        if (!list.contains(combinedSpec)) {
+          list.add(combinedSpec);
+        }
+      }
     }
     final ids = quantities.keys.toList()..sort();
     return ids
         .map(
-          (id) =>
-              OnlineOrderItemInput(productId: id, quantity: quantities[id]!),
+          (id) => OnlineOrderItemInput(
+            productId: id,
+            quantity: quantities[id]!,
+            specNote: (specs[id] ?? const <String>[]).join(' | '),
+          ),
         )
         .toList();
   }
@@ -767,9 +793,13 @@ class OnlineOrderService {
           'One or more products are out of stock',
         );
       }
+      final baseName = product['name']?.toString().trim() ?? 'สินค้า';
+      final displayName = request.specNote.isNotEmpty
+          ? '$baseName [${request.specNote}]'
+          : baseName;
       return <String, dynamic>{
         'productId': request.productId,
-        'name': product['name'] ?? 'สินค้า',
+        'name': displayName,
         'quantity': request.quantity,
         'price': _round2(price),
         'subtotal': _round2(price * request.quantity),

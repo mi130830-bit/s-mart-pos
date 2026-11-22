@@ -132,10 +132,10 @@ function calcCeiling() {
             <div class="concal-res-item"><span class="name">ฉากริมผนัง (2.4 ม.)</span><span class="val">${wallAngle} เส้น</span></div>
             <div class="concal-res-item"><span class="name">ชุดแขวนลวด</span><span class="val">${wireSets} ชุด</span></div>
         `;
-        items.push({ category: 'ฝ้าเพดาน', item: 'แผ่นยิปซัม 9 มม.', qty: boards, unit: 'แผ่น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'โครง C-Line (4.0ม.)', qty: cLineBars, unit: 'เส้น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'ฉากริมผนัง (2.4ม.)', qty: wallAngle, unit: 'เส้น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'ชุดแขวนลวดโครงฝ้า', qty: wireSets, unit: 'ชุด' });
+        items.push({ category: 'ฝ้าเพดาน', item: 'แผ่นยิปซัม 9 มม.', qty: boards, unit: 'แผ่น', productId: 2610 });
+        items.push({ category: 'ฝ้าเพดาน', item: 'โครง C-Line (4.0ม.)', qty: cLineBars, unit: 'เส้น', productId: 2721 });
+        items.push({ category: 'ฝ้าเพดาน', item: 'ฉากริมผนัง (2.4ม.)', qty: wallAngle, unit: 'เส้น', productId: 2728 });
+        items.push({ category: 'ฝ้าเพดาน', item: 'ชุดแขวนลวดโครงฝ้า', qty: wireSets, unit: 'ชุด', searchHint: 'แขวนลวด' });
     } else {
         const tiles = Math.ceil((area * 1.05) / 0.36);
         const wallAngle = Math.ceil((perimeter * 1.05) / 4.0);
@@ -149,10 +149,10 @@ function calcCeiling() {
             <div class="concal-res-item"><span class="name">ทีซอย (0.6 ม.)</span><span class="val">${cross60} เส้น</span></div>
             <div class="concal-res-item"><span class="name">ฉากริม (4.0 ม.)</span><span class="val">${wallAngle} เส้น</span></div>
         `;
-        items.push({ category: 'ฝ้าเพดาน', item: 'แผ่นทีบาร์ 60x60ซม.', qty: tiles, unit: 'แผ่น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'ทีเมน (4.0ม.)', qty: mainTeeBars, unit: 'เส้น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'ทีซอย (0.6ม.)', qty: cross60, unit: 'เส้น' });
-        items.push({ category: 'ฝ้าเพดาน', item: 'ฉากริมทีบาร์ (4.0ม.)', qty: wallAngle, unit: 'เส้น' });
+        items.push({ category: 'ฝ้าเพดาน', item: 'แผ่นทีบาร์ 60x60ซม.', qty: tiles, unit: 'แผ่น', searchHint: 'ทีบาร์' });
+        items.push({ category: 'ฝ้าเพดาน', item: 'ทีเมน (4.0ม.)', qty: mainTeeBars, unit: 'เส้น', productId: 2727 });
+        items.push({ category: 'ฝ้าเพดาน', item: 'ทีซอย (0.6ม.)', qty: cross60, unit: 'เส้น', searchHint: 'ทีซอย' });
+        items.push({ category: 'ฝ้าเพดาน', item: 'ฉากริมทีบาร์ (4.0ม.)', qty: wallAngle, unit: 'เส้น', productId: 2728 });
     }
 
     document.getElementById('cc-res-ceil-list').innerHTML = html;
@@ -190,20 +190,29 @@ function calcRoof() {
     `;
 
     let items = [
-        { category: 'โครงเหล็ก', item: 'แปหลังคากัลวาไนซ์ (6ม.)', qty: purlinBar, unit: 'เส้น' },
-        { category: 'โครงเหล็ก', item: 'เหล็กกล่องจันทัน (6ม.)', qty: rafterBar, unit: 'เส้น' },
-        { category: 'โครงเหล็ก', item: 'เหล็กกล่องอะเส (6ม.)', qty: aseBar, unit: 'เส้น' }
+        { category: 'โครงเหล็ก', item: 'แปหลังคากัลวาไนซ์ (6ม.)', qty: purlinBar, unit: 'เส้น', searchHint: 'แป' },
+        { category: 'โครงเหล็ก', item: 'เหล็กกล่องจันทัน (6ม.)', qty: rafterBar, unit: 'เส้น', productId: 2670, searchHint: 'เหล็กกล่อง' },
+        { category: 'โครงเหล็ก', item: 'เหล็กกล่องอะเส (6ม.)', qty: aseBar, unit: 'เส้น', productId: 2671, searchHint: 'เหล็กกล่อง' }
     ];
 
     if (type.includes('metal')) {
         const count = Math.ceil(w / 0.76);
         const screw = Math.ceil(area * 6);
+        const totalMeters = Math.round((count * slopeLen) * 100) / 100;
         html += `
-            <div class="concal-res-item"><span class="name">แผ่นเมทัลชีท (ยาว ${slopeLen.toFixed(2)} ม.)</span><span class="val">${count} แผ่น</span></div>
+            <div class="concal-res-item"><span class="name">แผ่นเมทัลชีท (ยาว ${slopeLen.toFixed(2)} ม.)</span><span class="val">${count} แผ่น (${totalMeters} ม.)</span></div>
             <div class="concal-res-item"><span class="name">สกรูยิงแป</span><span class="val">${screw} ตัว</span></div>
         `;
-        items.push({ category: 'หลังคา', item: `แผ่นเมทัลชีท ลอน760 ยาว ${slopeLen.toFixed(2)}ม.`, qty: count, unit: 'แผ่น' });
-        items.push({ category: 'หลังคา', item: 'สกรูยิงแปเมทัลชีท', qty: screw, unit: 'ตัว' });
+        items.push({
+            category: 'หลังคา',
+            item: `แผ่นเมทัลชีท ลอน760 ยาว ${slopeLen.toFixed(2)}ม. (${count}แผ่น)`,
+            qty: totalMeters,
+            unit: 'เมตร',
+            productId: 6556,
+            isMetalSheet: true,
+            cutBreakdown: `${slopeLen.toFixed(2)}ม.x${count}แผ่น`
+        });
+        items.push({ category: 'หลังคา', item: 'สกรูยิงแปเมทัลชีท', qty: screw, unit: 'ตัว', searchHint: 'สกรู' });
     } else {
         const count = Math.ceil(area * 11);
         const screw = Math.ceil(area * 2.5);
@@ -211,8 +220,8 @@ function calcRoof() {
             <div class="concal-res-item"><span class="name">กระเบื้องซีแพคโมเนีย</span><span class="val">${count} แผ่น</span></div>
             <div class="concal-res-item"><span class="name">อุปกรณ์ยึดกระเบื้อง</span><span class="val">${screw} ตัว</span></div>
         `;
-        items.push({ category: 'หลังคา', item: 'กระเบื้องหลังคา', qty: count, unit: 'แผ่น' });
-        items.push({ category: 'หลังคา', item: 'ตะปูเกลียวยึดกระเบื้อง', qty: screw, unit: 'ตัว' });
+        items.push({ category: 'หลังคา', item: 'กระเบื้องหลังคา', qty: count, unit: 'แผ่น', searchHint: 'กระเบื้อง' });
+        items.push({ category: 'หลังคา', item: 'ตะปูเกลียวยึดกระเบื้อง', qty: screw, unit: 'ตัว', searchHint: 'สกรู' });
     }
 
     document.getElementById('cc-res-roof-list').innerHTML = html;
@@ -249,16 +258,16 @@ function calcConcrete() {
     `;
 
     let items = [
-        { category: 'คอนกรีต', item: 'ปูนแดง 50 กก. (งานโครงสร้าง)', qty: cem, unit: 'ถุง' },
-        { category: 'คอนกรีต', item: 'ทรายหยาบ', qty: parseFloat(sand), unit: 'คิว' },
-        { category: 'คอนกรีต', item: 'หิน 3/4', qty: parseFloat(stone), unit: 'คิว' }
+        { category: 'คอนกรีต', item: 'ปูนแดง 50 กก. (งานโครงสร้าง)', qty: cem, unit: 'ถุง', productId: 2522 },
+        { category: 'คอนกรีต', item: 'ทรายหยาบ', qty: parseFloat(sand), unit: 'คิว', productId: 2517 },
+        { category: 'คอนกรีต', item: 'หิน 3/4', qty: parseFloat(stone), unit: 'คิว', productId: 1702 }
     ];
 
     if (useMesh) {
         const area = w * l;
         const rolls = Math.max(1, Math.ceil(area / 60));
         html += `<div class="concal-res-item"><span class="name">Wire Mesh (ลวดตะแกรงเหล็ก)</span><span class="val">${rolls} ม้วน</span></div>`;
-        items.push({ category: 'คอนกรีต', item: 'Wire Mesh ตะแกรงเหล็ก', qty: rolls, unit: 'ม้วน' });
+        items.push({ category: 'คอนกรีต', item: 'Wire Mesh ตะแกรงเหล็ก', qty: rolls, unit: 'ม้วน', searchHint: 'ไวร์เมช' });
     }
 
     document.getElementById('cc-res-conc-list').innerHTML = html;
@@ -423,8 +432,8 @@ function calcPaint() {
     `;
 
     let items = [
-        { category: 'งานสี', item: 'สีรองพื้นปูนใหม่/เก่า (แกลลอน)', qty: primerGallons, unit: 'แกลลอน' },
-        { category: 'งานสี', item: 'สีทับหน้าอะคริลิก (แกลลอน)', qty: topGallons, unit: 'แกลลอน' }
+        { category: 'งานสี', item: 'สีรองพื้นปูนใหม่/เก่า (แกลลอน)', qty: primerGallons, unit: 'แกลลอน', searchHint: 'รองพื้น' },
+        { category: 'งานสี', item: 'สีทับหน้าอะคริลิก (แกลลอน)', qty: topGallons, unit: 'แกลลอน', productId: 130, searchHint: 'สีทา' }
     ];
 
     document.getElementById('cc-res-paint-list').innerHTML = html;
@@ -490,10 +499,67 @@ function clearBoqSummary() {
     }
 }
 
+async function resolveStoreProductForConcal(item) {
+    const localPool = [
+        ...(typeof allProducts !== 'undefined' && Array.isArray(allProducts) ? allProducts : []),
+        ...(typeof featuredProducts !== 'undefined' && Array.isArray(featuredProducts) ? featuredProducts : [])
+    ];
+    if (item.productId) {
+        const byId = localPool.find(p => Number(p.id) === Number(item.productId));
+        if (byId) return byId;
+    }
+    const cleanName = (item.item || item.name || '').replace(/\(.*?\)/g, '').trim();
+    const keywords = [item.searchHint, cleanName, cleanName.split(' ')[0]].filter(Boolean);
+    for (const kw of keywords) {
+        const localHit = localPool.find(p => p.name && p.name.toLowerCase().includes(kw.toLowerCase()) && Number(p.stockQuantity ?? 1) > 0);
+        if (localHit) return localHit;
+    }
+
+    if (typeof API_BASE !== 'undefined' && typeof fetch === 'function') {
+        const headers = typeof liffBearerHeaders === 'function' ? liffBearerHeaders() : {};
+        if (item.productId) {
+            for (const q of keywords) {
+                try {
+                    const res = await fetch(`${API_BASE}/products?q=${encodeURIComponent(q)}&limit=20`, { headers });
+                    const json = await res.json();
+                    if (json.status === 'success' && Array.isArray(json.data)) {
+                        const exact = json.data.find(p => Number(p.id) === Number(item.productId));
+                        if (exact) return exact;
+                    }
+                } catch (_) {}
+            }
+        }
+        for (const q of keywords) {
+            try {
+                const res = await fetch(`${API_BASE}/products?q=${encodeURIComponent(q)}&limit=10`, { headers });
+                const json = await res.json();
+                if (json.status === 'success' && Array.isArray(json.data) && json.data.length > 0) {
+                    const available = json.data.find(p => Number(p.stockQuantity ?? 1) > 0 && p.retailPrice != null);
+                    if (available) return available;
+                }
+            } catch (_) {}
+        }
+    }
+    return null;
+}
+
 // --- 🛒 1-CLICK ADD ALL BOQ TO CART ---
-function addAllBoqToCart() {
+async function addAllBoqToCart() {
+    if (typeof currentUser !== 'undefined' && (!currentUser.isLoggedIn || !currentMember)) {
+        Swal.fire({
+            title: "กรุณาเข้าสู่ระบบสมาชิก",
+            text: "กรุณาเข้าสู่ระบบสมาชิกก่อนนำรายการเข้าตะกร้าครับ",
+            icon: "info",
+            confirmButtonText: "🔑 เข้าสู่ระบบสมาชิก",
+            confirmButtonColor: "#059669"
+        }).then(() => {
+            closeConCalModal();
+            if (typeof switchTab === "function") switchTab("member");
+        });
+        return;
+    }
+
     if (concalState.summaryList.length === 0) {
-        // If summary list is empty but user has a current calculation, auto-add it first
         const activeSection = document.querySelector('.concal-section.active')?.id?.replace('concal-section-', '');
         if (activeSection && concalState.lastCalculated[activeSection]) {
             addSectionToBoq(activeSection);
@@ -507,43 +573,37 @@ function addAllBoqToCart() {
 
     if (typeof invalidateCartRequest === 'function') invalidateCartRequest();
 
-    let addedCount = 0;
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({ title: 'กำลังจับคู่สินค้าในร้าน...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    }
 
-    concalState.summaryList.forEach(boqItem => {
-        // Match with store products by productId, exact name, or keyword
-        let matched = null;
-        if (typeof allProducts !== 'undefined' && Array.isArray(allProducts)) {
-            if (boqItem.productId) {
-                matched = allProducts.find(p => p.id == boqItem.productId);
-            }
-            if (!matched) {
-                matched = allProducts.find(p => p.name === boqItem.item);
-            }
-            if (!matched) {
-                const searchKeyword = boqItem.item.replace(/\(.*?\)/g, '').trim().split(' ')[0];
-                matched = allProducts.find(p => p.name && p.name.includes(searchKeyword));
-            }
-        }
+    let matchedCount = 0;
+    let pendingCount = 0;
 
-        const cartKey = `boq_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    for (const boqItem of concalState.summaryList) {
+        const matched = await resolveStoreProductForConcal(boqItem);
+        const cartKey = matched
+            ? (boqItem.isMetalSheet ? `boq_ms_${matched.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}` : String(matched.id))
+            : `boq_pending_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
         if (matched && typeof cart !== 'undefined') {
-            if (cart[matched.id]) {
-                cart[matched.id].quantity += boqItem.qty;
+            if (cart[cartKey]) {
+                cart[cartKey].quantity = Math.round((Number(cart[cartKey].quantity) + Number(boqItem.qty)) * 100) / 100;
             } else {
-                cart[matched.id] = {
+                cart[cartKey] = {
                     id: matched.id,
-                    name: matched.name,
+                    name: boqItem.isMetalSheet ? boqItem.item : matched.name,
                     price: Number(matched.retailPrice) || 0,
-                    unit: matched.unit || boqItem.unit,
+                    unit: boqItem.unit || matched.unit || '',
                     imageUrl: matched.imageUrl || '',
                     categoryName: matched.categoryName || boqItem.category,
-                    quantity: boqItem.qty
+                    quantity: boqItem.qty,
+                    isMetalSheet: Boolean(boqItem.isMetalSheet),
+                    cutBreakdown: boqItem.cutBreakdown || ''
                 };
             }
-            addedCount++;
+            matchedCount++;
         } else if (typeof cart !== 'undefined') {
-            // Add as custom BOQ item
             cart[cartKey] = {
                 id: 0,
                 name: `[ประมาณการคำนวณ] ${boqItem.item}`,
@@ -553,9 +613,9 @@ function addAllBoqToCart() {
                 categoryName: boqItem.category,
                 quantity: boqItem.qty
             };
-            addedCount++;
+            pendingCount++;
         }
-    });
+    }
 
     if (typeof saveCartToStorage === 'function') saveCartToStorage();
     if (typeof updateCartUI === 'function') updateCartUI();
@@ -565,7 +625,8 @@ function addAllBoqToCart() {
     if (typeof Swal !== 'undefined') {
         Swal.fire({
             title: '🎉 ใส่ตะกร้าสำเร็จ!',
-            text: `เพิ่มวัสดุจากการคำนวณ ${concalState.summaryList.length} รายการลงในตะกร้าแล้ว`,
+            html: `เพิ่มวัสดุจากการคำนวณ ${matchedCount + pendingCount} รายการลงตะกร้าแล้ว` +
+                  (pendingCount > 0 ? `<br><small style="color:#d97706;">(มี ${pendingCount} รายการที่จะแนบให้เจ้าหน้าที่เช็คราคา/สเปกเพิ่มเติม)</small>` : ''),
             icon: 'success',
             confirmButtonText: 'ดูตะกร้าสินค้า',
             confirmButtonColor: '#059669'
@@ -583,11 +644,11 @@ const SMART_BUNDLES = [
         emoji: '🧱',
         desc: 'ครบเซ็ตสำหรับงานก่อผนังอิฐบล็อก 10 ตร.ม. จบงานได้ทันที ไม่ต้องวิ่งซื้อเพิ่ม',
         items: [
-            { name: 'อิฐบล็อก 7 ซม. (มาตรฐาน)', qty: 130, unit: 'ก้อน' },
-            { name: 'ปูนก่อสำเร็จรูป (40 กก.)', qty: 2, unit: 'ถุง' },
-            { name: 'ปูนฉาบสำเร็จรูป (40 กก.)', qty: 5, unit: 'ถุง' },
-            { name: 'เหล็กหนวดกุ้ง / เสาเอ็น', qty: 4, unit: 'เส้น' },
-            { name: 'เกรียงใบโพธิ์ช่างปูน 6 นิ้ว', qty: 1, unit: 'อัน' }
+            { name: 'อิฐบล็อก 7 ซม. (มาตรฐาน)', qty: 130, unit: 'ก้อน', productId: 4587, searchHint: 'อิฐบล็อก' },
+            { name: 'ปูนก่อสำเร็จรูป (50 กก.)', qty: 2, unit: 'ถุง', productId: 390, searchHint: 'ปูนเสือ' },
+            { name: 'ปูนฉาบสำเร็จรูป (50 กก.)', qty: 5, unit: 'ถุง', productId: 389, searchHint: 'ปูนเสือ' },
+            { name: 'เหล็กหนวดกุ้ง / เสาเอ็น', qty: 4, unit: 'เส้น', searchHint: 'เหล็ก' },
+            { name: 'เกรียงใบโพธิ์ช่างปูน', qty: 1, unit: 'อัน', productId: 71, searchHint: 'เกียง' }
         ]
     },
     {
@@ -596,12 +657,12 @@ const SMART_BUNDLES = [
         emoji: '🏠',
         desc: 'ครบชุดทั้งแผ่นยิปซัม โครง C-Line ฉากริม สกรูยิงฝ้า และปูนฉาบรอยต่อ',
         items: [
-            { name: 'แผ่นยิปซัม 9 มม. (1.2x2.4 ม.)', qty: 5, unit: 'แผ่น' },
-            { name: 'โครงคร่าว C-Line ชุบสังกะสี (4 ม.)', qty: 9, unit: 'เส้น' },
-            { name: 'ฉากริมผนังโครงฝ้า (2.4 ม.)', qty: 6, unit: 'เส้น' },
-            { name: 'สกรูดำยิงยิปซัม 1 นิ้ว (กล่อง 500 ตัว)', qty: 1, unit: 'กล่อง' },
-            { name: 'ปูนฉาบรอยต่อยิปซัม (25 กก.)', qty: 1, unit: 'ถุง' },
-            { name: 'ผ้าเทปฉาบฝ้ายิปซัม (ม้วน)', qty: 1, unit: 'ม้วน' }
+            { name: 'แผ่นยิปซัม 9 มม. (1.2x2.4 ม.)', qty: 5, unit: 'แผ่น', productId: 2610, searchHint: 'ยิบซั่ม' },
+            { name: 'โครงคร่าว C-Line ชุบสังกะสี (4 ม.)', qty: 9, unit: 'เส้น', productId: 2721, searchHint: 'ซีลาย' },
+            { name: 'ฉากริมผนังโครงฝ้า (2.4 ม.)', qty: 6, unit: 'เส้น', productId: 2728, searchHint: 'ฉากอบ' },
+            { name: 'สกรูดำยิงยิปซัม 1 นิ้ว', qty: 1, unit: 'กล่อง', searchHint: 'สกรู' },
+            { name: 'ปูนฉาบรอยต่อยิปซัม', qty: 1, unit: 'ถุง', searchHint: 'ยิปซัม' },
+            { name: 'ผ้าเทปฉาบฝ้ายิปซัม', qty: 1, unit: 'ม้วน', searchHint: 'เทป' }
         ]
     },
     {
@@ -610,11 +671,11 @@ const SMART_BUNDLES = [
         emoji: '🏗️',
         desc: 'ปูนแดง ทราย หิน พร้อมตะแกรง Wire Mesh ครบชุดผสมเสร็จหรือผสมหน้างาน',
         items: [
-            { name: 'ปูนซีเมนต์ปอร์ตแลนด์ ปูนแดง (50 กก.)', qty: 7, unit: 'ถุง' },
-            { name: 'ทรายหยาบสำหรับงานโครงสร้าง', qty: 1, unit: 'คิว' },
-            { name: 'หิน 3/4 งานคอนกรีต', qty: 1, unit: 'คิว' },
-            { name: 'ตะแกรงเหล็ก Wire Mesh (2x30 ม.)', qty: 1, unit: 'ม้วน' },
-            { name: 'น้ำยากันซึมคอนกรีต (แกลลอน)', qty: 1, unit: 'แกลลอน' }
+            { name: 'ปูนซีเมนต์ปอร์ตแลนด์ ปูนแดง (50 กก.)', qty: 7, unit: 'ถุง', productId: 2522, searchHint: 'ปูนช้าง' },
+            { name: 'ทรายหยาบสำหรับงานโครงสร้าง', qty: 1, unit: 'คิว', productId: 2517, searchHint: 'ทรายหยาบ' },
+            { name: 'หิน 3/4 งานคอนกรีต', qty: 1, unit: 'คิว', productId: 1702, searchHint: 'หิน' },
+            { name: 'ตะแกรงเหล็ก Wire Mesh (2x30 ม.)', qty: 1, unit: 'ม้วน', searchHint: 'ไวร์เมช' },
+            { name: 'น้ำยากันซึมคอนกรีต (แกลลอน)', qty: 1, unit: 'แกลลอน', searchHint: 'กันซึม' }
         ]
     },
     {
@@ -623,34 +684,75 @@ const SMART_BUNDLES = [
         emoji: '🌧️',
         desc: 'แก้ปัญหาน้ำรั่วซึมรอยต่อหัวสกรู รางน้ำ และสันจระเข้',
         items: [
-            { name: 'เทปบิวทิลกันรั่วซึมอะลูมิเนียม (10 ซม. x 3 ม.)', qty: 2, unit: 'ม้วน' },
-            { name: 'โพลียูรีเทนซีลแลนท์ (PU Sealant หลอด)', qty: 2, unit: 'หลอด' },
-            { name: 'ปืนยิงซิลิโคน/พียูแกนคู่', qty: 1, unit: 'อัน' },
-            { name: 'อะครีลิกกันซึมดาดฟ้า/หลังคา (แกลลอน)', qty: 1, unit: 'แกลลอน' }
+            { name: 'เทปบิวทิลกันรั่วซึม', qty: 2, unit: 'ม้วน', productId: 105, searchHint: 'เทปกาวกันรั่ว' },
+            { name: 'โพลียูรีเทนซีลแลนท์ (PU Sealant หลอด)', qty: 2, unit: 'หลอด', searchHint: 'ซีลแลนท์' },
+            { name: 'ปืนยิงซิลิโคน/พียู', qty: 1, unit: 'อัน', searchHint: 'ปืนยิง' },
+            { name: 'อะครีลิกกันซึมดาดฟ้า/หลังคา (แกลลอน)', qty: 1, unit: 'แกลลอน', searchHint: 'กันซึม' }
         ]
     }
 ];
 
-function addBundleToCart(bundleId) {
+async function addBundleToCart(bundleId) {
+    if (typeof currentUser !== 'undefined' && (!currentUser.isLoggedIn || !currentMember)) {
+        Swal.fire({
+            title: "กรุณาเข้าสู่ระบบสมาชิก",
+            text: "กรุณาเข้าสู่ระบบสมาชิกก่อนเลือกชุดเซ็ตสินค้าครับ",
+            icon: "info",
+            confirmButtonText: "🔑 เข้าสู่ระบบสมาชิก",
+            confirmButtonColor: "#059669"
+        }).then(() => {
+            closeBundlesModal();
+            if (typeof switchTab === "function") switchTab("member");
+        });
+        return;
+    }
+
     const bundle = SMART_BUNDLES.find(b => b.id === bundleId);
     if (!bundle) return;
 
     if (typeof invalidateCartRequest === 'function') invalidateCartRequest();
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({ title: 'กำลังจัดชุดสินค้าลงตะกร้า...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    }
 
-    bundle.items.forEach(item => {
-        const cartKey = `bundle_${bundle.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-        if (typeof cart !== 'undefined') {
-            cart[cartKey] = {
-                id: 0,
-                name: `[${bundle.emoji} ${bundle.name}] ${item.name}`,
-                price: 0,
-                isPricePending: true,
-                unit: item.unit,
-                categoryName: 'ชุดเซ็ตจบงาน',
-                quantity: item.qty
-            };
+    let matchedCount = 0;
+    let pendingCount = 0;
+
+    for (const item of bundle.items) {
+        const matched = await resolveStoreProductForConcal(item);
+        if (matched && typeof cart !== 'undefined') {
+            const key = String(matched.id);
+            if (cart[key]) {
+                cart[key].quantity += item.qty;
+            } else {
+                cart[key] = {
+                    id: matched.id,
+                    name: matched.name,
+                    price: Number(matched.retailPrice) || 0,
+                    unit: matched.unit || item.unit,
+                    imageUrl: matched.imageUrl || '',
+                    categoryName: matched.categoryName || 'ชุดเซ็ตจบงาน',
+                    quantity: item.qty,
+                    customNote: `ชุด ${bundle.name}`
+                };
+            }
+            matchedCount++;
+        } else {
+            const cartKey = `bundle_${bundle.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+            if (typeof cart !== 'undefined') {
+                cart[cartKey] = {
+                    id: 0,
+                    name: `[${bundle.emoji} ${bundle.name}] ${item.name}`,
+                    price: 0,
+                    isPricePending: true,
+                    unit: item.unit,
+                    categoryName: 'ชุดเซ็ตจบงาน',
+                    quantity: item.qty
+                };
+            }
+            pendingCount++;
         }
-    });
+    }
 
     if (typeof saveCartToStorage === 'function') saveCartToStorage();
     if (typeof updateCartUI === 'function') updateCartUI();
@@ -660,7 +762,8 @@ function addBundleToCart(bundleId) {
     if (typeof Swal !== 'undefined') {
         Swal.fire({
             title: '🎉 เพิ่มชุดเซ็ตลงตะกร้าแล้ว!',
-            html: `เพิ่ม <strong>${bundle.name}</strong> ครบทั้ง ${bundle.items.length} รายการลงตะกร้าแล้วครับ<br><small style="color:#64748b;">(ฝ่ายขายจะติดต่อยืนยันสเปกและราคาพิเศษชุดเซ็ตครับ)</small>`,
+            html: `เพิ่ม <strong>${bundle.name}</strong> ครบทั้ง ${bundle.items.length} รายการลงตะกร้าแล้วครับ` +
+                  (pendingCount > 0 ? `<br><small style="color:#d97706;">(มีสินค้าในสต็อก ${matchedCount} รายการ + รายการขอเช็คราคาเพิ่มเติม ${pendingCount} รายการ)</small>` : ''),
             icon: 'success',
             confirmButtonText: 'ดูตะกร้าสินค้า',
             confirmButtonColor: '#059669'

@@ -50,6 +50,12 @@ class RewardRedemptionRules {
       row['customer_id'] == customerId.toString() &&
       row['reward_id'] == rewardId.toString();
 
+  static bool isCouponRewardType(String? rewardType) => const {
+    'COUPON',
+    'DISCOUNT_COUPON',
+    'FREE_DELIVERY',
+  }.contains((rewardType ?? '').trim().toUpperCase());
+
   static List<int> allocateLotUsage(
     List<int> availableByExpiry,
     int requested,
@@ -294,7 +300,8 @@ class RewardRedemptionService {
       String? couponCode;
       final discountValue =
           double.tryParse(reward['discount_value'] ?? '0') ?? 0;
-      if (rewardType == 'COUPON' && discountValue > 0) {
+      if (RewardRedemptionRules.isCouponRewardType(rewardType) &&
+          discountValue > 0) {
         final expiryDays =
             int.tryParse(reward['coupon_expiry_days'] ?? '30') ?? 30;
         couponCode = await _insertCouponWithRetry(

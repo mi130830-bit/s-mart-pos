@@ -98,6 +98,24 @@ function checkPaintCodeLookup() {
 }
 
 function confirmPaintToCart() {
+    if (typeof currentUser !== 'undefined' && (!currentUser.isLoggedIn || !currentMember)) {
+        Swal.fire({
+            title: "กรุณาเข้าสู่ระบบสมาชิก",
+            text: "ท่านต้องเข้าสู่ระบบสมาชิกก่อนจึงจะสามารถสั่งผสมสีได้ครับ",
+            icon: "info",
+            confirmButtonText: "🔑 เข้าสู่ระบบสมาชิก",
+            confirmButtonColor: "#059669"
+        }).then(() => {
+            closePaintStudio();
+            if (typeof switchTab === "function") switchTab("member");
+        });
+        return;
+    }
+    if (typeof currentMember !== 'undefined' && currentMember && currentMember.canViewPrice === false) {
+        if (typeof promptContactShopForPrice === "function") promptContactShopForPrice();
+        return;
+    }
+
     const codeInput = document.getElementById("paintColorCodeInput");
     const code = codeInput ? codeInput.value.trim() : "";
     if (!code) {
@@ -117,18 +135,26 @@ function confirmPaintToCart() {
 
     invalidateCartRequest();
 
-    cart[productId] = {
-        id: productId,
-        name: displayName,
-        price: price,
-        quantity: selectedPaintQty,
-        colorCode: code,
-        sizeLabel: selectedPaintSizeLabel,
-        isPricePending: isPricePending,
-        isCustomTint: true,
-        barcode: matchedPaintProduct ? matchedPaintProduct.barcode : "",
-        sheen: "กึ่งเงา (Semi-Gloss)"
-    };
+    const safeCode = code.replace(/[^a-zA-Z0-9_-]/g, "");
+    const cartKey = `paint_${productId}_${safeCode || Date.now()}`;
+    if (cart[cartKey]) {
+        cart[cartKey].quantity += selectedPaintQty;
+    } else {
+        cart[cartKey] = {
+            id: productId,
+            name: displayName,
+            price: price,
+            quantity: selectedPaintQty,
+            colorCode: code,
+            sizeLabel: selectedPaintSizeLabel,
+            customNote: selectedPaintSizeLabel,
+            isPricePending: isPricePending,
+            isCustomTint: true,
+            barcode: matchedPaintProduct ? matchedPaintProduct.barcode : "",
+            sheen: "กึ่งเงา (Semi-Gloss)",
+            unit: "ถัง"
+        };
+    }
 
     saveCartToStorage();
     updateCartUI();

@@ -57,7 +57,7 @@ class MemberSessionService {
         ).replaceAll('=', '')}';
     await conn.execute(
       '''INSERT INTO member_session (token_hash, customer_id, expires_at)
-      VALUES (:hash, :cid, DATE_ADD(NOW(), INTERVAL 7 DAY))''',
+      VALUES (:hash, :cid, DATE_ADD(NOW(), INTERVAL 30 DAY))''',
       {'hash': digest(token), 'cid': customerId},
     );
     return token;
@@ -78,6 +78,13 @@ class MemberSessionService {
     if (result.rows.isEmpty) {
       throw const LineIdentityVerificationException('Expired member session');
     }
+    try {
+      await conn.execute(
+        '''UPDATE member_session SET expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY)
+        WHERE token_hash = :hash''',
+        {'hash': digest(token)},
+      );
+    } catch (_) {}
     final id = int.parse(result.rows.first.assoc()['customer_id']!);
     return LineIdentity(subject: 'member:$id', customerId: id);
   }

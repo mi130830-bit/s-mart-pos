@@ -312,6 +312,93 @@ function calculateDeliveryFee(distanceKm, estimatedProfit, isHeavy) {
     return { fee, isFree: false, label, distanceKm };
 }
 
+function populateCheckoutCoupons() {
+    const select = document.getElementById("checkoutCouponSelect");
+    const hint = document.getElementById("selectedCouponHint");
+    if (!select) return;
+
+    if (!select.dataset.boundCouponListener) {
+        select.dataset.boundCouponListener = "1";
+        select.addEventListener("change", () => {
+            selectedCouponCode = select.value.trim();
+            invalidateCartRequest();
+            updateCartUI();
+        });
+    }
+
+    const isLoggedIn = typeof currentUser !== "undefined" && currentUser.isLoggedIn && currentMember;
+    if (!isLoggedIn) {
+        selectedCouponCode = "";
+        select.innerHTML = '<option value="">ไม่ใช้คูปอง</option>';
+        if (hint) hint.textContent = "เข้าสู่ระบบสมาชิกเพื่อเลือกคูปอง";
+        updateCartUI();
+        return;
+    }
+
+    const list = Array.isArray(myRedeemedCoupons) ? myRedeemedCoupons : [];
+    const nowMs = Date.now();
+    const activeCoupons = list.filter(c => {
+        if (!c || c.status !== "ACTIVE") return false;
+        if (c.expires_at) {
+            const exp = new Date(c.expires_at).getTime();
+            if (Number.isFinite(exp) && exp <= nowMs) return false;
+        }
+        return true;
+    });
+
+    const previousCode = (selectedCouponCode || select.value || "").trim().toUpperCase();
+    let html = '<option value="">ไม่ใช้คูปอง</option>';
+    activeCoupons.forEach(c => {
+        const code = String(c.coupon_code || "").trim();
+        const discount = Number(c.discount_value || 0);
+        const title = c.reward_name || "คูปองส่วนลด";
+        html += `<option value="${escapeHtml(code)}">🎟️ ${escapeHtml(title)} (ลด ฿${formatMoney(discount)}) [${escapeHtml(code)}]</option>`;
+    });
+    select.innerHTML = html;
+
+    const stillAvailable = activeCoupons.find(c => String(c.coupon_code || "").trim().toUpperCase() === previousCode);
+    if (stillAvailable) {
+        selectedCouponCode = stillAvailable.coupon_code;
+        select.value = selectedCouponCode;
+    } else {
+        selectedCouponCode = "";
+        select.value = "";
+    }
+
+    if (hint) {
+        if (activeCoupons.length === 0) {
+            hint.innerHTML = 'ยังไม่มีคูปองพร้อมใช้งาน · <a href="javascript:void(0)" onclick="switchTab(\'rewards\')" style="color:#059669;font-weight:700;">ไปแลกแต้ม / รับคูปอง</a>';
+        } else if (selectedCouponCode && stillAvailable) {
+            hint.innerHTML = `✅ ใช้คูปอง <strong>${escapeHtml(stillAvailable.coupon_code)}</strong> ลด <strong>฿${formatMoney(stillAvailable.discount_value)}</strong>`;
+        } else {
+            hint.textContent = `คุณมีคูปองพร้อมใช้งาน ${activeCoupons.length} ใบ เลือกใช้ได้ทันที`;
+        }
+    }
+    updateCartUI();
+}
+
+function applyCouponToCheckout(code) {
+    if (!code) return;
+    selectedCouponCode = String(code).trim();
+    populateCheckoutCoupons();
+    invalidateCartRequest();
+    updateCartUI();
+    if (typeof switchTab === "function") switchTab("shop");
+    if (typeof switchShopMode === "function") switchShopMode("catalog");
+    const hasItems = Object.keys(cart || {}).length > 0;
+    if (hasItems) {
+        openCheckout();
+    } else {
+        Swal.fire({
+            title: "เลือกคูปองแล้ว!",
+            text: `เตรียมใช้คูปอง ${selectedCouponCode} แล้ว กดเลือกสินค้าใส่ตะกร้าได้เลยครับ`,
+            icon: "success",
+            timer: 2000,
+            showConfirmButton: false
+        });
+    }
+}
+
 function updateCartUI() {
     const bar = document.getElementById("cartFloatingBar");
     const countBadge = document.getElementById("cartTotalCount");
@@ -320,6 +407,8 @@ function updateCartUI() {
     const summaryCount = document.getElementById("summaryItemCount");
     const summarySubtotal = document.getElementById("summarySubtotal");
     const summaryShipping = document.getElementById("summaryShipping");
+    const summaryCouponRow = document.getElementById("summaryCouponRow");
+    const summaryCouponDiscount = document.getElementById("summaryCouponDiscount");
     const summaryTotal = document.getElementById("summaryTotal");
     const heavyNotice = document.getElementById("heavyGoodsNotice");
 
@@ -328,11 +417,11 @@ function updateCartUI() {
     let hasPendingPrice = false;
 
     Object.values(cart).forEach(it => {
-        totalQty += it.quantity;
+        totalQty += Number(it.quantity || 0);
         if (it.isPricePending || it.price <= 0) {
             hasPendingPrice = true;
         } else {
-            subtotal += (it.quantity * it.price);
+            subtotal += (Number(it.quantity || 0) * Number(it.price || 0));
         }
     });
 
@@ -343,12 +432,38 @@ function updateCartUI() {
     const isHeavy = hasHeavyMaterials();
 
     const deliv = calculateDeliveryFee(distKm, estimatedProfit, isHeavy);
-    const totalNet = subtotal + deliv.fee;
 
-    if (countBadge) countBadge.innerText = totalQty;
-    if (priceVal) priceVal.innerHTML = `฿${formatMoney(totalNet)}${hasPendingPrice ? ' <small style="font-size:10px;color:#fef08a;">(+ รอเช็คราคาสี)</small>' : ''}`;
-    if (sectionBadge) sectionBadge.innerText = `${totalQty} ชิ้น`;
-    if (summaryCount) summaryCount.innerText = totalQty;
+    const couponSelect = document.getElementById("checkoutCouponSelect");
+    const activeCode = (couponSelect ? couponSelect.value : selectedCouponCode || "").trim().toUpperCase();
+    const couponsList = typeof myRedeemedCoupons !== "undefined" && Array.isArray(myRedeemedCoupons) ? myRedeemedCoupons : [];
+    const matchedCoupon = activeCode
+        ? couponsList.find(c => c && c.status === "ACTIVE" && String(c.coupon_code || "").trim().toUpperCase() === activeCode)
+        : null;
+    const rawCouponDiscount = matchedCoupon ? Number(matchedCoupon.discount_value || 0) : 0;
+    const couponDiscount = subtotal > 0 && rawCouponDiscount > 0 ? Math.min(subtotal, rawCouponDiscount) : 0;
+
+    if (summaryCouponRow && summaryCouponDiscount) {
+        if (couponDiscount > 0) {
+            summaryCouponRow.classList.remove("hidden");
+            summaryCouponDiscount.textContent = `-฿${formatMoney(couponDiscount)}`;
+        } else {
+            summaryCouponRow.classList.add("hidden");
+            summaryCouponDiscount.textContent = "-฿0.00";
+        }
+    }
+
+    const hint = document.getElementById("selectedCouponHint");
+    if (hint && matchedCoupon) {
+        hint.innerHTML = `✅ ใช้คูปอง <strong>${escapeHtml(matchedCoupon.coupon_code)}</strong> ลด <strong>฿${formatMoney(couponDiscount)}</strong>`;
+    }
+
+    const totalNet = Math.max(0, subtotal - couponDiscount) + deliv.fee;
+    const displayQty = formatQuantity(totalQty);
+
+    if (countBadge) countBadge.innerText = displayQty;
+    if (priceVal) priceVal.innerHTML = `฿${formatMoney(totalNet)}${hasPendingPrice ? ' <small style="font-size:10px;color:#fef08a;">(+ รอเช็คราคา)</small>' : ''}`;
+    if (sectionBadge) sectionBadge.innerText = `${displayQty} ชิ้น`;
+    if (summaryCount) summaryCount.innerText = displayQty;
     if (summarySubtotal) {
         summarySubtotal.innerHTML = `฿${formatMoney(subtotal)}${hasPendingPrice ? ' <small style="color:#d97706;font-weight:700;">(+ มีรายการรอเช็คราคา)</small>' : ''}`;
     }
@@ -383,8 +498,8 @@ function renderCartItems() {
     const list = document.getElementById("inpageCartItemsList") || document.getElementById("cartItemsList");
     if (!list) return;
 
-    const items = Object.values(cart);
-    if (items.length === 0) {
+    const entries = Object.entries(cart);
+    if (entries.length === 0) {
         list.innerHTML = `
             <div class="empty-cart-state" id="emptyCartState">
                 <div class="empty-cart-icon">🛒</div>
@@ -395,21 +510,32 @@ function renderCartItems() {
         return;
     }
 
-    list.innerHTML = items.map(it => {
+    list.innerHTML = entries.map(([cartKey, it]) => {
+        const keyAttr = escapeHtml(cartKey).replace(/'/g, "\\'");
+        const qtyDisplay = formatQuantity(it.quantity);
+        const unitSuffix = it.unit ? ` ${escapeHtml(it.unit)}` : "";
         const itemTotal = it.isPricePending || it.price <= 0 ? 'รอเช็คราคา' : `฿${formatMoney(it.price * it.quantity)}`;
+        const specLine = [
+            it.colorCode ? `🎨 สี: ${escapeHtml(it.colorCode)}` : '',
+            it.cutBreakdown ? `📏 ${escapeHtml(it.cutBreakdown)}` : '',
+            it.customNote ? `📝 ${escapeHtml(it.customNote)}` : '',
+            !(Number(it.id) > 0) ? '<span class="price-pending-badge">📋 รายการขอเช็คราคา/สเปกเพิ่มเติม</span>' : ''
+        ].filter(Boolean).join(' · ');
+
         return `
-            <div class="cart-item-row" id="cartRow-${it.id}" style="margin-bottom:8px;">
+            <div class="cart-item-row" id="cartRow-${escapeHtml(cartKey)}" style="margin-bottom:8px;">
                 <div class="cart-item-info">
                     <div class="cart-item-title">${escapeHtml(it.name)}</div>
+                    ${specLine ? `<div style="font-size:11px;color:#047857;margin:2px 0;line-height:1.35;">${specLine}</div>` : ''}
                     <div class="cart-item-sub">
-                        ${it.isPricePending || it.price <= 0 ? '<span style="color:#d97706;font-weight:700;">(รอเช็คราคา)</span>' : `฿${formatMoney(it.price)} x ${it.quantity} = <strong>${itemTotal}</strong>`}
+                        ${it.isPricePending || it.price <= 0 ? '<span style="color:#d97706;font-weight:700;">(รอเช็คราคา)</span>' : `฿${formatMoney(it.price)} x ${qtyDisplay}${unitSuffix} = <strong>${itemTotal}</strong>`}
                     </div>
                 </div>
                 <div class="cart-item-stepper">
-                    <button type="button" onclick="changeCartQty('${it.id}', -1)">-</button>
-                    <input type="number" class="cart-qty-input" value="${it.quantity}" min="1" step="1" inputmode="numeric" onfocus="this.select()" onchange="setCartQty('${it.id}', this.value, this)" onkeyup="if(event.key==='Enter') this.blur()" aria-label="ระบุจำนวน">
-                    <button type="button" onclick="changeCartQty('${it.id}', 1)">+</button>
-                    <button type="button" class="cart-item-remove" onclick="removeFromCart('${it.id}')" title="ลบออกจากตะกร้า">🗑️</button>
+                    <button type="button" onclick="changeCartQty('${keyAttr}', -1)">-</button>
+                    <input type="number" class="cart-qty-input" value="${it.quantity}" min="0.1" step="any" inputmode="decimal" onfocus="this.select()" onchange="setCartQty('${keyAttr}', this.value, this)" onkeyup="if(event.key==='Enter') this.blur()" aria-label="ระบุจำนวน">
+                    <button type="button" onclick="changeCartQty('${keyAttr}', 1)">+</button>
+                    <button type="button" class="cart-item-remove" onclick="removeFromCart('${keyAttr}')" title="ลบออกจากตะกร้า">🗑️</button>
                 </div>
             </div>
         `;
@@ -545,8 +671,19 @@ function getCurrentGpsLocation() {
 async function submitOrder() {
     if (!currentUser.isLoggedIn || !currentMember) { showLoginOptionsModal(); return; }
     const items = Object.values(cart);
+    const validItems = items.filter(it => Number(it.id) > 0);
+    const pendingCustomItems = items.filter(it => !(Number(it.id) > 0));
     if (items.length === 0) {
         Swal.fire("ตะกร้าว่างเปล่า", "กรุณาเลือกสินค้าก่อนยืนยันการสั่งซื้อครับ", "warning");
+        return;
+    }
+    if (validItems.length === 0) {
+        Swal.fire({
+            title: "รายการรอตรวจสอบสเปกจากร้าน",
+            html: "รายการในตะกร้าขณะนี้เป็นรายการประมาณการที่ยังไม่มีรหัสสินค้าในระบบ<br>กรุณาเลือกสินค้าหลักจากหน้าร้านอย่างน้อย 1 รายการ หรือทักแชท LINE OA เพื่อให้เจ้าหน้าที่สรุปใบเสนอราคาให้ครับ",
+            icon: "info",
+            confirmButtonColor: "#059669"
+        });
         return;
     }
 
@@ -566,9 +703,14 @@ async function submitOrder() {
 
     const siteAccessEl = document.querySelector('input[name="siteAccess"]:checked');
     const siteAccessVal = siteAccessEl ? siteAccessEl.value.trim() : "";
-    const finalNote = siteAccessVal 
+    let finalNote = siteAccessVal 
         ? (custNote ? `${custNote} [สภาพหน้างาน: ${siteAccessVal}]` : `[สภาพหน้างาน: ${siteAccessVal}]`)
         : custNote;
+
+    if (pendingCustomItems.length > 0) {
+        const extraDesc = pendingCustomItems.map(it => `${it.name} x ${formatQuantity(it.quantity)} ${it.unit || ''}`.trim()).join("; ");
+        finalNote = finalNote ? `${finalNote} [รายการเพิ่มเติม: ${extraDesc}]` : `[รายการเพิ่มเติม: ${extraDesc}]`;
+    }
 
     if (!custName) {
         Swal.fire("กรุณาระบุชื่อ", "โปรดระบุชื่อผู้ติดต่อสำหรับการจัดส่งครับ", "warning");
@@ -584,16 +726,25 @@ async function submitOrder() {
     }
 
     let subtotal = 0;
-    items.forEach(it => {
+    validItems.forEach(it => {
         if (!it.isPricePending && it.price > 0) {
-            subtotal += (it.price * it.quantity);
+            subtotal += (Number(it.price) * Number(it.quantity));
         }
     });
+
+    const activeCouponCode = (couponCode || (typeof selectedCouponCode !== "undefined" ? selectedCouponCode : "") || "").trim().toUpperCase();
+    const couponsList = typeof myRedeemedCoupons !== "undefined" && Array.isArray(myRedeemedCoupons) ? myRedeemedCoupons : [];
+    const matchedCoupon = activeCouponCode
+        ? couponsList.find(c => c && c.status === "ACTIVE" && String(c.coupon_code || "").trim().toUpperCase() === activeCouponCode)
+        : null;
+    const couponDiscount = matchedCoupon && subtotal > 0
+        ? Math.min(subtotal, Number(matchedCoupon.discount_value || 0))
+        : 0;
 
     const coords = parseGpsInput(custGps);
     const distKm = coords ? calculateRoadDistanceKm(coords.lat, coords.lng) : 0;
     const deliv = calculateDeliveryFee(distKm, subtotal * 0.28, hasHeavyMaterials());
-    const totalNet = subtotal + deliv.fee;
+    const totalNet = Math.max(0, subtotal - couponDiscount) + deliv.fee;
 
     const payload = {
         clientRequestId: ensureCartClientRequestId(),
@@ -605,8 +756,8 @@ async function submitOrder() {
         gpsLocation: custGps,
         notes: finalNote,
         totalAmount: totalNet,
-        ...(couponCode ? { couponCode: couponCode } : {}),
-        items: items.map(it => ({
+        ...(activeCouponCode ? { couponCode: activeCouponCode } : {}),
+        items: validItems.map(it => ({
             productId: parseInt(it.id, 10),
             name: it.name,
             price: parseFloat(it.price) || 0,
@@ -615,7 +766,8 @@ async function submitOrder() {
             isCustomTint: Boolean(it.isCustomTint),
             isMetalSheet: Boolean(it.isMetalSheet),
             colorCode: it.colorCode || "",
-            cutBreakdown: it.cutBreakdown || ""
+            cutBreakdown: it.cutBreakdown || "",
+            customNote: it.customNote || ""
         }))
     };
 
@@ -637,9 +789,14 @@ async function submitOrder() {
         if (json.status === "success" || json.orderId) {
             completeCartRequest();
             cart = {};
+            if (typeof selectedCouponCode !== "undefined") selectedCouponCode = "";
+            if (couponSelect) couponSelect.value = "";
             saveCartToStorage();
             updateCartUI();
             closeCartSheet();
+            if (typeof fetchMyCoupons === "function") {
+                fetchMyCoupons({ silent: true });
+            }
 
             Swal.fire({
                 title: "🎉 สั่งซื้อสำเร็จ!",

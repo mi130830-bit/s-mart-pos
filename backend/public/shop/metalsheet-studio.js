@@ -265,6 +265,24 @@ function recalcMetalSheetTotal() {
 }
 
 function confirmMetalSheetToCart() {
+    if (typeof currentUser !== 'undefined' && (!currentUser.isLoggedIn || !currentMember)) {
+        Swal.fire({
+            title: "กรุณาเข้าสู่ระบบสมาชิก",
+            text: "ท่านต้องเข้าสู่ระบบสมาชิกก่อนจึงจะสามารถสั่งตัดสินค้าได้ครับ",
+            icon: "info",
+            confirmButtonText: "🔑 เข้าสู่ระบบสมาชิก",
+            confirmButtonColor: "#059669"
+        }).then(() => {
+            closeMetalSheetStudio();
+            if (typeof switchTab === "function") switchTab("member");
+        });
+        return;
+    }
+    if (typeof currentMember !== 'undefined' && currentMember && currentMember.canViewPrice === false) {
+        if (typeof promptContactShopForPrice === "function") promptContactShopForPrice();
+        return;
+    }
+
     let totalMeters = 0;
     let totalSheets = 0;
 
@@ -279,9 +297,10 @@ function confirmMetalSheetToCart() {
     }
 
     const baseProduct = metalSheetOptions[currentMetalBarcode] || { id: 6556, price: 80.0, name: 'แผ่นหลังคาเมทัลชีท ลอน 760 (อลูซิงค์ 0.30 มม.)' };
-    const basePricePerMeter = baseProduct.price;
+    const basePricePerMeter = Number(baseProduct.price) || 80.0;
+    const roundedMeters = Math.round(totalMeters * 100) / 100;
     const unitPricePerMeter = basePricePerMeter + currentInsulationPrice;
-    const totalPrice = totalMeters * unitPricePerMeter;
+    const totalPrice = roundedMeters * unitPricePerMeter;
 
     const customNoteInput = document.getElementById('msCustomNote');
     const customNote = customNoteInput ? customNoteInput.value.trim() : '';
@@ -289,9 +308,10 @@ function confirmMetalSheetToCart() {
     const colorLabel = currentMetalBarcode.includes('COL') ? ` สี${currentMetalColor}` : '';
     const insulationLabel = currentInsulationPrice > 0 ? ` + ${currentInsulationName}` : '';
     
-    // Format cut breakdown string, e.g. "3.50ม.x10แผ่น, 2.00ม.x5แผ่น, 1.85ม.x3แผ่น"
+    // Format cut breakdown string, e.g. "3.50ม.x10แผ่น, 2.00ม.x5แผ่น"
     const cutBreakdown = metalCutRows.map(r => `${r.length.toFixed(2)}ม.x${r.qty}แผ่น`).join(', ');
-    const displayName = `${baseProduct.name}${colorLabel}${insulationLabel} [${cutBreakdown}] รวม ${totalMeters.toFixed(2)} ม. (${totalSheets} แผ่น)`;
+    const specSummary = `${cutBreakdown}${colorLabel ? ' ' + colorLabel.trim() : ''} (${totalSheets} แผ่น)`;
+    const displayName = `${baseProduct.name}${colorLabel} [ตัด ${cutBreakdown}]`;
 
     invalidateCartRequest();
 
@@ -300,19 +320,36 @@ function confirmMetalSheetToCart() {
     cart[cartKey] = {
         id: baseProduct.id,
         name: displayName,
-        price: totalPrice,
-        quantity: 1,
-        unitPricePerMeter: unitPricePerMeter,
-        totalMeters: totalMeters,
+        price: basePricePerMeter,
+        quantity: roundedMeters,
+        unitPricePerMeter: basePricePerMeter,
+        totalMeters: roundedMeters,
         sheetCount: totalSheets,
         cutList: JSON.parse(JSON.stringify(metalCutRows)),
-        cutBreakdown: cutBreakdown,
-        color: currentMetalColor,
+        cutBreakdown: specSummary,
+        colorCode: currentMetalBarcode.includes('COL') ? currentMetalColor : '',
         insulation: currentInsulationName,
         customNote: customNote,
         isMetalSheet: true,
-        unit: 'ชุด'
+        unit: 'เมตร'
     };
+
+    if (currentInsulationBarcode !== 'NONE' && metalSheetOptions[currentInsulationBarcode]) {
+        const insProduct = metalSheetOptions[currentInsulationBarcode];
+        const insPrice = Number(insProduct.price) || currentInsulationPrice;
+        const insKey = `ms_ins_${insProduct.id}_${Date.now()}_${Math.floor(Math.random()*1000)}`;
+        cart[insKey] = {
+            id: insProduct.id,
+            name: `${insProduct.name} [ติดใต้เมทัลชีท ${cutBreakdown}]`,
+            price: insPrice,
+            quantity: roundedMeters,
+            totalMeters: roundedMeters,
+            cutBreakdown: `สำหรับเมทัลชีท ${cutBreakdown} (${totalSheets} แผ่น)`,
+            customNote: '',
+            isMetalSheet: true,
+            unit: 'เมตร'
+        };
+    }
 
     saveCartToStorage();
     updateCartUI();
@@ -321,8 +358,9 @@ function confirmMetalSheetToCart() {
     Swal.fire({
         title: "เพิ่มลงตะกร้าแล้ว!",
         html: `
-            <strong>${escapeHtml(displayName)}</strong><br>
-            <span style="color:#ea580c;font-size:16px;font-weight:800;">ยอดรวม: ฿${formatMoney(totalPrice)}</span>
+            <strong>${escapeHtml(displayName)}${escapeHtml(insulationLabel)}</strong><br>
+            รวมความยาว <strong>${roundedMeters.toFixed(2)} เมตร</strong> (${totalSheets} แผ่น)<br>
+            <span style="color:#059669;font-size:16px;font-weight:800;">ยอดรวม: ฿${formatMoney(totalPrice)}</span>
             <div style="margin-top: 10px; text-align: left; background: #fff7ed; border: 1px solid #fed7aa; padding: 8px 12px; border-radius: 8px; font-size: 11px; color: #9a3412; line-height: 1.4;">
                 ⚠️ <strong>ข้อควรทราบ:</strong> แผ่นเมทัลชีทสั่งตัดตามขนาดความยาวเฉพาะบุคคล ไม่สามารถเปลี่ยนหรือคืนได้หลังตัดแผ่นครับ
             </div>

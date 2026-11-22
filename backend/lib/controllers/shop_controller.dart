@@ -516,8 +516,13 @@ class ShopController {
         input: input,
         identity: identity,
       );
-      if (identity != null && identity.customerId == null && !result.isReplay) {
-        await _sendOrderNotification(identity.subject, result);
+      if (identity != null && !result.isReplay) {
+        final targetLineUserId = identity.customerId == null
+            ? identity.subject
+            : await _resolveMemberLineUserId(identity.customerId!);
+        if (targetLineUserId != null && targetLineUserId.isNotEmpty) {
+          await _sendOrderNotification(targetLineUserId, result);
+        }
       }
       return Response.ok(
         jsonEncode({
@@ -575,6 +580,32 @@ class ShopController {
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     }
+  }
+
+  Future<String?> _resolveMemberLineUserId(int customerId) async {
+    try {
+      final conn = await DbConfig().connection;
+      final ownerRes = await conn.execute(
+        '''SELECT subject FROM customer_identity_owner
+           WHERE provider = 'LINE' AND customer_id = :cid LIMIT 1''',
+        {'cid': customerId},
+      );
+      if (ownerRes.rows.isNotEmpty) {
+        final subject = ownerRes.rows.first.assoc()['subject']?.trim();
+        if (subject != null && subject.isNotEmpty) return subject;
+      }
+      final custRes = await conn.execute(
+        'SELECT line_user_id FROM customer WHERE id = :cid LIMIT 1',
+        {'cid': customerId},
+      );
+      if (custRes.rows.isNotEmpty) {
+        final lineId = custRes.rows.first.assoc()['line_user_id']?.trim();
+        if (lineId != null && lineId.isNotEmpty) return lineId;
+      }
+    } catch (e) {
+      stdout.writeln('⚠️ Unable to resolve member LINE user ID: $e');
+    }
+    return null;
   }
 
   Future<void> _sendOrderNotification(

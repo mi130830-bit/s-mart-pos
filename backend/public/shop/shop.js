@@ -35,6 +35,71 @@ let memberCoupons = [];
 const loadedTabs = new Set();
 
 // Initialize Application
+const LAST_TAB_STORAGE_KEY = "smartpos_shop_last_tab";
+const LAST_MODE_STORAGE_KEY = "smartpos_shop_last_mode";
+const VALID_SHOP_TABS = ["shop", "rewards", "history", "member"];
+const VALID_SHOP_MODES = ["catalog", "paint", "metalsheet", "tools"];
+const PRODUCT_PAGE_LIMIT = 80;
+
+let currentShopMode = "catalog";
+let currentPage = 1;
+let hasMoreProducts = false;
+let isLoadingMoreProducts = false;
+
+function readSavedTab() {
+    try {
+        const saved = localStorage.getItem(LAST_TAB_STORAGE_KEY);
+        return saved && VALID_SHOP_TABS.includes(saved) ? saved : "";
+    } catch (_) {
+        return "";
+    }
+}
+
+function saveLastTab(tabName) {
+    if (!VALID_SHOP_TABS.includes(tabName)) return;
+    try {
+        localStorage.setItem(LAST_TAB_STORAGE_KEY, tabName);
+    } catch (_) {}
+}
+
+function readSavedShopMode() {
+    try {
+        const saved = localStorage.getItem(LAST_MODE_STORAGE_KEY);
+        return saved && VALID_SHOP_MODES.includes(saved) ? saved : "catalog";
+    } catch (_) {
+        return "catalog";
+    }
+}
+
+function switchShopMode(mode, options = {}) {
+    const targetMode = VALID_SHOP_MODES.includes(mode) ? mode : "catalog";
+    currentShopMode = targetMode;
+
+    if (options.persist !== false) {
+        try {
+            localStorage.setItem(LAST_MODE_STORAGE_KEY, targetMode);
+        } catch (_) {}
+    }
+
+    document.querySelectorAll(".shop-mode-tab").forEach(btn => {
+        const isActive = btn.getAttribute("data-mode") === targetMode;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+
+    const panelMap = {
+        catalog: "modePanelCatalog",
+        paint: "modePanelPaint",
+        metalsheet: "modePanelMetalsheet",
+        tools: "modePanelTools",
+    };
+
+    Object.entries(panelMap).forEach(([key, id]) => {
+        const panel = document.getElementById(id);
+        if (panel) panel.classList.toggle("hidden", key !== targetMode);
+    });
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
     loadCartFromStorage();
     if (typeof initCustomerInfoPersistence === "function") {
@@ -47,7 +112,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     initUnifiedNavigation();
 
-    // 🚀 Parallel Data & Auth Loading:
+    // Parallel Data & Auth Loading:
     const dataPromise = fetchShopData();
     const liffPromise = initLiffAuth();
 
@@ -55,20 +120,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (currentUser.isLoggedIn) await refreshMemberCatalog();
     await handlePairingFromUrl();
 
-    // 🚀 Smart Startup Routing:
-    // 1. ตรวจสอบ query string `?tab=` ใน URL ก่อน (เช่น มาจากปุ่มบัตรสมาชิก, ดูคูปอง, หรือหน้าร้าน)
     const urlParams = new URLSearchParams(window.location.search);
     const requestedTab = urlParams.get("tab");
-    const validTabs = ["shop", "rewards", "coupons", "history", "member"];
+    const isInLineClient = Boolean(
+        typeof liff !== "undefined" &&
+        typeof liff.isInClient === "function" &&
+        liff.isInClient()
+    );
 
-    if (requestedTab && validTabs.includes(requestedTab)) {
+    switchShopMode(readSavedShopMode(), { persist: false });
+
+    if (!currentUser.isLoggedIn || !currentMember) {
+        // เข้าหน้าสมาชิกเป็นด่านแรกเสมอเมื่อยังไม่ยืนยันตัวตน
+        switchTab("member");
+    } else if (requestedTab === "coupons") {
+        switchTab("rewards");
+        if (typeof filterRewardType === "function") {
+            filterRewardType("MY_COUPONS");
+        }
+    } else if (requestedTab && VALID_SHOP_TABS.includes(requestedTab)) {
         switchTab(requestedTab);
-    } else if (!currentUser.isLoggedIn || !currentMember) {
-        // หากยังไม่ได้เป็นสมาชิกในฐานข้อมูล ให้ไปหน้าสมาชิกเพื่อเชื่อมโยงเบอร์/ลงทะเบียน
+    } else if (isInLineClient) {
+        // มาจาก LINE OA: ตรวจสอบอัตโนมัติและเริ่มที่หน้าสมาชิกเป็นด่านแรก
         switchTab("member");
     } else {
-        // ถ้าเป็นสมาชิกแล้ว ให้เปิดหน้าแค็ตตาล็อกสินค้าได้เลย
-        switchTab("shop");
+        // เข้าผ่านเว็บเบราว์เซอร์: คืนค่าแท็บที่ใช้งานล่าสุดก่อนปิดเว็บ
+        const savedTab = readSavedTab();
+        switchTab(savedTab || "member");
     }
 });
 
@@ -155,7 +233,8 @@ function renderCategories() {
             list.querySelectorAll(".cat-pill").forEach(b => b.classList.remove("active"));
             btn.classList.add("active");
             currentCategory = btn.getAttribute("data-cat");
-            fetchProducts();
+            currentPage = 1;
+            fetchProducts(1, false);
         });
     });
 }
@@ -188,7 +267,7 @@ async function fetchFeaturedProducts() {
 }
 
 function renderFeatured() {
-    const container = document.getElementById("featuredProductsList");
+    const container = document.getElementById("featuredCarousel") || document.getElementById("featuredProductsList");
     if (!container) return;
 
     if (!featuredProducts || featuredProducts.length === 0) {
@@ -242,33 +321,89 @@ function promptContactShopForPrice() {
 }
 
 function openFeaturedSheet() {
+    renderFeatured();
     const sheet = document.getElementById("featuredSheet");
-    if (sheet) sheet.classList.remove("hidden");
+    const backdrop = document.getElementById("shopSheetBackdrop");
+    if (backdrop) backdrop.classList.add("is-open");
+    if (sheet) {
+        sheet.classList.remove("hidden");
+        sheet.classList.add("is-open");
+        sheet.setAttribute("aria-hidden", "false");
+    }
 }
 
 function closeFeaturedSheet() {
     const sheet = document.getElementById("featuredSheet");
-    if (sheet) sheet.classList.add("hidden");
+    const backdrop = document.getElementById("shopSheetBackdrop");
+    if (sheet) {
+        sheet.classList.remove("is-open");
+        sheet.setAttribute("aria-hidden", "true");
+    }
+    const cartBlock = document.getElementById("cartItemsBlock");
+    if (backdrop && (!cartBlock || !cartBlock.classList.contains("is-open"))) {
+        backdrop.classList.remove("is-open");
+    }
 }
 
-async function fetchProducts() {
+function closeShopSheets() {
+    closeFeaturedSheet();
+    if (typeof closeCartSheet === "function") {
+        closeCartSheet();
+    }
+}
+
+function updateLoadMoreVisibility() {
+    const wrap = document.getElementById("loadMoreProductsWrap");
+    const btn = document.getElementById("loadMoreProductsBtn");
+    if (wrap) {
+        wrap.classList.toggle("hidden", !hasMoreProducts || allProducts.length === 0);
+    }
+    if (btn) {
+        btn.disabled = isLoadingMoreProducts;
+        btn.textContent = isLoadingMoreProducts
+            ? "กำลังโหลดเพิ่มเติม..."
+            : `โหลดสินค้าเพิ่มเติม (แสดงแล้ว ${allProducts.length} รายการ)`;
+    }
+}
+
+async function fetchProducts(page = 1, append = false) {
     const grid = document.getElementById("productGrid");
     const noProds = document.getElementById("noProducts");
     const countEl = document.getElementById("productCount");
 
+    if (append) {
+        if (isLoadingMoreProducts) return;
+        isLoadingMoreProducts = true;
+        updateLoadMoreVisibility();
+    }
+
     try {
-        let url = `${API_BASE}/products?category_id=${encodeURIComponent(currentCategory)}&category=${encodeURIComponent(currentCategory)}`;
+        let url = `${API_BASE}/products?page=${page}&limit=${PRODUCT_PAGE_LIMIT}&category_id=${encodeURIComponent(currentCategory)}&category=${encodeURIComponent(currentCategory)}`;
         if (searchKeyword) {
             url += `&q=${encodeURIComponent(searchKeyword)}&search=${encodeURIComponent(searchKeyword)}`;
         }
 
-        const res = await fetch(url, {headers:liffBearerHeaders()});
+        const res = await fetch(url, { headers: liffBearerHeaders() });
         const json = await res.json();
 
         if (json.status === "success" && Array.isArray(json.data)) {
-            allProducts = json.data;
+            if (append) {
+                const existingIds = new Set(allProducts.map(item => String(item.id)));
+                json.data.forEach(item => {
+                    if (!existingIds.has(String(item.id))) {
+                        allProducts.push(item);
+                    }
+                });
+            } else {
+                allProducts = json.data;
+            }
+            currentPage = page;
+            hasMoreProducts = json.data.length >= PRODUCT_PAGE_LIMIT;
+
             if (countEl) {
-                countEl.textContent = `${allProducts.length} รายการ`;
+                countEl.textContent = hasMoreProducts
+                    ? `${allProducts.length}+ รายการ`
+                    : `${allProducts.length} รายการ`;
             }
             renderProductGrid();
             if (noProds) {
@@ -277,7 +412,15 @@ async function fetchProducts() {
         }
     } catch (e) {
         console.error("Error fetching products:", e);
+    } finally {
+        if (append) isLoadingMoreProducts = false;
+        updateLoadMoreVisibility();
     }
+}
+
+async function loadMoreProducts() {
+    if (!hasMoreProducts || isLoadingMoreProducts) return;
+    await fetchProducts(currentPage + 1, true);
 }
 
 function renderProductGrid() {
@@ -409,6 +552,10 @@ function initUnifiedNavigation() {
 }
 
 function switchTab(tabName) {
+    if (VALID_SHOP_TABS.includes(tabName) && currentUser.isLoggedIn && currentMember) {
+        saveLastTab(tabName);
+    }
+
     document.querySelectorAll(".tab-button, .bottom-nav-item").forEach(b => {
         b.classList.toggle("active", b.getAttribute("data-tab") === tabName);
     });
@@ -418,13 +565,17 @@ function switchTab(tabName) {
         c.classList.toggle("active", isActive);
         if (isActive) {
             c.removeAttribute("hidden");
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
         } else {
             c.setAttribute("hidden", "true");
         }
     });
 
-    if (tabName === "rewards") {
+    if (tabName === "shop") {
+        if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
+    } else if (tabName === "rewards") {
         if (typeof loadRewardsAndCoupons === "function") loadRewardsAndCoupons();
     } else if (tabName === "history") {
         if (typeof loadMemberHistory === "function") loadMemberHistory();
@@ -435,13 +586,29 @@ function switchTab(tabName) {
 
 function initEventListeners() {
     const searchInput = document.getElementById("searchInput");
+    const clearSearchBtn = document.getElementById("clearSearchBtn");
     if (searchInput) {
         searchInput.addEventListener("input", (e) => {
+            if (clearSearchBtn) {
+                clearSearchBtn.classList.toggle("hidden", !e.target.value);
+            }
             if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
             searchDebounceTimer = setTimeout(() => {
                 searchKeyword = e.target.value.trim();
-                fetchProducts();
+                currentPage = 1;
+                fetchProducts(1, false);
             }, 300);
+        });
+    }
+    if (clearSearchBtn && searchInput) {
+        clearSearchBtn.addEventListener("click", () => {
+            if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+            searchInput.value = "";
+            searchKeyword = "";
+            currentPage = 1;
+            clearSearchBtn.classList.add("hidden");
+            fetchProducts(1, false);
+            if (typeof searchInput.focus === "function") searchInput.focus();
         });
     }
 }
