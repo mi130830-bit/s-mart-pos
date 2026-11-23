@@ -127,7 +127,74 @@ class AttendanceEmployeeRow extends ConsumerWidget {
             ],
           ),
           isThreeLine: isOnTempLeave || hasTempHistory || (log != null && todayLeave != null),
-          trailing: PopupMenuButton<String>(
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (log != null &&
+                  log!.clockOut == null &&
+                  !isOnTempLeave &&
+                  log!.canStartNewTempLeave)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await showDialog(
+                        context: context,
+                        builder: (context) => OverrideClockinDialog(
+                          employee: emp,
+                          actionType: 'TEMP_LEAVE',
+                        ),
+                      );
+                      ref.invalidate(dashboardAttendanceProvider);
+                    },
+                    icon: const Icon(Icons.directions_run,
+                        size: 16, color: Colors.orange),
+                    label: const Text(
+                      'ออกชั่วคราว',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orange,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: Colors.orange.shade400),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              if (isOnTempLeave)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      await showDialog(
+                        context: context,
+                        builder: (context) => OverrideClockinDialog(
+                          employee: emp,
+                          actionType: 'TEMP_RETURN',
+                        ),
+                      );
+                      ref.invalidate(dashboardAttendanceProvider);
+                    },
+                    icon: const Icon(Icons.keyboard_return, size: 16),
+                    label: const Text(
+                      'กลับเข้างาน',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: 'จัดการลงเวลาให้',
             onSelected: (actionType) async {
@@ -316,6 +383,8 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                   value: 'DELETE_TODAY',
                   child: Text('ล้างข้อมูลวันนี้ (ใช้ทดสอบ)', style: TextStyle(color: Colors.red)),
                 ),
+            ],
+          ),
             ],
           ),
         ),

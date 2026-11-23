@@ -8619,3 +8619,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - `lib/screens/dashboard/main_screen.dart`: ซ่อนเมนู `เอกสารภาษี` (`TaxDocumentHubScreen`) ออกจากฝั่งบุคคล (`sorborikan`) โดยแสดงเฉพาะเมื่อเชื่อมต่อฐานข้อมูลบริษัท (`sorborikan_company`)
   - `lib/screens/reports/tax_document_hub_screen.dart`: อัปเดตเลขบัตรประชาชนและที่อยู่จริงทั้ง 5 ท่านใน `_familyMasterPersons` จากไฟล์ `บัตรปชช1-5.pdf`
   - `lib/screens/reports/dialogs/tax_persons_manager_dialog.dart`, `lib/screens/reports/tax_document_hub_screen.dart`, `lib/screens/settings/settings_screen.dart`: สร้างระบบจัดการรายชื่อบุคคล & บัตรประชาชน (ภาษี) เก็บลง `system_settings` (`tax_master_persons`) ในฐานข้อมูลบริษัท พร้อมปุ่มเข้าถึงทั้งจากหน้าเอกสารภาษีและหน้าตั้งค่า
+
+  - **อัปเกรดปุ่มออกชั่วคราว (ออกงานระหว่างวัน) ทั้ง POS Desktop & S-Link**:
+    - **S-Link**: เพิ่ม Dialog เลือกเหตุผลด่วน (ธุระส่วนตัว, ไปหาหมอ, ธุระร้าน, พักเบรกพิเศษ + หมายเหตุเพิ่มเติม) ใน ttendance_screen.dart และ ttendance_service.dart พร้อมรองรับกดออกชั่วคราวซ้ำรอบ 2–3 ในวันเดียวกันได้
+    - **POS Desktop**: เพิ่มปุ่ม ออกชั่วคราว (สีส้ม) / กลับเข้างาน (สีฟ้า) แสดงเด่นชัดข้างแถวพนักงานใน ttendance_employee_row.dart และเพิ่มตัวเลือกเหตุผลด่วนใน override_clockin_dialog.dart โดยระบบยังคงหักนาทีออกชั่วคราว (	empOutMinutes) ออกจากชั่วโมงทำงานจริงอัตโนมัติ
+    - **อัปเดตเวอร์ชันและบิลด์**: POS Desktop v2.0.8 (S_MartPOS_Setup_v2.0.8.exe) และ S-Link v5.1.18+157 (S_Link_v5.1.18_157.aab)

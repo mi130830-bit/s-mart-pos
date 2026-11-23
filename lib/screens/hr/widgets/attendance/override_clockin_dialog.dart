@@ -14,6 +14,10 @@ class OverrideClockinDialog extends ConsumerStatefulWidget {
 
   /// หัวข้อเหตุผลที่สามารถเพิ่มได้ในอนาคต โดยเพิ่มรายการใน list นี้
   static const List<String> presetReasons = [
+    'ธุระส่วนตัว',
+    'ไปหาหมอ',
+    'ธุระร้าน',
+    'พักเบรกพิเศษ',
     'มือถือหาย/ลืม',
     'ลืมแสกนเข้า/ออก',
   ];
