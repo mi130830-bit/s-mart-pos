@@ -7,6 +7,7 @@ import 'package:backend/middlewares/internal_service_auth_middleware.dart';
 import 'package:backend/middlewares/lan_or_staff_auth_middleware.dart';
 import 'package:backend/middlewares/ip_rate_limiter.dart';
 import 'package:backend/middlewares/cors_middleware.dart';
+import 'package:backend/controllers/payment_controller.dart';
 import 'package:backend/services/line_webhook_signature_verifier.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
@@ -405,6 +406,54 @@ void main() {
         ),
       );
       expect(untrustedOptions.statusCode, 403);
+    });
+  });
+
+  group('PaymentWebhookAuth', () {
+    test('accepts primary or legacy secret header and rejects missing/wrong secrets', () {
+      const primary = 'random-64-hex-primary-secret-key';
+      const legacy = 'SmartPOS-Payment-2026';
+
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {'X-Payment-Webhook-Key': primary},
+          primarySecret: primary,
+          legacySecret: legacy,
+        ),
+        isTrue,
+      );
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {'X-Payment-Secret': primary},
+          primarySecret: primary,
+          legacySecret: '',
+        ),
+        isTrue,
+      );
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {'x-payment-secret': legacy},
+          primarySecret: primary,
+          legacySecret: legacy,
+        ),
+        isTrue,
+      );
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {},
+          primarySecret: primary,
+          legacySecret: legacy,
+        ),
+        isFalse,
+      );
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {'x-payment-webhook-key': 'wrong-key'},
+          primarySecret: primary,
+          legacySecret: legacy,
+        ),
+        isFalse,
+      );
     });
   });
 }

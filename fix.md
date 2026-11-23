@@ -25,6 +25,11 @@
   - อัปโหลดไฟล์ (รวม `customer_location_identity.dart` ที่ขาดบน Server), คอมไพล์ Binary และรีสตาร์ท `smartpos-backend` บน LXC 101 สถานะ `active` พร้อมผลทดสอบสด:
     - ภายนอก `https://api.namecheap.work`: `/api/v1/cashier-feed/status` (`401`), `/api/v1/cashier-feed/confirm-logs` (`401`), `/api/v1/gps` (`401`), `/gps.html` (`401`), `/public/invoices/...pdf` (`401`), `/public/shop_backup_pre_member_fix/...` (`404`), `/shop/` (`200` + CSP + NO wildcard CORS), `/shop/shop-member.js` (`hasQrServer=False`)
     - ภายใน LAN `http://192.168.1.202:8080`: `/api/v1/cashier-feed/status` (`200`), `/gps.html` (`200`), `/api/v1/gps` (`204`)
+- **ต่อยอดความปลอดภัย S-Link Payment Webhook + ระบบซิงค์คีย์อัตโนมัติ (Admin Only)**:
+  - สำรองไฟล์ทั้ง 5 ไฟล์ก่อนแก้ไขไว้ที่ `c:\pos_desktop\backup_archive\2026-11-23\slink_webhook_secret\` และบน LXC 101 `/opt/pos_backend/backup_20261123_security/payment_controller.dart.pre_sync`
+  - **Backend (`backend/lib/controllers/payment_controller.dart`)**: เพิ่ม `PaymentWebhookAuth.isAuthorized` รองรับ `PAYMENT_WEBHOOK_SECRET` 64 ตัวอักษรที่สุ่มด้วย `openssl rand -hex 32` ใน `/opt/pos_backend/.env` ผ่าน Header `X-Payment-Webhook-Key` / `X-Payment-Secret` พร้อม `PAYMENT_WEBHOOK_LEGACY_SECRET` ช่วงเปลี่ยนผ่าน, และเพิ่ม `GET /api/v1/payment/webhook-key` (ล็อกเฉพาะ Role `admin` / `owner`)
+  - **S-Link Android (`c:\s_link`)**: อัปเกรด `payment_listener_service.dart`, `payment_sync_settings_screen.dart`, `PaymentNotificationListenerService.kt` และ `MainActivity.kt` ให้ซิงค์ Webhook Key 64 หลักจากเซิร์ฟเวอร์มาเก็บใน `SharedPreferences` อัตโนมัติ (มีปุ่ม `ซิงค์คีย์` พร้อมแสดงท้าย 4 ตัว) และส่ง Header `X-Payment-Webhook-Key` ทั้งตอนดัก Notification จริงและปุ่มทดสอบ (ยังไม่สั่ง Build APK ตามกฎ)
+  - **ผลทดสอบและ Deploy รอบต่อยอด**: `backend` (`dart analyze` = `No issues found!`, `dart test` = **122/122 เคส**), `c:\s_link` (`flutter analyze` = `No issues found!`), Live HTTPS `POST /payment/webhook` ไม่มีคีย์คืน `401`, `GET /payment/webhook-key` ไม่มี JWT คืน `401`, คีย์ช่วงเปลี่ยนผ่านคืน `200`
 
 ## [2026-11-22]
 

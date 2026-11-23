@@ -7,8 +7,50 @@ import '../db_config.dart';
 import '../env_config.dart';
 import '../middlewares/internal_service_auth_middleware.dart';
 import '../middlewares/ip_rate_limiter.dart';
+import '../middlewares/jwt_middleware.dart';
 import '../middlewares/lan_or_staff_auth_middleware.dart';
+import '../middlewares/role_middleware.dart';
 import 'cashier_feed_controller.dart';
+
+class PaymentWebhookAuth {
+  const PaymentWebhookAuth._();
+
+  static String _readHeader(Map<String, String> headers, String targetKey) {
+    final lower = targetKey.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == lower) {
+        return entry.value.trim();
+      }
+    }
+    return '';
+  }
+
+  static bool isAuthorized({
+    required Map<String, String> headers,
+    required String primarySecret,
+    required String legacySecret,
+  }) {
+    final primary = primarySecret.trim();
+    final legacy = legacySecret.trim();
+    if (primary.isEmpty && legacy.isEmpty) return true;
+
+    var supplied = _readHeader(headers, 'x-payment-webhook-key');
+    if (supplied.isEmpty) {
+      supplied = _readHeader(headers, 'x-payment-secret');
+    }
+    if (supplied.isEmpty) return false;
+
+    if (primary.isNotEmpty &&
+        InternalServiceAuth.constantTimeEquals(supplied, primary)) {
+      return true;
+    }
+    if (legacy.isNotEmpty &&
+        InternalServiceAuth.constantTimeEquals(supplied, legacy)) {
+      return true;
+    }
+    return false;
+  }
+}
 
 class PaymentController {
   final VerificationService _verifier = VerificationService();
@@ -19,9 +61,28 @@ class PaymentController {
       maxRequests: 60,
       window: const Duration(minutes: 1),
     );
+    final adminKeyGuard = Pipeline()
+        .addMiddleware(jwtMiddleware())
+        .addMiddleware(requireRoles({'admin', 'owner'}));
     router.post('/verify-slip', lanOrStaffAuthMiddleware()(_handleVerifySlip));
     router.post('/webhook', webhookLimiter(_handlePaymentWebhook));
+    router.get('/webhook-key', adminKeyGuard.addHandler(_handleGetWebhookKey));
     return router;
+  }
+
+  Future<Response> _handleGetWebhookKey(Request request) async {
+    final primaryKey = (EnvConfig()['PAYMENT_WEBHOOK_SECRET'] ?? '').trim();
+    return Response.ok(
+      jsonEncode({
+        'status': 'ok',
+        'configured': primaryKey.isNotEmpty,
+        'webhookKey': primaryKey,
+      }),
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+      },
+    );
   }
 
 
@@ -87,20 +148,21 @@ class PaymentController {
   /// 📲 รับสัญญาณ Webhook ยอดเงินเข้าจาก S-Link (ดักจากแอปธนาคาร: มั่งมี, แม่มณี, K SHOP, ถุงเงิน, ttb)
   Future<Response> _handlePaymentWebhook(Request request) async {
     try {
-      final configuredWebhookKey =
-          (EnvConfig()['PAYMENT_WEBHOOK_SECRET'] ?? '').trim();
-      if (configuredWebhookKey.isNotEmpty) {
-        final suppliedKey =
-            request.headers['x-payment-webhook-key']?.trim() ?? '';
-        if (!InternalServiceAuth.constantTimeEquals(
-          suppliedKey,
-          configuredWebhookKey,
-        )) {
-          return Response.unauthorized(
-            jsonEncode({'error': 'Invalid payment webhook key'}),
-            headers: {'Content-Type': 'application/json'},
-          );
-        }
+      final primaryKey = (EnvConfig()['PAYMENT_WEBHOOK_SECRET'] ?? '').trim();
+      final legacyKey =
+          (EnvConfig()['PAYMENT_WEBHOOK_LEGACY_SECRET'] ?? '').trim();
+      if (!PaymentWebhookAuth.isAuthorized(
+        headers: request.headers,
+        primarySecret: primaryKey,
+        legacySecret: legacyKey,
+      )) {
+        return Response.unauthorized(
+          jsonEncode({'error': 'Invalid payment webhook key'}),
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+          },
+        );
       }
       final payload = await request.readAsString();
       if (payload.trim().isEmpty) {
