@@ -47,7 +47,20 @@ function loadSavedMemberSession() {
     } catch (_) {}
 }
 function saveMemberSession(memberData) {
-    localStorage.setItem(MEMBER_PROFILE_STORAGE_KEY, JSON.stringify(memberData));
+    if (!memberData || typeof memberData !== "object") return;
+    // เก็บเฉพาะข้อมูลสรุปที่ไม่ละเอียดอ่อนใน localStorage (ไม่เก็บเบอร์โทร/ที่อยู่/พิกัด)
+    const minimalProfile = {
+        id: memberData.id ?? null,
+        memberCode: memberData.memberCode || "",
+        name: memberData.name || "",
+        memberTier: memberData.memberTier || "ลูกค้าทั่วไป",
+        loyaltyLevel: memberData.loyaltyLevel || "CUSTOMER",
+        points: Number(memberData.points || 0),
+        canViewPrice: memberData.canViewPrice !== false,
+        isPinConfigured: Boolean(memberData.isPinConfigured),
+        requireSetPin: Boolean(memberData.requireSetPin),
+    };
+    localStorage.setItem(MEMBER_PROFILE_STORAGE_KEY, JSON.stringify(minimalProfile));
 }
 function acceptMemberResult(json) {
     if (json.memberToken) localStorage.setItem(PHONE_SESSION_KEY, json.memberToken);
@@ -65,10 +78,19 @@ function clearMemberSession() {
     localStorage.removeItem(MEMBER_PROFILE_STORAGE_KEY);
     localStorage.removeItem(MEMBER_TOKEN_STORAGE_KEY);
     localStorage.removeItem(PHONE_SESSION_KEY);
+    localStorage.removeItem("smartpos_saved_customer_info");
+    localStorage.removeItem("smartpos_shop_last_tab");
+    localStorage.removeItem("smartpos_shop_last_mode");
+    localStorage.removeItem("smartpos_shop_cart");
+    localStorage.removeItem("smartpos_cart_request_id");
     if (typeof window !== "undefined") window._pinSetupPrompted = false;
     liffIdToken = null; currentMember = null;
     currentUser = {lineUserId:'', lineDisplayName:'', linePictureUrl:'', name:'', phone:'', address:'', shippingAddress:'', gpsLocation:'', distanceKm:0, memberTier:'ลูกค้าทั่วไป', points:0, isLoggedIn:false};
     myRedeemedCoupons = [];
+    if (typeof cart !== "undefined") {
+        cart = {};
+        if (typeof updateCartUI === "function") updateCartUI();
+    }
     if (typeof populateCheckoutCoupons === "function") populateCheckoutCoupons();
     for (const id of ['custNameInput','custPhoneInput','custAddressInput','custGpsInput']) {
         const element = document.getElementById(id); if (element) element.value = '';
@@ -1118,7 +1140,7 @@ async function redeemReward(rewardId) {
                         title: "🎉 แลกรางวัลสำเร็จ!",
                         html: `
                             คุณได้รับ <strong>${escapeHtml(reward.name)}</strong> เรียบร้อยแล้ว!<br>
-                            ${json.couponCode ? `<div style="background:#f0fdf4;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px;margin-top:10px;"><small>รหัสคูปองของคุณ:</small><br><strong style="font-family:monospace;font-size:18px;color:#059669;">${json.couponCode}</strong></div>` : 'สามารถติดต่อรับของได้ที่เคาน์เตอร์หน้าร้านครับ'}
+                            ${json.couponCode ? `<div style="background:#f0fdf4;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px;margin-top:10px;"><small>รหัสคูปองของคุณ:</small><br><strong style="font-family:monospace;font-size:18px;color:#059669;">${escapeHtml(json.couponCode)}</strong></div>` : 'สามารถติดต่อรับของได้ที่เคาน์เตอร์หน้าร้านครับ'}
                         `,
                         icon: "success",
                         confirmButtonText: "ดูคูปองของฉัน",
@@ -1176,7 +1198,7 @@ async function claimCoupon(rewardId) {
                         title: "🎉 รับคูปองสำเร็จ!",
                         html: `
                             คุณได้รับคูปอง <strong>${escapeHtml(reward.name)}</strong> เรียบร้อยแล้ว!<br>
-                            ${json.couponCode ? `<div style="background:#f0fdf4;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px;margin-top:10px;"><small>รหัสคูปองของคุณ:</small><br><strong style="font-family:monospace;font-size:20px;color:#059669;letter-spacing:1px;">${json.couponCode}</strong></div>` : ''}
+                            ${json.couponCode ? `<div style="background:#f0fdf4;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px;margin-top:10px;"><small>รหัสคูปองของคุณ:</small><br><strong style="font-family:monospace;font-size:20px;color:#059669;letter-spacing:1px;">${escapeHtml(json.couponCode)}</strong></div>` : ''}
                         `,
                         icon: "success",
                         confirmButtonText: "ดูคูปองของฉัน",
@@ -1217,10 +1239,12 @@ function renderMemberProfileView() {
 
     if (!currentUser.isLoggedIn || !currentMember) {
         const isFromLine = !!currentUser.lineUserId;
+        const safeGuestAvatar = safeHttpUrl(currentUser.linePictureUrl);
+        const safeGuestLineOa = safeHttpUrl(window.currentShopInfo?.lineOaUrl || 'https://lin.ee/URH4MOt') || 'https://lin.ee/URH4MOt';
         hub.innerHTML = `
             <div class="member-hero" style="text-align:center;padding:24px 16px;">
-                ${isFromLine && currentUser.linePictureUrl ? `
-                    <img src="${escapeHtml(currentUser.linePictureUrl)}" style="width:60px;height:60px;border-radius:50%;border:3px solid #10b981;margin-bottom:8px;object-fit:cover;">
+                ${isFromLine && safeGuestAvatar ? `
+                    <img src="${escapeHtml(safeGuestAvatar)}" style="width:60px;height:60px;border-radius:50%;border:3px solid #10b981;margin-bottom:8px;object-fit:cover;">
                     <div style="font-size:13px;color:#047857;font-weight:700;margin-bottom:4px;">🟢 บัญชี LINE: ${escapeHtml(currentUser.lineDisplayName)}</div>
                 ` : `
                     <span style="font-size:44px;display:block;margin-bottom:8px;">👤</span>
@@ -1284,7 +1308,7 @@ function renderMemberProfileView() {
                 </p>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
                     ${phoneButtonsHtml}
-                    <a href="${escapeHtml(window.currentShopInfo?.lineOaUrl || 'https://lin.ee/URH4MOt')}" target="_blank" style="flex:1;min-width:130px;text-decoration:none;background:#06c755;color:#fff;padding:10px;border-radius:10px;text-align:center;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
+                    <a href="${escapeHtml(safeGuestLineOa)}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:130px;text-decoration:none;background:#06c755;color:#fff;padding:10px;border-radius:10px;text-align:center;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                         💬 แชท LINE OA
                     </a>
                 </div>
@@ -1307,20 +1331,25 @@ function renderMemberProfileView() {
     const targetThreshold = Number(currentMember?.nextThreshold || currentMember?.threshold || 10000);
     const progressPercent = targetThreshold > 0 ? Math.min(100, Math.round((monthlySpend / targetThreshold) * 100)) : 100;
     const remainingToTarget = Math.max(0, targetThreshold - monthlySpend);
+    const safeMemberAvatar = safeHttpUrl(currentUser.linePictureUrl);
+    const rawGps = currentUser.gpsLocation || '';
+    const safeGpsMapUrl = rawGps
+        ? safeHttpUrl(rawGps.startsWith('http') ? rawGps : 'https://www.google.com/maps?q=' + encodeURIComponent(rawGps))
+        : '';
 
     hub.innerHTML = `
         <!-- Digital Member Card -->
         <div class="digital-card" style="background:linear-gradient(135deg, #064e3b 0%, #059669 100%);color:#fff;border-radius:20px;padding:20px;box-shadow:0 10px 25px rgba(5,150,105,0.22);margin-bottom:14px;position:relative;overflow:hidden;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                 <div style="display:flex;align-items:center;gap:12px;">
-                    ${currentUser.linePictureUrl ? `<img src="${escapeHtml(currentUser.linePictureUrl)}" style="width:52px;height:52px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.2);">` : '<div style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:24px;border:2px solid #fff;">👤</div>'}
+                    ${safeMemberAvatar ? `<img src="${escapeHtml(safeMemberAvatar)}" style="width:52px;height:52px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.2);">` : '<div style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:24px;border:2px solid #fff;">👤</div>'}
                     <div>
                         <h3 style="margin:0;font-size:18px;font-weight:800;color:#fff;">${escapeHtml(currentUser.name || currentUser.lineDisplayName)}</h3>
                         <small style="color:#d1fae5;font-size:12px;">รหัสสมาชิก: ${escapeHtml(currentMember?.memberCode || 'MEM-ONLINE')}</small>
                     </div>
                 </div>
                 <span style="background:rgba(255,255,255,0.2);padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;color:#fff;">
-                    ${loyaltyLabel}
+                    ${escapeHtml(loyaltyLabel)}
                 </span>
             </div>
             
@@ -1356,9 +1385,7 @@ function renderMemberProfileView() {
                 <span>⚡ บาร์โค้ดสมาชิกหน้าร้าน (Member Pass)</span>
             </div>
             <div style="background:#f8fafc;border:1.5px dashed #a7f3d0;border-radius:14px;padding:14px;display:inline-block;margin:0 auto 10px;box-shadow:inset 0 2px 6px rgba(0,0,0,0.03);">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(currentUser.phone || currentMember?.memberCode || currentUser.lineUserId)}" 
-                     alt="Member QR Pass" 
-                     style="width:160px;height:160px;display:block;margin:0 auto;border-radius:8px;">
+                <div id="memberPassQrCode" aria-label="Member QR Pass" style="width:160px;height:160px;display:flex;align-items:center;justify-content:center;margin:0 auto;border-radius:8px;background:#fff;"></div>
             </div>
             <div style="font-family:'Outfit', monospace;font-size:20px;font-weight:800;letter-spacing:2px;color:#0f172a;margin-bottom:4px;">
                 ${escapeHtml(currentUser.phone || currentMember?.memberCode || 'MEM-ONLINE')}
@@ -1372,7 +1399,7 @@ function renderMemberProfileView() {
         <div class="member-card-panel" style="background:#fff;border:1px solid #a7f3d0;border-radius:18px;padding:16px;margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
                 <h4 style="margin:0;font-size:15px;font-weight:800;color:#065f46;">⭐ สิทธิประโยชน์ของคุณ</h4>
-                <span style="font-size:11px;color:#047857;font-weight:700;background:#d1fae5;padding:2px 8px;border-radius:999px;">${loyaltyLabel}</span>
+                <span style="font-size:11px;color:#047857;font-weight:700;background:#d1fae5;padding:2px 8px;border-radius:999px;">${escapeHtml(loyaltyLabel)}</span>
             </div>
             <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;text-align:center;">
                 <div style="background:${isSpecialMult ? '#ecfdf5' : '#f8fafc'};padding:10px 6px;border-radius:10px;border:1px solid ${isSpecialMult ? '#6ee7b7' : '#e2e8f0'};">
@@ -1429,9 +1456,9 @@ function renderMemberProfileView() {
                 ${currentUser.address && currentUser.address !== currentUser.shippingAddress ? `<strong>ที่อยู่ตามบัตร:</strong> ${escapeHtml(currentUser.address)}<br>` : ''}
                 <strong>ระยะทางจากร้าน:</strong> ${currentUser.distanceKm > 0 ? `<strong style="color:#d97706;">${currentUser.distanceKm.toFixed(1)} กม.</strong>` : '<span style="color:#64748b;">คำนวณตามหมุด GPS</span>'}
             </p>
-            ${currentUser.gpsLocation ? `
+            ${safeGpsMapUrl ? `
                 <div style="margin-top:8px;">
-                    <a href="${safeHttpUrl(currentUser.gpsLocation.startsWith('http') ? currentUser.gpsLocation : 'https://www.google.com/maps?q=' + encodeURIComponent(currentUser.gpsLocation))}" target="_blank" style="display:inline-flex;align-items:center;gap:4px;color:#059669;font-size:12px;font-weight:700;text-decoration:none;background:#f0fdf4;border:1px solid #a7f3d0;padding:6px 12px;border-radius:8px;">
+                    <a href="${escapeHtml(safeGpsMapUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;color:#059669;font-size:12px;font-weight:700;text-decoration:none;background:#f0fdf4;border:1px solid #a7f3d0;padding:6px 12px;border-radius:8px;">
                         🗺️ เปิดดูพิกัดแผนที่บน Google Maps ↗
                     </a>
                 </div>
@@ -1462,6 +1489,27 @@ function renderMemberProfileView() {
             </div>
         </div>
     `;
+
+    // วาด QR Code ในเครื่อง (Offline) ด้วย qrcodejs เพื่อไม่ส่งเบอร์โทรลูกค้าออกไปยังบริการภายนอก
+    const qrEl = document.getElementById("memberPassQrCode");
+    const qrPayload = String(currentUser.phone || currentMember?.memberCode || currentUser.lineUserId || "").trim();
+    if (qrEl) {
+        if (qrPayload && typeof QRCode === "function") {
+            try {
+                new QRCode(qrEl, {
+                    text: qrPayload,
+                    width: 160,
+                    height: 160,
+                    colorDark: "#0f172a",
+                    colorLight: "#ffffff"
+                });
+            } catch (_) {
+                qrEl.textContent = qrPayload;
+            }
+        } else {
+            qrEl.textContent = qrPayload || "MEM-ONLINE";
+        }
+    }
 }
 
 function promptChangePin() {

@@ -159,7 +159,7 @@ class CashierFeedController {
       }
       return Response.ok(
         jsonEncode(_tickerCache),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        headers: {'Content-Type': 'application/json'},
       );
     });
 
@@ -176,7 +176,7 @@ class CashierFeedController {
       }
       return Response.ok(
         jsonEncode({'machineId': mId, 'approved': approved, 'amount': amount}),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        headers: {'Content-Type': 'application/json'},
       );
     });
 
@@ -230,12 +230,13 @@ class CashierFeedController {
 
         return Response.ok(
           jsonEncode({'status': 'ok', 'message': 'Payment confirmed', 'machineId': machineId}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       } catch (e) {
+        stderr.writeln('⚠️ [CashierFeed] confirm-payment error: $e');
         return Response.badRequest(
-          body: jsonEncode({'error': 'Invalid request: $e'}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          body: jsonEncode({'error': 'Invalid payment confirmation request'}),
+          headers: {'Content-Type': 'application/json'},
         );
       }
     });
@@ -254,15 +255,14 @@ class CashierFeedController {
           jsonEncode({'status': 'ok', 'logs': logs}),
           headers: {
             'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*'
           },
         );
       } catch (e) {
+        stderr.writeln('⚠️ [CashierFeed] confirm-logs error: $e');
         return Response.internalServerError(
-          body: jsonEncode({'error': 'Failed to fetch logs: $e'}),
+          body: jsonEncode({'error': 'Failed to fetch logs'}),
           headers: {
             'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*'
           },
         );
       }
@@ -286,7 +286,6 @@ class CashierFeedController {
             bytes,
             headers: {
               'Content-Type': 'audio/mpeg',
-              'Access-Control-Allow-Origin': '*',
               'Cache-Control': 'public, max-age=86400',
             },
           );
@@ -294,7 +293,8 @@ class CashierFeedController {
         client.close();
         return Response.internalServerError(body: 'TTS generation failed');
       } catch (e) {
-        return Response.internalServerError(body: 'TTS error: $e');
+        stderr.writeln('⚠️ [CashierFeed] TTS error: $e');
+        return Response.internalServerError(body: 'TTS unavailable');
       }
     });
 
@@ -302,7 +302,7 @@ class CashierFeedController {
     router.get('/status', (Request req) {
       return Response.ok(
         jsonEncode({'machines': _machines.values.toList()}),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        headers: {'Content-Type': 'application/json'},
       );
     });
 
@@ -313,12 +313,12 @@ class CashierFeedController {
       if (state == null) {
         return Response.notFound(
           jsonEncode({'error': 'Machine not found'}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
       return Response.ok(
         jsonEncode(state),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        headers: {'Content-Type': 'application/json'},
       );
     });
 
@@ -338,12 +338,12 @@ class CashierFeedController {
         }
         return Response.ok(
           jsonEncode({'promptpay_id': promptPayId}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       } catch (e) {
         return Response.ok(
           jsonEncode({'promptpay_id': '0622388730', 'fallback': true}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
     });
@@ -430,12 +430,13 @@ class CashierFeedController {
             'machineId': machineId,
             'deviceKey': deviceKey,
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       } catch (e) {
+        stderr.writeln('⚠️ [CashierFeed] update error: $e');
         return Response.badRequest(
-          body: jsonEncode({'error': 'Invalid request: $e'}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          body: jsonEncode({'error': 'Invalid update payload'}),
+          headers: {'Content-Type': 'application/json'},
         );
       }
     });
@@ -470,10 +471,11 @@ class CashierFeedController {
 
         return Response.ok(
           jsonEncode({'status': 'ok', 'message': isClear ? 'Signature cleared' : 'Signature recorded'}),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       } catch (e) {
-        return Response.badRequest(body: 'Invalid signature payload: $e');
+        stderr.writeln('⚠️ [CashierFeed] signature error: $e');
+        return Response.badRequest(body: 'Invalid signature payload');
       }
     });
 
@@ -487,7 +489,7 @@ class CashierFeedController {
             "Content-Type: text/event-stream\r\n"
             "Cache-Control: no-cache\r\n"
             "Connection: keep-alive\r\n"
-            "Access-Control-Allow-Origin: *\r\n"
+            "Access-Control-Allow-Origin: https://api.namecheap.work\r\n"
             "X-Accel-Buffering: no\r\n\r\n",
           ),
         );

@@ -1,5 +1,31 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-23]
+
+### 1. ยกระดับความปลอดภัยข้อมูลลูกค้าและระบบ Server (Security Hardening: Critical + High + Medium + Live LXC 101 Lockdown)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์โค้ดทั้ง 11 ไฟล์ที่แก้ไขไว้ใน `c:\pos_desktop\backup_archive\2026-11-23\security_hardening\`
+  - สำรองไฟล์เดิมบน Production Server LXC 101 (`192.168.1.202`) ไว้ใน `/opt/pos_backend/backup_20261123_security/` พร้อม `/opt/pos_backend/bin/server_bin.bak` และย้ายโฟลเดอร์สำรองเก่าที่หลุดเสิร์ฟบนเน็ต (`shop_backup_20260901`, `shop_backup_pre_member_fix`, และ `public/bills` เก่า) ออกจาก `public/` ไปไว้ที่ `/opt/pos_backend/archive_retired_public/`
+- **สร้าง Middleware ความปลอดภัยแกนกลาง (`lib/middlewares/`)**:
+  - `lan_or_staff_auth_middleware.dart` (`LanSecurity` + `lanOrStaffAuthMiddleware`): ป้องกันข้อมูลภายในรั่วไหลออกอินเทอร์เน็ตโดยอนุญาตเฉพาะ Request ที่มี `X-Internal-Secret`, POS Staff JWT หรือ Direct LAN แท้ (ถอด Prefix `::ffff:` ก่อนตรวจ IP และบล็อก IP `192.168.1.203` ของ Cloudflare Tunnel รวมถึง Reject ทันทีหากมี Forwarding Header เช่น `cf-ray`, `cf-connecting-ip`, `x-forwarded-for`)
+  - `ip_rate_limiter.dart` (`IpRateLimiter` + `ipRateLimitMiddleware`): จำกัดอัตราการยิงซ้ำต่อ IP (เฉพาะ Trusted Proxy `192.168.1.203`/loopback จึงอ่าน `cf-connecting-ip` ได้ เพื่อป้องกันการปลอม Header หลบ Rate Limit)
+- **ปิดจุดรั่วไหลข้อมูลลูกค้าและไฟล์เอกสารบน Backend (`bin/server.dart`, `lib/api_router.dart`, `lib/middlewares/cors_middleware.dart`, Controllers)**:
+  - **Live GPS & Fleet (`gps_controller.dart`, `server.dart`)**: ล็อก `GET /api/v1/gps`, `GET /api/v1/gps/vehicle/<name>`, `GET /api/v1/gps/stream`, `/gps.html` และ `/gps` ด้วย `lanOrStaffAuthMiddleware()` (กันข้อมูลลูกค้า `customerName`/`customerPhone`/`customerAddress`/พิกัดบ้าน/ยอด COD รั่วไหลออกสาธารณะ) และเปลี่ยนเทียบ `X-GPS-Device-Key` แบบ Constant-time โดยคงให้หน้าติดตามสำหรับลูกค้าผ่าน Token สุ่ม 48 ตัว (`/api/v1/tracking/<token>`) ทำงานตามปกติ
+  - **Cashier Feed & Payment Webhook (`api_router.dart`, `cashier_feed_controller.dart`, `payment_controller.dart`)**: ล็อก `/api/v1/cashier-feed/*` และ `POST /api/v1/payment/verify-slip` ด้วย `lanOrStaffAuthMiddleware()`, ใส่ Rate Limit `60/นาที` + รองรับ `PAYMENT_WEBHOOK_SECRET` บน `POST /api/v1/payment/webhook`, และตัด `Access-Control-Allow-Origin: *` กับ Raw Error Leaks ออกทั้งหมด
+  - **ไฟล์เอกสาร PDF และ Path Traversal (`bin/server.dart`)**: ล็อก `/public/invoices/*` ด้วย `lanOrStaffAuthMiddleware()` (กันคนนอกดาวน์โหลด PDF ใบแจ้งหนี้ทั้ง 71 ไฟล์), บล็อก `..` / Dotfiles / Path ที่มีคำว่า `backup` ภายใต้ `/shop/` และ `/public/`, และเพิ่ม HTTP `Content-Security-Policy` (CSP) สำหรับหน้าเว็บ `/shop/`
+  - **Customer Directory RBAC (`customer_controller.dart`)**: บังคับตรวจสิทธิ์ `admin`/`manager`/`owner`/`cashier` บน `GET /api/v1/customers`, จำกัด `limit` ไม่เกิน `100` พร้อม Parameterized `LIMIT :limit OFFSET :offset`, และบังคับคำค้น `>= 2` ตัวอักษรบน `GET /api/v1/customers/search`
+  - **CorsSecurity & Auth Rate Limiting & Secrets Hygiene (`cors_middleware.dart`, `shop_controller.dart`, `env_config.dart`)**: เปลี่ยน CORS จาก `*` เป็น Allowlist เฉพาะ Origin ร้านและ LINE LIFF + เพิ่ม Security Headers (`nosniff`, `SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, `X-Powered-By: S-Mart`), ใส่ IP Rate Limit บน `/phone-login`, `/register` และ `/change-pin`, และถอด Telegram Bot Token/Chat ID ที่ Hardcode ออกจาก `env_config.dart` โดยอ่านจาก `.env` บน Server
+- **เสริมความปลอดภัยและลดการเก็บ PII ฝั่งหน้าร้านออนไลน์ (`public/shop/shop-member.js`, `public/shop/index.html`)**:
+  - ยกเลิกการส่งเบอร์โทรลูกค้าออกไปสร้างรูป QR ผ่าน `api.qrserver.com` โดยเปลี่ยนมาวาด `QRCode` แบบ Offline ในเครื่องบน `#memberPassQrCode`
+  - ลดข้อมูลที่เก็บใน `localStorage` (`smartpos_shop_member_profile` ไม่เก็บเบอร์โทร/ที่อยู่/พิกัด/ยอดสะสมรายเดือน) และปรับ `clearMemberSession()` ให้ล้าง `smartpos_saved_customer_info`, `smartpos_shop_last_tab`, `smartpos_shop_last_mode`, `smartpos_shop_cart` และ `smartpos_cart_request_id` ทันทีที่ Session หมดอายุ (`401`)
+  - ครอบ `escapeHtml(...)` และ `safeHttpUrl(...)` ให้ครบจุดแสดงป้ายระดับสมาชิก โค้ดคูปอง รูปโปรไฟล์ ลิงก์ LINE OA และลิงก์แผนที่ GPS
+- **การตรวจสอบและ Live Production Verification**:
+  - `backend` (`dart analyze` + `dart test`): `No issues found!`, ผ่านครบ **121/121 เคส** (รวม Unit/Middleware Tests ใหม่ใน `test/security_guards_test.dart`)
+  - Storefront VM & Privacy Tests (`node.exe --test`): ผ่านครบ **22/22 เคส** (รวมเคสใหม่ `E2E 8` ใน `test/shop_e2e_simulation_test.cjs`)
+  - อัปโหลดไฟล์ (รวม `customer_location_identity.dart` ที่ขาดบน Server), คอมไพล์ Binary และรีสตาร์ท `smartpos-backend` บน LXC 101 สถานะ `active` พร้อมผลทดสอบสด:
+    - ภายนอก `https://api.namecheap.work`: `/api/v1/cashier-feed/status` (`401`), `/api/v1/cashier-feed/confirm-logs` (`401`), `/api/v1/gps` (`401`), `/gps.html` (`401`), `/public/invoices/...pdf` (`401`), `/public/shop_backup_pre_member_fix/...` (`404`), `/shop/` (`200` + CSP + NO wildcard CORS), `/shop/shop-member.js` (`hasQrServer=False`)
+    - ภายใน LAN `http://192.168.1.202:8080`: `/api/v1/cashier-feed/status` (`200`), `/gps.html` (`200`), `/api/v1/gps` (`204`)
+
 ## [2026-11-22]
 
 ### 1. ปรับปรุงและอัปเกรดระบบร้านค้าออนไลน์ ส.บริการ ท่าข้าม (Web Storefront & LINE LIFF + Backend API) พร้อม Deployment บน LXC 101

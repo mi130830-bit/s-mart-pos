@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:backend/middlewares/role_middleware.dart';
 import 'package:backend/middlewares/jwt_middleware.dart';
 import 'package:backend/middlewares/internal_service_auth_middleware.dart';
+import 'package:backend/middlewares/lan_or_staff_auth_middleware.dart';
+import 'package:backend/middlewares/ip_rate_limiter.dart';
+import 'package:backend/middlewares/cors_middleware.dart';
 import 'package:backend/services/line_webhook_signature_verifier.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
@@ -212,5 +215,196 @@ void main() {
       verifier.verify(rawBody: body, signature: signature, channelSecret: ''),
       isFalse,
     );
+  });
+
+  group('lanOrStaffAuthMiddleware', () {
+    const jwtSecret = 'lan-guard-jwt-secret';
+    const internalSecret = 'lan-guard-internal-secret';
+    final guard = lanOrStaffAuthMiddleware(
+      internalSecret: internalSecret,
+      jwtAccessSecret: jwtSecret,
+    )((_) => Response.ok('secret-data'));
+
+    String staffToken() => JWT({
+      'id': '99',
+      'role': 'ADMIN',
+      'type': 'access',
+    }, issuer: 'https://s-link-pos.com').sign(SecretKey(jwtSecret));
+
+    test('permits direct LAN IPv4 and ::ffff:-mapped IPv4 without proxy headers', () async {
+      for (final ip in ['192.168.1.50', '::ffff:192.168.1.50', '127.0.0.1']) {
+        final res = await guard(
+          Request(
+            'GET',
+            Uri.parse('http://local/api/v1/cashier-feed/status'),
+            context: {
+              'shelf.io.connection_info': _TestConnectionInfo(
+                InternetAddress(ip),
+              ),
+            },
+          ),
+        );
+        expect(res.statusCode, 200);
+      }
+    });
+
+    test('blocks Cloudflare Tunnel container (including ::ffff:192.168.1.203) without auth', () async {
+      for (final ip in ['192.168.1.203', '::ffff:192.168.1.203']) {
+        final res = await guard(
+          Request(
+            'GET',
+            Uri.parse('http://local/api/v1/gps'),
+            context: {
+              'shelf.io.connection_info': _TestConnectionInfo(
+                InternetAddress(ip),
+              ),
+            },
+          ),
+        );
+        expect(res.statusCode, 401);
+      }
+    });
+
+    test('blocks LAN IP when Cloudflare/proxy headers are present', () async {
+      for (final hdr in [
+        {'cf-ray': '1234-BKK'},
+        {'cf-connecting-ip': '203.0.113.10'},
+        {'x-forwarded-for': '203.0.113.10'},
+      ]) {
+        final res = await guard(
+          Request(
+            'GET',
+            Uri.parse('http://local/gps.html'),
+            headers: hdr,
+            context: {
+              'shelf.io.connection_info': _TestConnectionInfo(
+                InternetAddress('192.168.1.50'),
+              ),
+            },
+          ),
+        );
+        expect(res.statusCode, 401);
+      }
+    });
+
+    test('rejects unauthenticated public IP but accepts Staff JWT or X-Internal-Secret', () async {
+      final publicAddr = InternetAddress('203.0.113.45');
+      final denied = await guard(
+        Request(
+          'GET',
+          Uri.parse('http://local/api/v1/gps'),
+          context: {'shelf.io.connection_info': _TestConnectionInfo(publicAddr)},
+        ),
+      );
+      expect(denied.statusCode, 401);
+
+      final viaJwt = await guard(
+        Request(
+          'GET',
+          Uri.parse('http://local/api/v1/gps'),
+          headers: {'authorization': 'Bearer ${staffToken()}'},
+          context: {'shelf.io.connection_info': _TestConnectionInfo(publicAddr)},
+        ),
+      );
+      expect(viaJwt.statusCode, 200);
+
+      final viaSecret = await guard(
+        Request(
+          'POST',
+          Uri.parse('http://local/api/v1/cashier-feed/confirm-payment'),
+          headers: {'x-internal-secret': internalSecret},
+          context: {'shelf.io.connection_info': _TestConnectionInfo(publicAddr)},
+        ),
+      );
+      expect(viaSecret.statusCode, 200);
+    });
+  });
+
+  group('ipRateLimitMiddleware', () {
+    test('throttles bursts to 429 and ignores spoofed headers from untrusted peers', () async {
+      final limiter = IpRateLimiter(
+        maxRequests: 2,
+        window: const Duration(minutes: 1),
+      );
+      final limited = ipRateLimitMiddleware(
+        maxRequests: 2,
+        window: const Duration(minutes: 1),
+        limiter: limiter,
+      )((_) => Response.ok('ok'));
+
+      Request spoofedPublic(String fakeCf) => Request(
+        'POST',
+        Uri.parse('http://local/api/v1/shop/phone-login'),
+        headers: {'cf-connecting-ip': fakeCf},
+        context: {
+          'shelf.io.connection_info': _TestConnectionInfo(
+            InternetAddress('198.51.100.7'),
+          ),
+        },
+      );
+
+      expect((await limited(spoofedPublic('1.1.1.1'))).statusCode, 200);
+      expect((await limited(spoofedPublic('2.2.2.2'))).statusCode, 200);
+      final blocked = await limited(spoofedPublic('3.3.3.3'));
+      expect(blocked.statusCode, 429);
+      expect(blocked.headers['retry-after'], isNotNull);
+
+      // Trusted Cloudflare Tunnel peer honours cf-connecting-ip per real visitor.
+      Request viaTunnel(String visitorIp) => Request(
+        'POST',
+        Uri.parse('http://local/api/v1/shop/phone-login'),
+        headers: {'cf-connecting-ip': visitorIp},
+        context: {
+          'shelf.io.connection_info': _TestConnectionInfo(
+            InternetAddress('::ffff:192.168.1.203'),
+          ),
+        },
+      );
+      expect((await limited(viaTunnel('203.0.113.99'))).statusCode, 200);
+      expect((await limited(viaTunnel('203.0.113.100'))).statusCode, 200);
+    });
+  });
+
+  group('corsMiddleware & security headers', () {
+    final handler = corsMiddleware()(
+      optionsHandler((_) => Response.ok('{"ok":true}')),
+    );
+
+    test('echoes allowlisted Origin, strips wildcard, and blocks unknown preflight', () async {
+      final allowedRes = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://local/api/v1/shop/info'),
+          headers: {'origin': 'https://liff.line.me'},
+        ),
+      );
+      expect(
+        allowedRes.headers['access-control-allow-origin'],
+        'https://liff.line.me',
+      );
+      expect(allowedRes.headers['x-content-type-options'], 'nosniff');
+      expect(
+        allowedRes.headers['referrer-policy'],
+        'strict-origin-when-cross-origin',
+      );
+
+      final untrustedGet = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://local/api/v1/shop/info'),
+          headers: {'origin': 'https://evil.example'},
+        ),
+      );
+      expect(untrustedGet.headers['access-control-allow-origin'], isNull);
+
+      final untrustedOptions = await handler(
+        Request(
+          'OPTIONS',
+          Uri.parse('http://local/api/v1/shop/info'),
+          headers: {'origin': 'https://evil.example'},
+        ),
+      );
+      expect(untrustedOptions.statusCode, 403);
+    });
   });
 }

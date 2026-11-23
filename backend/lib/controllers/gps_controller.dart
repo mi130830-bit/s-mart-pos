@@ -8,6 +8,8 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:http/http.dart' as http;
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/internal_service_auth_middleware.dart';
+import '../middlewares/lan_or_staff_auth_middleware.dart';
 
 class GpsController {
   // ── SSE Broadcast ──────────────────────────────────────────────────
@@ -237,7 +239,8 @@ class GpsController {
   bool _hasValidDeviceKey(Request req) {
     final configuredKey = EnvConfig()['GPS_DEVICE_KEY']?.trim() ?? '';
     final suppliedKey = req.headers['x-gps-device-key']?.trim() ?? '';
-    return configuredKey.isNotEmpty && suppliedKey == configuredKey;
+    return configuredKey.isNotEmpty &&
+        InternalServiceAuth.constantTimeEquals(suppliedKey, configuredKey);
   }
 
   static String normalizeVehicleKey(String raw) {
@@ -337,27 +340,31 @@ class GpsController {
       }
     });
 
-    // 2. ดึงข้อมูลรถทุกคัน (GET /api/v1/gps)
-    router.get('/', (Request req) {
+    final readGuard = lanOrStaffAuthMiddleware();
+
+    // 2. ดึงข้อมูลรถทุกคัน (GET /api/v1/gps — จำกัดเฉพาะ Staff/LAN เพื่อป้องกันข้อมูลลูกค้าในบิลรั่วไหล)
+    router.get('/', readGuard((Request req) {
       if (_vehicles.isEmpty) return Response(204);
       return Response.ok(
         jsonEncode(_vehicles.values.toList()),
         headers: {'Content-Type': 'application/json'},
       );
-    });
+    }));
 
-    // 3. ดึงข้อมูลรถคันเดียว (GET /api/v1/gps/vehicle/:name)
+    // 3. ดึงข้อมูลรถคันเดียว (GET /api/v1/gps/vehicle/:name — จำกัดเฉพาะ Staff/LAN)
     router.get('/vehicle/<name>', (Request req, String name) {
-      final v = _vehicles[Uri.decodeComponent(name)];
-      if (v == null) return Response(204);
-      return Response.ok(
-        jsonEncode(v),
-        headers: {'Content-Type': 'application/json'},
-      );
+      return readGuard((Request _) {
+        final v = _vehicles[Uri.decodeComponent(name)];
+        if (v == null) return Response(204);
+        return Response.ok(
+          jsonEncode(v),
+          headers: {'Content-Type': 'application/json'},
+        );
+      })(req);
     });
 
-    // 4. SSE Stream สำหรับหน้าเว็บ (GET /api/v1/gps/stream)
-    router.get('/stream', (Request req) async {
+    // 4. SSE Stream สำหรับหน้าเว็บ (GET /api/v1/gps/stream — จำกัดเฉพาะ Staff/LAN)
+    router.get('/stream', readGuard((Request req) async {
       req.hijack((streamChannel) {
         final sink = streamChannel.sink;
         sink.add(
@@ -366,7 +373,7 @@ class GpsController {
             "Content-Type: text/event-stream\r\n"
             "Cache-Control: no-cache\r\n"
             "Connection: keep-alive\r\n"
-            "Access-Control-Allow-Origin: *\r\n"
+            "Access-Control-Allow-Origin: https://api.namecheap.work\r\n"
             "X-Accel-Buffering: no\r\n\r\n",
           ),
         );
@@ -391,7 +398,7 @@ class GpsController {
           },
         );
       });
-    });
+    }));
 
     return router;
   }

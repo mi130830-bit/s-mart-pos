@@ -5,6 +5,7 @@ import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../services/line_service.dart';
 import '../middlewares/liff_auth_middleware.dart';
+import '../middlewares/ip_rate_limiter.dart';
 import '../services/line_identity_service.dart';
 import '../services/member_tier_service.dart';
 import '../services/online_order_service.dart';
@@ -47,9 +48,30 @@ class ShopController {
       '/metal-sheet-options',
       optionalLiffAuthMiddleware()(_catalogResponse(_getMetalSheetOptions)),
     );
-    router.post('/phone-login', optionalLiffAuthMiddleware()(_phoneLogin));
-    router.post('/register', optionalLiffAuthMiddleware()(_registerMember));
-    router.post('/change-pin', optionalLiffAuthMiddleware()(_changePin));
+    final loginLimiter = ipRateLimitMiddleware(
+      maxRequests: 20,
+      window: const Duration(minutes: 5),
+    );
+    final registerLimiter = ipRateLimitMiddleware(
+      maxRequests: 10,
+      window: const Duration(minutes: 15),
+    );
+    final changePinLimiter = ipRateLimitMiddleware(
+      maxRequests: 10,
+      window: const Duration(minutes: 15),
+    );
+    router.post(
+      '/phone-login',
+      loginLimiter(optionalLiffAuthMiddleware()(_phoneLogin)),
+    );
+    router.post(
+      '/register',
+      registerLimiter(optionalLiffAuthMiddleware()(_registerMember)),
+    );
+    router.post(
+      '/change-pin',
+      changePinLimiter(optionalLiffAuthMiddleware()(_changePin)),
+    );
     router.post('/orders', optionalLiffAuthMiddleware()(_createOrder));
     router.post('/checkout', optionalLiffAuthMiddleware()(_createOrder));
     return router;
@@ -127,8 +149,12 @@ class ShopController {
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     } catch (e) {
+      stderr.writeln('❌ Error fetching admin featured: $e');
       return Response.internalServerError(
-        body: jsonEncode({'status': 'error', 'message': e.toString()}),
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Unable to load featured config',
+        }),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     }
@@ -151,7 +177,10 @@ class ShopController {
     } catch (e) {
       stderr.writeln('❌ Error saving admin featured: $e');
       return Response.badRequest(
-        body: jsonEncode({'status': 'error', 'message': e.toString()}),
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Invalid featured config payload',
+        }),
       );
     }
   }
@@ -968,7 +997,7 @@ class ShopController {
         jsonEncode({
           'status': 'error',
           'found': false,
-          'message': e.toString(),
+          'message': 'Unable to lookup paint product',
         }),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
@@ -1010,7 +1039,10 @@ class ShopController {
     } catch (e) {
       stderr.writeln('❌ Metal sheet options error: $e');
       return Response.internalServerError(
-        body: jsonEncode({'status': 'error', 'message': e.toString()}),
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Unable to load metal sheet options',
+        }),
         headers: {'Content-Type': 'application/json; charset=utf-8'},
       );
     }

@@ -71,30 +71,49 @@ class CustomerController {
     };
   }
 
+  static const Set<String> _customerListAllowedRoles = {
+    'admin',
+    'manager',
+    'owner',
+    'cashier',
+  };
+
   // GET /api/v1/customers?page=1&limit=20
   Future<Response> _getCustomers(Request request) async {
     try {
+      final user = request.context['user'];
+      final role = user is Map ? user['role']?.toString().toLowerCase() : null;
+      if (role == null || !_customerListAllowedRoles.contains(role)) {
+        return Response.forbidden(
+          jsonEncode({'error': 'Insufficient role'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+
       final params = request.url.queryParameters;
-      final page = int.tryParse(params['page'] ?? '1') ?? 1;
-      final limit = int.tryParse(params['limit'] ?? '20') ?? 20;
+      final page = (int.tryParse(params['page'] ?? '1') ?? 1)
+          .clamp(1, 10000)
+          .toInt();
+      final limit = (int.tryParse(params['limit'] ?? '20') ?? 20)
+          .clamp(1, 100)
+          .toInt();
       final offset = (page - 1) * limit;
 
       final conn = await DbConfig().connection;
 
       // Updated SQL to include Line Display Name & Picture & GPS
-      final sql =
-          '''
+      final sql = '''
         SELECT id, memberCode, firstName, lastName, phone, address, 
                line_user_id, line_display_name, line_picture_url,
                gpsLocation, distanceKm
         FROM customer 
         WHERE isDeleted = 0
         ORDER BY firstName 
-        LIMIT $limit OFFSET $offset
+        LIMIT :limit OFFSET :offset
       ''';
 
-      stdout.writeln('🔍 API: Fetching customers (Page $page)...');
-      final result = await conn.execute(sql);
+      stdout.writeln('🔍 API: Fetching customers (Page $page, Limit $limit)...');
+      final result = await conn.execute(sql, {'limit': limit, 'offset': offset});
 
       final List<Map<String, dynamic>> customers = result.rows
           .map((row) => _mapCustomer(row.assoc()))
@@ -108,7 +127,8 @@ class CustomerController {
       stdout.writeln('❌ API Error (Get Customers): $e');
       stdout.writeln(stack);
       return Response.internalServerError(
-        body: jsonEncode({'error': 'Failed to fetch customers: $e'}),
+        body: jsonEncode({'error': 'Unable to load customers'}),
+        headers: {'content-type': 'application/json'},
       );
     }
   }
@@ -117,9 +137,9 @@ class CustomerController {
   Future<Response> _searchCustomers(Request request) async {
     try {
       final params = request.url.queryParameters;
-      final query = params['q'] ?? '';
+      final query = (params['q'] ?? '').trim();
 
-      if (query.isEmpty) {
+      if (query.length < 2) {
         return Response.ok(
           jsonEncode([]),
           headers: {'content-type': 'application/json'},
@@ -144,7 +164,7 @@ class CustomerController {
         LIMIT 20
       ''';
 
-      stdout.writeln('🔍 API: Searching customers for "$query"...');
+      stdout.writeln('🔍 API: Searching customers...');
       final result = await conn.execute(sql, {'q': '%$query%'});
 
       final List<Map<String, dynamic>> customers = result.rows
@@ -159,7 +179,8 @@ class CustomerController {
       stdout.writeln('❌ API Error (Search Customers): $e');
       stdout.writeln(stack);
       return Response.internalServerError(
-        body: jsonEncode({'error': 'Search failed: $e'}),
+        body: jsonEncode({'error': 'Unable to search customers'}),
+        headers: {'content-type': 'application/json'},
       );
     }
   }
@@ -251,7 +272,7 @@ class CustomerController {
       stdout.writeln('❌ API Error (Update Customer Location): $e');
       stdout.writeln(stack);
       return Response.internalServerError(
-        body: jsonEncode({'error': 'Failed to update customer location: $e'}),
+        body: jsonEncode({'error': 'Failed to update customer location'}),
         headers: {'content-type': 'application/json'},
       );
     }

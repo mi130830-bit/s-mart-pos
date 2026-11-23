@@ -412,6 +412,7 @@ function bootStorefrontVm({ sharedStorage, backend, urlSearch = '', isInClient =
     const elements = new Map();
     const docListeners = new Map();
     const alerts = [];
+    const qrCalls = [];
 
     const register = (id, tag = 'div', attrs = {}) => {
         const el = createFakeElement(tag, id, attrs);
@@ -478,7 +479,7 @@ function bootStorefrontVm({ sharedStorage, backend, urlSearch = '', isInClient =
         'summaryItemCount', 'summarySubtotal', 'summaryShipping', 'summaryCouponRow',
         'summaryCouponDiscount', 'summaryTotal', 'heavyGoodsNotice', 'selectedCouponHint',
         'deliveryEstimateDisplay', 'gpsStatusNotice', 'gpsMapLink', 'optDelivery', 'optPickup', 'addressGroup',
-        'memberStatusCard', 'memberProfileHub', 'rewardsUserHeader', 'rewardsContent',
+        'memberStatusCard', 'memberProfileHub', 'memberPassQrCode', 'rewardsUserHeader', 'rewardsContent',
         'myCouponsListContainer', 'myCouponsBadge', 'historyContent',
         'rewTabAll', 'rewTabFreeClaim', 'rewTabCoupons', 'rewTabGifts', 'rewTabMyCoupons',
         'paintStudioModal', 'paintColorCodeInput', 'paintQtyInput', 'paintLookupBadge', 'paintLookupHint',
@@ -550,7 +551,9 @@ function bootStorefrontVm({ sharedStorage, backend, urlSearch = '', isInClient =
             },
             showLoading() {},
         },
-        QRCode: function () {},
+        QRCode: function (el, opts) {
+            qrCalls.push({ el, opts });
+        },
     };
 
     if (lineToken !== null || isInClient || lineLoggedIn) {
@@ -585,7 +588,7 @@ function bootStorefrontVm({ sharedStorage, backend, urlSearch = '', isInClient =
 
     const run = (code) => vm.runInContext(code, ctx);
     const flush = (ms = 25) => new Promise(r => setTimeout(r, ms));
-    return { ctx, storage, elements, alerts, tabButtons, tabPanels, modeTabs, dispatchDOMContentLoaded, run, flush };
+    return { ctx, storage, elements, alerts, qrCalls, tabButtons, tabPanels, modeTabs, dispatchDOMContentLoaded, run, flush };
 }
 
 test('E2E 1: Cold unauthenticated startup always enters Member gate first', async () => {
@@ -782,4 +785,39 @@ test('E2E 5-7: Redeem DISCOUNT_COUPON -> Checkout coupon discount -> Paint/Metal
     const rewardsHistoryHtml = app.elements.get('historyContent').innerHTML;
     assert.match(rewardsHistoryHtml, /ส่วนลดค่าสินค้า 100 บาท/);
     assert.match(rewardsHistoryHtml, /SMR-TEST01-AA1122/);
+});
+
+test('E2E 8: Privacy hardening — offline QRCode, minimal localStorage profile, and session/PII cleanup on expiry', async () => {
+    const storage = new Map([
+        ['smartpos_shop_member_token', 'sm_web_77'],
+        ['smartpos_saved_customer_info', JSON.stringify({ name: 'PII', phone: '0891112222', address: 'Secret House', gps: '16.16,100.80' })],
+        ['smartpos_shop_cart', JSON.stringify({ 390: { id: 390, name: 'Cement', quantity: 2, price: 145 } })],
+        ['smartpos_cart_request_id', 'req-1234'],
+    ]);
+    const backend = createStatefulBackend();
+    const app = bootStorefrontVm({ sharedStorage: storage, backend });
+    await app.dispatchDOMContentLoaded();
+    app.run("renderMemberProfileView()");
+
+    // 1. Offline local QRCode rendered instead of leaking member phone to api.qrserver.com
+    const hubHtml = app.elements.get('memberProfileHub').innerHTML;
+    assert.equal(hubHtml.includes('api.qrserver.com'), false);
+    assert(hubHtml.includes('id="memberPassQrCode"'));
+    assert.equal(app.qrCalls.length > 0, true);
+
+    // 2. Minimal localStorage profile (no phone/address/gpsLocation cached at rest)
+    const cachedProfile = JSON.parse(storage.get('smartpos_shop_member_profile'));
+    assert.equal(cachedProfile.phone, undefined);
+    assert.equal(cachedProfile.address, undefined);
+    assert.equal(cachedProfile.shippingAddress, undefined);
+    assert.equal(cachedProfile.gpsLocation, undefined);
+    assert.equal(cachedProfile.monthlySpend, undefined);
+
+    // 3. Clearing session wipes saved customer PII, cart, and last tab/mode keys
+    app.run("switchTab('shop'); switchShopMode('metalsheet'); clearMemberSession();");
+    assert.equal(storage.has('smartpos_saved_customer_info'), false);
+    assert.equal(storage.has('smartpos_shop_last_tab'), false);
+    assert.equal(storage.has('smartpos_shop_last_mode'), false);
+    assert.equal(storage.has('smartpos_shop_cart'), false);
+    assert.equal(storage.has('smartpos_cart_request_id'), false);
 });

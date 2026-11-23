@@ -34,6 +34,7 @@ import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
 import 'middlewares/role_middleware.dart';
 import 'middlewares/internal_service_auth_middleware.dart';
+import 'middlewares/lan_or_staff_auth_middleware.dart';
 
 class ApiRouter {
   Router get router {
@@ -66,7 +67,12 @@ class ApiRouter {
           .addHandler(lineController.internalRouter.call),
     );
     router.mount('/payment', PaymentController().router.call);
-    router.mount('/cashier-feed', CashierFeedController().router.call);
+    router.mount(
+      '/cashier-feed',
+      Pipeline()
+          .addMiddleware(lanOrStaffAuthMiddleware())
+          .addHandler(CashierFeedController().router.call),
+    );
     final shopController = ShopController();
     router.mount('/shop', shopController.publicRouter.call);
     router.mount(

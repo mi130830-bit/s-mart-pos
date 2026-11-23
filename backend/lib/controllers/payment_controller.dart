@@ -5,6 +5,9 @@ import 'package:shelf_router/shelf_router.dart';
 import '../services/verification_service.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/internal_service_auth_middleware.dart';
+import '../middlewares/ip_rate_limiter.dart';
+import '../middlewares/lan_or_staff_auth_middleware.dart';
 import 'cashier_feed_controller.dart';
 
 class PaymentController {
@@ -12,8 +15,12 @@ class PaymentController {
 
   Router get router {
     final router = Router();
-    router.post('/verify-slip', _handleVerifySlip);
-    router.post('/webhook', _handlePaymentWebhook);
+    final webhookLimiter = ipRateLimitMiddleware(
+      maxRequests: 60,
+      window: const Duration(minutes: 1),
+    );
+    router.post('/verify-slip', lanOrStaffAuthMiddleware()(_handleVerifySlip));
+    router.post('/webhook', webhookLimiter(_handlePaymentWebhook));
     return router;
   }
 
@@ -66,8 +73,10 @@ class PaymentController {
         );
       }
     } catch (e) {
+      stderr.writeln('❌ [PaymentController] verify-slip error: $e');
       return Response.internalServerError(
-        body: jsonEncode({'error': 'Server Error: $e'}),
+        body: jsonEncode({'error': 'Verification error'}),
+        headers: {'Content-Type': 'application/json'},
       );
     }
   }
@@ -78,6 +87,21 @@ class PaymentController {
   /// 📲 รับสัญญาณ Webhook ยอดเงินเข้าจาก S-Link (ดักจากแอปธนาคาร: มั่งมี, แม่มณี, K SHOP, ถุงเงิน, ttb)
   Future<Response> _handlePaymentWebhook(Request request) async {
     try {
+      final configuredWebhookKey =
+          (EnvConfig()['PAYMENT_WEBHOOK_SECRET'] ?? '').trim();
+      if (configuredWebhookKey.isNotEmpty) {
+        final suppliedKey =
+            request.headers['x-payment-webhook-key']?.trim() ?? '';
+        if (!InternalServiceAuth.constantTimeEquals(
+          suppliedKey,
+          configuredWebhookKey,
+        )) {
+          return Response.unauthorized(
+            jsonEncode({'error': 'Invalid payment webhook key'}),
+            headers: {'Content-Type': 'application/json'},
+          );
+        }
+      }
       final payload = await request.readAsString();
       if (payload.trim().isEmpty) {
         return Response.badRequest(body: jsonEncode({'error': 'Empty payload'}));
@@ -102,7 +126,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Only LINE payment notifications are accepted',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
 
@@ -114,7 +138,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Echo loop or self-notification prevented',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
 
@@ -126,7 +150,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Outgoing or debit transaction skipped (Income only)',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
 
@@ -138,7 +162,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Not an incoming payment notification',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
 
@@ -189,7 +213,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Zero or invalid payment amount',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
 
@@ -229,7 +253,7 @@ class PaymentController {
             'status': 'ignored',
             'reason': 'Duplicate payment notification within 60 seconds',
           }),
-          headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+          headers: {'Content-Type': 'application/json'},
         );
       }
       _recentDeduplicationMap[dedupKey] = now;
@@ -291,12 +315,13 @@ class PaymentController {
           'amount': amount,
           'source': sourceLabel,
         }),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        headers: {'Content-Type': 'application/json'},
       );
     } catch (e) {
+      stderr.writeln('❌ [PaymentController] webhook error: $e');
       return Response.badRequest(
-        body: jsonEncode({'error': 'Invalid webhook request: $e'}),
-        headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'},
+        body: jsonEncode({'error': 'Invalid webhook request'}),
+        headers: {'Content-Type': 'application/json'},
       );
     }
   }

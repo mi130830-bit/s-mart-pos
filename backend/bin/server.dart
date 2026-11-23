@@ -9,6 +9,7 @@ import 'package:backend/api_router.dart';
 import 'package:backend/db_config.dart';
 import 'package:backend/middlewares/cors_middleware.dart';
 import 'package:backend/middlewares/jwt_middleware.dart';
+import 'package:backend/middlewares/lan_or_staff_auth_middleware.dart';
 import 'package:backend/controllers/paint_controller.dart';
 import 'package:backend/services/print_bridge_service.dart';
 import 'package:backend/services/database_migration_service.dart';
@@ -82,6 +83,21 @@ void main(List<String> args) async {
     return Response.notFound('gps.html not found');
   }
 
+  const shopCsp =
+      "default-src 'self'; "
+      "script-src 'self' 'unsafe-inline' https://static.line-scdn.net https://cdn.jsdelivr.net; "
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+      "font-src 'self' https://fonts.gstatic.com data:; "
+      "img-src 'self' data: blob: https:; "
+      "connect-src 'self' https://api.line.me https://access.line.me https://static.line-scdn.net https://liffsdk.line-scdn.net https://api.namecheap.work https://firebasestorage.googleapis.com https://storage.googleapis.com; "
+      "frame-ancestors 'self' https://liff.line.me";
+
+  bool hasUnsafePathSegment(Uri url) {
+    final lowerSegments = url.pathSegments.map((s) => s.toLowerCase()).toList();
+    return url.path.contains('..') ||
+        lowerSegments.any((s) => s.startsWith('.') || s.contains('backup'));
+  }
+
   Response serveShopHtml(Request req) {
     final candidatePaths = [
       '$writableDir/shop/index.html',
@@ -98,7 +114,10 @@ void main(List<String> args) async {
       if (f.existsSync()) {
         return Response.ok(
           f.readAsStringSync(),
-          headers: {'Content-Type': 'text/html; charset=utf-8'},
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': shopCsp,
+          },
         );
       }
     }
@@ -106,6 +125,7 @@ void main(List<String> args) async {
   }
 
   final securedPipeline = Pipeline().addMiddleware(jwtMiddleware());
+  final lanOrStaffGuard = lanOrStaffAuthMiddleware();
   final paintHandler = securedPipeline.addHandler(
     PaintController().router.call,
   );
@@ -119,18 +139,32 @@ void main(List<String> args) async {
           .addHandler(ApiRouter().router.call),
     )
     ..mount('/paint', paintHandler)
-    ..mount('/shop/', (Request req) {
-      return shopStaticHandler(req);
+    ..mount('/shop/', (Request req) async {
+      if (hasUnsafePathSegment(req.url)) {
+        return Response.notFound('Not Found');
+      }
+      final res = await shopStaticHandler(req);
+      final ct = (res.headers['content-type'] ?? '').toLowerCase();
+      if (ct.contains('text/html')) {
+        return res.change(headers: {'Content-Security-Policy': shopCsp});
+      }
+      return res;
     })
     ..mount('/public/', (Request req) {
-      if (req.url.path.startsWith('bills/') ||
-          req.url.path.startsWith('products/')) {
+      if (hasUnsafePathSegment(req.url)) {
+        return Response.notFound('Not Found');
+      }
+      final pathLower = req.url.path.toLowerCase();
+      if (pathLower.startsWith('invoices/')) {
+        return lanOrStaffGuard(staticHandler)(req);
+      }
+      if (pathLower.startsWith('bills/') || pathLower.startsWith('products/')) {
         return writableStaticHandler(req);
       }
       return staticHandler(req);
     })
-    ..get('/gps.html', serveGpsHtml)
-    ..get('/gps', serveGpsHtml)
+    ..get('/gps.html', lanOrStaffGuard(serveGpsHtml))
+    ..get('/gps', lanOrStaffGuard(serveGpsHtml))
     ..get('/shop.html', serveShopHtml)
     ..get('/shop', serveShopHtml)
     ..get(

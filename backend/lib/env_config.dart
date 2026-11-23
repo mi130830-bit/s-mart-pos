@@ -38,19 +38,19 @@ class EnvConfig {
 
   /// Telegram GPS fleet tracking bot token
   String get telegramGpsToken =>
-      (_env['TELEGRAM_GPS_TOKEN'] ?? _env['TELEGRAM_BOT_TOKEN'] ?? '8410912861:AAHbx46faZGY4_P__oz9j7CvS6YTCQP3FWg').trim();
+      (_env['TELEGRAM_GPS_TOKEN'] ?? _env['TELEGRAM_BOT_TOKEN'] ?? '').trim();
 
   /// Telegram GPS fleet tracking chat ID
   String get telegramGpsChatId =>
-      (_env['TELEGRAM_GPS_CHAT_ID'] ?? _env['TELEGRAM_CHAT_ID'] ?? '-5507041706').trim();
+      (_env['TELEGRAM_GPS_CHAT_ID'] ?? _env['TELEGRAM_CHAT_ID'] ?? '').trim();
 
-  /// Telegram POS Notify bot token (บอท POS notfy สำหรับแจ้งเตือนยอดขาย, ใบขอลางาน, สต็อก)
+  /// Telegram POS Notify bot token (บอท POS notify สำหรับแจ้งเตือนยอดขาย, ใบขอลางาน, สต็อก)
   String get telegramNotifyToken =>
-      (_env['TELEGRAM_NOTIFY_TOKEN'] ?? '7839145001:AAGSrmwxZFj9yj_AH042hTOetu-bsq_h_ak').trim();
+      (_env['TELEGRAM_NOTIFY_TOKEN'] ?? '').trim();
 
   /// Telegram POS Notify chat ID (กลุ่ม POS notify)
   String get telegramNotifyChatId =>
-      (_env['TELEGRAM_NOTIFY_CHAT_ID'] ?? '-5576020223').trim();
+      (_env['TELEGRAM_NOTIFY_CHAT_ID'] ?? '').trim();
 
   /// Get writable data directory for storing dynamic files (like bills).
   /// Never writes inside C:\Program Files\ to avoid Access Denied errors.
