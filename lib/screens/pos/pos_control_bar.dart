@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/custom_buttons.dart';
+import '../../widgets/delivery_queue_alert_dialog.dart';
 import '../../state/online_orders_provider.dart';
 import '../../state/auth_provider.dart';
 import '../../services/tax_invoice_service.dart';
@@ -86,6 +87,10 @@ class PosControlBar extends ConsumerWidget {
               ),
             ),
           ),
+          const SizedBox(width: 8),
+
+          // 3.5 ป้ายแสดงคิวจัดส่งค้างแบบสด (กดดูรายชื่อลูกค้าค้างส่งได้ทันที)
+          const DeliveryQueueBadge(),
           const SizedBox(width: 8),
 
           // 4. ปุ่มลัด [ 💬 ออเดอร์ออนไลน์ ]

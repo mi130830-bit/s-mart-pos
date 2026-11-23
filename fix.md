@@ -8624,3 +8624,12 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
     - **S-Link**: เพิ่ม Dialog เลือกเหตุผลด่วน (ธุระส่วนตัว, ไปหาหมอ, ธุระร้าน, พักเบรกพิเศษ + หมายเหตุเพิ่มเติม) ใน ttendance_screen.dart และ ttendance_service.dart พร้อมรองรับกดออกชั่วคราวซ้ำรอบ 2–3 ในวันเดียวกันได้
     - **POS Desktop**: เพิ่มปุ่ม ออกชั่วคราว (สีส้ม) / กลับเข้างาน (สีฟ้า) แสดงเด่นชัดข้างแถวพนักงานใน ttendance_employee_row.dart และเพิ่มตัวเลือกเหตุผลด่วนใน override_clockin_dialog.dart โดยระบบยังคงหักนาทีออกชั่วคราว (	empOutMinutes) ออกจากชั่วโมงทำงานจริงอัตโนมัติ
     - **อัปเดตเวอร์ชันและบิลด์**: POS Desktop v2.0.8 (S_MartPOS_Setup_v2.0.8.exe) และ S-Link v5.1.18+157 (S_Link_v5.1.18_157.aab)
+
+### 5. ระบบแจ้งเตือนคิวจัดส่งค้างก่อนกดส่งของ (Pending Delivery Queue Alert & Live Badge)
+- **สร้าง Service & Dialog ใหม่**:
+  - lib/services/integration/delivery_queue_service.dart: ดึงจำนวนและรายชื่อลูกค้าที่มีงานจัดส่ง (jobType = 'delivery') ค้างอยู่ใน delivery_jobs แยกสถานะ รอจัดส่ง กับ กำลังวิ่งส่ง (ไม่นับงานลูกค้ารับเอง pickup)
+  - lib/widgets/delivery_queue_alert_dialog.dart: สร้าง DeliveryQueueAlertDialog.showAndConfirm เด้งเตือนพร้อมจำนวนคิวค้างและรายชื่อลูกค้า + DeliveryQueueBadge แสดงป้ายจำนวนคิวค้างสดบนหน้าขาย POS (รีเฟรชทุก 45 วินาที กดดูรายชื่อได้ทันที)
+- **เชื่อมต่อครบทุกจุดกดส่งของ**:
+  - lib/screens/pos/pos_control_bar.dart: แสดงป้าย คิวส่งค้าง X เจ้า / คิวส่งว่าง ข้างปุ่มออเดอร์ออนไลน์
+  - lib/screens/pos/payment_modal.dart: เด้งเตือนทันทีเมื่อแคชเชียร์เลือก จัดส่ง (Delivery) ในหน้าคิดเงิน
+  - lib/screens/dashboard/controllers/dashboard_controller.dart และ lib/screens/customers/debtor_list_screen.dart: เด้งเตือนก่อนกดส่งของจากประวัติบิลและหน้าลูกหนี้

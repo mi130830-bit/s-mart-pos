@@ -23,6 +23,8 @@ import '../../services/alert_service.dart';
 import '../../services/system/hardware_service.dart';
 import '../../services/cashier_feed_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
+import '../../models/delivery_type.dart';
+import '../../widgets/delivery_queue_alert_dialog.dart';
 import '../../state/auth_provider.dart';
 import '../../utils/snackbar_utils.dart';
 
@@ -369,8 +371,16 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                     sessionNotifier.fillRemainingAmount(gt);
                     updateDisplayToCustomer(posState);
                   },
-                  onDeliveryTypeChanged: (val) =>
-                      sessionNotifier.setDeliveryType(val),
+                  onDeliveryTypeChanged: (val) async {
+                    if (val == DeliveryType.delivery) {
+                      final proceed = await DeliveryQueueAlertDialog.showAndConfirm(
+                        context,
+                        proceedLabel: 'รับทราบและเลือกจัดส่ง',
+                      );
+                      if (!proceed || !mounted) return;
+                    }
+                    sessionNotifier.setDeliveryType(val);
+                  },
                   onShouldPrintChanged: (val) =>
                       sessionNotifier.setShouldPrint(val ?? true),
                   onProcessFinish: () => processFinish(

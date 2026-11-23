@@ -12,6 +12,7 @@ import '../../../services/excel_export_service.dart';
 import '../../pos/pos_state_manager.dart';
 import '../../../state/auth_provider.dart';
 import '../../../widgets/dialogs/admin_pin_dialog.dart';
+import '../../../widgets/delivery_queue_alert_dialog.dart';
 import '../dialogs/dashboard_delete_dialog.dart';
 import '../dialogs/dashboard_order_detail_dialog.dart';
 import '../dialogs/dashboard_reprint_dialog.dart';
@@ -546,6 +547,8 @@ class DashboardNotifier extends AutoDisposeNotifier<DashboardState> {
 
   Future<void> sendToDelivery(BuildContext context, int orderId) async {
     try {
+      final proceed = await DeliveryQueueAlertDialog.showAndConfirm(context);
+      if (!proceed || !context.mounted) return;
       await ref.read(posProvider.notifier).sendToDeliveryFromHistory(orderId, jobType: 'delivery');
       if (context.mounted) AlertService.show(context: context, message: 'ส่งข้อมูลไปฝ่ายจัดส่งเรียบร้อย', type: 'success');
     } catch (e) {

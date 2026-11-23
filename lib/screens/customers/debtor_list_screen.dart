@@ -6,6 +6,7 @@ import '../../models/customer.dart';
 import 'customer_debtor_screen.dart';
 import '../pos/pos_state_manager.dart'; // For delivery
 import '../../services/alert_service.dart';
+import '../../widgets/delivery_queue_alert_dialog.dart';
 
 // Refactored Sub-widgets and Dialogs
 import 'widgets/debtor/debtor_summary_card.dart';
@@ -230,6 +231,8 @@ class _DebtorListScreenContentState extends ConsumerState<_DebtorListScreenConte
                           onPrintPressed: () => _showPrintOptions(context, controller, t.orderId),
                           onDeliveryPressed: () async {
                             try {
+                              final proceed = await DeliveryQueueAlertDialog.showAndConfirm(context);
+                              if (!proceed || !context.mounted) return;
                               final posState = ref.read(posProvider.notifier);
                               await posState.sendToDeliveryFromHistory(t.orderId);
                               if (!context.mounted) return;
