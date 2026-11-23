@@ -12,6 +12,7 @@ import '../../services/firestore_rest_service.dart';
 import '../../services/logger_service.dart';
 import 'package:intl/intl.dart';
 class AttendanceState {
+  final DateTime selectedDate;
   final List<AttendanceLog> todayAttendance;
   final List<LeaveRequest> openTempLeaves;
   final List<SpecialHoliday> specialHolidays;
@@ -20,15 +21,27 @@ class AttendanceState {
   final String? error;
 
   AttendanceState({
+    DateTime? selectedDate,
     this.todayAttendance = const [],
     this.openTempLeaves = const [],
     this.specialHolidays = const [],
     this.todayApprovedLeaves = const [],
     this.isLoading = false,
     this.error,
-  });
+  }) : selectedDate = _normalizeDate(selectedDate ?? DateTime.now());
+
+  static DateTime _normalizeDate(DateTime d) =>
+      DateTime(d.year, d.month, d.day);
+
+  bool get isSelectedToday {
+    final now = DateTime.now();
+    return selectedDate.year == now.year &&
+        selectedDate.month == now.month &&
+        selectedDate.day == now.day;
+  }
 
   AttendanceState copyWith({
+    DateTime? selectedDate,
     List<AttendanceLog>? todayAttendance,
     List<LeaveRequest>? openTempLeaves,
     List<SpecialHoliday>? specialHolidays,
@@ -37,6 +50,7 @@ class AttendanceState {
     String? error,
   }) {
     return AttendanceState(
+      selectedDate: selectedDate ?? this.selectedDate,
       todayAttendance: todayAttendance ?? this.todayAttendance,
       openTempLeaves: openTempLeaves ?? this.openTempLeaves,
       specialHolidays: specialHolidays ?? this.specialHolidays,
@@ -64,21 +78,33 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
     return AttendanceState(isLoading: true);
   }
 
+  Future<void> setSelectedDate(DateTime date) async {
+    final normalized = DateTime(date.year, date.month, date.day);
+    state = state.copyWith(selectedDate: normalized, error: null);
+    await loadForDate(normalized);
+  }
+
+  Future<void> jumpToToday() async {
+    final now = DateTime.now();
+    await setSelectedDate(DateTime(now.year, now.month, now.day));
+  }
+
   Future<void> loadToday() async {
-    state = state.copyWith(isLoading: true, error: null);
+    await loadForDate(state.selectedDate);
+  }
+
+  Future<void> loadForDate(DateTime date) async {
+    final targetDate = DateTime(date.year, date.month, date.day);
+    state = state.copyWith(selectedDate: targetDate, isLoading: true, error: null);
     try {
-      final logs = await _repo.getTodayAttendance();
+      final logs = await _repo.getAttendanceByDate(targetDate);
       final tempLeaves = await _leaveRepo.getTodayOpenTempLeaves();
       final holidays = await _holidayRepo.getAllHolidays();
-      // Fetch approved leaves for today (start_date <= today and end_date >= today)
-      final now = DateTime.now();
-      final startOfToday = DateTime(now.year, now.month, now.day, 0, 0, 0);
-      
-      // Let's query approved leave requests that overlap with today
-      final results = await _leaveRepo.getApprovedLeavesForDate(startOfToday);
+      final results = await _leaveRepo.getApprovedLeavesForDate(targetDate);
 
       state = state.copyWith(
-        todayAttendance: logs, 
+        selectedDate: targetDate,
+        todayAttendance: logs,
         openTempLeaves: tempLeaves,
         specialHolidays: holidays,
         todayApprovedLeaves: results,
@@ -115,8 +141,8 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   Future<void> clockInOverride(int employeeId, int overrideBy, TimeOfDay overrideTime, String reason) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final now = DateTime.now();
-      final dt = DateTime(now.year, now.month, now.day, overrideTime.hour, overrideTime.minute);
+      final d = state.selectedDate;
+      final dt = DateTime(d.year, d.month, d.day, overrideTime.hour, overrideTime.minute);
       await _service.clockInOverride(employeeId, overrideBy, reason, dt);
       await loadToday();
     } catch (e) {
@@ -128,8 +154,8 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   Future<void> clockOutOverride(int employeeId, int overrideBy, TimeOfDay overrideTime, String reason) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final now = DateTime.now();
-      final dt = DateTime(now.year, now.month, now.day, overrideTime.hour, overrideTime.minute);
+      final d = state.selectedDate;
+      final dt = DateTime(d.year, d.month, d.day, overrideTime.hour, overrideTime.minute);
       await _service.clockOutOverride(employeeId, overrideBy, reason, dt);
       await loadToday();
     } catch (e) {
@@ -141,8 +167,8 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   Future<void> startTempLeaveOverride(int employeeId, int overrideBy, TimeOfDay overrideTime, String reason) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final now = DateTime.now();
-      final dt = DateTime(now.year, now.month, now.day, overrideTime.hour, overrideTime.minute);
+      final d = state.selectedDate;
+      final dt = DateTime(d.year, d.month, d.day, overrideTime.hour, overrideTime.minute);
       await _service.startTempLeaveOverride(employeeId, overrideBy, reason, dt);
       await loadToday();
     } catch (e) {
@@ -154,8 +180,8 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   Future<void> endTempLeaveOverride(int employeeId, int overrideBy, TimeOfDay overrideTime, String reason) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final now = DateTime.now();
-      final dt = DateTime(now.year, now.month, now.day, overrideTime.hour, overrideTime.minute);
+      final d = state.selectedDate;
+      final dt = DateTime(d.year, d.month, d.day, overrideTime.hour, overrideTime.minute);
       await _service.endTempLeaveOverride(employeeId, overrideBy, reason, dt);
       await loadToday();
     } catch (e) {
@@ -213,11 +239,11 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   Future<void> deleteTodayLog(EmployeeProfile emp) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      await _repo.deleteTodayLog(emp.id);
+      await _repo.deleteLogByDate(emp.id, state.selectedDate);
 
       // ลบออกจาก Firestore ด้วย เพื่อไม่ให้ Sync Service ดึงข้อมูลกลับมาอีก
       if (emp.firebaseUid != null && emp.firebaseUid!.isNotEmpty) {
-        final dateStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        final dateStr = DateFormat('yyyy-MM-dd').format(state.selectedDate);
         final docId = '${emp.firebaseUid}_$dateStr';
         try {
           await FirestoreRestService.deleteDocument('attendance_logs', docId);

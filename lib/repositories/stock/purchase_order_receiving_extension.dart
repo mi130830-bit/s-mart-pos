@@ -505,6 +505,66 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     return outcome.poId;
   }
 
+  /// Checks whether the proposed PO edit will drive any product's stock below zero
+  /// because previously received stock was already sold or deducted.
+  Future<List<Map<String, dynamic>>> previewPoEditNegativeStockImpacts({
+    required int poId,
+    required List<Map<String, dynamic>> newItems,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    if (!_dbService.isConnected()) return const [];
+
+    final oldRows = await _dbService.query('''
+      SELECT productId, productName, COALESCE(receivedQuantity, quantity) AS recvQty
+      FROM purchase_order_item
+      WHERE poId = :id
+    ''', {'id': poId});
+
+    final oldByProduct = <int, double>{};
+    final nameByProduct = <int, String>{};
+    for (final r in oldRows) {
+      final pid = _asInt(r['productId']);
+      if (pid <= 0) continue;
+      oldByProduct[pid] = (oldByProduct[pid] ?? 0.0) + _asDouble(r['recvQty']);
+      nameByProduct[pid] = r['productName']?.toString() ?? 'Product #$pid';
+    }
+
+    final newByProduct = <int, double>{};
+    for (final item in newItems) {
+      final pid = _asInt(item['productId']);
+      final qty = _asDouble(item['quantity']);
+      if (pid <= 0 || qty <= _receiptEpsilon) continue;
+      newByProduct[pid] = (newByProduct[pid] ?? 0.0) + qty;
+      final name = item['productName']?.toString().trim() ?? '';
+      if (name.isNotEmpty) nameByProduct[pid] = name;
+    }
+
+    final impacted = <Map<String, dynamic>>[];
+    final allIds = {...oldByProduct.keys, ...newByProduct.keys};
+    for (final pid in allIds) {
+      final delta = (newByProduct[pid] ?? 0.0) - (oldByProduct[pid] ?? 0.0);
+      if (delta >= -_receiptEpsilon) continue;
+
+      final prodRows = await _dbService.query(
+        'SELECT name, stockQuantity FROM product WHERE id = :id LIMIT 1',
+        {'id': pid},
+      );
+      if (prodRows.isEmpty) continue;
+      final currentStock = _asDouble(prodRows.first['stockQuantity']);
+      final resultingStock = currentStock + delta;
+      if (resultingStock < -0.0001) {
+        impacted.add({
+          'productId': pid,
+          'productName': prodRows.first['name']?.toString() ?? nameByProduct[pid] ?? 'Product #$pid',
+          'currentStock': currentStock,
+          'deductQty': -delta,
+          'resultingStock': resultingStock,
+        });
+      }
+    }
+    return impacted;
+  }
+
   Future<void> updateReceivedPurchaseOrderQty({
     required int poId,
     required List<Map<String, dynamic>> newItems,
@@ -515,6 +575,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     bool isPaid = false,
     int? userId,
     String? userName,
+    bool allowRetroactiveAdmin = false,
+    String? editReason,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!_dbService.isConnected()) {
@@ -526,7 +588,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     try {
       // 1. Lock and validate Header
       final headerRows = await _dbService.query('''
-        SELECT id, documentNo, status, createdAt, vatType, isPaid, totalAmount, note
+        SELECT id, documentNo, status, createdAt, vatType, isPaid, totalAmount, note, owner_type
         FROM purchase_order
         WHERE id = :id FOR UPDATE;
       ''', {'id': poId});
@@ -541,20 +603,26 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         throw StateError('แก้ไขได้เฉพาะใบสั่งซื้อที่รับสินค้าแล้วเท่านั้น (สถานะปัจจุบัน: $status)');
       }
 
-      // 2. Strict Same-Day Check: Only allow same-day edits
+      // 2. Strict Same-Day / Retroactive Admin Check
       final createdAtRaw = header['createdAt'];
       final DateTime? createdAt = DateTime.tryParse(createdAtRaw?.toString() ?? '');
       final now = DateTime.now();
-      if (createdAt == null ||
-          createdAt.year != now.year ||
-          createdAt.month != now.month ||
-          createdAt.day != now.day) {
-        throw StateError('อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้น (เพื่อป้องกันผลกระทบต่องวดบัญชีปิดรอบ)');
+      final isSameDay = createdAt != null &&
+          createdAt.year == now.year &&
+          createdAt.month == now.month &&
+          createdAt.day == now.day;
+      if (!isSameDay && !allowRetroactiveAdmin) {
+        throw StateError('อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้น (บิลย้อนหลังอนุญาตเฉพาะ Admin)');
+      }
+
+      final cleanReason = (editReason ?? '').trim();
+      if (!isSameDay && cleanReason.isEmpty) {
+        throw StateError('กรุณาระบุเหตุผลการแก้ไขบิลย้อนหลังเพื่อใช้ตรวจสอบ');
       }
 
       // 3. Query existing lines for update
       final itemRows = await _dbService.query('''
-        SELECT id, productId, productName, quantity, receivedQuantity, costPrice, total
+        SELECT id, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total
         FROM purchase_order_item
         WHERE poId = :id FOR UPDATE;
       ''', {'id': poId});
@@ -567,109 +635,291 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       };
 
       final docNo = documentNo ?? header['documentNo']?.toString() ?? '#$poId';
+      final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+      final reasonSuffix = cleanReason.isNotEmpty ? ' | เหตุผล: $cleanReason' : '';
+      final editTagPrefix = isSameDay ? 'แก้ไข PO' : 'แก้ไข PO ย้อนหลัง (Admin)';
+
       final List<Map<String, dynamic>> changeAuditList = [];
+      final Map<int, double> oldQtyByProduct = {};
+      final Map<int, double> oldCostByProduct = {};
+      for (final oldRow in itemRows) {
+        final oldPid = _asInt(oldRow['productId']);
+        if (oldPid > 0) {
+          oldQtyByProduct[oldPid] =
+              (oldQtyByProduct[oldPid] ?? 0.0) +
+              _asDouble(oldRow['receivedQuantity'] ?? oldRow['quantity']);
+          oldCostByProduct[oldPid] = _asDouble(oldRow['costPrice']);
+        }
+      }
+
+      final Map<int, double> newQtyByProduct = {};
+      final Map<int, double> newCostByProduct = {};
+      final Set<int> matchedOldIds = {};
       double recalculatedSubtotal = 0.0;
 
-      // 4. Process each item change and calculate delta
+      // 4. Process row additions, replacements, modifications, or zeroed removals
       for (final newItem in newItems) {
         final itemId = _asInt(newItem['id']);
-        final productId = _asInt(newItem['productId']);
+        final newProductId = _asInt(newItem['productId']);
+        final newProductName = newItem['productName']?.toString().trim() ?? '';
         final newQty = _asDouble(newItem['quantity']);
         final newCost = _asDouble(newItem['costPrice']);
 
         Map<String, dynamic>? oldItem;
         if (itemId > 0 && existingById.containsKey(itemId)) {
           oldItem = existingById[itemId];
-        } else if (productId > 0 && existingByProductId.containsKey(productId)) {
-          oldItem = existingByProductId[productId];
+        } else if (itemId <= 0 &&
+            newProductId > 0 &&
+            existingByProductId.containsKey(newProductId)) {
+          final candidate = existingByProductId[newProductId]!;
+          if (!matchedOldIds.contains(_asInt(candidate['id']))) {
+            oldItem = candidate;
+          }
         }
 
-        if (oldItem == null) {
-          continue;
-        }
+        if (oldItem != null) {
+          final targetItemId = _asInt(oldItem['id']);
+          matchedOldIds.add(targetItemId);
+          final oldProductId = _asInt(oldItem['productId']);
+          final oldQty = _asDouble(oldItem['receivedQuantity'] ?? oldItem['quantity']);
+          final oldCost = _asDouble(oldItem['costPrice']);
 
+          if (newQty <= _receiptEpsilon) {
+            await _dbService.execute(
+              'DELETE FROM purchase_order_item WHERE id = :itemId AND poId = :poId;',
+              {'itemId': targetItemId, 'poId': poId},
+            );
+            changeAuditList.add({
+              'action': 'REMOVED',
+              'itemId': targetItemId,
+              'productId': oldProductId,
+              'productName': oldItem['productName'],
+              'oldQty': oldQty,
+              'newQty': 0.0,
+              'deltaQty': -oldQty,
+              'oldCost': oldCost,
+              'newCost': 0.0,
+              'oldTotal': _asDouble(oldItem['total']),
+              'newTotal': 0.0,
+            });
+            continue;
+          }
+
+          if (newProductId <= 0) {
+            throw StateError('กรุณาเลือกรายการสินค้าให้ครบถ้วน');
+          }
+
+          final double lineTotal = newQty * newCost;
+          recalculatedSubtotal += lineTotal;
+          newQtyByProduct[newProductId] =
+              (newQtyByProduct[newProductId] ?? 0.0) + newQty;
+          if (newCost > 0) newCostByProduct[newProductId] = newCost;
+
+          if (oldProductId != newProductId) {
+            final effectiveName = newProductName.isNotEmpty
+                ? newProductName
+                : 'Product #$newProductId';
+            await _dbService.execute('''
+              UPDATE purchase_order_item
+              SET productId = :pId,
+                  productName = :pName,
+                  quantity = :qty,
+                  receivedQuantity = :recvQty,
+                  costPrice = :cost,
+                  total = :total
+              WHERE id = :itemId AND poId = :poId;
+            ''', {
+              'pId': newProductId,
+              'pName': effectiveName,
+              'qty': newQty,
+              'recvQty': newQty,
+              'cost': newCost,
+              'total': lineTotal,
+              'itemId': targetItemId,
+              'poId': poId,
+            });
+            changeAuditList.add({
+              'action': 'REPLACED_PRODUCT',
+              'itemId': targetItemId,
+              'oldProductId': oldProductId,
+              'oldProductName': oldItem['productName'],
+              'productId': newProductId,
+              'newProductId': newProductId,
+              'productName': effectiveName,
+              'oldQty': oldQty,
+              'newQty': newQty,
+              'deltaQty': newQty,
+              'oldCost': oldCost,
+              'newCost': newCost,
+              'oldTotal': _asDouble(oldItem['total']),
+              'newTotal': lineTotal,
+            });
+          } else {
+            final double deltaQty = newQty - oldQty;
+            await _dbService.execute('''
+              UPDATE purchase_order_item
+              SET quantity = :qty,
+                  receivedQuantity = :recvQty,
+                  costPrice = :cost,
+                  total = :total
+              WHERE id = :itemId AND poId = :poId;
+            ''', {
+              'qty': newQty,
+              'recvQty': newQty,
+              'cost': newCost,
+              'total': lineTotal,
+              'itemId': targetItemId,
+              'poId': poId,
+            });
+            changeAuditList.add({
+              'action': 'MODIFIED',
+              'itemId': targetItemId,
+              'productId': newProductId,
+              'productName': oldItem['productName'],
+              'oldQty': oldQty,
+              'newQty': newQty,
+              'deltaQty': deltaQty,
+              'oldCost': oldCost,
+              'newCost': newCost,
+              'oldTotal': _asDouble(oldItem['total']),
+              'newTotal': lineTotal,
+            });
+          }
+        } else if (newProductId > 0 && newQty > _receiptEpsilon) {
+          final double lineTotal = newQty * newCost;
+          recalculatedSubtotal += lineTotal;
+          newQtyByProduct[newProductId] =
+              (newQtyByProduct[newProductId] ?? 0.0) + newQty;
+          if (newCost > 0) newCostByProduct[newProductId] = newCost;
+
+          double retail = _asDouble(newItem['retailPrice']);
+          if (retail <= 0) {
+            final pRows = await _dbService.query(
+              'SELECT retailPrice FROM product WHERE id = :id LIMIT 1',
+              {'id': newProductId},
+            );
+            if (pRows.isNotEmpty) {
+              retail = _asDouble(pRows.first['retailPrice']);
+            }
+          }
+          final effectiveName = newProductName.isNotEmpty
+              ? newProductName
+              : 'Product #$newProductId';
+          await _dbService.execute('''
+            INSERT INTO purchase_order_item
+              (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
+            VALUES (:poId, :pId, :pName, :qty, :recvQty, :cost, :retail, :total);
+          ''', {
+            'poId': poId,
+            'pId': newProductId,
+            'pName': effectiveName,
+            'qty': newQty,
+            'recvQty': newQty,
+            'cost': newCost,
+            'retail': retail,
+            'total': lineTotal,
+          });
+          changeAuditList.add({
+            'action': 'ADDED',
+            'productId': newProductId,
+            'productName': effectiveName,
+            'oldQty': 0.0,
+            'newQty': newQty,
+            'deltaQty': newQty,
+            'oldCost': 0.0,
+            'newCost': newCost,
+            'oldTotal': 0.0,
+            'newTotal': lineTotal,
+          });
+        }
+      }
+
+      // 4b. Delete any old rows omitted by the editor
+      for (final oldItem in itemRows) {
         final targetItemId = _asInt(oldItem['id']);
+        if (matchedOldIds.contains(targetItemId)) continue;
+        final oldProductId = _asInt(oldItem['productId']);
         final oldQty = _asDouble(oldItem['receivedQuantity'] ?? oldItem['quantity']);
         final oldCost = _asDouble(oldItem['costPrice']);
-        final double deltaQty = newQty - oldQty;
-        final double lineTotal = newQty * newCost;
-        recalculatedSubtotal += lineTotal;
+        await _dbService.execute(
+          'DELETE FROM purchase_order_item WHERE id = :itemId AND poId = :poId;',
+          {'itemId': targetItemId, 'poId': poId},
+        );
+        changeAuditList.add({
+          'action': 'REMOVED',
+          'itemId': targetItemId,
+          'productId': oldProductId,
+          'productName': oldItem['productName'],
+          'oldQty': oldQty,
+          'newQty': 0.0,
+          'deltaQty': -oldQty,
+          'oldCost': oldCost,
+          'newCost': 0.0,
+          'oldTotal': _asDouble(oldItem['total']),
+          'newTotal': 0.0,
+        });
+      }
 
-        // Apply Delta Stock Sync
-        if (deltaQty.abs() > _receiptEpsilon) {
-          if (deltaQty > 0) {
-            // Received more -> increase stock
+      if (newQtyByProduct.isEmpty) {
+        throw StateError('ต้องมีรายการสินค้าที่รับเข้ามากกว่า 0 อย่างน้อย 1 รายการ');
+      }
+
+      // 5. Apply net stock deltas atomically across all affected products
+      final netDeltasForAudit = <String, double>{};
+      final allAffectedProductIds = {...oldQtyByProduct.keys, ...newQtyByProduct.keys};
+      for (final pid in allAffectedProductIds) {
+        final delta = (newQtyByProduct[pid] ?? 0.0) - (oldQtyByProduct[pid] ?? 0.0);
+        if (delta.abs() > _receiptEpsilon) {
+          netDeltasForAudit['$pid'] = delta;
+          if (delta > 0) {
             await _adjustRecursive(
-              productId,
-              deltaQty,
+              pid,
+              delta,
               'PURCHASE_IN',
-              'Ref: $docNo | ปรับเพิ่มจากการแก้ไข PO #$poId (+${deltaQty.toStringAsFixed(2)})',
+              'Ref: $docNo | ปรับเพิ่มจาก$editTagPrefix #$poId (+${delta.toStringAsFixed(2)})$reasonSuffix',
               poId,
               maxDepth: 10,
+              ownerType: poOwnerType,
             );
           } else {
-            // Received less (e.g. broken items returned) -> decrease stock
             await _adjustRecursive(
-              productId,
-              deltaQty, // negative value decreases stock
+              pid,
+              delta,
               'PURCHASE_ADJUST',
-              'Ref: $docNo | ปรับลดจากการแก้ไข PO #$poId (${deltaQty.toStringAsFixed(2)})',
+              'Ref: $docNo | หักคืนจาก$editTagPrefix #$poId (${delta.toStringAsFixed(2)})$reasonSuffix',
               poId,
               maxDepth: 10,
+              ownerType: poOwnerType,
             );
           }
         }
 
-        // Update cost in product if modified
-        if ((newCost - oldCost).abs() > 0.001 && newCost > 0) {
+        final updatedCost = newCostByProduct[pid];
+        final prevCost = oldCostByProduct[pid] ?? 0.0;
+        if (updatedCost != null &&
+            updatedCost > 0 &&
+            (prevCost <= 0 || (updatedCost - prevCost).abs() > 0.001)) {
           await _dbService.execute(
             'UPDATE product SET costPrice = :cost WHERE id = :id',
-            {'cost': newCost, 'id': productId},
+            {'cost': updatedCost, 'id': pid},
           );
         }
-
-        // Update purchase_order_item
-        await _dbService.execute('''
-          UPDATE purchase_order_item
-          SET quantity = :qty,
-              receivedQuantity = :recvQty,
-              costPrice = :cost,
-              total = :total
-          WHERE id = :itemId AND poId = :poId;
-        ''', {
-          'qty': newQty,
-          'recvQty': newQty,
-          'cost': newCost,
-          'total': lineTotal,
-          'itemId': targetItemId,
-          'poId': poId,
-        });
-
-        changeAuditList.add({
-          'itemId': targetItemId,
-          'productId': productId,
-          'productName': oldItem['productName'],
-          'oldQty': oldQty,
-          'newQty': newQty,
-          'deltaQty': deltaQty,
-          'oldCost': oldCost,
-          'newCost': newCost,
-          'oldTotal': _asDouble(oldItem['total']),
-          'newTotal': lineTotal,
-        });
       }
 
-      // 5. Calculate Final PO Total with VAT
+      // 6. Calculate Final PO Total with VAT
       double finalTotal = recalculatedSubtotal;
       if (vatType == 1) {
         finalTotal = recalculatedSubtotal * 1.07;
       }
 
-      final editTag = 'แก้ไขจำนวนเมื่อ ${DateFormat('HH:mm').format(DateTime.now())}';
+      final editorLabel = userName ?? (isSameDay ? 'พนักงาน' : 'Admin');
+      final editTag = isSameDay
+          ? 'แก้ไขจำนวนเมื่อ ${DateFormat('HH:mm').format(DateTime.now())}${cleanReason.isNotEmpty ? " [$cleanReason]" : ""}'
+          : 'แก้ไขย้อนหลัง (Admin: $editorLabel) ${DateFormat('dd/MM HH:mm').format(DateTime.now())} [$cleanReason]';
       final existingNote = header['note']?.toString() ?? '';
       final updatedNote = existingNote.isNotEmpty ? '$existingNote ($editTag)' : editTag;
 
-      // 6. Update PO Header
+      // 7. Update PO Header
       await _dbService.execute('''
         UPDATE purchase_order
         SET totalAmount = :total,
@@ -687,18 +937,23 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         'id': poId,
       });
 
-      // 7. Write Audit Log
+      // 8. Write Audit Log
+      final eventType = isSameDay ? 'PO_EDITED_SAME_DAY' : 'PO_EDITED_RETROACTIVE_ADMIN';
       await _writePurchaseOrderAudit(
         poId: poId,
-        eventType: 'PO_EDITED_SAME_DAY',
+        eventType: eventType,
         operationKey: 'EDIT_${DateTime.now().millisecondsSinceEpoch}',
         payload: {
-          'action': 'PO_EDITED_SAME_DAY',
+          'action': eventType,
+          'isRetroactive': !isSameDay,
+          'allowRetroactiveAdmin': allowRetroactiveAdmin,
+          'editReason': cleanReason,
           'userId': userId,
-          'userName': userName ?? 'พนักงาน',
+          'userName': editorLabel,
           'documentNo': docNo,
           'oldTotal': _asDouble(header['totalAmount']),
           'newTotal': finalTotal,
+          'netStockDeltas': netDeltasForAudit,
           'changes': changeAuditList,
           'timestamp': DateTime.now().toIso8601String(),
         },
@@ -706,10 +961,26 @@ extension PurchaseOrderReceivingExtension on StockRepository {
 
       await _dbService.execute('COMMIT;');
 
+      for (final pid in allAffectedProductIds) {
+        final delta = (newQtyByProduct[pid] ?? 0.0) - (oldQtyByProduct[pid] ?? 0.0);
+        final cost = newCostByProduct[pid];
+        if (delta.abs() > _receiptEpsilon || (cost != null && cost > 0)) {
+          _syncReceiptToIsar(pid, cost, null, delta.abs() > _receiptEpsilon ? delta : null);
+        }
+      }
+
       try {
-        ActivityRepository().log(
-          action: 'EDIT_RECEIVED_PO',
-          details: 'แก้ไขบิลรับเข้า PO #$poId ($docNo): ยอดรวม ฿${finalTotal.toStringAsFixed(2)}',
+        await _dbService.execute(
+          '''
+          INSERT INTO activity_log (userId, branchId, action, details, createdAt)
+          VALUES (:uid, 1, :act, :det, NOW())
+          ''',
+          {
+            'uid': userId,
+            'act': isSameDay ? 'EDIT_RECEIVED_PO' : 'EDIT_RECEIVED_PO_RETROACTIVE',
+            'det':
+                '${isSameDay ? "แก้ไขบิลรับเข้า" : "Admin แก้ไขบิลรับเข้าย้อนหลัง"} PO #$poId ($docNo) โดย $editorLabel: ยอดรวม ฿${finalTotal.toStringAsFixed(2)}$reasonSuffix',
+          },
         );
       } catch (_) {}
     } catch (e) {

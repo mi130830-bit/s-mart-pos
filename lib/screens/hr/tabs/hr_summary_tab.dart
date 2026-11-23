@@ -6,6 +6,7 @@ import '../../../state/hr/advance_provider.dart';
 import '../../../state/hr/dashboard_attendance_provider.dart';
 import '../widgets/summary/hr_stat_card.dart';
 import '../widgets/summary/hr_attendance_table.dart';
+import '../widgets/summary/hr_attendance_period_breakdown.dart';
 import '../widgets/summary/hr_attendance_calendar.dart';
 
 class HrSummaryTab extends ConsumerStatefulWidget {
@@ -18,6 +19,7 @@ class HrSummaryTab extends ConsumerStatefulWidget {
 class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
   Timer? _attendanceRefreshTimer;
   int? _selectedEmployeeId;
+  int _breakdownRefreshNonce = 0;
 
   @override
   void initState() {
@@ -140,9 +142,17 @@ class _HrSummaryTabState extends ConsumerState<HrSummaryTab> {
                 onEmployeeSelected: (id) =>
                     setState(() => _selectedEmployeeId = id),
               )),
+          HrAttendancePeriodBreakdown(
+            selectedEmployeeId: _selectedEmployeeId,
+            refreshNonce: _breakdownRefreshNonce,
+            onDataChanged: () =>
+                setState(() => _breakdownRefreshNonce++),
+          ),
           HrAttendanceCalendar(
             employeeId: _selectedEmployeeId,
             onEmployeeChanged: (id) => setState(() => _selectedEmployeeId = id),
+            onDataChanged: () =>
+                setState(() => _breakdownRefreshNonce++),
           ),
         ],
       )),

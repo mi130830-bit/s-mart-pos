@@ -5,11 +5,18 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/role_middleware.dart';
 import '../services/linked_stock_service.dart';
 
 class StockAuditController {
   Router get router {
     final router = Router();
+    final auditApproverGuard = requireRoles({
+      'admin',
+      'owner',
+      'manager',
+      'cashier',
+    });
 
     // 1. Overall Summary Statistics
     router.get('/summary', _getSummary);
@@ -26,11 +33,11 @@ class StockAuditController {
     // 5. Upload evidence photo (ป.79/2541)
     router.post('/upload-photo', _uploadPhoto);
 
-    // 6. Approve audit and sync to live POS stock (Admin/Pi Ti)
-    router.post('/approve', _approveAudit);
+    // 6. Approve audit and sync to live POS stock (Admin / Cashier)
+    router.post('/approve', auditApproverGuard(_approveAudit));
 
-    // 7. Report data for A4 Print / PDF
-    router.get('/report-data', _getReportData);
+    // 7. Report data for A4 Print / PDF (Admin / Cashier)
+    router.get('/report-data', auditApproverGuard(_getReportData));
 
     return router;
   }

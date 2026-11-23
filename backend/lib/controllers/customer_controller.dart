@@ -82,7 +82,8 @@ class CustomerController {
   Future<Response> _getCustomers(Request request) async {
     try {
       final user = request.context['user'];
-      final role = user is Map ? user['role']?.toString().toLowerCase() : null;
+      final rawRole = user is Map ? user['role']?.toString().trim().toLowerCase() : null;
+      final role = rawRole == 'requester' ? 'cashier' : rawRole;
       if (role == null || !_customerListAllowedRoles.contains(role)) {
         return Response.forbidden(
           jsonEncode({'error': 'Insufficient role'}),

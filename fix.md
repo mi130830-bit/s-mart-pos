@@ -31,6 +31,46 @@
   - **S-Link Android (`c:\s_link`)**: อัปเกรด `payment_listener_service.dart`, `payment_sync_settings_screen.dart`, `PaymentNotificationListenerService.kt` และ `MainActivity.kt` ให้ซิงค์ Webhook Key 64 หลักจากเซิร์ฟเวอร์มาเก็บใน `SharedPreferences` อัตโนมัติ (มีปุ่ม `ซิงค์คีย์` พร้อมแสดงท้าย 4 ตัว) และส่ง Header `X-Payment-Webhook-Key` ทั้งตอนดัก Notification จริงและปุ่มทดสอบ (ยังไม่สั่ง Build APK ตามกฎ)
   - **ผลทดสอบและ Deploy รอบต่อยอด**: `backend` (`dart analyze` = `No issues found!`, `dart test` = **122/122 เคส**), `c:\s_link` (`flutter analyze` = `No issues found!`), Live HTTPS `POST /payment/webhook` ไม่มีคีย์คืน `401`, `GET /payment/webhook-key` ไม่มี JWT คืน `401`, คีย์ช่วงเปลี่ยนผ่านคืน `200`
 
+### 2. ยุบรวม Role REQUESTER เป็น CASHIER และล็อกสิทธิ์ RBAC บน Backend API ภายใน + Deploy บน LXC 101
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองตาราง MySQL ที่เกี่ยวข้องบน LXC 100 (`192.168.1.201`) ไว้ที่ `/root/backup_pre_2026_11_23_changes.sql` (541KB) และสำรองไฟล์ Backend/POS/S-Link ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-23\` พร้อม Binary เดิม `/opt/pos_backend/bin/server_bin.bak` บน LXC 101
+- **ยุบรวม `REQUESTER` → `CASHIER` แบบรักษาความเข้ากันได้ย้อนหลัง 100%**:
+  - **MySQL (`sorborikan.employee_profile`)**: อัปเดต `role_type` จาก `'REQUESTER'` เป็น `'CASHIER'` ทั้ง 4 รายการ (ผลลัพธ์: `DRIVER: 3`, `CASHIER: 4`, `GAS_STATION: 1`, `ADMIN: 1`, `HR: 1`)
+  - **Backend (`role_middleware.dart`, Controllers)**: เพิ่ม `normalizeStaffRole` แปลง `'requester'` → `'cashier'` อัตโนมัติ และอัปเดตตัวตรวจสิทธิ์ใน `purchase_order_controller.dart`, `mobile_checkout_controller.dart`, `shop_controller.dart`, `customer_controller.dart`
+  - **POS Desktop (`employee_form_dialog.dart`, `attendance_repository.dart`, `attendance_calculation_service.dart`, `weekly_payroll_voucher_dialog.dart`)**: ใช้ `'CASHIER'` เป็นค่ามาตรฐานและรองรับ `'REQUESTER'`/`'OFFICE'`/`'MAID'` เดิม
+  - **S-Link (`c:\s_link`)**: ปรับป้ายแสดงผลเป็น `'Cashier (พนักงานหน้าร้าน)'` และรองรับทั้ง `'cashier'`/`'requester'` ใน `user.dart`, `auth_provider.dart`, `auth_service.dart`, `user_service.dart`, `user_approval_screen.dart`, `driver_list_screen.dart`, `account_settings_section.dart`, `chat_bubble_tile.dart`, `app_version_policy.dart`, `admin_leave_provider.dart` โดยคง FCM Topic `requester_alerts` ไว้ไม่ให้แอปเดิมสะดุด
+- **ล็อกสิทธิ์ RBAC กลุ่มที่ 3 บน Backend API (`api_router.dart` และ Controllers)**:
+  - `POST /api/v1/chat/messages/<id>/action-leave` (`chat_controller.dart`): ล็อกเฉพาะ `ADMIN`, `HR`, `OWNER`, `MANAGER`
+  - `GET /api/v1/hr/leaves`, `GET /api/v1/hr/advances`, `GET /api/v1/hr/attendance/list` (`hr_controller.dart`, `attendance_controller.dart`): หากไม่ใช่ `ADMIN`/`HR` ระบบจะกรองให้เห็นเฉพาะข้อมูลของตนเองเท่านั้น
+  - `POST /api/v1/stock-audit/approve` และ `GET /api/v1/stock-audit/report-data` (`stock_audit_controller.dart`): อนุญาต `ADMIN`, `OWNER`, `MANAGER` และ `CASHIER`
+  - `/orders`, `/stock`, `/suppliers`, และ `PUT /products/<id>/price`, `PUT /products/<id>`, `GET /products/<id>/sales-history` (`api_router.dart`, `product_controller.dart`): ล็อกเฉพาะ `ADMIN`, `OWNER`, `MANAGER`, `CASHIER`
+  - ปิดกั้น Role `GAS_STATION` ด้วย `storeStaffGuard` ไม่ให้เข้าถึง API งานขาย/คลัง/ขนส่ง (`/products`, `/customers`, `/jobs`, `/debt`, `/shortages`, `/stock-audit`, `/paint`, `/vehicles`, `/hr/worklogs`, `/gps/update_job`) โดยยังคงเข้าใช้งาน `/auth`, `/config`, `/hr/attendance`, `/hr/leaves` (ของตัวเอง), `/hr/advances` (ของตัวเอง), `/employees`, และ `/chat` (ห้อง `general`) ได้ตามปกติ
+- **การตรวจสอบและ Deploy**:
+  - Backend: `dart analyze` = `No issues found!`, `dart test` = **125/125 เคสผ่านครบ** (เพิ่มเคสใน `security_guards_test.dart` และ `hr_workflows_test.dart`)
+  - อัปโหลด คอมไพล์ Binary และรีสตาร์ท `smartpos-backend` บน LXC 101 (`192.168.1.202`) สถานะ `active` + ยืนยัน `/api/v1/health` (`200`) และ Unauth `/api/v1/products` (`401`)
+
+### 3. อัปเกรดระบบคลังสินค้า & PO: Admin แก้ไขใบ PO ย้อนหลังได้ + ปรับชื่อสินค้า "เหล็กกล่อง" ทั้ง 32 รายการ
+- **Admin แก้ไขใบรับเข้า (PO) ย้อนหลังได้แบบตรวจสอบได้เต็มรูปแบบ (`purchase_order_history_tab.dart`, `edit_received_qty_dialog.dart`, `purchase_order_history_controller.dart`, `purchase_order_receiving_extension.dart`)**:
+  - **สิทธิ์ Admin สำหรับบิลข้ามวัน**: บิลวันเดียวกันแก้ไขได้ตามปกติ ส่วนบิลย้อนหลังอนุญาตเฉพาะบัญชี Role `ADMIN` หรือยืนยันด้วย `AdminPinDialog`
+  - **แก้ได้ครบ**: เพิ่มสินค้าใหม่เข้าบิล (`+ เพิ่มสินค้าเข้าบิล`), เปลี่ยนตัวสินค้าที่คีย์ผิด (`เปลี่ยนตัวสินค้า`), ลบรายการ, แก้จำนวน/ราคาทุน และบังคับระบุ **เหตุผลการแก้ไขใบ PO** พร้อมปุ่มเหตุผลด่วน
+  - **แจ้งเตือนสต็อกติดลบก่อนยืนยัน**: ตรวจสอบ `previewPoEditNegativeStockImpacts` ก่อนบันทึก หากการหักคืนทำให้สต็อกคงเหลือติดลบ (เนื่องจากขายออกไปแล้ว) จะขึ้น Pop-up แจ้งยอดเดิม/ยอดหัก/ยอดคงเหลือให้ Admin ยืนยันก่อนปรับตามจริง
+  - **คำนวณส่วนต่าง Stock อัตโนมัติ (Atomic Transaction)**: หักคืน/บวกเพิ่มผ่าน `_adjustRecursive` ทั้ง `stockQuantity` และ `company_stock_qty` ลงบัญชีคุมสินค้า `stockledger`, ซิงค์ Isar Cache, อัปเดต `product.costPrice`, บันทึก Snapshot ก่อน/หลังพร้อมเหตุผลลง `purchase_order_audit_log` (`PO_EDITED_RETROACTIVE_ADMIN`) และ `activity_log`
+- **ปรับมาตรฐานชื่อสินค้า "เหล็กกล่อง" ทั้ง 32 รายการใน MySQL (`sorborikan.product`)**:
+  - สำรองตาราง `product` บน LXC 100 ไว้ที่ `/root/backup_product_2026_11_23.sql` (1.7MB)
+  - ปรับชื่อจากรูปแบบเก่า `1"x1" หนา ...` เป็นฟอร์มมาตรฐานค้นหาง่าย **`เหล็กกล่อง [ดำ/กัลวาไนซ์] [กว้าง]*[ยาว](*[ความหนา]) [หัวสี]`** ใช้เครื่องหมาย `*` แทน `x` ครบทั้ง 32 รายการ
+
+### 4. อัปเกรดระบบ HR & ลงเวลาทำงาน: ปัดเศษยืดหยุ่น + แก้ไขเวลา/ปรับครึ่งวันย้อนหลัง + สรุปรายสัปดาห์/รายเดือนด้านล่างตาราง
+- **ปรับกติกาปัดเศษวันทำงานรายวันให้ยืดหยุ่น (`attendance_calculation_service.dart`)**:
+  - เพิ่ม `normalizeDailyWorkDays`: ช่วงมาแล้วออกไว (`0.1–0.2`) ปัดเป็น **`0.0`**, ช่วงครึ่งวันยืดหยุ่น (`0.3–0.6` เช่น ออกช้า/เข้าก่อนเล็กน้อย) ปัดเป็น **`0.5`**, ช่วงเต็มวัน/สายเล็กน้อย (`0.9–1.0`) ปัดเป็น **`1.0`**, และช่วง `0.7–0.8` (ออกก่อน 2–3 ชม.) คงเศษไว้ตามจริง
+- **เลือกวันที่ย้อนหลัง & แก้เวลา/ปรับใบลาเต็มวัน→ครึ่งวันในคลิกเดียว (`hr_attendance_tab.dart`, `attendance_provider.dart`, `attendance_repository.dart`, `attendance_service.dart`, `attendance_employee_row.dart`, `retroactive_attendance_dialog.dart`, `hr_attendance_calendar.dart`)**:
+  - เพิ่มแถบเลือกวันที่ (`◀ วันก่อน` / ปฏิทินเลือกวัน / `วันถัดไป ▶` / `วันนี้`) ในแท็บลงเวลาเข้า-ออก พร้อมโหมดดู/แก้ไขย้อนหลัง
+  - สร้าง `RetroactiveAttendanceDialog` ใช้ร่วมกันทั้งใน **แท็บลงเวลา**, **ปฏิทินวันขาดและวันลา**, และ **ตารางสรุปรายสัปดาห์/รายเดือน** พร้อมปุ่มตั้งค่าด่วน 1 คลิก: **`มาครึ่งเช้า (ปรับลาบ่าย 0.5 + ลงเวลา 07:00/07:30–12:00)`**, **`มาครึ่งบ่าย (ปรับลาเช้า 0.5 + ลงเวลา 12:00–17:00)`** และ **`มาเต็มวัน (ยกเลิกใบลา)`** โดยแก้เวลาเข้า-ออกเองได้และรองรับการแตกวันลาแบบหลายวันอัตโนมัติใน Transaction เดียว (`saveRetroactiveAttendanceAndLeave`)
+- **เพิ่มตารางสรุปการมา/ขาด/ลา รายสัปดาห์และรายเดือนแบบละเอียดด้านล่างตารางสรุป (`hr_attendance_period_breakdown.dart`, `hr_summary_tab.dart`)**:
+  - สลับดูได้ทั้ง **รายสัปดาห์ (จ.–ส.)** และ **รายเดือน** พร้อมตัวกรอง `ทั้งหมด` / `เฉพาะมีวันขาด/ลา` / `มีมาไม่เต็มวัน` แสดงชิปวันที่รายคนแบบอ่านเข้าใจทันทีและคลิกที่วันใดก็ได้เพื่อเปิดแก้ไขย้อนหลังทันที
+- **การตรวจสอบ Static Analysis & Tests หลังแก้ไขครบ**:
+  - `c:\pos_desktop`: `flutter analyze` (16 ไฟล์) = `No issues found!`, `flutter test` (`attendance_calendar_test.dart`, `attendance_report_test.dart`, `po_same_day_edit_test.dart`, `weekly_payroll_voucher_days_test.dart`) = **22/22 เคสผ่านครบ**
+  - `c:\s_link`: `flutter analyze` (10 ไฟล์) = `No issues found!`
+
 ## [2026-11-22]
 
 ### 1. ปรับปรุงและอัปเกรดระบบร้านค้าออนไลน์ ส.บริการ ท่าข้าม (Web Storefront & LINE LIFF + Backend API) พร้อม Deployment บน LXC 101

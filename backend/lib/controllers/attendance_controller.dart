@@ -24,6 +24,24 @@ class AttendanceController {
       final date =
           request.url.queryParameters['date'] ??
           DateTime.now().toIso8601String().split('T').first;
+      final isPrivileged = _isPrivileged(request);
+      final user = request.context['user'];
+      final authEmpId =
+          user is Map ? int.tryParse(user['employee_id']?.toString() ?? '') : null;
+      final authUserId = user is Map ? user['id']?.toString() ?? '' : '';
+      if (!isPrivileged &&
+          (authEmpId == null || authEmpId <= 0) &&
+          authUserId.isEmpty) {
+        return Response.ok(
+          jsonEncode([]),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      final selfFilter = isPrivileged
+          ? ''
+          : (authEmpId != null && authEmpId > 0
+              ? ' AND a.employee_id = :authEmpId'
+              : ' AND CAST(e.user_id AS CHAR) = :authUserId');
       final conn = await _connectionFactory();
       final rows = await conn.execute(
         '''
@@ -33,10 +51,18 @@ class AttendanceController {
         FROM attendance_log a
         JOIN employee_profile e ON e.id = a.employee_id
         LEFT JOIN user u ON u.id = e.user_id
-        WHERE DATE(a.date) = :date
+        WHERE DATE(a.date) = :date$selfFilter
         ORDER BY a.clock_in ASC
       ''',
-        {'date': date},
+        {
+          'date': date,
+          if (!isPrivileged && authEmpId != null && authEmpId > 0)
+            'authEmpId': authEmpId,
+          if (!isPrivileged &&
+              (authEmpId == null || authEmpId <= 0) &&
+              authUserId.isNotEmpty)
+            'authUserId': authUserId,
+        },
       );
 
       final data = rows.rows

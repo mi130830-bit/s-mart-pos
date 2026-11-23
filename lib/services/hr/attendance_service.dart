@@ -49,10 +49,10 @@ class AttendanceService {
   }
 
   Future<void> clockInOverride(int employeeId, int overrideByUserId, String reason, DateTime overrideTime) async {
-    // 1. Check if already clocked in today
-    final alreadyIn = await _attendanceRepo.hasClockInToday(employeeId);
+    // 1. Check if already clocked in on target date
+    final alreadyIn = await _attendanceRepo.hasClockInOnDate(employeeId, overrideTime);
     if (alreadyIn) {
-      throw Exception('พนักงานลงเวลาเข้างานไปแล้วสำหรับวันนี้');
+      throw Exception('พนักงานลงเวลาเข้างานไปแล้วสำหรับวันที่เลือก');
     }
 
     // 2. ดึง roleType เพื่อคำนวณสถานะ

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:backend/api_router.dart';
 import 'package:backend/middlewares/role_middleware.dart';
 import 'package:backend/middlewares/jwt_middleware.dart';
 import 'package:backend/middlewares/internal_service_auth_middleware.dart';
@@ -454,6 +455,111 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('RBAC unification & group-3 hardening', () {
+    test('normalizeStaffRole maps requester alias to cashier', () async {
+      expect(normalizeStaffRole('REQUESTER'), 'cashier');
+      expect(normalizeStaffRole('requester'), 'cashier');
+      expect(normalizeStaffRole(' CASHIER '), 'cashier');
+      expect(normalizeStaffRole('GAS_STATION'), 'gas_station');
+
+      final guard = requireRoles({'admin', 'cashier'})((_) => Response.ok('ok'));
+      final res = await guard(
+        Request(
+          'GET',
+          Uri.parse('http://local/test'),
+          context: {
+            'user': {'role': 'REQUESTER'},
+          },
+        ),
+      );
+      expect(res.statusCode, 200);
+    });
+
+    test('ApiRouter blocks GAS_STATION from store/logistics and locks CASHIER vs DRIVER boundaries', () async {
+      const testSecret = 'test-access-secret-for-rbac';
+      final router = ApiRouter(jwtAccessSecret: testSecret).router;
+      String accessJwt(String role, {int empId = 10}) => JWT({
+        'id': '99',
+        'username': 'test_$role',
+        'role': role,
+        'employee_id': empId,
+        'type': 'access',
+      }, issuer: 'https://s-link-pos.com').sign(
+        SecretKey(testSecret),
+      );
+
+      final gasToken = accessJwt('GAS_STATION');
+      for (final path in [
+        '/products/search',
+        '/orders',
+        '/suppliers',
+        '/jobs/list',
+        '/shortages',
+        '/stock-audit/summary',
+        '/vehicles',
+        '/hr/worklogs',
+        '/customers/search',
+      ]) {
+        final res = await router.call(
+          Request(
+            'GET',
+            Uri.parse('http://local$path'),
+            headers: {'authorization': 'Bearer $gasToken'},
+          ),
+        );
+        expect(res.statusCode, 403, reason: 'GAS_STATION must be forbidden on $path');
+      }
+
+      // DRIVER cannot access orders, suppliers, stock adjustment, product price edit, stock-audit approve, or chat leave action
+      final driverToken = accessJwt('DRIVER');
+      for (final reqSpec in [
+        ('GET', '/orders', '{}'),
+        ('GET', '/suppliers', ''),
+        ('POST', '/stock/adjust', '{}'),
+        ('PUT', '/products/1/price', '{}'),
+        ('POST', '/stock-audit/approve', '{}'),
+        ('POST', '/chat/messages/1/action-leave', '{"action":"APPROVED"}'),
+      ]) {
+        final res = await router.call(
+          Request(
+            reqSpec.$1,
+            Uri.parse('http://local${reqSpec.$2}'),
+            headers: {'authorization': 'Bearer $driverToken'},
+            body: reqSpec.$3,
+          ),
+        );
+        expect(
+          res.statusCode,
+          403,
+          reason: 'DRIVER must be forbidden on ${reqSpec.$1} ${reqSpec.$2}',
+        );
+      }
+
+      // CASHIER is blocked from chat leave approval (HR/ADMIN only),
+      // while CASHIER passes stock-audit/approve role middleware (invalid JSON -> 400/500, not 403).
+      final cashierToken = accessJwt('CASHIER');
+      final cashierLeaveAction = await router.call(
+        Request(
+          'POST',
+          Uri.parse('http://local/chat/messages/1/action-leave'),
+          headers: {'authorization': 'Bearer $cashierToken'},
+          body: jsonEncode({'action': 'APPROVED'}),
+        ),
+      );
+      expect(cashierLeaveAction.statusCode, 403);
+
+      final cashierAuditApprove = await router.call(
+        Request(
+          'POST',
+          Uri.parse('http://local/stock-audit/approve'),
+          headers: {'authorization': 'Bearer $cashierToken'},
+          body: 'not-json',
+        ),
+      );
+      expect(cashierAuditApprove.statusCode, isNot(403));
     });
   });
 }

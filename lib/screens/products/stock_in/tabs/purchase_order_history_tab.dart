@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../services/alert_service.dart';
 import '../../../../models/supplier.dart';
 import '../../../../widgets/common/custom_buttons.dart';
+import '../../../../widgets/dialogs/admin_pin_dialog.dart';
 import '../../widgets/supplier_search_dialog.dart';
 import '../dialogs/edit_received_qty_dialog.dart';
 import '../pages/stock_in_create_page.dart';
@@ -135,7 +136,7 @@ class _PurchaseOrderHistoryTabState
     final poId = int.tryParse(order['id'].toString()) ?? 0;
     if (poId == 0) return;
 
-    // Same-Day Guard: Allow editing only on the day of receipt
+    // Same-Day vs Retroactive Admin Guard
     final createdAtStr = order['createdAt']?.toString();
     final dt = createdAtStr != null ? DateTime.tryParse(createdAtStr) : null;
     final now = DateTime.now();
@@ -144,13 +145,27 @@ class _PurchaseOrderHistoryTabState
         dt.month == now.month &&
         dt.day == now.day;
 
+    final auth = ref.read(authProvider);
+    final user = auth.currentUser;
+    final isAdminRole = (user?.role.toUpperCase() ?? '') == 'ADMIN';
+    bool allowRetroactiveAdmin = false;
+    String effectiveUserName = user?.displayName ?? 'พนักงาน';
+
     if (!isSameDay) {
-      AlertService.show(
-        context: context,
-        message: 'อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้นครับ (ข้ามวันแล้วต้องใช้การปรับสต็อกหรือใบลดหนี้)',
-        type: 'warning',
-      );
-      return;
+      if (isAdminRole) {
+        allowRetroactiveAdmin = true;
+      } else {
+        final dateLabel = dt != null ? DateFormat('dd/MM/yyyy').format(dt) : '-';
+        final authorized = await AdminPinDialog.show(
+          context,
+          title: '🔐 สิทธิ์ Admin แก้ไขใบ PO ย้อนหลัง',
+          message:
+              'บิลรับเข้าวันที่ $dateLabel เป็นบิลข้ามวัน อนุญาตให้เฉพาะ Admin แก้ไขเท่านั้น\nกรุณากรอกรหัสผ่าน Admin เพื่อยืนยัน',
+        );
+        if (!authorized || !context.mounted) return;
+        allowRetroactiveAdmin = true;
+        effectiveUserName = '${user?.displayName ?? "พนักงาน"} (อนุมัติด้วย Admin PIN)';
+      }
     }
 
     showDialog(
@@ -165,17 +180,20 @@ class _PurchaseOrderHistoryTabState
     
     if (items.isEmpty) return; // Error handled in controller
 
-    final result = await showDialog<List<Map<String, dynamic>>>(
+    final result = await showDialog<EditReceivedPoResult>(
       context: context,
       builder: (ctx) => EditReceivedQtyDialog(
         poId: poId,
         orderRef: order['documentNo']?.toString() ?? '#$poId',
         items: items,
         vatType: int.tryParse(order['vatType']?.toString() ?? '0') ?? 0,
+        isRetroactive: !isSameDay,
+        onCheckNegativeStock: (newItems) =>
+            controller.previewEditNegativeStock(poId, newItems),
       ),
     );
     
-    if (result == null || result.isEmpty) return;
+    if (result == null || result.items.isEmpty) return;
 
     if (!context.mounted) return;
     showDialog(
@@ -183,13 +201,13 @@ class _PurchaseOrderHistoryTabState
         barrierDismissible: false,
         builder: (_) => const Center(child: CircularProgressIndicator()));
         
-    final auth = ref.read(authProvider);
-    final user = auth.currentUser;
     final success = await controller.updateReceivedOrder(
       order,
-      result,
+      result.items,
       userId: user?.id,
-      userName: user?.displayName ?? 'พนักงาน',
+      userName: effectiveUserName,
+      allowRetroactiveAdmin: allowRetroactiveAdmin,
+      editReason: result.reason,
     );
     
     if (!context.mounted) return;
@@ -198,7 +216,9 @@ class _PurchaseOrderHistoryTabState
     if (success) {
       AlertService.show(
           context: context,
-          message: 'แก้ไขรายการรับเข้าและปรับปรุงสต็อกเรียบร้อยแล้ว',
+          message: isSameDay
+              ? 'แก้ไขรายการรับเข้าและปรับปรุงสต็อกเรียบร้อยแล้ว'
+              : 'Admin แก้ไขบิลรับเข้าย้อนหลัง ปรับสต็อก และบันทึก Audit Log เรียบร้อยแล้ว',
           type: 'success');
     }
   }
@@ -2121,16 +2141,18 @@ class _PurchaseOrderHistoryTabState
                           return SizedBox(
                             width: 40,
                             child: IconButton(
-                              icon: Icon(Icons.edit,
-                                  color: isSameDay
-                                      ? Colors.indigo
-                                      : Colors.grey.shade400,
-                                  size: 20),
+                              icon: Icon(
+                                isSameDay ? Icons.edit : Icons.edit_note,
+                                color: isSameDay
+                                    ? Colors.indigo
+                                    : Colors.deepOrange.shade600,
+                                size: 20,
+                              ),
                               onPressed: () =>
                                   _editReceivedOrder(context, controller, order),
                               tooltip: isSameDay
-                                  ? 'แก้ไขจำนวน (ภายในวัน)'
-                                  : 'แก้ไขได้เฉพาะภายในวันที่รับเข้าเท่านั้น',
+                                  ? 'แก้ไขรายการ (ภายในวัน)'
+                                  : 'แก้ไขบิลย้อนหลัง (เฉพาะ Admin)',
                             ),
                           );
                         }),

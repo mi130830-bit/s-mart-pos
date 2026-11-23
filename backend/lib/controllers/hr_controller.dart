@@ -27,14 +27,33 @@ class HrController {
   Future<Response> _listLeaves(Request request) async {
     try {
       final conn = await _connectionFactory();
+      final isHr = _isHr(request);
+      final user = request.context['user'];
+      final authEmpId =
+          user is Map ? int.tryParse(user['employee_id']?.toString() ?? '') : null;
+      final authUserId = user is Map ? user['id']?.toString() ?? '' : '';
+      if (!isHr && (authEmpId == null || authEmpId <= 0) && authUserId.isEmpty) {
+        return _ok([]);
+      }
+      final whereClause = isHr
+          ? ''
+          : (authEmpId != null && authEmpId > 0
+              ? 'WHERE l.employee_id = :authEmpId'
+              : 'WHERE CAST(e.user_id AS CHAR) = :authUserId');
+      final params = <String, dynamic>{
+        if (!isHr && authEmpId != null && authEmpId > 0) 'authEmpId': authEmpId,
+        if (!isHr && (authEmpId == null || authEmpId <= 0) && authUserId.isNotEmpty)
+          'authUserId': authUserId,
+      };
       final rows = await conn.execute('''
         SELECT l.*, COALESCE(NULLIF(e.firebase_uid, ''), CAST(e.user_id AS CHAR)) AS user_id,
                COALESCE(e.display_name, u.displayName) AS employee_name
         FROM leave_request l
         JOIN employee_profile e ON e.id = l.employee_id
         LEFT JOIN user u ON u.id = e.user_id
+        $whereClause
         ORDER BY l.created_at DESC
-      ''');
+      ''', params);
       return _ok(
         rows.rows
             .map(
@@ -166,14 +185,33 @@ class HrController {
   Future<Response> _listAdvances(Request request) async {
     try {
       final conn = await _connectionFactory();
+      final isHr = _isHr(request);
+      final user = request.context['user'];
+      final authEmpId =
+          user is Map ? int.tryParse(user['employee_id']?.toString() ?? '') : null;
+      final authUserId = user is Map ? user['id']?.toString() ?? '' : '';
+      if (!isHr && (authEmpId == null || authEmpId <= 0) && authUserId.isEmpty) {
+        return _ok([]);
+      }
+      final whereClause = isHr
+          ? ''
+          : (authEmpId != null && authEmpId > 0
+              ? 'WHERE a.employee_id = :authEmpId'
+              : 'WHERE CAST(e.user_id AS CHAR) = :authUserId');
+      final params = <String, dynamic>{
+        if (!isHr && authEmpId != null && authEmpId > 0) 'authEmpId': authEmpId,
+        if (!isHr && (authEmpId == null || authEmpId <= 0) && authUserId.isNotEmpty)
+          'authUserId': authUserId,
+      };
       final rows = await conn.execute('''
         SELECT a.*, COALESCE(NULLIF(e.firebase_uid, ''), CAST(e.user_id AS CHAR)) AS user_id,
                COALESCE(e.display_name, u.displayName) AS employee_name
         FROM advance_payment a
         JOIN employee_profile e ON e.id = a.employee_id
         LEFT JOIN user u ON u.id = e.user_id
+        $whereClause
         ORDER BY a.created_at DESC
-      ''');
+      ''', params);
       return _ok(
         rows.rows
             .map(

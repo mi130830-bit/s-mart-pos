@@ -68,11 +68,12 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
     _phoneCtrl = TextEditingController(text: emp?.phone ?? '');
     _positionCtrl = TextEditingController(text: emp?.position ?? '');
     _idCardCtrl = TextEditingController(text: emp?.idCard ?? '');
-    String empType = emp?.roleType ?? 'REQUESTER';
-    if (empType == 'OFFICE') empType = 'REQUESTER';
-    if (empType == 'MAID') empType = 'REQUESTER';
-    if (!['ADMIN', 'REQUESTER', 'DRIVER', 'GAS_STATION'].contains(empType)) {
-      empType = 'REQUESTER';
+    String empType = emp?.roleType ?? 'CASHIER';
+    if (empType == 'REQUESTER' || empType == 'OFFICE' || empType == 'MAID') {
+      empType = 'CASHIER';
+    }
+    if (!['ADMIN', 'CASHIER', 'DRIVER', 'GAS_STATION', 'HR'].contains(empType)) {
+      empType = 'CASHIER';
     }
     _empType = empType;
     
@@ -310,7 +311,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
                     } else if (['ADMIN', 'GAS_STATION', 'HR'].contains(localUser.role)) {
                       _empType = localUser.role;
                     } else {
-                      _empType = 'REQUESTER';
+                      _empType = 'CASHIER';
                     }
                   }
                 });
@@ -357,7 +358,7 @@ class _EmployeeFormDialogState extends ConsumerState<EmployeeFormDialog> {
                 decoration: const InputDecoration(labelText: 'ประเภทพนักงาน', border: OutlineInputBorder()),
                 items: const [
                   DropdownMenuItem(value: 'ADMIN', child: Text('ผู้ดูแลร้าน')),
-                  DropdownMenuItem(value: 'REQUESTER', child: Text('พนักงานหน้าร้านและแม่บ้าน')),
+                  DropdownMenuItem(value: 'CASHIER', child: Text('แคชเชียร์ / พนักงานหน้าร้านและแม่บ้าน')),
                   DropdownMenuItem(value: 'DRIVER', child: Text('พนักงานหลังร้าน / คนขับรถ')),
                   DropdownMenuItem(value: 'GAS_STATION', child: Text('พนักงานปั๊ม')),
                   DropdownMenuItem(value: 'HR', child: Text('ฝ่ายบุคคล')),

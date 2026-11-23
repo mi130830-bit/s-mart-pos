@@ -127,7 +127,8 @@ class ShopController {
   bool _isAdmin(Request request) {
     final user = request.context['user'];
     if (user is! Map) return false;
-    final role = user['role']?.toString().toLowerCase();
+    final rawRole = user['role']?.toString().trim().toLowerCase();
+    final role = rawRole == 'requester' ? 'cashier' : rawRole;
     return role == 'admin' ||
         role == 'manager' ||
         role == 'owner' ||

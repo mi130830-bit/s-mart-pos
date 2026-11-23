@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
 import '../db_config.dart';
+import '../middlewares/role_middleware.dart';
 
 /// Mobile may only create a reviewable PO draft.  Receiving remains a Desktop
 /// operation so this endpoint deliberately never writes stock, prices or ledger.
@@ -16,8 +17,8 @@ class PurchaseOrderController {
 
   Future<Response> _createDraft(Request request) async {
     final user = request.context['user'];
-    final role = user is Map ? user['role']?.toString().toUpperCase() : null;
-    if (role != 'ADMIN' && role != 'CASHIER') {
+    final role = user is Map ? normalizeStaffRole(user['role']) : '';
+    if (role != 'admin' && role != 'cashier') {
       return Response.forbidden(
         jsonEncode({
           'error': 'Only ADMIN or CASHIER may create purchase-order drafts',

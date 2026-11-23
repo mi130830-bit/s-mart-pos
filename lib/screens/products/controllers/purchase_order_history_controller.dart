@@ -355,11 +355,28 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     }
   }
   
+  Future<List<Map<String, dynamic>>> previewEditNegativeStock(
+    int poId,
+    List<Map<String, dynamic>> items,
+  ) async {
+    try {
+      return await _stockRepo.previewPoEditNegativeStockImpacts(
+        poId: poId,
+        newItems: items,
+      );
+    } catch (e, stackTrace) {
+      LoggerService.error('POHistory', 'Failed to preview negative stock impacts', e, stackTrace);
+      return const [];
+    }
+  }
+
   Future<bool> updateReceivedOrder(
     Map<String, dynamic> order,
     List<Map<String, dynamic>> items, {
     int? userId,
     String? userName,
+    bool allowRetroactiveAdmin = false,
+    String? editReason,
   }) async {
     try {
       final poId = int.tryParse(order['id'].toString()) ?? 0;
@@ -387,6 +404,8 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
         isPaid: isPaid,
         userId: userId,
         userName: userName,
+        allowRetroactiveAdmin: allowRetroactiveAdmin,
+        editReason: editReason,
       );
       await loadData();
       try {

@@ -39,11 +39,24 @@ class _HrAttendanceTabState extends ConsumerState<HrAttendanceTab> {
 
   Future<void> _refreshAttendanceSilently() async {
     if (!mounted || _isAutoRefreshing) return;
+    if (!ref.read(attendanceProvider).isSelectedToday) return;
     _isAutoRefreshing = true;
     try {
       await ref.read(attendanceProvider.notifier).loadToday();
     } finally {
       _isAutoRefreshing = false;
+    }
+  }
+
+  Future<void> _pickDate(DateTime currentSelected) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: currentSelected,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 7)),
+    );
+    if (picked != null && mounted) {
+      await ref.read(attendanceProvider.notifier).setSelectedDate(picked);
     }
   }
 
@@ -57,6 +70,9 @@ class _HrAttendanceTabState extends ConsumerState<HrAttendanceTab> {
   Widget build(BuildContext context) {
     final attendanceState = ref.watch(attendanceProvider);
     final employeeState = ref.watch(employeeProvider);
+    final selectedDate = attendanceState.selectedDate;
+    final isToday = attendanceState.isSelectedToday;
+    final dateLabel = DateFormat('d MMM yyyy', 'th').format(selectedDate);
 
     return Card(
       margin: const EdgeInsets.all(16),
@@ -68,10 +84,77 @@ class _HrAttendanceTabState extends ConsumerState<HrAttendanceTab> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '📋 สถานะพนักงานวันนี้ (${DateFormat('d MMM yyyy').format(DateTime.now())})',
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.bold),
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      isToday
+                          ? '📋 สถานะพนักงานวันนี้ ($dateLabel)'
+                          : '📋 แก้ไขเวลาทำงานย้อนหลัง ($dateLabel)',
+                      style: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    if (!isToday)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade100,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amber.shade700),
+                        ),
+                        child: Text(
+                          'โหมดดู/แก้ไขย้อนหลัง',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.chevron_left),
+                            tooltip: 'วันก่อนหน้า',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => ref
+                                .read(attendanceProvider.notifier)
+                                .setSelectedDate(selectedDate
+                                    .subtract(const Duration(days: 1))),
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(Icons.calendar_today, size: 16),
+                            label: Text(dateLabel),
+                            onPressed: () => _pickDate(selectedDate),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.chevron_right),
+                            tooltip: 'วันถัดไป',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => ref
+                                .read(attendanceProvider.notifier)
+                                .setSelectedDate(
+                                    selectedDate.add(const Duration(days: 1))),
+                          ),
+                          if (!isToday)
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(attendanceProvider.notifier)
+                                  .jumpToToday(),
+                              child: const Text('วันนี้'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 if (attendanceState.isLoading)
                   const CircularProgressIndicator(),

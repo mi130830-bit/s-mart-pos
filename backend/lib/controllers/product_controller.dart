@@ -3,22 +3,41 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/role_middleware.dart';
 import '../services/product_search_service.dart';
 import 'dart:io';
 
 class ProductController {
   Router get router {
     final router = Router();
+    final salesAndPriceGuard = requireRoles({
+      'admin',
+      'owner',
+      'manager',
+      'cashier',
+    });
     router.get('/', _getProducts);
     router.get('/categories', _getCategories);
     router.get('/search', _searchProducts);
     router.get('/id/<id>', _getProductById);
     router.post('/<id>/image', _updateProductImage);
     router.get('/<id>/photos', _getProductPhotoLogs);
-    router.get('/<id>/sales-history', _getProductSalesHistory);
-    router.put('/<id>/price', _updateProductPrice);
+    router.get(
+      '/<id>/sales-history',
+      (Request request, String id) =>
+          salesAndPriceGuard((r) => _getProductSalesHistory(r, id))(request),
+    );
+    router.put(
+      '/<id>/price',
+      (Request request, String id) =>
+          salesAndPriceGuard((r) => _updateProductPrice(r, id))(request),
+    );
     router.get('/<barcode>', _getProductByBarcode);
-    router.put('/<id>', _updateProduct);
+    router.put(
+      '/<id>',
+      (Request request, String id) =>
+          salesAndPriceGuard((r) => _updateProduct(r, id))(request),
+    );
     return router;
   }
 

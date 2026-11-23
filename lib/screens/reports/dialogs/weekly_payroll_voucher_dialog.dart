@@ -692,7 +692,7 @@ class _WeeklyPayrollVoucherDialogState
                             _rows.add(_EditableRow(const WeeklyPayrollVoucherRow(
                               employeeName: '',
                               position: 'พนักงานขาย/บริการหน้าร้าน',
-                              roleType: 'REQUESTER',
+                              roleType: 'CASHIER',
                               workDays: 6,
                               dailyWage: 350,
                             )));

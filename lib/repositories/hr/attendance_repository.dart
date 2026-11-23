@@ -1,10 +1,17 @@
 import '../../services/mysql_service.dart';
 import '../../models/hr/attendance_log.dart';
+import '../../models/hr/leave_request.dart';
 import '../../services/hr/attendance_calculation_service.dart';
 import 'special_holiday_repository.dart';
 
 class AttendanceRepository {
   final MySQLService _db = MySQLService();
+
+  static String _dateStr(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static String _dateTimeStr(DateTime d) =>
+      '${_dateStr(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}';
 
   Future<void> initTable() async {
     await _db.execute('''
@@ -51,10 +58,11 @@ class AttendanceRepository {
     String status = 'ON_TIME', // คำนวณแล้วส่งมาจาก AttendanceService
   }) async {
     final now = overrideTime ?? DateTime.now();
+    final targetDateStr = _dateStr(now);
     final timeStr = overrideTime != null ? ':override_time' : 'NOW()';
     final sql = '''
       INSERT INTO attendance_log (employee_id, date, clock_in, method, device_info, status, override_reason, override_by)
-      VALUES (:employee_id, CURDATE(), $timeStr, :method, :device_info, :status, :override_reason, :override_by)
+      VALUES (:employee_id, :target_date, $timeStr, :method, :device_info, :status, :override_reason, :override_by)
       ON DUPLICATE KEY UPDATE
         clock_in = IF(clock_in IS NULL, VALUES(clock_in), clock_in),
         method = IFNULL(VALUES(method), method),
@@ -65,6 +73,7 @@ class AttendanceRepository {
     ''';
     final params = {
       'employee_id': employeeId,
+      'target_date': targetDateStr,
       'method': method,
       'device_info': deviceInfo,
       'status': status,
@@ -72,7 +81,7 @@ class AttendanceRepository {
       'override_by': overrideBy,
     };
     if (overrideTime != null) {
-      params['override_time'] = now.toIso8601String().replaceAll('T', ' ').split('.')[0];
+      params['override_time'] = _dateTimeStr(now);
     }
     final result = await _db.execute(sql, params);
     return result.lastInsertID.toInt();
@@ -80,15 +89,17 @@ class AttendanceRepository {
 
   Future<void> clockOut(int employeeId, {String? method, String? overrideReason, int? overrideBy, DateTime? overrideTime}) async {
     final now = overrideTime ?? DateTime.now();
+    final targetDateStr = _dateStr(now);
     await _db.execute('''
       UPDATE attendance_log 
       SET clock_out = :time, method = IFNULL(:method, method), override_reason = IFNULL(:reason, override_reason), override_by = IFNULL(:by, override_by)
       WHERE employee_id = :emp_id 
-        AND date = CURDATE() 
+        AND date = :target_date 
         AND clock_out IS NULL
     ''', {
       'emp_id': employeeId,
-      'time': now.toIso8601String().replaceAll('T', ' ').substring(0, 19),
+      'target_date': targetDateStr,
+      'time': _dateTimeStr(now),
       'method': method,
       'reason': overrideReason,
       'by': overrideBy,
@@ -98,10 +109,11 @@ class AttendanceRepository {
   /// ออกพักชั่วคราว: เติมรอบที่ว่างถัดไป (สูงสุด 3 รอบ)
   Future<void> startTempLeave(int employeeId, {String? method, String? overrideReason, int? overrideBy, DateTime? overrideTime}) async {
     final now = overrideTime ?? DateTime.now();
-    final timeStr = now.toIso8601String().replaceAll('T', ' ').substring(0, 19);
+    final timeStr = _dateTimeStr(now);
+    final targetDateStr = _dateStr(now);
 
     // ดึงรอกปัจจุบันออกมาตรวจสอบก่อน
-    final log = await getTodayLogByEmployee(employeeId);
+    final log = await getLogByEmployeeAndDate(employeeId, now);
     if (log == null) return;
 
     if (!log.canStartNewTempLeave) {
@@ -125,10 +137,11 @@ class AttendanceRepository {
           override_reason = IFNULL(:reason, override_reason),
           override_by = IFNULL(:by, override_by)
       WHERE employee_id = :emp_id 
-        AND date = CURDATE() 
+        AND date = :target_date 
         AND $tempOutCol IS NULL
     ''', {
       'emp_id': employeeId,
+      'target_date': targetDateStr,
       'time': timeStr,
       'method': method,
       'reason': overrideReason,
@@ -139,9 +152,10 @@ class AttendanceRepository {
   /// กลับเข้างานหลังออกพัก: เติม back_to_work ของรอบที่กำลัง active อยู่
   Future<void> endTempLeave(int employeeId, {String? method, String? overrideReason, int? overrideBy, DateTime? overrideTime}) async {
     final now = overrideTime ?? DateTime.now();
-    final timeStr = now.toIso8601String().replaceAll('T', ' ').substring(0, 19);
+    final timeStr = _dateTimeStr(now);
+    final targetDateStr = _dateStr(now);
 
-    final log = await getTodayLogByEmployee(employeeId);
+    final log = await getLogByEmployeeAndDate(employeeId, now);
     if (log == null) return;
 
     final round = log.activeTempLeaveRound;
@@ -156,10 +170,11 @@ class AttendanceRepository {
           override_reason = IFNULL(:reason, override_reason),
           override_by = IFNULL(:by, override_by)
       WHERE employee_id = :emp_id 
-        AND date = CURDATE() 
+        AND date = :target_date 
         AND $backCol IS NULL
     ''', {
       'emp_id': employeeId,
+      'target_date': targetDateStr,
       'time': timeStr,
       'method': method,
       'reason': overrideReason,
@@ -167,15 +182,18 @@ class AttendanceRepository {
     });
   }
 
-  Future<List<AttendanceLog>> getTodayAttendance() async {
+  Future<List<AttendanceLog>> getTodayAttendance() =>
+      getAttendanceByDate(DateTime.now());
+
+  Future<List<AttendanceLog>> getAttendanceByDate(DateTime date) async {
     final results = await _db.query('''
       SELECT a.*, COALESCE(e.display_name, u.displayName) as employeeName
       FROM attendance_log a
       JOIN employee_profile e ON a.employee_id = e.id
       LEFT JOIN user u ON e.user_id = u.id
-      WHERE a.date = CURDATE()
+      WHERE a.date = :target_date
       ORDER BY a.clock_in DESC
-    ''');
+    ''', {'target_date': _dateStr(date)});
     return results.map((row) => AttendanceLog.fromJson(row)).toList();
   }
 
@@ -269,8 +287,8 @@ class AttendanceRepository {
       {'id': employeeId},
     );
     final roleType = empResult.isNotEmpty
-        ? (empResult.first['role_type']?.toString() ?? 'REQUESTER')
-        : 'REQUESTER';
+        ? (empResult.first['role_type']?.toString() ?? 'CASHIER')
+        : 'CASHIER';
 
     final results = await _db.query('''
       SELECT *
@@ -344,12 +362,15 @@ class AttendanceRepository {
     return result.affectedRows.toInt();
   }
 
-  Future<bool> hasClockInToday(int employeeId) async {
+  Future<bool> hasClockInToday(int employeeId) =>
+      hasClockInOnDate(employeeId, DateTime.now());
+
+  Future<bool> hasClockInOnDate(int employeeId, DateTime date) async {
     final results = await _db.query('''
       SELECT 1 FROM attendance_log 
-      WHERE employee_id = :emp_id AND date = CURDATE() AND clock_in IS NOT NULL
+      WHERE employee_id = :emp_id AND date = :target_date AND clock_in IS NOT NULL
       LIMIT 1
-    ''', {'emp_id': employeeId});
+    ''', {'emp_id': employeeId, 'target_date': _dateStr(date)});
     return results.isNotEmpty;
   }
 
@@ -439,7 +460,7 @@ class AttendanceRepository {
     final Map<int, String> roleTypeMap = {};
     for (var emp in employees) {
       final id = int.tryParse(emp['employee_id']?.toString() ?? '0') ?? 0;
-      roleTypeMap[id] = emp['role_type']?.toString() ?? 'REQUESTER';
+      roleTypeMap[id] = emp['role_type']?.toString() ?? 'CASHIER';
     }
 
     final logsSql = 'SELECT * FROM attendance_log WHERE $dateCondition AND clock_in IS NOT NULL';
@@ -465,7 +486,7 @@ class AttendanceRepository {
     final Map<int, double> presentDaysMap = {};
     for (var row in logsResult) {
       final log = AttendanceLog.fromJson(row);
-      final roleType = roleTypeMap[log.employeeId] ?? 'REQUESTER';
+      final roleType = roleTypeMap[log.employeeId] ?? 'CASHIER';
       final logDateStr = log.date.toIso8601String().split('T')[0];
       final rawDays = AttendanceCalculationService.calculateFractionalDays(log, roleType: roleType);
       final days = AttendanceCalculationService.applyApprovedLeaveCap(
@@ -500,21 +521,201 @@ class AttendanceRepository {
     return result.affectedRows.toInt();
   }
 
-  Future<int> deleteTodayLog(int employeeId) async {
+  Future<int> deleteTodayLog(int employeeId) =>
+      deleteLogByDate(employeeId, DateTime.now());
+
+  Future<int> deleteLogByDate(int employeeId, DateTime date) async {
     final result = await _db.execute('''
       DELETE FROM attendance_log 
-      WHERE employee_id = :emp_id AND date = CURDATE()
-    ''', {'emp_id': employeeId});
+      WHERE employee_id = :emp_id AND date = :target_date
+    ''', {'emp_id': employeeId, 'target_date': _dateStr(date)});
     return result.affectedRows.toInt();
   }
 
-  Future<AttendanceLog?> getTodayLogByEmployee(int employeeId) async {
+  Future<AttendanceLog?> getTodayLogByEmployee(int employeeId) =>
+      getLogByEmployeeAndDate(employeeId, DateTime.now());
+
+  Future<AttendanceLog?> getLogByEmployeeAndDate(int employeeId, DateTime date) async {
     final results = await _db.query('''
       SELECT * FROM attendance_log 
-      WHERE employee_id = :emp_id AND date = CURDATE()
+      WHERE employee_id = :emp_id AND date = :target_date
       LIMIT 1
-    ''', {'emp_id': employeeId});
+    ''', {'emp_id': employeeId, 'target_date': _dateStr(date)});
     if (results.isEmpty) return null;
     return AttendanceLog.fromJson(results.first);
+  }
+
+  /// บันทึกการแก้ไขเวลาเข้า-ออกย้อนหลัง และ/หรือ ปรับใบลาในวันเดียวกันแบบ Atomic Transaction
+  Future<void> saveRetroactiveAttendanceAndLeave({
+    required int employeeId,
+    required DateTime targetDate,
+    DateTime? clockIn,
+    DateTime? clockOut,
+    required String roleType,
+    int? overrideBy,
+    String? overrideReason,
+    LeaveRequest? leaveToAdjust,
+    String? leaveAdjustment, // null, 'HALF_AFTERNOON', 'HALF_MORNING', 'CANCEL_LEAVE'
+  }) async {
+    if (clockIn != null && clockOut != null && clockOut.isBefore(clockIn)) {
+      throw ArgumentError('เวลาออกงานต้องไม่ก่อนเวลาเข้างาน');
+    }
+    final dateKey = _dateStr(targetDate);
+    final clockInStr = clockIn != null ? _dateTimeStr(clockIn) : null;
+    final clockOutStr = clockOut != null ? _dateTimeStr(clockOut) : null;
+    final status = clockIn == null
+        ? 'ABSENT'
+        : (AttendanceCalculationService.isLate(clockIn, roleType)
+            ? 'LATE'
+            : 'ON_TIME');
+
+    await _db.execute('START TRANSACTION');
+    try {
+      if (clockIn != null) {
+        await _db.execute('''
+          INSERT INTO attendance_log (
+            employee_id, date, clock_in, clock_out,
+            method, status, override_reason, override_by, note
+          ) VALUES (
+            :emp_id, :target_date, :clock_in, :clock_out,
+            'HR_OVERRIDE', :status, :reason, :by, :note
+          )
+          ON DUPLICATE KEY UPDATE
+            clock_in = VALUES(clock_in),
+            clock_out = VALUES(clock_out),
+            method = 'HR_OVERRIDE',
+            status = VALUES(status),
+            override_reason = VALUES(override_reason),
+            override_by = VALUES(override_by),
+            note = COALESCE(NULLIF(VALUES(note), ''), note)
+        ''', {
+          'emp_id': employeeId,
+          'target_date': dateKey,
+          'clock_in': clockInStr,
+          'clock_out': clockOutStr,
+          'status': status,
+          'reason': overrideReason,
+          'by': overrideBy,
+          'note': overrideReason,
+        });
+      }
+
+      if (leaveToAdjust != null && leaveAdjustment != null) {
+        final rows = await _db.query(
+          'SELECT * FROM leave_request WHERE id = :id FOR UPDATE',
+          {'id': leaveToAdjust.id},
+        );
+        if (rows.isNotEmpty) {
+          final row = rows.first;
+          final rawStart = DateTime.tryParse(row['start_date']?.toString() ?? '') ??
+              leaveToAdjust.startDate;
+          final rawEnd = DateTime.tryParse(row['end_date']?.toString() ?? '') ??
+              leaveToAdjust.endDate;
+          final s = DateTime(rawStart.year, rawStart.month, rawStart.day);
+          final e = DateTime(rawEnd.year, rawEnd.month, rawEnd.day);
+          final t = DateTime(targetDate.year, targetDate.month, targetDate.day);
+          final oldReason = row['reason']?.toString() ?? '';
+          final leaveType = row['leave_type']?.toString() ?? leaveToAdjust.leaveType;
+          final approvedBy = int.tryParse(row['approved_by']?.toString() ?? '');
+          final approvedAt = row['approved_at']?.toString();
+          final thaiDate = '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')}/${t.year + 543}';
+
+          final suffix = switch (leaveAdjustment) {
+            'HALF_AFTERNOON' => ' [ปรับ $thaiDate มาครึ่งเช้า/ลาบ่าย 0.5 วัน]',
+            'HALF_MORNING' => ' [ปรับ $thaiDate มาครึ่งบ่าย/ลาเช้า 0.5 วัน]',
+            _ => ' [ยกเลิกวันลา $thaiDate (มาทำงาน)]',
+          };
+
+          if (s == t && e == t) {
+            if (leaveAdjustment == 'CANCEL_LEAVE') {
+              await _db.execute('''
+                UPDATE leave_request
+                SET status = 'CANCELLED',
+                    reason = CONCAT(IFNULL(reason, ''), :suffix)
+                WHERE id = :id
+              ''', {'id': leaveToAdjust.id, 'suffix': suffix});
+            } else {
+              await _db.execute('''
+                UPDATE leave_request
+                SET leave_format = :fmt,
+                    total_days = 0.5,
+                    reason = CONCAT(IFNULL(reason, ''), :suffix)
+                WHERE id = :id
+              ''', {'id': leaveToAdjust.id, 'fmt': leaveAdjustment, 'suffix': suffix});
+            }
+          } else if (!t.isBefore(s) && !t.isAfter(e)) {
+            if (t == s) {
+              final nextDay = DateTime(t.year, t.month, t.day + 1);
+              final remDays = (e.difference(nextDay).inDays + 1).toDouble();
+              await _db.execute('''
+                UPDATE leave_request
+                SET start_date = :nextStart, total_days = :days
+                WHERE id = :id
+              ''', {'id': leaveToAdjust.id, 'nextStart': _dateStr(nextDay), 'days': remDays});
+            } else if (t == e) {
+              final prevDay = DateTime(t.year, t.month, t.day - 1);
+              final remDays = (prevDay.difference(s).inDays + 1).toDouble();
+              await _db.execute('''
+                UPDATE leave_request
+                SET end_date = :prevEnd, total_days = :days
+                WHERE id = :id
+              ''', {'id': leaveToAdjust.id, 'prevEnd': _dateStr(prevDay), 'days': remDays});
+            } else {
+              final prevDay = DateTime(t.year, t.month, t.day - 1);
+              final nextDay = DateTime(t.year, t.month, t.day + 1);
+              final leftDays = (prevDay.difference(s).inDays + 1).toDouble();
+              final rightDays = (e.difference(nextDay).inDays + 1).toDouble();
+              await _db.execute('''
+                UPDATE leave_request
+                SET end_date = :prevEnd, total_days = :days
+                WHERE id = :id
+              ''', {'id': leaveToAdjust.id, 'prevEnd': _dateStr(prevDay), 'days': leftDays});
+              await _db.execute('''
+                INSERT INTO leave_request (
+                  employee_id, leave_type, leave_format, start_date, end_date,
+                  total_days, reason, status, approved_by, approved_at
+                ) VALUES (
+                  :emp_id, :type, 'FULL_DAY', :start, :end,
+                  :days, :reason, 'APPROVED', :by, :at
+                )
+              ''', {
+                'emp_id': employeeId,
+                'type': leaveType,
+                'start': _dateStr(nextDay),
+                'end': _dateStr(e),
+                'days': rightDays,
+                'reason': oldReason,
+                'by': approvedBy,
+                'at': approvedAt,
+              });
+            }
+
+            if (leaveAdjustment != 'CANCEL_LEAVE') {
+              await _db.execute('''
+                INSERT INTO leave_request (
+                  employee_id, leave_type, leave_format, start_date, end_date,
+                  total_days, reason, status, approved_by, approved_at
+                ) VALUES (
+                  :emp_id, :type, :fmt, :d, :d,
+                  0.5, :reason, 'APPROVED', :by, :at
+                )
+              ''', {
+                'emp_id': employeeId,
+                'type': leaveType,
+                'fmt': leaveAdjustment,
+                'd': dateKey,
+                'reason': '$oldReason$suffix',
+                'by': approvedBy,
+                'at': approvedAt,
+              });
+            }
+          }
+        }
+      }
+      await _db.execute('COMMIT');
+    } catch (e) {
+      await _db.execute('ROLLBACK');
+      rethrow;
+    }
   }
 }

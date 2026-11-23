@@ -47,7 +47,7 @@ class AttendanceCalculationService {
 
   /// แมป roleType → เวลาเข้างาน (กะเริ่มงาน)
   ///   - DRIVER (หลังบ้าน) → 07:30
-  ///   - REQUESTER, GAS_STATION, ADMIN, อื่นๆ (หน้าบ้าน/ปั้ม) → 07:00
+  ///   - CASHIER, REQUESTER, GAS_STATION, ADMIN, อื่นๆ (หน้าบ้าน/ปั้ม) → 07:00
   static ({int hour, int minute}) getShiftStart(String roleType) {
     switch (roleType.toUpperCase()) {
       case 'DRIVER':
@@ -55,6 +55,18 @@ class AttendanceCalculationService {
       default:
         return (hour: 7, minute: 0);
     }
+  }
+
+  /// ปัดเศษวันทำงานรายวันให้ยืดหยุ่นตามเงื่อนไขร้าน:
+  /// - มาแล้วออกไว (0.0 - 0.2) -> 0.0 วัน
+  /// - ช่วงครึ่งวันยืดหยุ่น (0.3 - 0.6) -> 0.5 วัน
+  /// - มาเกือบเต็มวัน/ออกช้าเล็กน้อย (0.9 - 1.0) -> 1.0 วัน
+  /// - ช่วง 0.7 - 0.8 (เช่น ลาออกก่อน 2-3 ชม.) -> คงเศษไว้ตามจริง
+  static double normalizeDailyWorkDays(double raw) {
+    if (raw <= 0.25) return 0.0;
+    if (raw >= 0.29 && raw <= 0.65) return 0.5;
+    if (raw >= 0.89) return 1.0;
+    return double.parse(raw.toStringAsFixed(1));
   }
 
   /// ตรวจสอบว่าเข้างานสายหรือไม่ โดยเทียบกับเวลาเริ่มกะของ role นั้น
@@ -70,11 +82,11 @@ class AttendanceCalculationService {
   /// คำนวณวันทำงานของ 1 บันทึก (1 วัน) เป็นสัดส่วน (0.0 – 1.0)
   /// ฐาน: 1 วัน = 10 ชั่วโมง (07:00–17:00 หรือ 07:30–17:00 ตาม role)
   ///
-  /// [roleType] ใช้กำหนดเวลาเริ่มกะ ค่า default คือ 'REQUESTER' (07:00)
+  /// [roleType] ใช้กำหนดเวลาเริ่มกะ ค่า default คือ 'CASHIER' (07:00)
   static double calculateFractionalDays(
     AttendanceLog log, {
     bool isFinalDay = false,
-    String roleType = 'REQUESTER',
+    String roleType = 'CASHIER',
   }) {
     if (log.clockIn == null) return 0.0;
     if (log.status == 'ABSENT') return 0.0;
@@ -167,6 +179,6 @@ class AttendanceCalculationService {
     if (remainder > 10) deductionHours += 1;
 
     int workHours = (10 - deductionHours).clamp(0, 10);
-    return workHours / 10.0;
+    return normalizeDailyWorkDays(workHours / 10.0);
   }
 }

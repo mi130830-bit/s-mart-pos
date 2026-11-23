@@ -4,11 +4,13 @@ import '../../../../models/hr/employee_profile.dart';
 import '../../../../repositories/hr/employee_repository.dart';
 import '../../../../services/hr/attendance_report_service.dart';
 import '../../../../services/hr/attendance_report_export.dart';
+import '../attendance/retroactive_attendance_dialog.dart';
 import 'hr_attendance_overview_calendar.dart';
 
 class HrAttendanceCalendar extends StatefulWidget {
   final int? employeeId;
   final ValueChanged<int?>? onEmployeeChanged;
+  final VoidCallback? onDataChanged;
   final Future<List<EmployeeProfile>> Function()? loadEmployees;
   final Future<List<AttendanceReportDay>> Function(
       EmployeeProfile, DateTime, DateTime)? loadReport;
@@ -16,6 +18,7 @@ class HrAttendanceCalendar extends StatefulWidget {
       {super.key,
       this.employeeId,
       this.onEmployeeChanged,
+      this.onDataChanged,
       this.loadEmployees,
       this.loadReport});
 
@@ -162,13 +165,34 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
       };
 
   void _detail(AttendanceReportDay day, [EmployeeProfile? person]) {
+    final targetPerson = person ?? _employee;
     String time(DateTime? value) =>
         value == null ? '-' : DateFormat('HH:mm').format(value);
+    final approvedLeave = day.leaves.where((l) => l.status == 'APPROVED').firstOrNull ??
+        day.leaves.firstOrNull;
+
+    Future<void> openEditor(BuildContext dialogCtx, [String? preset]) async {
+      if (targetPerson == null) return;
+      final saved = await RetroactiveAttendanceDialog.show(
+        context,
+        employee: targetPerson,
+        targetDate: day.date,
+        existingLog: day.log,
+        existingLeave: approvedLeave,
+        initialPreset: preset,
+      );
+      if (saved) {
+        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+        await _load();
+        widget.onDataChanged?.call();
+      }
+    }
+
     showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogCtx) => AlertDialog(
               title: Text(
-                  '${(person ?? _employee)?.displayName ?? ''} ${DateFormat('dd/MM/yyyy').format(day.date)}'),
+                  '${targetPerson?.displayName ?? ''} ${DateFormat('dd/MM/yyyy').format(day.date)}'),
               content: SizedBox(
                   width: 480,
                   child: SingleChildScrollView(
@@ -192,8 +216,26 @@ class _HrAttendanceCalendarState extends State<HrAttendanceCalendar> {
                     ],
                   ))),
               actions: [
+                if (targetPerson != null && approvedLeave != null) ...[
+                  TextButton.icon(
+                    icon: const Icon(Icons.wb_twilight, color: Colors.orange, size: 18),
+                    label: const Text('มาครึ่งเช้า (ลาบ่าย 0.5)'),
+                    onPressed: () => openEditor(dialogCtx, 'HALF_MORNING_WORK'),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.wb_sunny, color: Colors.amber, size: 18),
+                    label: const Text('มาครึ่งบ่าย (ลาเช้า 0.5)'),
+                    onPressed: () => openEditor(dialogCtx, 'HALF_AFTERNOON_WORK'),
+                  ),
+                ],
+                if (targetPerson != null)
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.edit_calendar, size: 18),
+                    label: const Text('แก้ไขเวลาเข้า-ออก / วันลา'),
+                    onPressed: () => openEditor(dialogCtx),
+                  ),
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogCtx),
                     child: const Text('ปิด'))
               ],
             ));

@@ -97,6 +97,48 @@ void main() {
     expect(updates.first['clockOut'], '2026-11-18 13:15:20');
     expect(updates.first['noteTag'], 'ออกก่อนเวลา (ลากิจ - ใบลา #123)');
   });
+
+  test('Non-HR staff only list their own leaves, advances, and attendance', () async {
+    final db = Db();
+    final hrRouter = HrController(connectionFactory: () async => db).router;
+    final attRouter = AttendanceController(connectionFactory: () async => db).router;
+
+    await hrRouter.call(
+      Request(
+        'GET',
+        Uri.parse('http://test/leaves'),
+        context: {'user': {'id': '9', 'employee_id': 12, 'role': 'GAS_STATION'}},
+      ),
+    );
+    expect(db.calls.last, contains('WHERE l.employee_id = :authEmpId'));
+
+    await hrRouter.call(
+      Request(
+        'GET',
+        Uri.parse('http://test/advances'),
+        context: {'user': {'id': '9', 'employee_id': 12, 'role': 'DRIVER'}},
+      ),
+    );
+    expect(db.calls.last, contains('WHERE a.employee_id = :authEmpId'));
+
+    await attRouter.call(
+      Request(
+        'GET',
+        Uri.parse('http://test/list?date=2026-11-23'),
+        context: {'user': {'id': '9', 'employee_id': 12, 'role': 'CASHIER'}},
+      ),
+    );
+    expect(db.calls.last, contains('AND a.employee_id = :authEmpId'));
+
+    await hrRouter.call(
+      Request(
+        'GET',
+        Uri.parse('http://test/leaves'),
+        context: {'user': {'id': '1', 'employee_id': 1, 'role': 'HR'}},
+      ),
+    );
+    expect(db.calls.last, isNot(contains('authEmpId')));
+  });
 }
 
 class _EarlyLeaveMockDb {

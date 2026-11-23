@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../state/hr/attendance_provider.dart';
+import '../../../../state/hr/dashboard_attendance_provider.dart';
 import '../../../../state/hr/leave_provider.dart';
 import '../../../../models/hr/employee_profile.dart';
 import '../../../../models/hr/attendance_log.dart';
 import '../../../../services/alert_service.dart';
 import '../shared/hr_confirm_dialog.dart';
 import 'override_clockin_dialog.dart';
+import 'retroactive_attendance_dialog.dart';
 import 'temp_leave_timeline.dart';
 import 'realtime_duration_text.dart';
 
@@ -129,7 +131,39 @@ class AttendanceEmployeeRow extends ConsumerWidget {
             icon: const Icon(Icons.more_vert),
             tooltip: 'จัดการลงเวลาให้',
             onSelected: (actionType) async {
-              if (actionType == 'ADJUST_LEAVE_HALF_AFTERNOON') {
+              final targetDate = attendanceState.selectedDate;
+              Future<void> refreshAll() async {
+                await ref.read(attendanceProvider.notifier).loadToday();
+                await ref.read(leaveProvider.notifier).loadAllHistory();
+                ref.invalidate(dashboardAttendanceProvider);
+              }
+
+              if (actionType == 'EDIT_ATTENDANCE_RETROACTIVE' ||
+                  actionType == 'HALF_MORNING_WORK' ||
+                  actionType == 'HALF_AFTERNOON_WORK' ||
+                  actionType == 'FULL_DAY_WORK') {
+                final saved = await RetroactiveAttendanceDialog.show(
+                  context,
+                  employee: emp,
+                  targetDate: targetDate,
+                  existingLog: log,
+                  existingLeave: todayLeave,
+                  initialPreset: actionType == 'EDIT_ATTENDANCE_RETROACTIVE'
+                      ? null
+                      : actionType,
+                );
+                if (saved && context.mounted) {
+                  await refreshAll();
+                  if (context.mounted) {
+                    AlertService.show(
+                      context: context,
+                      message:
+                          'บันทึกเวลาทำงานและปรับสถานะวันลาของ ${emp.displayName} เรียบร้อย 🟢',
+                      type: 'success',
+                    );
+                  }
+                }
+              } else if (actionType == 'ADJUST_LEAVE_HALF_AFTERNOON') {
                 if (todayLeave != null) {
                   final confirm = await HrConfirmDialog.show(
                     context,
@@ -146,7 +180,7 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                       0.5,
                       reason: 'ปรับเป็นครึ่งวันบ่าย (มารูดเข้างานเช้า)',
                     );
-                    await ref.read(attendanceProvider.notifier).loadToday();
+                    await refreshAll();
                     if (context.mounted) {
                       AlertService.show(context: context, message: 'ปรับใบลาของ ${emp.displayName} เป็นครึ่งวันบ่ายเรียบร้อย 🟢', type: 'success');
                     }
@@ -169,7 +203,7 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                       0.5,
                       reason: 'ปรับเป็นครึ่งวันเช้า (มารูดเข้างานบ่าย)',
                     );
-                    await ref.read(attendanceProvider.notifier).loadToday();
+                    await refreshAll();
                     if (context.mounted) {
                       AlertService.show(context: context, message: 'ปรับใบลาของ ${emp.displayName} เป็นครึ่งวันเช้าเรียบร้อย 🟢', type: 'success');
                     }
@@ -187,7 +221,7 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                   );
                   if (confirm && context.mounted) {
                     await ref.read(leaveProvider.notifier).cancel(todayLeave.id);
-                    await ref.read(attendanceProvider.notifier).loadToday();
+                    await refreshAll();
                     if (context.mounted) {
                       AlertService.show(context: context, message: 'ยกเลิกใบลาของ ${emp.displayName} เรียบร้อย คืนสิทธิ์วันลาแล้ว 🟢', type: 'success');
                     }
@@ -196,8 +230,8 @@ class AttendanceEmployeeRow extends ConsumerWidget {
               } else if (actionType == 'DELETE_TODAY') {
                 final confirm = await HrConfirmDialog.show(
                   context,
-                  title: 'ล้างข้อมูลการลงเวลาวันนี้',
-                  content: 'คุณต้องการล้างข้อมูลการเข้า-ออกงานวันนี้ของ "${emp.displayName}" ใช่หรือไม่?\n(ใช้ในการทดสอบระบบเพื่อให้สามารถทดสอบสแกนนิ้วใหม่ได้)',
+                  title: 'ล้างข้อมูลการลงเวลาวันที่เลือก',
+                  content: 'คุณต้องการล้างข้อมูลการเข้า-ออกงานวันที่ ${DateFormat("dd/MM/yyyy").format(targetDate)} ของ "${emp.displayName}" ใช่หรือไม่?',
                   actionLabel: 'ล้างข้อมูล',
                   actionColor: Colors.red,
                   actionIcon: Icons.delete,
@@ -205,6 +239,7 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                 if (confirm && context.mounted) {
                   try {
                     await ref.read(attendanceProvider.notifier).deleteTodayLog(emp);
+                    ref.invalidate(dashboardAttendanceProvider);
                     if (context.mounted) {
                       AlertService.show(context: context, message: 'ล้างข้อมูลของ ${emp.displayName} เรียบร้อยแล้วครับ 🟢', type: 'success');
                     }
@@ -216,44 +251,53 @@ class AttendanceEmployeeRow extends ConsumerWidget {
                 }
               } else {
                 if (context.mounted) {
-                  showDialog(
+                  await showDialog(
                     context: context,
                     builder: (context) => OverrideClockinDialog(employee: emp, actionType: actionType),
                   );
+                  ref.invalidate(dashboardAttendanceProvider);
                 }
               }
             },
             itemBuilder: (context) => [
-              if (log != null && todayLeave != null) ...[
-                if (todayLeave.leaveFormat != 'HALF_AFTERNOON')
-                  const PopupMenuItem(
-                    value: 'ADJUST_LEAVE_HALF_AFTERNOON',
-                    child: Row(
-                      children: [
-                        Icon(Icons.wb_twilight, color: Colors.orange, size: 20),
-                        SizedBox(width: 8),
-                        Text('ปรับใบลาเป็นครึ่งวันบ่าย (มาเช้า)'),
-                      ],
-                    ),
-                  ),
-                if (todayLeave.leaveFormat != 'HALF_MORNING')
-                  const PopupMenuItem(
-                    value: 'ADJUST_LEAVE_HALF_MORNING',
-                    child: Row(
-                      children: [
-                        Icon(Icons.wb_sunny, color: Colors.amber, size: 20),
-                        SizedBox(width: 8),
-                        Text('ปรับใบลาเป็นครึ่งวันเช้า (มาบ่าย)'),
-                      ],
-                    ),
-                  ),
+              const PopupMenuItem(
+                value: 'EDIT_ATTENDANCE_RETROACTIVE',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_calendar, color: Colors.indigo, size: 20),
+                    SizedBox(width: 8),
+                    Text('แก้ไขเวลาเข้า-ออก / ปรับวันลา'),
+                  ],
+                ),
+              ),
+              if (todayLeave != null) ...[
                 const PopupMenuItem(
-                  value: 'CANCEL_TODAY_LEAVE',
+                  value: 'HALF_MORNING_WORK',
                   child: Row(
                     children: [
-                      Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                      Icon(Icons.wb_twilight, color: Colors.orange, size: 20),
                       SizedBox(width: 8),
-                      Text('ยกเลิกใบลา (มาทำงานทั้งวัน)', style: TextStyle(color: Colors.red)),
+                      Text('มาทำงานครึ่งเช้า (ปรับลาบ่าย 0.5 วัน + ลงเวลา)'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'HALF_AFTERNOON_WORK',
+                  child: Row(
+                    children: [
+                      Icon(Icons.wb_sunny, color: Colors.amber, size: 20),
+                      SizedBox(width: 8),
+                      Text('มาทำงานครึ่งบ่าย (ปรับลาเช้า 0.5 วัน + ลงเวลา)'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'FULL_DAY_WORK',
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
+                      SizedBox(width: 8),
+                      Text('มาทำงานเต็มวัน (ยกเลิกใบลา + ลงเวลา)'),
                     ],
                   ),
                 ),

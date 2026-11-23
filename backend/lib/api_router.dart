@@ -37,18 +37,38 @@ import 'middlewares/internal_service_auth_middleware.dart';
 import 'middlewares/lan_or_staff_auth_middleware.dart';
 
 class ApiRouter {
+  ApiRouter({String? jwtAccessSecret}) : _jwtAccessSecret = jwtAccessSecret;
+
+  final String? _jwtAccessSecret;
+
   Router get router {
     final router = Router();
+    final accessGuard = jwtMiddleware(accessSecret: _jwtAccessSecret);
 
-    final securedPipeline = Pipeline().addMiddleware(jwtMiddleware());
+    final securedPipeline = Pipeline().addMiddleware(accessGuard);
+    final storeStaffGuard = Pipeline()
+        .addMiddleware(accessGuard)
+        .addMiddleware(
+          requireRoles({
+            'admin',
+            'owner',
+            'manager',
+            'cashier',
+            'driver',
+            'hr',
+          }),
+        );
+    final salesAndStockPipeline = Pipeline()
+        .addMiddleware(accessGuard)
+        .addMiddleware(requireRoles({'admin', 'manager', 'owner', 'cashier'}));
     final shopStaffPipeline = Pipeline()
-        .addMiddleware(jwtMiddleware())
+        .addMiddleware(accessGuard)
         .addMiddleware(requireRoles({'admin', 'manager', 'owner', 'cashier'}));
     final rewardStaffPipeline = Pipeline()
-        .addMiddleware(jwtMiddleware())
+        .addMiddleware(accessGuard)
         .addMiddleware(requireRoles({'admin', 'manager', 'owner', 'cashier'}));
     final membershipStaffPipeline = Pipeline()
-        .addMiddleware(jwtMiddleware())
+        .addMiddleware(accessGuard)
         .addMiddleware(requireRoles({'admin', 'manager', 'owner', 'cashier'}));
 
     // Mount AuthController at /auth (Public)
@@ -93,50 +113,50 @@ class ApiRouter {
     // Secured Routes (Requires Custom JWT from S-Link)
     router.mount(
       '/products',
-      securedPipeline.addHandler(ProductController().router.call),
+      storeStaffGuard.addHandler(ProductController().router.call),
     );
     router.mount(
       '/customers',
-      securedPipeline.addHandler(CustomerController().router.call),
+      storeStaffGuard.addHandler(CustomerController().router.call),
     );
     router.mount(
       '/orders',
-      securedPipeline.addHandler(OrderController().router.call),
+      salesAndStockPipeline.addHandler(OrderController().router.call),
     );
     // Deliberately separate from the legacy /orders contract. This endpoint
     // recalculates values server-side and is the only mobile checkout path
     // allowed to redeem loyalty benefits.
     router.mount(
       '/mobile-checkout',
-      securedPipeline.addHandler(MobileCheckoutController().router.call),
+      salesAndStockPipeline.addHandler(MobileCheckoutController().router.call),
     );
     router.mount(
       '/stock',
-      securedPipeline.addHandler(StockController().router.call),
+      salesAndStockPipeline.addHandler(StockController().router.call),
     );
     router.mount(
       '/stock-audit',
-      securedPipeline.addHandler(StockAuditController().router.call),
+      storeStaffGuard.addHandler(StockAuditController().router.call),
     );
     router.mount(
       '/purchase-orders',
-      securedPipeline.addHandler(PurchaseOrderController().router.call),
+      salesAndStockPipeline.addHandler(PurchaseOrderController().router.call),
     );
     router.mount(
       '/suppliers',
-      securedPipeline.addHandler(SupplierController().router.call),
+      salesAndStockPipeline.addHandler(SupplierController().router.call),
     );
     router.mount(
       '/shortages',
-      securedPipeline.addHandler(ShortageController().router.call),
+      storeStaffGuard.addHandler(ShortageController().router.call),
     );
     router.mount(
       '/debt',
-      securedPipeline.addHandler(DebtController().router.call),
+      storeStaffGuard.addHandler(DebtController().router.call),
     );
     router.mount(
       '/jobs',
-      securedPipeline.addHandler(JobController().router.call),
+      storeStaffGuard.addHandler(JobController().router.call),
     );
     final rewardController = RewardController();
     router.mount('/rewards', rewardController.publicRouter.call);
@@ -167,7 +187,7 @@ class ApiRouter {
     );
     router.mount(
       '/hr/worklogs',
-      securedPipeline.addHandler(WorkLogController().router.call),
+      storeStaffGuard.addHandler(WorkLogController().router.call),
     );
     router.mount(
       '/hr/attendance',
@@ -176,7 +196,7 @@ class ApiRouter {
     router.mount('/hr', securedPipeline.addHandler(HrController().router.call));
     router.mount(
       '/vehicles',
-      securedPipeline.addHandler(VehicleController().router.call),
+      storeStaffGuard.addHandler(VehicleController().router.call),
     );
     router.mount(
       '/config',
@@ -184,13 +204,13 @@ class ApiRouter {
     );
     router.mount(
       '/paint',
-      securedPipeline.addHandler(PaintController().router.call),
+      storeStaffGuard.addHandler(PaintController().router.call),
     );
     final gpsController = GpsController();
     router.mount('/tracking', CustomerTrackingController().router.call);
     router.mount(
       '/gps/update_job',
-      securedPipeline.addHandler(gpsController.jobRouter.call),
+      storeStaffGuard.addHandler(gpsController.jobRouter.call),
     );
     router.mount('/gps', gpsController.publicRouter.call);
     router.mount(

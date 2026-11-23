@@ -8,6 +8,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/role_middleware.dart';
 import '../services/leave_clockout_helper.dart';
 
 class ChatController {
@@ -395,6 +396,18 @@ class ChatController {
   // ── 4. Action Leave: POST /api/v1/chat/messages/<id>/action-leave ────────
   Future<Response> _actionLeaveRequest(Request req, String idStr) async {
     try {
+      final authUser = req.context['user'];
+      final role = authUser is Map ? normalizeStaffRole(authUser['role']) : '';
+      if (!{'admin', 'hr', 'owner', 'manager'}.contains(role)) {
+        return Response.forbidden(
+          jsonEncode({
+            'success': false,
+            'message': 'HR or ADMIN role required',
+          }),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
+
       final messageId = int.tryParse(idStr);
       if (messageId == null) {
         return Response.badRequest(
@@ -407,8 +420,16 @@ class ChatController {
       final action = (data['action'] ?? '')
           .toString()
           .toUpperCase(); // APPROVED or REJECTED
-      final approverName = (data['approver_name'] ?? 'Admin').toString();
-      final approverIdStr = data['approver_id']?.toString() ?? '';
+      final approverName = (data['approver_name'] ??
+              (authUser is Map
+                  ? (authUser['employee_name'] ?? authUser['username'])
+                  : null) ??
+              'Admin')
+          .toString();
+      final approverIdStr =
+          (data['approver_id'] ?? (authUser is Map ? authUser['id'] : null))
+                  ?.toString() ??
+              '';
 
       if (action != 'APPROVED' && action != 'REJECTED') {
         return Response.badRequest(
