@@ -8653,3 +8653,9 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 ### 6. ยกเลิกการแยกกอง A / B และรวมสต็อกเป็นฐานข้อมูลหลักเดียว
 - **นำแถบเลือก กอง A / กอง B ออกจาก UI**: แก้ไข stock_in_create_page.dart และ create_purchase_order_screen.dart คงค่าเริ่มต้นหลังบ้านเป็น COMPANY เพื่อ Zero Regression
 - **รวมฐานข้อมูลสินค้า (sorborikan.product)**: อัปเดต owner_type = 'COMPANY' และ company_stock_qty = stockQuantity ครบทั้ง 6,340 รายการ
+
+### 7. เพิ่มหน้าล็อกอินรหัสพนักงาน POS บนเว็บติดตามรถ GPS (/gps)
+- **Backend (in/server.dart, lan_or_staff_auth_middleware.dart, public/gps.html)**:
+  - เปิดให้โหลดหน้าเว็บ /gps ผ่าน Cloudflare Tunnel (https://api.namecheap.work/gps) ได้ โดยยังคงล็อกข้อมูลพิกัด /api/v1/gps และ /api/v1/gps/stream ไว้เหมือนเดิม 100%
+  - เพิ่มหน้าล็อกอินรหัสพนักงานเดียวกับ POS (POST /api/v1/auth/login) ใน gps.html เมื่อเปิดจากภายนอกร้าน (ส่วนใน LAN ร้านยังเข้าดูได้ทันทีโดยไม่ต้องล็อกอิน) และรองรับ ?token= สำหรับ SSE Stream
+  - Deploy ขึ้น LXC 101 (smartpos-backend สถานะ ctive) และทดสอบผ่านเรียบร้อย

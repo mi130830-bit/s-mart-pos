@@ -163,8 +163,8 @@ void main(List<String> args) async {
       }
       return staticHandler(req);
     })
-    ..get('/gps.html', lanOrStaffGuard(serveGpsHtml))
-    ..get('/gps', lanOrStaffGuard(serveGpsHtml))
+    ..get('/gps.html', serveGpsHtml)
+    ..get('/gps', serveGpsHtml)
     ..get('/shop.html', serveShopHtml)
     ..get('/shop', serveShopHtml)
     ..get(

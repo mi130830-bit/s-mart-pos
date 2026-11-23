@@ -1322,10 +1322,121 @@
     }
 
     // ══════════════════════════════════════════════════════════════
+    //  🔐 POS STAFF LOGIN OVERLAY (for external access via Cloudflare)
+    // ══════════════════════════════════════════════════════════════
+    const GPS_TOKEN_KEY = 'smartpos_gps_token';
+
+    function getSavedGpsToken() {
+        try { return localStorage.getItem(GPS_TOKEN_KEY) || ''; } catch (_) { return ''; }
+    }
+
+    function saveGpsToken(token) {
+        try { localStorage.setItem(GPS_TOKEN_KEY, token); } catch (_) {}
+    }
+
+    function clearGpsToken() {
+        try { localStorage.removeItem(GPS_TOKEN_KEY); } catch (_) {}
+    }
+
+    function ensureLoginOverlay() {
+        let el = document.getElementById('gpsLoginOverlay');
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = 'gpsLoginOverlay';
+        el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.88);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;';
+        el.innerHTML = `
+          <div style="background:#ffffff;color:#0f172a;width:92%;max-width:360px;border-radius:16px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
+            <div style="text-align:center;margin-bottom:18px;">
+              <div style="font-size:36px;margin-bottom:6px;">🛰️</div>
+              <h2 style="margin:0;font-size:20px;font-weight:700;">ติดตามรถจัดส่ง GPS</h2>
+              <p style="margin:6px 0 0;font-size:13px;color:#64748b;">เข้าสู่ระบบด้วยรหัสพนักงานเดียวกับ POS</p>
+            </div>
+            <form id="gpsLoginForm">
+              <div style="margin-bottom:12px;">
+                <label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">ชื่อผู้ใช้ (Username)</label>
+                <input id="gpsUser" type="text" required autocomplete="username" placeholder="เช่น miti, admin, 1" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px;">
+              </div>
+              <div style="margin-bottom:14px;">
+                <label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px;">รหัสผ่าน (Password)</label>
+                <input id="gpsPass" type="password" required autocomplete="current-password" placeholder="รหัสผ่าน POS" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px;">
+              </div>
+              <div id="gpsLoginErr" style="display:none;color:#dc2626;font-size:13px;margin-bottom:12px;text-align:center;"></div>
+              <button id="gpsLoginBtn" type="submit" style="width:100%;padding:11px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">เข้าสู่ระบบ</button>
+            </form>
+          </div>
+        `;
+        document.body.appendChild(el);
+        document.getElementById('gpsLoginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById('gpsLoginErr');
+            const btn = document.getElementById('gpsLoginBtn');
+            const username = document.getElementById('gpsUser').value.trim();
+            const password = document.getElementById('gpsPass').value;
+            errEl.style.display = 'none';
+            btn.disabled = true;
+            btn.textContent = 'กำลังตรวจสอบ...';
+            try {
+                const res = await fetch('/api/v1/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password }),
+                });
+                const data = await res.json().catch(() => ({}));
+                const token = data.token || data.access_token || data.accessToken || '';
+                if (!res.ok || !token) {
+                    throw new Error(data.error || data.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+                }
+                saveGpsToken(token);
+                el.style.display = 'none';
+                connectSSE();
+            } catch (err) {
+                errEl.textContent = err.message || 'เข้าสู่ระบบไม่สำเร็จ';
+                errEl.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'เข้าสู่ระบบ';
+            }
+        });
+        return el;
+    }
+
+    function showLoginOverlay() {
+        const el = ensureLoginOverlay();
+        el.style.display = 'flex';
+        setTimeout(() => document.getElementById('gpsUser')?.focus(), 50);
+    }
+
+    async function checkAuthAndConnect() {
+        const token = getSavedGpsToken();
+        const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+        try {
+            const res = await fetch('/api/v1/gps', { headers });
+            if (res.status === 401 || res.status === 403) {
+                clearGpsToken();
+                showLoginOverlay();
+                return;
+            }
+            connectSSE();
+        } catch (_) {
+            connectSSE();
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════
     //  📡 SSE CONNECTION
     // ══════════════════════════════════════════════════════════════
+    let activeEventSource = null;
     function connectSSE() {
-        const es = new EventSource('/api/v1/gps/stream');
+        if (activeEventSource) {
+            activeEventSource.close();
+            activeEventSource = null;
+        }
+        const token = getSavedGpsToken();
+        const streamUrl = token
+            ? '/api/v1/gps/stream?token=' + encodeURIComponent(token)
+            : '/api/v1/gps/stream';
+        const es = new EventSource(streamUrl);
+        activeEventSource = es;
 
         es.onmessage = (event) => {
             if (!event.data || event.data.trim() === '' || event.data.startsWith(':')) return;
@@ -1341,10 +1452,22 @@
             }
         };
 
-        es.onerror = () => {
+        es.onerror = async () => {
             document.getElementById('connDot').classList.remove('online');
             document.getElementById('connLabel').textContent = 'สัญญาณหลุด กำลังเชื่อมต่อใหม่...';
             es.close();
+            activeEventSource = null;
+            const t = getSavedGpsToken();
+            try {
+                const probe = await fetch('/api/v1/gps', {
+                    headers: t ? { 'Authorization': 'Bearer ' + t } : {},
+                });
+                if (probe.status === 401 || probe.status === 403) {
+                    clearGpsToken();
+                    showLoginOverlay();
+                    return;
+                }
+            } catch (_) {}
             setTimeout(connectSSE, 3000);
         };
     }
@@ -1353,7 +1476,7 @@
     //  🚀 INITIALIZE & PARSE URL PARAMS
     // ══════════════════════════════════════════════════════════════
     initPredefinedVehicles();
-    connectSSE();
+    checkAuthAndConnect();
 
     // Parse URL Parameters
     const urlParams = new URLSearchParams(window.location.search);

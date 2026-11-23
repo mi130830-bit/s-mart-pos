@@ -127,6 +127,17 @@ Middleware lanOrStaffAuthMiddleware({
         return jwtWrapped(request);
       }
 
+      // Support ?token=<jwt> for browser EventSource (SSE) which cannot set custom headers
+      final queryToken = request.method.toUpperCase() == 'GET'
+          ? (request.url.queryParameters['token']?.trim() ?? '')
+          : '';
+      if (queryToken.isNotEmpty) {
+        final authedReq = request.change(
+          headers: {HttpHeaders.authorizationHeader: 'Bearer $queryToken'},
+        );
+        return jwtWrapped(authedReq);
+      }
+
       if (LanSecurity.isTrustedDirectLanRequest(
         request,
         blockedProxyIps: blockedProxyIps,
