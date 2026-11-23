@@ -71,6 +71,21 @@
   - `c:\pos_desktop`: `flutter analyze` (16 ไฟล์) = `No issues found!`, `flutter test` (`attendance_calendar_test.dart`, `attendance_report_test.dart`, `po_same_day_edit_test.dart`, `weekly_payroll_voucher_days_test.dart`) = **22/22 เคสผ่านครบ**
   - `c:\s_link`: `flutter analyze` (10 ไฟล์) = `No issues found!`
 
+### 5. แก้ไขระบบแจ้งเตือนอัตโนมัติในห้องแชท (หน้าร้าน 16:00 จ.–ส. และหลังบ้านนับเสา วันเสาร์ 15:00) ให้ใช้ `INTERNAL_API_SECRET` แทนรหัสผ่าน `admin`
+- **สาเหตุที่หยุดแจ้งเตือนตั้งแต่หลัง `16 ต.ค. 2026`**:
+  - สคริปต์ `/opt/pos_backend/scripts/notify_storefront_cleaning.sh` และ `notify_saturday_stock.sh` บน LXC 101 ฝังรหัสผ่านเก่า (`admin` / `1234`) ทำให้ล็อกอินไม่ผ่าน (`HTTP 403 Password mismatch`) ทุกวันหลังเปลี่ยนรหัสผ่าน `admin` และ Cron ส่ง Output ทิ้งไปที่ `/dev/null`
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรอง `backend/lib/api_router.dart` และ `backend/lib/controllers/chat_controller.dart` ผ่าน `scripts/rotate_backups.ps1`
+  - สำรอง Binary, Source, สคริปต์ `.sh` และไฟล์ `/etc/cron.d/smartpos_*` บน LXC 101 ไว้ที่ `/opt/pos_backend/backup_20261123/` และ `bin/server_bin.bak`
+- **แก้ไขถาวรฝั่ง Backend & LXC 101 (ไม่ต้องบิลด์ POS/S-Link ใหม่)**:
+  - เพิ่ม `ChatController.internalRouter` (`POST /api/v1/chat-internal/system-alert`) ใน `backend/lib/controllers/chat_controller.dart` และ Mount ภายใต้ `internalServiceAuthMiddleware()` ใน `backend/lib/api_router.dart` รองรับบันทึกข้อความลง `chat_messages`, ยิง SSE สด, ยิง Push Notification (FCM) ผ่าน `ChatPushService`, และรองรับ `dry_run` สำหรับทดสอบโดยไม่รบกวนพนักงาน
+  - ปรับ `/opt/pos_backend/scripts/notify_storefront_cleaning.sh` (จ.–ส. `16:00` ห้อง `storefront`, ชื่อผู้ส่ง `ระบบแจ้งเตือน (หน้าร้าน)`) และ `/opt/pos_backend/scripts/notify_saturday_stock.sh` (เสาร์ `15:00` ห้อง `logistics`, ชื่อผู้ส่ง `ระบบแจ้งเตือนสต็อก`) ให้อ่าน `INTERNAL_API_SECRET` จาก `/opt/pos_backend/.env` (บันทึกเป็น LF UTF-8 ไม่มี BOM)
+  - ปรับ `/etc/cron.d/smartpos_storefront_alert` และ `/etc/cron.d/smartpos_stock_alert` ให้เก็บ Log ลง `/var/log/smartpos_chat_alerts.log` เพื่อตรวจสอบย้อนหลังได้
+- **การตรวจสอบและ Live Production Verification**:
+  - `dart analyze lib/api_router.dart lib/controllers/chat_controller.dart` -> `No issues found!`
+  - คอมไพล์ Binary และรีสตาร์ต `smartpos-backend` บน LXC 101 (`active`), `cron` โหลดไฟล์ใหม่ครบทั้ง 2 ตัว (`RELOAD` สำเร็จ)
+  - ทดสอบสดบน LXC 101: ไม่มี Secret -> `401`, Secret ผิด -> `401`, `notify_storefront_cleaning.sh --dry-run` -> `HTTP 200`, `notify_saturday_stock.sh --dry-run` -> `HTTP 200`
+
 ## [2026-11-22]
 
 ### 1. ปรับปรุงและอัปเกรดระบบร้านค้าออนไลน์ ส.บริการ ท่าข้าม (Web Storefront & LINE LIFF + Backend API) พร้อม Deployment บน LXC 101

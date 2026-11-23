@@ -213,9 +213,16 @@ class ApiRouter {
       storeStaffGuard.addHandler(gpsController.jobRouter.call),
     );
     router.mount('/gps', gpsController.publicRouter.call);
+    final chatController = ChatController();
     router.mount(
       '/chat',
-      securedPipeline.addHandler(ChatController().router.call),
+      securedPipeline.addHandler(chatController.router.call),
+    );
+    router.mount(
+      '/chat-internal',
+      Pipeline()
+          .addMiddleware(internalServiceAuthMiddleware())
+          .addHandler(chatController.internalRouter.call),
     );
 
     return router;

@@ -25,6 +25,133 @@ class ChatController {
     return router;
   }
 
+  /// Internal server-to-server router protected by `internalServiceAuthMiddleware`.
+  /// Used by scheduled LXC cron reminders so they never depend on user passwords.
+  Router get internalRouter {
+    final router = Router();
+    router.post('/system-alert', _sendSystemAlert);
+    return router;
+  }
+
+  // ── 0. Internal System Alert: POST /api/v1/chat-internal/system-alert ───
+  Future<Response> _sendSystemAlert(Request req) async {
+    try {
+      final bodyStr = await req.readAsString();
+      final Map<String, dynamic> data = jsonDecode(bodyStr);
+
+      final channel = (data['channel_id'] ?? 'general').toString().trim();
+      const allowedChannels = {'general', 'logistics', 'storefront'};
+      if (!allowedChannels.contains(channel)) {
+        return Response.badRequest(
+          body: jsonEncode({
+            'success': false,
+            'message': 'Invalid channel_id',
+          }),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
+
+      final content = (data['content'] ?? '').toString().trim();
+      if (content.isEmpty) {
+        return Response.badRequest(
+          body: jsonEncode({
+            'success': false,
+            'message': 'Content cannot be empty',
+          }),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
+
+      final senderId = (data['sender_id'] ?? '0').toString().trim();
+      final senderName = (data['sender_name'] ?? 'ระบบแจ้งเตือน').toString().trim();
+      final senderRole = (data['sender_role'] ?? 'system').toString().trim();
+      final messageType = (data['message_type'] ?? 'text').toString().trim();
+      final dryRun = data['dry_run'] == true;
+      final metadata = data['metadata'] is Map
+          ? Map<String, dynamic>.from(data['metadata'] as Map)
+          : null;
+
+      final conn = await DbConfig().connection;
+      if (dryRun) {
+        await conn.execute('SELECT 1');
+        return Response.ok(
+          jsonEncode({
+            'success': true,
+            'dry_run': true,
+            'channel_id': channel,
+            'sender_name': senderName,
+          }),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
+
+      final metaJsonStr = metadata != null ? jsonEncode(metadata) : null;
+      final insertRes = await conn.execute(
+        '''
+        INSERT INTO chat_messages
+          (channel_id, sender_id, sender_name, sender_role, message_type, content, metadata, created_at)
+        VALUES
+          (:channel, :senderId, :senderName, :senderRole, :msgType, :content, :metadata, NOW())
+        ''',
+        {
+          'channel': channel,
+          'senderId': senderId,
+          'senderName': senderName,
+          'senderRole': senderRole,
+          'msgType': messageType,
+          'content': content,
+          'metadata': metaJsonStr,
+        },
+      );
+
+      final newId = insertRes.lastInsertID.toInt();
+      final nowStr = DateTime.now().toIso8601String();
+      final messageObj = {
+        'id': newId,
+        'channel_id': channel,
+        'sender_id': senderId,
+        'sender_name': senderName,
+        'sender_role': senderRole,
+        'message_type': messageType,
+        'content': content,
+        'metadata': metadata,
+        'created_at': nowStr,
+      };
+
+      _chatSseController.add(
+        jsonEncode({
+          'type': 'new_message',
+          'channel_id': channel,
+          'message': messageObj,
+        }),
+      );
+
+      unawaited(
+        DbConfig.backgroundTask(
+          () => ChatPushService().send(
+            channel: channel,
+            senderName: senderName,
+            senderId: senderId,
+            messageType: messageType,
+            content: content,
+            messageId: newId,
+          ),
+        ),
+      );
+
+      return Response.ok(
+        jsonEncode({'success': true, 'message': messageObj}),
+        headers: {'Content-Type': 'application/json'},
+      );
+    } catch (e, st) {
+      stderr.writeln('❌ [ChatController/sendSystemAlert] Error: $e\n$st');
+      return Response.internalServerError(
+        body: jsonEncode({'success': false, 'message': e.toString()}),
+        headers: {'Content-Type': 'application/json'},
+      );
+    }
+  }
+
   // ── 1. SSE Stream: GET /api/v1/chat/stream?channel=general&token=... ─────
   Future<Response> _streamChat(Request req) async {
     final channel = req.url.queryParameters['channel'] ?? 'all';
