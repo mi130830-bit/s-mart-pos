@@ -1227,64 +1227,6 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               color: Colors.indigo.shade50,
               child: Column(
                 children: [
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: _ownerType == 'COMPANY'
-                          ? Colors.blue.shade50
-                          : Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: _ownerType == 'COMPANY'
-                            ? Colors.blue.shade300
-                            : Colors.orange.shade300,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _ownerType == 'COMPANY'
-                              ? Icons.business_rounded
-                              : Icons.storefront_rounded,
-                          color: _ownerType == 'COMPANY'
-                              ? Colors.blue.shade800
-                              : Colors.orange.shade800,
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'รับเข้าคลังสต๊อก / ภาษีซื้อของ:',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 12),
-                        ChoiceChip(
-                          label: const Text('🏢 กอง A: บริษัท ส.บริการ ท่าข้าม จำกัด (COMPANY - เคลม VAT)'),
-                          selected: _ownerType == 'COMPANY',
-                          selectedColor: Colors.blue.shade600,
-                          labelStyle: TextStyle(
-                            color: _ownerType == 'COMPANY' ? Colors.white : Colors.black87,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) setState(() => _ownerType = 'COMPANY');
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('🏠 กอง B: ร้านเดิม / เงินสดนอกระบบ (PERSONAL_OLD)'),
-                          selected: _ownerType == 'PERSONAL_OLD',
-                          selectedColor: Colors.orange.shade700,
-                          labelStyle: TextStyle(
-                            color: _ownerType == 'PERSONAL_OLD' ? Colors.white : Colors.black87,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) setState(() => _ownerType = 'PERSONAL_OLD');
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
                   StockInSettingsPanel(
                     suppliers: _suppliers,
                     selectedSupplierId: _selectedSupplierId,

@@ -8648,3 +8648,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - lib/screens/pos/pos_control_bar.dart: แสดงป้าย คิวส่งค้าง X เจ้า / คิวส่งว่าง ข้างปุ่มออเดอร์ออนไลน์
   - lib/screens/pos/payment_modal.dart: เด้งเตือนทันทีเมื่อแคชเชียร์เลือก จัดส่ง (Delivery) ในหน้าคิดเงิน
   - lib/screens/dashboard/controllers/dashboard_controller.dart และ lib/screens/customers/debtor_list_screen.dart: เด้งเตือนก่อนกดส่งของจากประวัติบิลและหน้าลูกหนี้
+  - **เพิ่มตัวกรองช่วงเวลา (วันนี้ / สัปดาห์นี้ / เดือนนี้) ในหน้าต่างคิวจัดส่งค้าง**: กรองเฉพาะช่วงเวลาที่เลือก (ค่าเริ่มต้นคือ วันนี้ เพื่อไม่ให้ดึงคิวเก่าข้ามเดือนมาแสดง)
+
+### 6. ยกเลิกการแยกกอง A / B และรวมสต็อกเป็นฐานข้อมูลหลักเดียว
+- **นำแถบเลือก กอง A / กอง B ออกจาก UI**: แก้ไข stock_in_create_page.dart และ create_purchase_order_screen.dart คงค่าเริ่มต้นหลังบ้านเป็น COMPANY เพื่อ Zero Regression
+- **รวมฐานข้อมูลสินค้า (sorborikan.product)**: อัปเดต owner_type = 'COMPANY' และ company_stock_qty = stockQuantity ครบทั้ง 6,340 รายการ

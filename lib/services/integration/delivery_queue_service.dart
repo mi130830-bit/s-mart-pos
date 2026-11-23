@@ -1,5 +1,24 @@
 import '../../services/mysql_service.dart';
 
+enum DeliveryQueueRange {
+  today,
+  week,
+  month,
+}
+
+extension DeliveryQueueRangeLabel on DeliveryQueueRange {
+  String get label {
+    switch (this) {
+      case DeliveryQueueRange.today:
+        return 'วันนี้';
+      case DeliveryQueueRange.week:
+        return 'สัปดาห์นี้';
+      case DeliveryQueueRange.month:
+        return 'เดือนนี้';
+    }
+  }
+}
+
 class PendingDeliveryJobItem {
   final int orderId;
   final String customerName;
@@ -41,9 +60,18 @@ class DeliveryQueueService {
   DeliveryQueueService._internal();
 
   /// ดึงรายการคิวจัดส่ง (Delivery) ที่ยังไม่เสร็จสมบูรณ์ (ไม่นับงานรับเอง pickup)
-  Future<PendingDeliveryQueueSummary> fetchPendingDeliveryQueue() async {
+  Future<PendingDeliveryQueueSummary> fetchPendingDeliveryQueue({
+    DeliveryQueueRange range = DeliveryQueueRange.today,
+  }) async {
     try {
       final db = MySQLService();
+      final dateFilter = switch (range) {
+        DeliveryQueueRange.today => 'AND DATE(dj.createdAt) >= CURDATE()',
+        DeliveryQueueRange.week =>
+          'AND DATE(dj.createdAt) >= CURDATE() - INTERVAL 6 DAY',
+        DeliveryQueueRange.month =>
+          'AND YEAR(dj.createdAt) = YEAR(CURDATE()) AND MONTH(dj.createdAt) = MONTH(CURDATE())',
+      };
       final result = await db.execute('''
         SELECT
           dj.orderId,
@@ -58,6 +86,7 @@ class DeliveryQueueService {
         LEFT JOIN customer c ON c.id = o.customerId
         WHERE UPPER(COALESCE(dj.status, 'PENDING')) NOT IN ('COMPLETED', 'CANCELLED', 'DELIVERED')
           AND LOWER(COALESCE(dj.jobType, 'delivery')) = 'delivery'
+          $dateFilter
         ORDER BY dj.createdAt ASC
         LIMIT 50
       ''');
