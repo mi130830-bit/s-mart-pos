@@ -1,0 +1,10 @@
+name: smartpos_core
+description: Shared pure Dart business rules and utilities for POS Desktop, Backend, and S-Link.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.2.3 <4.0.0'
+
+dev_dependencies:
+  test: ^1.24.9

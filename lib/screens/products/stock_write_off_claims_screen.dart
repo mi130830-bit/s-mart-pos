@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:pasteboard/pasteboard.dart';
 import 'package:pdf/pdf.dart';
 
 import '../../models/product.dart';
@@ -18,6 +17,7 @@ import '../../services/pdf/claim_slip_pdf.dart';
 import '../../services/printing/core/print_core_service.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/common/custom_buttons.dart';
+import '../../widgets/common/slip_attachment_widget.dart';
 import 'product_selection_dialog.dart';
 
 class StockWriteOffClaimsScreen extends ConsumerStatefulWidget {
@@ -197,33 +197,19 @@ class _StockWriteOffClaimsScreenState
   }
 
   Future<void> _pasteImageFromClipboard() async {
-    try {
-      final imageBytes = await Pasteboard.image;
-      if (imageBytes != null && imageBytes.isNotEmpty) {
-        setState(() {
-          _attachedImageBytes = imageBytes;
-        });
-        SystemSound.play(SystemSoundType.click);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('📋 แปะรูปจากคลิปบอร์ดสำเร็จ!'),
-              duration: Duration(seconds: 2),
-              backgroundColor: Colors.teal,
-            ),
-          );
-        }
-      } else {
-        if (mounted) {
-          AlertService.show(
-            context: context,
-            message: 'ไม่พบรูปภาพในคลิปบอร์ด (ลองกด Copy รูปภาพจาก LINE หรือ Browser ก่อนครับ)',
-            type: 'info',
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Pasteboard error: $e');
+    final res = await SlipAttachmentHelper.pasteFromClipboard(context);
+    if (res != null && mounted) {
+      setState(() {
+        _attachedImageBytes = res.bytes;
+      });
+      SystemSound.play(SystemSoundType.click);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('📋 แปะรูปจากคลิปบอร์ดสำเร็จ!'),
+          duration: Duration(seconds: 2),
+          backgroundColor: Colors.teal,
+        ),
+      );
     }
   }
 

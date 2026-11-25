@@ -31,6 +31,7 @@ import 'package:uuid/uuid.dart';
 import 'slip_verification_controller.dart';
 import '../widgets/reprint_dialog.dart';
 import '../../../../services/tax_invoice_service.dart';
+import '../../../../services/sales/payment_totals_service.dart';
 import '../dialogs/customer_tax_info_dialog.dart';
 import 'package:pdf/pdf.dart';
 import '../dialogs/return_credit_dialog.dart';
@@ -223,10 +224,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           p.method.contains('โอน'));
 
       bool isCreditOnly = grandTotal >= 0 && !hasCash &&
-          payments.any((p) =>
-              p.method.toUpperCase().contains('CREDIT') ||
-              p.method == 'เงินเชื่อ' ||
-              p.method == 'Credit');
+          payments.any((p) => PaymentTotalsService.isCreditMethod(p.method));
 
       if (isCreditOnly && customer != null) {
         final sigBytes = await HardwareService().fetchLatestSignature();
@@ -279,12 +277,11 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       if (!db.isConnected()) await db.connect();
 
       // ✅ ถ้ามีรายการเงินเชื่อ หรือมียอดค้างชำระ (รวมถึงกรณีจ่ายผสม) ให้ออกเป็นใบส่งของชั่วคราว
-      final bool hasCredit = grandTotal >= 0 && ((payments?.any((p) =>
-              p.method.toUpperCase().contains('CREDIT') ||
-              p.method == 'เงินเชื่อ' ||
-              p.method == 'Credit') ??
-          false) ||
-          ((grandTotal - received) > 0.01));
+      final bool hasCredit = grandTotal >= 0 &&
+          ((payments?.any(
+                      (p) => PaymentTotalsService.isCreditMethod(p.method)) ??
+                  false) ||
+              ((grandTotal - received) > 0.01));
 
       LoggerService.info('PaymentModal',
           '📤 [Line] Capturing receipt/delivery image for #$orderId (hasCredit=$hasCredit)');
@@ -520,10 +517,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       sessionNotifier.setLoading(true);
     }
     final bool hasCreditInBill = grandTotal >= Decimal.zero &&
-        finalPayments.any((p) =>
-            p.method.toUpperCase().contains('CREDIT') ||
-            p.method == 'เงินเชื่อ' ||
-            p.method == 'Credit');
+        finalPayments.any((p) => PaymentTotalsService.isCreditMethod(p.method));
 
     String creditClause = '';
     if (hasCreditInBill) {
@@ -796,10 +790,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           p.method == 'เงินสด' ||
           p.method.contains('โอน'));
       final bool isCreditOnlyReprint = !hasCashPayment &&
-          finalPayments.any((p) =>
-              p.method.toUpperCase().contains('CREDIT') ||
-              p.method == 'เงินเชื่อ' ||
-              p.method == 'Credit');
+          finalPayments
+              .any((p) => PaymentTotalsService.isCreditMethod(p.method));
 
       if (!isCreditOnlyReprint) {
         final rootContext = AlertService.navigatorKey.currentContext;

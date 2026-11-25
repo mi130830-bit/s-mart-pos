@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
-//import '../../services/excel_export_service.dart';
 import '../../services/alert_service.dart';
-import '../../repositories/delivery_history_repository.dart';
 import '../../services/integration/delivery_integration_service.dart';
 import '../../services/mysql_service.dart';
-import '../../services/firestore_rest_service.dart';
-import 'package:flutter/foundation.dart';
+import 'delivery_coordinator.dart';
 
 import 'widgets/delivery_report/delivery_report_filter_bar.dart';
 import 'widgets/delivery_report/delivery_report_vehicle_chips.dart';
@@ -26,7 +22,7 @@ class DeliveryReportScreen extends StatefulWidget {
 }
 
 class _DeliveryReportScreenState extends State<DeliveryReportScreen> {
-  final DeliveryHistoryRepository _repo = DeliveryHistoryRepository();
+  final DeliveryCoordinator _coordinator = DeliveryCoordinator();
 
   bool _isLoading = false;
   bool _isSyncing = false; // ✅ Task 4
@@ -52,72 +48,11 @@ class _DeliveryReportScreenState extends State<DeliveryReportScreen> {
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     try {
-      final start = DateTime(
-          _startDate.year, _startDate.month, _startDate.day, 0, 0, 0);
-      final end =
-          DateTime(_endDate.year, _endDate.month, _endDate.day, 23, 59, 59);
-      final db = MySQLService();
-
-      // ── 1. ดึงรถจาก MySQL vehicle_settings (Base) ──
-      final vehicleResult = await db.query('SELECT * FROM vehicle_settings');
-      // Map: plate (upper) -> row
-      final Map<String, Map<String, dynamic>> vehicleMap = {};
-      for (final v in vehicleResult) {
-        final plate = v['vehicle_plate']?.toString().trim().toUpperCase() ?? '';
-        if (plate.isNotEmpty) vehicleMap[plate] = Map<String, dynamic>.from(v);
-      }
-
-      // ── 2. Merge กับ Firestore cars collection (Source of Truth) ──
-      try {
-        List<Map<String, dynamic>> carsData = [];
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          carsData = await FirestoreRestService.fetchCars();
-        } else {
-          final snapshot = await FirebaseFirestore.instance
-              .collection('cars')
-              .orderBy('name')
-              .get();
-          carsData = snapshot.docs.map((d) => d.data()).toList();
-        }
-
-        for (final data in carsData) {
-          final name = data['name']?.toString().trim() ?? '';
-          final plate = data['licensePlate']?.toString().trim().toUpperCase() ?? '';
-          if (plate.isEmpty && name.isEmpty) continue;
-
-          final key = plate.isNotEmpty ? plate : name.toUpperCase();
-          if (vehicleMap.containsKey(key)) {
-            // เสริมข้อมูลชื่อรถ (vehicle_type) จาก Firestore
-            if ((vehicleMap[key]!['vehicle_type']?.toString() ?? '').isEmpty && name.isNotEmpty) {
-              vehicleMap[key]!['vehicle_type'] = name;
-            }
-          } else {
-            // รถที่มีใน Firestore แต่ยังไม่เคยส่งของ → เพิ่มให้ครบ
-            vehicleMap[key] = {
-              'vehicle_plate': plate.isNotEmpty ? plate : name,
-              'vehicle_type': name,
-              'fuel_efficiency': 7.0,
-            };
-          }
-        }
-      } catch (e) {
-        debugPrint('⚠️ [DeliveryReport] Firestore cars load failed: $e');
-        // Fallback: ใช้แค่ vehicle_settings
-      }
-
-      final mergedVehicles = vehicleMap.values.toList()
-        ..sort((a, b) {
-          final pa = a['vehicle_plate']?.toString() ?? '';
-          final pb = b['vehicle_plate']?.toString() ?? '';
-          return pa.compareTo(pb);
-        });
-
-      final records = await _repo.getHistoryByDateRange(start, end);
-
+      final data = await _coordinator.loadDashboardData(_startDate, _endDate);
       if (mounted) {
         setState(() {
-          _records = records;
-          _allVehicles = mergedVehicles;
+          _records = data.records;
+          _allVehicles = data.vehicles;
           _isLoading = false;
         });
       }

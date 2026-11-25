@@ -5,9 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
-import 'package:pasteboard/pasteboard.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../widgets/common/slip_attachment_widget.dart';
 
 import 'package:excel/excel.dart' show Excel;
 import '../../services/pdf/accounting_pack_pdf.dart';
@@ -1970,16 +1969,12 @@ class _TaxDocumentHubScreenState extends ConsumerState<TaxDocumentHubScreen> {
         children: [
           SimpleDialogOption(
             onPressed: () async {
-              final imageBytes = await Pasteboard.image;
+              final res =
+                  await SlipAttachmentHelper.pasteFromClipboard(ctx);
               if (!ctx.mounted) return;
-              if (imageBytes != null) {
+              if (res != null) {
                 Navigator.pop(ctx);
-                _processSlipAttachment(purchaseOrderId, docNo, Uint8List.fromList(imageBytes));
-              } else {
-                AlertService.show(
-                    context: ctx,
-                    message: 'ไม่พบภาพในคลิปบอร์ด',
-                    type: 'warning');
+                _processSlipAttachment(purchaseOrderId, docNo, res.bytes);
               }
             },
             child: const Row(
@@ -1992,16 +1987,11 @@ class _TaxDocumentHubScreenState extends ConsumerState<TaxDocumentHubScreen> {
           ),
           SimpleDialogOption(
             onPressed: () async {
-              final result = await FilePicker.platform.pickFiles(
-                type: FileType.custom,
-                allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
-              );
+              final res = await SlipAttachmentHelper.pickSlipFile();
               if (!ctx.mounted) return;
-              if (result != null && result.files.single.path != null) {
+              if (res != null) {
                 Navigator.pop(ctx);
-                final file = File(result.files.single.path!);
-                final bytes = await file.readAsBytes();
-                _processSlipAttachment(purchaseOrderId, docNo, bytes);
+                _processSlipAttachment(purchaseOrderId, docNo, res.bytes);
               }
             },
             child: const Row(

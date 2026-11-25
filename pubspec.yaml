@@ -59,6 +59,8 @@ dependencies:
   package_info_plus: ^9.0.1
   flutter_libserialport: ^0.4.0
   google_generative_ai: ^0.4.7
+  smartpos_core:
+    path: backend/packages/smartpos_core
 
 
 dev_dependencies:

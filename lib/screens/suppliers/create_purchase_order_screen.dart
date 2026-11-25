@@ -10,7 +10,7 @@ import '../products/widgets/product_search_dialog_for_select.dart';
 import '../../services/alert_service.dart';
 import '../../widgets/common/custom_text_field.dart';
 import '../../widgets/common/custom_buttons.dart';
-import 'supplier_search_dialog.dart';
+import '../products/widgets/supplier_search_dialog.dart';
 
 class CreatePurchaseOrderScreen extends StatefulWidget {
   const CreatePurchaseOrderScreen({super.key});

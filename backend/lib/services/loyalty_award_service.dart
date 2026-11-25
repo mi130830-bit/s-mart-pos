@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:smartpos_core/smartpos_core.dart';
+
 import 'member_tier_service.dart';
 
 class LoyaltyAwardPolicy {
@@ -8,37 +10,28 @@ class LoyaltyAwardPolicy {
   static int nextCycleNumber({
     required int? currentCycleNumber,
     required bool currentAwardReversed,
-  }) {
-    if (currentCycleNumber == null || currentCycleNumber < 1) return 1;
-    return currentAwardReversed ? currentCycleNumber + 1 : currentCycleNumber;
-  }
+  }) =>
+      LoyaltyAwardPolicyCore.nextCycleNumber(
+        currentCycleNumber: currentCycleNumber,
+        currentAwardReversed: currentAwardReversed,
+      );
 
-  static double birthdayMultiplier(DateTime? birthday, DateTime nowBangkok) {
-    if (birthday == null || birthday.month != nowBangkok.month) return 1;
-    return birthday.day == nowBangkok.day ? 2.5 : 1.25;
-  }
+  static double birthdayMultiplier(DateTime? birthday, DateTime nowBangkok) =>
+      LoyaltyAwardPolicyCore.birthdayMultiplier(birthday, nowBangkok);
 
   static int awardedPoints({
     required double paidAmount,
     required double bahtPerPoint,
     required double multiplier,
-  }) {
-    if (!paidAmount.isFinite ||
-        paidAmount <= 0 ||
-        !bahtPerPoint.isFinite ||
-        bahtPerPoint <= 0) {
-      return 0;
-    }
-    return ((paidAmount / bahtPerPoint).floor() * math.max(1, multiplier))
-        .floor();
-  }
+  }) =>
+      LoyaltyAwardPolicyCore.awardedPoints(
+        paidAmount: paidAmount,
+        bahtPerPoint: bahtPerPoint,
+        multiplier: multiplier,
+      );
 
-  static String semiannualExpiry(DateTime nowBangkok) {
-    final year = nowBangkok.year + 1;
-    return nowBangkok.month <= 6
-        ? '$year-06-30 23:59:59'
-        : '$year-12-31 23:59:59';
-  }
+  static String semiannualExpiry(DateTime nowBangkok) =>
+      LoyaltyAwardPolicyCore.semiannualExpiry(nowBangkok);
 }
 
 /// Awards one fully-paid POS order inside the transaction owned by [conn].

@@ -5,10 +5,17 @@ class PaymentTotalsService {
   PaymentTotalsService(this.db);
   final MySQLService db;
 
+  static bool isCreditMethod(String value) {
+    final key = value.trim().toUpperCase();
+    return key.contains('CREDIT') ||
+        key.contains('เงินเชื่อ') ||
+        key.contains('ลงบัญชี');
+  }
+
   static String method(String value) {
     final key = value.trim().toUpperCase();
     if (key == 'CASH' || key == 'เงินสด') return 'CASH';
-    if (key == 'CREDIT' || key == 'เงินเชื่อ') return 'CREDIT';
+    if (isCreditMethod(value)) return 'CREDIT';
     if (['QR', 'PROMPTPAY', 'TRANSFER', 'CARD', 'โอน', 'โอนเงิน', 'บัตรเครดิต']
         .contains(key)) {
       return 'TRANSFER';

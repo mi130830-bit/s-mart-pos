@@ -8796,3 +8796,17 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - POS Desktop: `flutter analyze --no-pub lib/` `No issues found!`; `hr_payroll_rules_test.dart`, `weekly_payroll_voucher_days_test.dart`, `accounting_export_service_test.dart`, `wht_record_test.dart`, `pos_returns_test.dart`
   - Backend: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125
   - S-Link: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25
+- **รอบที่ 3 — สร้าง Shared Core Package (`smartpos_core`), รวมโค้ด/UI ที่ใช้ร่วมกัน และล้างไฟล์ขยะ**:
+  - **สร้าง `backend/packages/smartpos_core` (Pure Dart Shared Package)** เชื่อมใช้งานร่วมกันทั้ง `pos_desktop`, `backend` และ `s_link` (โดยให้อยู่ใน `backend/packages/` เพื่อให้ Deploy ขึ้น LXC 101 ได้ทันทีไม่หลุด Path):
+    - `PromptPayPayloadHelper`: รวมศูนย์ EMVCo QR PromptPay + CRC16 ใช้ร่วมกันทั้ง `pos_desktop/lib/utils/promptpay_helper.dart` และ `s_link/lib/features/pos/services/promptpay_helper.dart`
+    - `KedmaneeKeyboard`: รวมตารางแปลงแป้นพิมพ์ไทย-อังกฤษ 94 ปุ่มเหลือชุดเดียว ใช้ร่วมกันใน `BarcodeUtils`, `ThaiKeyboardConverter`, `SLinkBarcodeUtils` และ `ProductSearchService` (Backend)
+    - `LoyaltyAwardPolicyCore`: รวมกติกาคำนวณแต้มและวันหมดอายุแต้มระหว่าง `pos_desktop` (`LoyaltyAwardRules`) และ `backend` (`LoyaltyAwardPolicy`) + ชุดเทส `smartpos_core_test.dart`
+  - **รวม UI & Helpers ฝั่ง POS Desktop และ S-Link**:
+    - `POS Desktop`: สร้าง `SlipAttachmentWidget` / `SlipAttachmentHelper` (`lib/widgets/common/slip_attachment_widget.dart`) ใช้แทนโค้ด Pasteboard/FilePicker ซ้ำใน `stock_write_off_claims_screen.dart` และ `tax_document_hub_screen.dart`; ปรับ `DeliveryReportScreen` ให้ดึงข้อมูลผ่าน `DeliveryCoordinator` แทนคิวรีซ้ำ; รวมกติกาเช็คเงินเชื่อผ่าน `PaymentTotalsService.isCreditMethod()` ใน `payment_modal_controller.dart`; ย้ายตรรกะอนุมัติ/เลือกสำเนาใบกำกับภาษี (`approvePendingTaxInvoice`) จากตัวซ้ำเก่ามารวมไว้ใน `dialogs/dashboard_reprint_dialog.dart`; แก้ import `create_purchase_order_screen.dart` ให้ชี้ไปที่ `products/widgets/supplier_search_dialog.dart`
+    - `S-Link`: สร้าง `JwtTokenHelper` รวมการถอดรหัส JWT และแปลง Role จาก 5 ไฟล์ (`auth_provider.dart`, `auth_http_client.dart`, `auth_service.dart`, `chat_provider.dart`, `leave_request_dialog.dart`), สร้าง `ImageSourcePickerSheet` ใช้ร่วมกันใน `stock_check_screen.dart` และ `stock_audit_count_screen.dart` (พร้อม `mounted` guard หลังสแกน)
+  - **ล้าง Dead Code ที่ไม่มีการเรียกใช้จริง (27 ไฟล์)**:
+    - สำรองเก็บไว้ที่ `c:\pos_desktop\backup_archive\2026-11-26\dead_code\` ก่อนลบสคริปต์ตรวจ DB ค้างใน `lib/` 9 ไฟล์, ไฟล์เก่า/เลิกใช้ใน POS Desktop 17 ไฟล์ และ `mysql_service.dart` ที่เลิกใช้แล้วฝั่ง S-Link 1 ไฟล์
+- **การตรวจสอบรอบที่ 3**:
+  - `smartpos_core`: `dart test` ผ่าน 5/5 เคส
+  - `backend`: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125 เคส
+  - `s_link`: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25 เคส
