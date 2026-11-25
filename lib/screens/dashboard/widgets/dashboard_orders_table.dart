@@ -209,6 +209,8 @@ class DashboardOrdersTable extends StatelessWidget {
     final displayOrderNum = (rawOrderNum != null && rawOrderNum.isNotEmpty)
         ? rawOrderNum
         : (isOnlineOrder ? 'ON-$orderId' : '#$orderId');
+    final bool isCompanyBill =
+        (o['billEntity']?.toString().toUpperCase() ?? 'PERSONAL_OLD') == 'COMPANY';
 
     return DataRow(cells: [
       // เลขที่บิล
@@ -220,6 +222,33 @@ class DashboardOrdersTable extends StatelessWidget {
                 style: textStyle.copyWith(
                     fontWeight: FontWeight.bold,
                     color: isOnlineOrder ? Colors.teal.shade800 : null)),
+            if (type == 'ORDER') ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isCompanyBill
+                      ? Colors.blue.shade50
+                      : Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: isCompanyBill
+                        ? Colors.blue.shade400
+                        : Colors.orange.shade400,
+                  ),
+                ),
+                child: Text(
+                  isCompanyBill ? '🏢 บริษัท' : '🏠 ร้านเดิม',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: isCompanyBill
+                        ? Colors.blue.shade900
+                        : Colors.orange.shade900,
+                  ),
+                ),
+              ),
+            ],
             if (isOnlineOrder) ...[
               const SizedBox(width: 6),
               Container(

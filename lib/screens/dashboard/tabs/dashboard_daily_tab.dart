@@ -22,6 +22,7 @@ class DashboardDailyTab extends ConsumerStatefulWidget {
 class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  String _entityFilter = 'ALL'; // 'ALL', 'PERSONAL_OLD', 'COMPANY'
 
   @override
   void dispose() {
@@ -36,9 +37,21 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
     final state = ref.watch(dashboardProvider);
     final notifier = ref.read(dashboardProvider.notifier);
 
-    final orders = state.searchQuery.isNotEmpty 
+    final allOrders = state.searchQuery.isNotEmpty 
         ? state.searchResults 
         : state.recentOrders;
+
+    final personalOrders = allOrders
+        .where((o) => (o['billEntity']?.toString().toUpperCase() ?? 'PERSONAL_OLD') != 'COMPANY')
+        .toList();
+    final companyOrders = allOrders
+        .where((o) => (o['billEntity']?.toString().toUpperCase() ?? 'PERSONAL_OLD') == 'COMPANY')
+        .toList();
+    final orders = switch (_entityFilter) {
+      'PERSONAL_OLD' => personalOrders,
+      'COMPANY' => companyOrders,
+      _ => allOrders,
+    };
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -48,7 +61,9 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
           _buildHeader(context, state, notifier),
           const SizedBox(height: 16),
           _buildSearchBar(context, state, notifier),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _buildEntityFilterBar(allOrders, personalOrders, companyOrders),
+          const SizedBox(height: 12),
           Expanded(
             child: SingleChildScrollView(
               child: DashboardOrdersTable(
@@ -68,6 +83,68 @@ class _DashboardDailyTabState extends ConsumerState<DashboardDailyTab> {
           ),
         ],
       ),
+    );
+  }
+
+  // ── Entity Filter & Summary Bar ─────────────────────────────────────────────
+
+  Widget _buildEntityFilterBar(
+    List<Map<String, dynamic>> allOrders,
+    List<Map<String, dynamic>> personalOrders,
+    List<Map<String, dynamic>> companyOrders,
+  ) {
+    double sumActive(List<Map<String, dynamic>> rows) => rows.fold<double>(
+          0.0,
+          (sum, o) {
+            final st = o['status']?.toString().toUpperCase() ?? '';
+            if (st == 'VOID' || st == 'CANCELLED') return sum;
+            return sum + (double.tryParse('${o['amount']}') ?? 0.0);
+          },
+        );
+    final fmt = NumberFormat('#,##0.00');
+    final personalTotal = sumActive(personalOrders);
+    final companyTotal = sumActive(companyOrders);
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        ChoiceChip(
+          label: Text('ทั้งหมด (${allOrders.length})'),
+          selected: _entityFilter == 'ALL',
+          selectedColor: Colors.indigo.shade100,
+          onSelected: (_) => setState(() => _entityFilter = 'ALL'),
+        ),
+        ChoiceChip(
+          label: Text(
+            '🏠 ร้านเดิม (${personalOrders.length} บิล • ฿${fmt.format(personalTotal)})',
+            style: TextStyle(
+              fontWeight: _entityFilter == 'PERSONAL_OLD'
+                  ? FontWeight.bold
+                  : FontWeight.w500,
+              color: Colors.orange.shade900,
+            ),
+          ),
+          selected: _entityFilter == 'PERSONAL_OLD',
+          selectedColor: Colors.orange.shade100,
+          onSelected: (_) => setState(() => _entityFilter = 'PERSONAL_OLD'),
+        ),
+        ChoiceChip(
+          label: Text(
+            '🏢 บริษัทใหม่ (${companyOrders.length} บิล • ฿${fmt.format(companyTotal)})',
+            style: TextStyle(
+              fontWeight: _entityFilter == 'COMPANY'
+                  ? FontWeight.bold
+                  : FontWeight.w500,
+              color: Colors.blue.shade900,
+            ),
+          ),
+          selected: _entityFilter == 'COMPANY',
+          selectedColor: Colors.blue.shade100,
+          onSelected: (_) => setState(() => _entityFilter = 'COMPANY'),
+        ),
+      ],
     );
   }
 

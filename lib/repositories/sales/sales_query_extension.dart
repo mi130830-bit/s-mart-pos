@@ -26,6 +26,7 @@ extension SalesQueryExtension on SalesRepository {
           (SELECT CASE WHEN COUNT(*) = COUNT($costSql) THEN COALESCE(SUM($costSql), 0) ELSE NULL END FROM orderitem oi WHERE oi.orderId = o.id) as totalCost,
           o.id as refId,
           o.note,
+          COALESCE(o.bill_entity, 'PERSONAL_OLD') as billEntity,
           'ORDER' as type
         FROM `order` o
         LEFT JOIN customer c ON o.customerId = c.id
@@ -48,6 +49,7 @@ extension SalesQueryExtension on SalesRepository {
           0 as totalCost,
           dt.orderId as refId,
           dt.note,
+          'PERSONAL_OLD' as billEntity,
           'DEBT_PAYMENT' as type
         FROM debtor_transaction dt
         JOIN customer c ON dt.customerId = c.id
@@ -250,6 +252,7 @@ extension SalesQueryExtension on SalesRepository {
           (SELECT CASE WHEN COUNT(*) = COUNT($costSql) THEN COALESCE(SUM($costSql), 0) ELSE NULL END FROM orderitem oi WHERE oi.orderId = o.id) as totalCost,
           o.id as refId,
           '' as note,
+          COALESCE(o.bill_entity, 'PERSONAL_OLD') as billEntity,
           'ORDER' as type
         FROM `order` o
         LEFT JOIN customer c ON o.customerId = c.id
@@ -273,6 +276,7 @@ extension SalesQueryExtension on SalesRepository {
           0 as totalCost,
           dt.orderId as refId,
           dt.note,
+          'PERSONAL_OLD' as billEntity,
           'DEBT_PAYMENT' as type
         FROM debtor_transaction dt
         JOIN customer c ON dt.customerId = c.id

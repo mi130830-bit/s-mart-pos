@@ -1,5 +1,29 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-11-25]
+
+### 1. อัปเกรดระบบรับชำระหนี้บางส่วนและการหักลบกลบหนี้ในใบวางบิล (Partial Debt Payment & Dynamic Billing Note Offset)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์ต้นฉบับทั้ง 14 ไฟล์ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-25\debt_partial_billing\`
+- **ระบบใบวางบิลหักลบกลบหนี้อัตโนมัติ (`lib/models/billing_note.dart`, `lib/repositories/billing_repository.dart`, `lib/repositories/debtor/debtor_repository_mutations.dart`, `lib/repositories/debtor/debtor_repository_trash.dart`)**:
+  - เพิ่มฟิลด์ `paidAmount`, `remainingAmount` และตัวช่วยคำนวณ `effectiveRemaining`, `effectivePaid`, `isPartiallyPaid` ในโมเดล `BillingNote`
+  - ปรับ `BillingRepository.getBillingNotes()` และ `getBillingNoteItems()` ให้คำนวณยอดค้างจริงของบิลในใบวางบิลแบบ Real-time จากตาราง `order` (`LEAST(bni.amount, GREATEST(o.grandTotal - o.received, 0))`) เทียบกับยอดหนี้คงค้างสุทธิของลูกค้า (`customer.currentDebt`) เพื่อให้ใบวางบิลที่ยังไม่กดจ่าย (`PENDING`) นำยอดที่ชำระบางส่วนหรือลดหนี้มาแล้วไปหักลบกลบหนี้และแสดงยอดที่ต้องจ่ายจริงทันที
+  - ปรับ `BillingRepository.updateStatus()` เมื่อเปลี่ยนเป็น `PAID` ให้ตัดหนี้และสร้างใบรับเงินเฉพาะยอดที่ยังค้างอยู่จริงเท่านั้น ป้องกันการหักหนี้ซ้ำซ้อนและป้องกัน `order.received` เกิน `grandTotal`
+  - เพิ่ม `BillingRepository.payBillingNote()` รองรับการชำระใบวางบิลทั้งแบบบางส่วนและเต็มยอดที่เหลือ พร้อมซิงค์สถานะใบวางบิลอัตโนมัติ (`syncPendingBillingNotes` เมื่อชำระครบ และ `syncBillingNotesOnReversal` เมื่อยกเลิกใบรับเงินหรือลบรายการชำระ)
+  - ปรับลูปตัดบิลใน `DebtorRepository.settleDebtPayment()` ให้คำนวณด้วย `Decimal` ป้องกันปัญหาความคลาดเคลื่อนของทศนิยม
+- **หน้าต่างรับชำระหนี้บางส่วนและหน้าบัญชีลูกหนี้ (`lib/state/debt_payment_controller.dart`, `lib/screens/customers/dialogs/customer_debtor/customer_debtor_payment_dialog.dart`, `lib/screens/customers/dialogs/debtor/debtor_dialogs.dart`, `lib/screens/customers/customer_debtor_screen.dart`, `lib/screens/customers/widgets/customer_debtor/customer_debtor_ledger_tab.dart`, `lib/screens/customers/debtor_list_screen.dart`)**:
+  - ปรับ `DebtPaymentController.calculateDefaultAmount()` ให้ใช้ยอดคงค้างจริงรายบิล (`orderRemainingMap` หรือคำนวณหักลบจาก `ledger`) แทนยอดตั้งหนี้เต็มบิลเดิม และแสดงยอดจ่ายแล้ว/คงค้างในแท็บบัญชีลูกหนี้ (`CustomerDebtorLedgerTab`)
+  - ปรับ `showDebtPaymentDialog()` ให้โฟกัสเริ่มต้นที่ช่อง `ยอดชำระครั้งนี้` และซิงค์ช่อง `เงินสดรับมา` อัตโนมัติ, รองรับการพิมพ์ผ่านคีย์บอร์ดและแป้นตัวเลขพร้อมจุดทศนิยม (`.`), แสดงปุ่มช่วยกรณีพิมพ์ยอดบางส่วนในช่องเงินสดรับมา, แสดงยอดหนี้คงเหลือหลังชำระ และรองรับการเปิดชำระจากใบวางบิลโดยตรง
+  - ปรับ `DebtorDialogs.showPaymentDialog()` ให้เลือกช่องทางเงินสด/โอน, จำกัดเพดานตามหนี้คงค้างสุทธิลูกค้า และแสดงยอดคงเหลือหลังชำระแบบ Real-time
+- **หน้าใบวางบิล แก้ไขใบวางบิล และ PDF (`lib/screens/customers/billing/billing_list_screen.dart`, `lib/screens/customers/billing/edit_billing_screen.dart`, `lib/services/pdf/billing_note_pdf.dart`)**:
+  - หน้าตารางใบวางบิล (`BillingListScreen`) แสดงยอดที่ต้องจ่ายจริงควบคู่กับยอดตั้งต้นและยอดที่หักจ่ายแล้ว และเปลี่ยนปุ่ม "จ่ายเงิน" ให้เปิดหน้าต่างรับชำระหนี้ที่ชำระบางส่วนหรือจ่ายที่เหลือได้ทันที
+  - หน้าแก้ไขใบวางบิล (`EditBillingScreen`) และไฟล์ PDF ใบวางบิล (`BillingNotePdfGenerator`) แสดงยอดหักลบระหว่างรอบและยอดที่ต้องชำระสุทธิจริง
+- **การตรวจสอบและทดสอบ (`test/repositories/debtor_repository_test.dart`, `test/debt_logic_test.dart`)**:
+  - `flutter analyze` บนไฟล์ที่แก้ไขและไฟล์เทสทั้ง 13 ไฟล์: `No issues found!`
+  - `flutter test test/debt_logic_test.dart`: ผ่านครบ `3/3` เคส
+  - `flutter test test/repositories/debtor_repository_test.dart --name "partial payment|Dynamic Billing Note"`: ผ่านครบ `6/6` เคสใหม่ (ครอบคลุมเลือกบิลจ่ายบางส่วน, ออกใบวางบิล `PENDING` -> จ่ายบางส่วน -> หักลบกลบหนี้อัตโนมัติ -> จ่ายเพิ่มจนครบ `PAID`, `updateStatus PAID` ไม่หักซ้ำ, `payDebt` หักลบใบวางบิล + `voidDebtPaymentReceipt` คืนสถานะ `PENDING`)
+  - หมายเหตุการรัน `flutter test test/repositories/debtor_repository_test.dart` ทั้งไฟล์: ผ่าน `19/23` เคส (4 เคสที่ล้มเหลวคือเคสเดิม #9, #10, #12, #13 ที่ Mock เดิมขาด `SUM(dt.amount)` และ `isDeleted: 1` ซึ่งล้มเหลวอยู่ก่อนแล้วจากการทดสอบ baseline)
+
 ## [2026-11-23]
 
 ### 1. ยกระดับความปลอดภัยข้อมูลลูกค้าและระบบ Server (Security Hardening: Critical + High + Medium + Live LXC 101 Lockdown)
@@ -8681,3 +8705,12 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 - แก้ไข updatePurchaseOrder ใน lib/repositories/stock/purchase_order_command_extension.dart:
   - รองรับการแก้ไขใบ PO สถานะ RECEIVED / PARTIAL โดยตรง (แก้ไขราคาทุน, ราคาขาย, จำนวน, เพิ่ม/ลบรายการสินค้า)
   - หักลบยอดรับเดิมออกจากสต็อกแล้วบวกยอดใหม่เข้าแบบ Atomic Transaction พร้อมอัปเดตราคาทุน/ราคาขาย สต็อกตัวแม่-ลูก (product_components) และซิงค์ข้อมูลไปยัง Isar Cache อัตโนมัติ พร้อมบันทึก purchase_order_audit_log (PO_UPDATED_RECEIVED)
+
+### 3. เพิ่มตัวกรองและสรุปยอดแยกฝั่ง ร้านเดิม vs บริษัทใหม่ ในหน้าประวัติขาย (Dashboard)
+- **Query (lib/repositories/sales/sales_query_extension.dart)**: เพิ่มฟิลด์ illEntity (COALESCE(o.bill_entity, 'PERSONAL_OLD')) ใน getOrdersByDateRange และ searchOrders`r
+- **UI (lib/screens/dashboard/tabs/dashboard_daily_tab.dart, dashboard_orders_table.dart)**:
+  - เพิ่มแถบกรอง ทั้งหมด / 🏠 ร้านเดิม (X บิล • ฿...) / 🏢 บริษัทใหม่ (Y บิล • ฿...) พร้อมสรุปยอดขายแยกฝั่งแบบ Real-time
+  - แสดงป้าย 🏠 ร้านเดิม หรือ 🏢 บริษัท กำกับทุกบิลในตารางประวัติขาย
+
+### 4. ปิดงานและทดสอบระบบวางบิล / ชำระหนี้บางส่วน (DebtorRepository & BillingNote)
+- ปรับปรุง StatefulMockDB และเทสกู้คืนรายการใน 	est/repositories/debtor_repository_test.dart ให้สอดคล้องกับการคำนวณยอดหนี้จาก Ledger จริง ผ่านครบ 23/23 ข้อ และ Commit เข้าจุดเซฟถาวร (e91099b)
