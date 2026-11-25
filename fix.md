@@ -8859,3 +8859,6 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - `product#1726` (`ค่าจัดส่ง`, `trackStock = 0`): ปรับ `stockQuantity` จาก `-40.00` → `0.00`
   - เติมแถว `order_payment` ให้บิล `COMPLETED` ที่มีรายการสินค้าจริงและยอดรับครบ **47 บิล** *(เว้นบิล 0 รายการ/ยอด 0.00 จำนวน 9 ใบ)*
   - เพิ่ม 5 Index เพิ่มความเร็วการสืบค้นรายงาน: `idx_stockledger_createdAt`, `idx_stockledger_product_created` (`stockledger`), `idx_point_ledger_cust_exp` (`point_ledger`), `idx_shortage_logs_status_created` (`shortage_logs`), `idx_order_audit_created` (`order_audit_snapshot`)
+- **ปรับสต๊อกติดลบ 9 รายการเป็น `0.00` และเก็บกวาดตารางสำรองเก่า `68` ตาราง (`sorborikan`)**:
+  - สำรอง 9 สินค้าก่อนแก้ไว้ที่ [db_neg_stock_backup_20261126.json](file:///c:/pos_desktop/backup_archive/2026-11-26/db_neg_stock_backup_20261126.json) แล้วปรับ `stockQuantity = 0.00` พร้อมลง `stockledger` (`ADJUSTMENT`) ครบ 9 รายการ (`active_negative_stock = 0`)
+  - Export โครงสร้าง + ข้อมูลทั้งหมดของตารางสำรองเก่า **68 ตาราง (`256,381` แถว)** ลงไฟล์บีบอัด [db_68_backup_tables_archive_20261126.jsonl.gz](file:///c:/pos_desktop/backup_archive/2026-11-26/db_68_backup_tables_archive_20261126.jsonl.gz) (`10.54 MB`) และตรวจอ่านครบ `68/68` ก่อน `DROP TABLE` (`remaining_backup_tables = 0`)
