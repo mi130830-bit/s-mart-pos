@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:decimal/decimal.dart';
 import '../../models/order_item.dart';
 import '../../models/customer.dart';
@@ -6,24 +7,70 @@ import '../../models/product.dart';
 import '../../models/product_price_tier.dart';
 import '../../models/promotion.dart';
 
+/// Breakdown of a single promotion applied in the cart.
+class AppliedPromotionDetail {
+  final Promotion promotion;
+  final Decimal discountAmount;
+  final double fulfilledGiftQty;
+  final double missingGiftQty;
+
+  const AppliedPromotionDetail({
+    required this.promotion,
+    required this.discountAmount,
+    this.fulfilledGiftQty = 0.0,
+    this.missingGiftQty = 0.0,
+  });
+}
+
 /// ผลลัพธ์โปรโมชั่นที่ apply แล้ว
 class PromotionResult {
   final Decimal discountAmount;
-  final Promotion? appliedPromotion; // โปรที่ถูก apply
-  final List<FreeItemRequest> freeItems; // รายการแถมฟรีที่ต้องเพิ่มลงตะกร้า
+  final Promotion? appliedPromotion; // โปรหลักตัวแรก (backward compatible)
+  final List<Promotion> appliedPromotions; // โปรทั้งหมดที่ apply ร่วมกันได้ในบิล
+  final List<AppliedPromotionDetail> appliedDetails;
+  final List<FreeItemRequest> freeItems; // รายการแถมฟรีที่ยังขาดในตะกร้า
 
   PromotionResult({
     Decimal? discountAmount,
     this.appliedPromotion,
+    List<Promotion>? appliedPromotions,
+    this.appliedDetails = const [],
     this.freeItems = const [],
-  }) : discountAmount = discountAmount ?? Decimal.zero;
+  })  : discountAmount = discountAmount ?? Decimal.zero,
+        appliedPromotions = appliedPromotions ??
+            (appliedPromotion != null ? [appliedPromotion] : const []);
 }
 
-/// รายการโปรแถมฟรี
+/// รายการโปรแถมฟรีที่ยังขาด (ต้องยิง/เลือกเพิ่มในบิล)
 class FreeItemRequest {
   final int productId;
+  final List<int> eligibleProductIds;
   final double quantity;
-  FreeItemRequest({required this.productId, required this.quantity});
+  final Promotion? promotion;
+  final bool isSameItemAsCondition;
+
+  FreeItemRequest({
+    required this.productId,
+    List<int>? eligibleProductIds,
+    required this.quantity,
+    this.promotion,
+    this.isSameItemAsCondition = false,
+  }) : eligibleProductIds = eligibleProductIds ??
+            (productId > 0 ? [productId] : const []);
+}
+
+class _PoolEntry {
+  final int cartIndex;
+  final int productId;
+  final double unitPrice;
+  double remainingQty;
+
+  _PoolEntry({
+    required this.cartIndex,
+    required this.productId,
+    required this.unitPrice,
+    required this.remainingQty,
+  });
 }
 
 enum VatType {
@@ -38,13 +85,13 @@ enum VatType {
 class PriceCalculationResult {
   final Decimal totalBeforeDiscount;
   final Decimal billDiscountAmount; // Original manual discount
-  final Decimal extraDiscountAmount; // ✅ New Extra Manual Discount
+  final Decimal extraDiscountAmount; // New Extra Manual Discount
   final Decimal subtotalAfterBillDiscount;
   final Decimal promoDiscountAmount;
   final Decimal subtotalAfterPromo;
-  final Decimal pointDiscountAmount; // ✅ ส่วนลดแต้ม
-  final Decimal couponDiscountAmount; // ✅ ส่วนลดคูปอง ก่อน VAT
-  final Decimal subtotalAfterPoints; // ✅ ยอดหลังหักแต้ม
+  final Decimal pointDiscountAmount; // ส่วนลดแต้ม
+  final Decimal couponDiscountAmount; // ส่วนลดคูปอง ก่อน VAT
+  final Decimal subtotalAfterPoints; // ยอดหลังหักแต้ม
   final Decimal vatAmount;
   final Decimal grandTotal;
   final Decimal netTotal; // Excludes VAT if VAT is included
@@ -66,10 +113,8 @@ class PriceCalculationResult {
 }
 
 class PriceCalculationService {
-  // Helper to convert double to Decimal
   Decimal toDecimal(double val) => Decimal.parse(val.toString());
 
-  // Configs
   double _globalMemberDiscountRate = 0.0;
 
   void updateSettings({double? memberDiscountRate}) {
@@ -84,7 +129,6 @@ class PriceCalculationService {
     Customer? customer,
     MemberTier? customerTier,
   }) {
-    // 1. Base Price (Retail / Wholesale / Member)
     Decimal basePrice = product.retailPriceDecimal;
 
     if (customer != null) {
@@ -99,17 +143,13 @@ class PriceCalculationService {
             basePrice = product.memberRetailPriceDecimal;
           }
         }
-      }
-      // Fallback: If no tier logic, check legacy member price
-      else if (product.memberRetailPrice != null &&
+      } else if (product.memberRetailPrice != null &&
           product.memberRetailPrice! > 0) {
         basePrice = product.memberRetailPriceDecimal;
       }
     }
 
-    // 2. Tier Pricing (Based on Quantity) - Volume Pricing overrides others
     if (product.priceTiers != null && product.priceTiers!.isNotEmpty) {
-      // Find best tier
       ProductPriceTier? bestTier;
       for (var tier in product.priceTiers!) {
         if (quantity >= toDecimal(tier.minQuantity.toDouble())) {
@@ -129,8 +169,6 @@ class PriceCalculationService {
 
   /// Update item totals (price * qty - itemDiscount)
   OrderItem recalculateItemTotal(OrderItem item) {
-    // Recalculate Total
-    // total = (price * quantity) - discount
     final rawTotal = item.price * item.quantity;
     Decimal effectiveDiscount = Decimal.zero;
     if (item.quantity > Decimal.zero) {
@@ -146,192 +184,543 @@ class PriceCalculationService {
     );
   }
 
-  /// ✅ คำนวณโปรโมชั่น — Priority-Only (apply แค่โปรอันดับสูงสุดที่ qualify)
+  bool _isBillSpendPromo(Promotion p) {
+    final c = p.conditions;
+    return c.containsKey('min_spend') &&
+        !c.containsKey('buy_items') &&
+        !c.containsKey('target_products') &&
+        !c.containsKey('nth_item');
+  }
+
+  List<int> _parseIntList(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .map((e) => int.tryParse(e.toString()) ?? 0)
+        .where((id) => id > 0)
+        .toList();
+  }
+
+  /// คำนวณโปรโมชั่นแบบรองรับ:
+  /// - 1 แถม 1 / ซื้อ X แถม Y (แบบ CJ: ถ้ายิงครบแล้วหักเป็นส่วนลดอัตโนมัติ, ถ้ายิงไม่ครบส่ง pending freeItems ให้แจ้งก่อนจ่าย)
+  /// - ซื้อครบชุด ชิ้นที่ 2 ลดราคา / ลด % / ราคาพิเศษ (nth_item)
+  /// - ลดเฉพาะรายการสินค้า (target_products)
+  /// - ยอดซื้อครบทั้งบิล (min_spend — คำนวณหลังหักส่วนลดโปรอื่นแล้วเสมอ)
+  /// - การซ้อนโปรโมชัน (stack_mode: exclusive / stack_all / stack_selected)
   PromotionResult calculatePromotions(
     List<OrderItem> cart,
     List<Promotion> activePromotions, {
     Set<int> dismissedPromoIds = const {},
+    Set<int> declinedFreeGiftPromoIds = const {},
+    Customer? customer,
   }) {
     if (activePromotions.isEmpty || cart.isEmpty) {
       return PromotionResult();
     }
 
-    // ไม่นับรายการของแถม (🎁) และรายการรับคืนสินค้าเข้ามาคำนวณเงื่อนไขซ้ำ
-    final eligibleItems = cart
-        .where((item) =>
-            item.quantity > Decimal.zero && !item.comment.contains('🎁'))
-        .toList();
-    if (eligibleItems.isEmpty) {
-      return PromotionResult();
-    }
-
+    // Track legacy 🎁 rows separately so older held bills still work cleanly.
+    final Map<int, double> legacyGiftQtyByProduct = {};
+    final List<_PoolEntry> pool = [];
     Decimal cartTotal = Decimal.zero;
-    for (var item in eligibleItems) {
+
+    for (int i = 0; i < cart.length; i++) {
+      final item = cart[i];
+      if (item.quantity <= Decimal.zero) continue;
+      if (item.comment.contains('🎁')) {
+        legacyGiftQtyByProduct[item.productId] =
+            (legacyGiftQtyByProduct[item.productId] ?? 0.0) +
+                item.quantity.toDouble();
+        continue;
+      }
+      final qtyDouble = item.quantity.toDouble();
+      final totalDouble = item.total.toDouble();
+      final effectiveUnitPrice = qtyDouble > 0 ? (totalDouble / qtyDouble) : 0.0;
+      pool.add(_PoolEntry(
+        cartIndex: i,
+        productId: item.productId,
+        unitPrice: effectiveUnitPrice,
+        remainingQty: qtyDouble,
+      ));
       cartTotal += item.total;
     }
 
-    // เรียง Priority DESC — เอาอันดับสูงสุดก่อนเสมอ
-    final sorted = List<Promotion>.from(activePromotions)
+    if (pool.isEmpty) {
+      return PromotionResult();
+    }
+
+    final candidates = activePromotions
+        .where((p) =>
+            p.isValid &&
+            !dismissedPromoIds.contains(p.id) &&
+            (!p.memberOnly || customer != null))
+        .toList()
       ..sort((a, b) {
         if (b.priority != a.priority) return b.priority.compareTo(a.priority);
         return b.id.compareTo(a.id);
       });
 
-    for (var promo in sorted) {
-      if (!promo.isValid) continue;
-      if (dismissedPromoIds.contains(promo.id)) continue;
+    if (candidates.isEmpty) {
+      return PromotionResult();
+    }
+
+    // Separate item-level promos from bill-level min_spend promos so item-level
+    // discounts always reduce net spend BEFORE checking bill min_spend thresholds.
+    // Exception: if a higher-priority exclusive bill-level promo qualifies on its own,
+    // honor strict priority.
+    final List<Promotion> itemPromos = [];
+    final List<Promotion> billPromos = [];
+    for (final p in candidates) {
+      if (_isBillSpendPromo(p)) {
+        billPromos.add(p);
+      } else {
+        itemPromos.add(p);
+      }
+    }
+
+    final int topItemPriority =
+        itemPromos.isNotEmpty ? itemPromos.first.priority : -999999;
+
+    final List<Promotion> orderedCandidates = [
+      ...billPromos
+          .where((p) => p.stackMode == 'exclusive' && p.priority > topItemPriority),
+      ...itemPromos,
+      ...billPromos
+          .where((p) => !(p.stackMode == 'exclusive' && p.priority > topItemPriority)),
+    ];
+
+    final List<Promotion> appliedPromos = [];
+    final List<AppliedPromotionDetail> appliedDetails = [];
+    final List<FreeItemRequest> pendingFreeItems = [];
+    Decimal totalPromoDiscount = Decimal.zero;
+
+    double round2(double v) => (v * 100).roundToDouble() / 100.0;
+
+    double consumeFromPool(
+      List<int> targetIds,
+      double qtyToConsume, {
+      bool lowestPriceFirst = false,
+      double? applyPercentDiscount,
+      double? applyAmountDiscountPerUnit,
+      double? applySpecialPrice,
+      bool fullPriceAsDiscount = false,
+    }) {
+      if (qtyToConsume <= 0.0001) return 0.0;
+
+      final matching = pool.where((e) =>
+          e.remainingQty > 0.0001 &&
+          (targetIds.isEmpty || targetIds.contains(e.productId))).toList();
+      if (lowestPriceFirst) {
+        matching.sort((a, b) => a.unitPrice.compareTo(b.unitPrice));
+      }
+
+      double left = qtyToConsume;
+      double totalDisc = 0.0;
+      for (final entry in matching) {
+        if (left <= 0.0001) break;
+        final take = math.min(entry.remainingQty, left);
+        entry.remainingQty -= take;
+        left -= take;
+
+        if (fullPriceAsDiscount) {
+          totalDisc += entry.unitPrice * take;
+        } else if (applyPercentDiscount != null) {
+          totalDisc += entry.unitPrice * (applyPercentDiscount / 100.0) * take;
+        } else if (applyAmountDiscountPerUnit != null) {
+          totalDisc += math.min(entry.unitPrice, applyAmountDiscountPerUnit) * take;
+        } else if (applySpecialPrice != null) {
+          totalDisc += math.max(0.0, entry.unitPrice - applySpecialPrice) * take;
+        }
+      }
+      return round2(totalDisc);
+    }
+
+    double availableQty(List<int> targetIds) {
+      double sum = 0.0;
+      for (final entry in pool) {
+        if (entry.remainingQty > 0.0001 &&
+            (targetIds.isEmpty || targetIds.contains(entry.productId))) {
+          sum += entry.remainingQty;
+        }
+      }
+      return sum;
+    }
+
+    double availableValue(List<int> targetIds) {
+      double sum = 0.0;
+      for (final entry in pool) {
+        if (entry.remainingQty > 0.0001 &&
+            (targetIds.isEmpty || targetIds.contains(entry.productId))) {
+          sum += entry.remainingQty * entry.unitPrice;
+        }
+      }
+      return sum;
+    }
+
+    for (final promo in orderedCandidates) {
+      if (appliedPromos.any((ap) => !ap.canStackWith(promo))) {
+        continue;
+      }
 
       final conditions = promo.conditions;
       final rewards = promo.rewards;
       final bool isRepeatable = conditions['repeatable'] != false;
+      final String rewardType = rewards['type']?.toString() ?? '';
 
-      bool requirementsMet = false;
-      int sets = 0;
-      Decimal matchingTotal = Decimal.zero;
-      List<int> matchedTargetIds = [];
+      double promoDiscountDouble = 0.0;
+      bool promoMatched = false;
+      double fulfilledGiftQty = 0.0;
+      double missingGiftQty = 0.0;
 
-      // --- A. ซื้อตามจำนวน (buy_items) รองรับหลายสินค้า (product_ids) ---
-      if (conditions.containsKey('buy_items')) {
-        final buyItems = conditions['buy_items'];
-        if (buyItems is List && buyItems.isNotEmpty) {
-          final req = buyItems.first;
-          final rawIds = req['product_ids'];
-          if (rawIds is List) {
-            matchedTargetIds = rawIds
-                .map((e) => int.tryParse(e.toString()) ?? 0)
-                .where((id) => id > 0)
-                .toList();
+      // ── 1. ซื้อ X ชิ้น ชิ้นที่ N ลดราคา / ราคาพิเศษ (nth_item) ────────────────
+      if (conditions.containsKey('nth_item')) {
+        final nth = conditions['nth_item'];
+        if (nth is Map) {
+          final targetIds = _parseIntList(nth['product_ids']);
+          final buyQty =
+              double.tryParse(nth['buy_qty']?.toString() ?? '2') ?? 2.0;
+          if (buyQty >= 2.0 && targetIds.isNotEmpty) {
+            final availQty = availableQty(targetIds);
+            int sets = (availQty / buyQty).floor();
+            if (!isRepeatable && sets > 1) sets = 1;
+
+            if (sets > 0) {
+              promoMatched = true;
+              // Discounted units = 1 unit per set (lowest-priced unit(s) first),
+              // rest of the set is consumed at full price.
+              final double discountedUnits = sets.toDouble();
+              final double fullPriceUnits = sets * (buyQty - 1.0);
+
+              if (rewardType == 'discount_percent' ||
+                  rewards.containsKey('discount_percent')) {
+                final pct = double.tryParse(
+                        rewards['discount_percent']?.toString() ?? '0') ??
+                    0.0;
+                promoDiscountDouble = consumeFromPool(
+                  targetIds,
+                  discountedUnits,
+                  lowestPriceFirst: true,
+                  applyPercentDiscount: pct,
+                );
+              } else if (rewardType == 'special_price' ||
+                  rewards.containsKey('special_price')) {
+                final sp = double.tryParse(
+                        rewards['special_price']?.toString() ?? '0') ??
+                    0.0;
+                promoDiscountDouble = consumeFromPool(
+                  targetIds,
+                  discountedUnits,
+                  lowestPriceFirst: true,
+                  applySpecialPrice: sp,
+                );
+              } else {
+                final amt = double.tryParse(
+                        rewards['discount_amount']?.toString() ?? '0') ??
+                    0.0;
+                promoDiscountDouble = consumeFromPool(
+                  targetIds,
+                  discountedUnits,
+                  lowestPriceFirst: true,
+                  applyAmountDiscountPerUnit: amt,
+                );
+              }
+
+              consumeFromPool(targetIds, fullPriceUnits);
+            }
           }
+        }
+      }
+
+      // ── 2. ซื้อตามจำนวน (buy_items) -> ของแถมหรือส่วนลด ─────────────────────
+      else if (conditions.containsKey('buy_items')) {
+        final buyItems = conditions['buy_items'];
+        if (buyItems is List && buyItems.isNotEmpty && buyItems.first is Map) {
+          final req = buyItems.first as Map;
+          var matchedTargetIds = _parseIntList(req['product_ids']);
           if (matchedTargetIds.isEmpty && req['product_id'] != null) {
             final legacyId = int.tryParse(req['product_id'].toString()) ?? 0;
             if (legacyId > 0) matchedTargetIds = [legacyId];
           }
-          final reqQty = toDecimal(double.tryParse(req['qty'].toString()) ?? 0);
+          final reqQty = double.tryParse(req['qty']?.toString() ?? '0') ?? 0.0;
+          final availQty = availableQty(matchedTargetIds);
 
-          Decimal foundQty = Decimal.zero;
-          for (var item in eligibleItems) {
-            if (matchedTargetIds.isEmpty ||
-                matchedTargetIds.contains(item.productId)) {
-              foundQty += item.quantity;
-              matchingTotal += item.total;
+          if (reqQty > 0 && availQty >= reqQty - 0.0001) {
+            if (rewardType == 'get_items' || rewards.containsKey('get_items')) {
+              final rawGifts = rewards['get_items'];
+              final List<int> giftIds = [];
+              double giftPerSet =
+                  double.tryParse(rewards['gift_qty']?.toString() ?? '') ?? 0.0;
+              if (rawGifts is List) {
+                for (final gi in rawGifts) {
+                  if (gi is Map) {
+                    final gid = int.tryParse(gi['product_id'].toString()) ?? 0;
+                    if (gid > 0) giftIds.add(gid);
+                    if (giftPerSet <= 0) {
+                      giftPerSet =
+                          double.tryParse(gi['qty']?.toString() ?? '1') ?? 1.0;
+                    }
+                  }
+                }
+              }
+              if (giftPerSet <= 0) giftPerSet = 1.0;
+
+              if (giftIds.isNotEmpty) {
+                promoMatched = true;
+                final bool isSameItem = rewards['same_item_free'] == true ||
+                    (matchedTargetIds.isNotEmpty &&
+                        giftIds.every((id) => matchedTargetIds.contains(id)));
+
+                final bool isGiftDeclined =
+                    declinedFreeGiftPromoIds.contains(promo.id);
+
+                if (isSameItem) {
+                  // Total bundle size is reqQty + giftPerSet (e.g. 1+1 = 2)
+                  final bundleQty = reqQty + giftPerSet;
+                  int completeSets =
+                      ((availQty + 0.0001) / bundleQty).floor();
+                  if (!isRepeatable && completeSets > 1) completeSets = 1;
+
+                  if (completeSets > 0) {
+                    final freeUnits = completeSets * giftPerSet;
+                    final paidUnits = completeSets * reqQty;
+                    promoDiscountDouble += consumeFromPool(
+                      matchedTargetIds,
+                      freeUnits,
+                      lowestPriceFirst: true,
+                      fullPriceAsDiscount: true,
+                    );
+                    consumeFromPool(matchedTargetIds, paidUnits);
+                    fulfilledGiftQty += freeUnits;
+                  }
+
+                  final double remAvail = availableQty(matchedTargetIds);
+                  final bool canTriggerAnother =
+                      !isGiftDeclined && (isRepeatable || completeSets == 0);
+                  if (canTriggerAnother && remAvail >= reqQty - 0.0001) {
+                    int extraSets = ((remAvail + 0.0001) / reqQty).floor();
+                    if (!isRepeatable && extraSets > 1) extraSets = 1;
+                    if (extraSets > 0) {
+                      consumeFromPool(matchedTargetIds, extraSets * reqQty);
+                      double neededGift = extraSets * giftPerSet;
+                      // Subtract any legacy 🎁 rows already in cart
+                      for (final gid in giftIds) {
+                        final legacyHave = legacyGiftQtyByProduct[gid] ?? 0.0;
+                        if (legacyHave > 0 && neededGift > 0) {
+                          final used = math.min(legacyHave, neededGift);
+                          legacyGiftQtyByProduct[gid] = legacyHave - used;
+                          neededGift -= used;
+                          fulfilledGiftQty += used;
+                        }
+                      }
+                      if (neededGift > 0.0001) {
+                        missingGiftQty += neededGift;
+                        pendingFreeItems.add(FreeItemRequest(
+                          productId: giftIds.first,
+                          eligibleProductIds: giftIds,
+                          quantity: neededGift,
+                          promotion: promo,
+                          isSameItemAsCondition: true,
+                        ));
+                      }
+                    }
+                  }
+
+                  // If declined and zero complete bundles were formed, do not occupy promo slot
+                  if (isGiftDeclined &&
+                      completeSets == 0 &&
+                      fulfilledGiftQty <= 0.0001) {
+                    promoMatched = false;
+                  }
+                } else {
+                  // Cross-item gift: check if gift is already in cart pool or legacy 🎁
+                  int sets = ((availQty + 0.0001) / reqQty).floor();
+                  if (!isRepeatable && sets > 1) sets = 1;
+
+                  // Peek if any gift is available when declined before consuming buyer items
+                  final bool anyLegacyGift = giftIds.any(
+                      (gid) => (legacyGiftQtyByProduct[gid] ?? 0.0) > 0.0001);
+                  if (isGiftDeclined &&
+                      availableQty(giftIds) <= 0.0001 &&
+                      !anyLegacyGift) {
+                    promoMatched = false;
+                  } else {
+                    consumeFromPool(matchedTargetIds, sets * reqQty);
+
+                    double neededGift = sets * giftPerSet;
+                    final giftInPoolAvail =
+                        math.min(availableQty(giftIds), neededGift);
+                    if (giftInPoolAvail > 0.0001) {
+                      promoDiscountDouble += consumeFromPool(
+                        giftIds,
+                        giftInPoolAvail,
+                        lowestPriceFirst: true,
+                        fullPriceAsDiscount: true,
+                      );
+                      neededGift -= giftInPoolAvail;
+                      fulfilledGiftQty += giftInPoolAvail;
+                    }
+
+                    for (final gid in giftIds) {
+                      final legacyHave = legacyGiftQtyByProduct[gid] ?? 0.0;
+                      if (legacyHave > 0 && neededGift > 0) {
+                        final used = math.min(legacyHave, neededGift);
+                        legacyGiftQtyByProduct[gid] = legacyHave - used;
+                        neededGift -= used;
+                        fulfilledGiftQty += used;
+                      }
+                    }
+
+                    if (!isGiftDeclined && neededGift > 0.0001) {
+                      missingGiftQty += neededGift;
+                      pendingFreeItems.add(FreeItemRequest(
+                        productId: giftIds.first,
+                        eligibleProductIds: giftIds,
+                        quantity: neededGift,
+                        promotion: promo,
+                        isSameItemAsCondition: false,
+                      ));
+                    }
+                  }
+                }
+              }
+            } else {
+              // buy_items with discount_amount / discount_percent
+              promoMatched = true;
+              int sets = ((availQty + 0.0001) / reqQty).floor();
+              if (!isRepeatable && sets > 1) sets = 1;
+              final matchedVal = availableValue(matchedTargetIds);
+              final double qtyToConsume = isRepeatable
+                  ? (sets * reqQty)
+                  : math.min(availQty, reqQty);
+
+              if (rewardType == 'discount_percent' ||
+                  rewards.containsKey('discount_percent')) {
+                final pct = double.tryParse(
+                        rewards['discount_percent']?.toString() ?? '0') ??
+                    0.0;
+                promoDiscountDouble = consumeFromPool(
+                  matchedTargetIds,
+                  qtyToConsume,
+                  applyPercentDiscount: pct,
+                );
+              } else {
+                final amt = double.tryParse(
+                        rewards['discount_amount']?.toString() ?? '0') ??
+                    0.0;
+                consumeFromPool(matchedTargetIds, qtyToConsume);
+                promoDiscountDouble =
+                    round2(math.min(matchedVal, amt * sets));
+              }
             }
-          }
-
-          if (foundQty >= reqQty && reqQty > Decimal.zero) {
-            requirementsMet = true;
-            sets = (foundQty.toDouble() / reqQty.toDouble()).floor();
-            if (!isRepeatable && sets > 1) sets = 1;
           }
         }
       }
 
-      // --- B. เชื่อมรายการสินค้า (target_products) รองรับ min_spend / min_qty ---
+      // ── 3. ลดเฉพาะสินค้าที่ร่วมรายการ (target_products) ──────────────────────
       else if (conditions.containsKey('target_products')) {
-        matchedTargetIds = (conditions['target_products'] as List? ?? [])
-            .map((e) => int.tryParse(e.toString()) ?? 0)
-            .where((id) => id > 0)
-            .toList();
-
-        Decimal matchingQty = Decimal.zero;
-        for (var item in eligibleItems) {
-          if (matchedTargetIds.contains(item.productId)) {
-            matchingQty += item.quantity;
-            matchingTotal += item.total;
-          }
-        }
-
+        final targetIds = _parseIntList(conditions['target_products']);
+        final double availQty = availableQty(targetIds);
+        final double availVal = availableValue(targetIds);
         final double minSpendVal =
-            double.tryParse(conditions['min_spend']?.toString() ?? '') ?? 0.0;
+            double.tryParse(conditions['min_spend']?.toString() ?? '0') ?? 0.0;
         final double minQtyVal =
-            double.tryParse(conditions['min_qty']?.toString() ?? '') ?? 0.0;
+            double.tryParse(conditions['min_qty']?.toString() ?? '0') ?? 0.0;
 
-        if (minSpendVal > 0) {
-          final minSpend = toDecimal(minSpendVal);
-          if (matchingTotal >= minSpend) {
-            requirementsMet = true;
-            sets = (matchingTotal.toDouble() / minSpendVal).floor();
-          }
-        } else if (minQtyVal > 0) {
-          final minQty = toDecimal(minQtyVal);
-          if (matchingQty >= minQty) {
-            requirementsMet = true;
-            sets = (matchingQty.toDouble() / minQtyVal).floor();
-          }
-        } else if (matchingQty > Decimal.zero) {
-          requirementsMet = true;
+        int sets = 0;
+        if (minSpendVal > 0 && availVal >= minSpendVal) {
+          sets = (availVal / minSpendVal).floor();
+        } else if (minQtyVal > 0 && availQty >= minQtyVal - 0.0001) {
+          sets = ((availQty + 0.0001) / minQtyVal).floor();
+        } else if (minSpendVal <= 0 && minQtyVal <= 0 && availQty > 0.0001) {
           sets = 1;
         }
+        if (!isRepeatable && sets > 1) sets = 1;
 
-        if (!isRepeatable && sets > 1) {
-          sets = 1;
-        }
-      }
-
-      // --- C. ยอดขั้นต่ำทั้งบิล (min_spend) ---
-      else if (conditions.containsKey('min_spend')) {
-        final minSpend =
-            toDecimal(double.tryParse(conditions['min_spend'].toString()) ?? 0);
-        if (cartTotal >= minSpend) {
-          requirementsMet = true;
-          sets = 1;
-        }
-      }
-
-      if (!requirementsMet || sets == 0) continue;
-
-      // --- Apply Rewards ---
-      Decimal discount = Decimal.zero;
-      final List<FreeItemRequest> freeItems = [];
-
-      final rewardType = rewards['type']?.toString() ?? '';
-
-      if (rewardType == 'discount_amount' ||
-          rewards.containsKey('discount_amount')) {
-        final amt = toDecimal(
-            double.tryParse(rewards['discount_amount'].toString()) ?? 0);
-        discount = amt * toDecimal(sets.toDouble());
-        if (conditions.containsKey('target_products') &&
-            discount > matchingTotal) {
-          discount = matchingTotal;
-        }
-      } else if (rewardType == 'discount_percent' ||
-          rewards.containsKey('discount_percent')) {
-        final pct = (toDecimal(
-                    double.tryParse(rewards['discount_percent'].toString()) ??
-                        0) /
-                toDecimal(100))
-            .toDecimal(scaleOnInfinitePrecision: 10);
-
-        if (conditions.containsKey('target_products')) {
-          discount = matchingTotal * pct;
-        } else if (conditions.containsKey('min_spend')) {
-          discount = cartTotal * pct;
-        } else {
-          discount = cartTotal * pct;
-        }
-      } else if (rewards.containsKey('get_items')) {
-        final getItems = rewards['get_items'];
-        if (getItems is List) {
-          for (var gi in getItems) {
-            final prodId = int.tryParse(gi['product_id'].toString()) ?? 0;
-            final qty = double.tryParse(gi['qty'].toString()) ?? 1.0;
-            if (prodId > 0) {
-              freeItems.add(
-                  FreeItemRequest(productId: prodId, quantity: qty * sets));
+        if (sets > 0) {
+          promoMatched = true;
+          if (rewardType == 'discount_percent' ||
+              rewards.containsKey('discount_percent')) {
+            final pct = double.tryParse(
+                    rewards['discount_percent']?.toString() ?? '0') ??
+                0.0;
+            promoDiscountDouble = consumeFromPool(
+              targetIds,
+              availQty,
+              applyPercentDiscount: pct,
+            );
+          } else {
+            final amt = double.tryParse(
+                    rewards['discount_amount']?.toString() ?? '0') ??
+                0.0;
+            final perUnit = conditions['discount_per_unit'] == true;
+            if (perUnit) {
+              promoDiscountDouble = consumeFromPool(
+                targetIds,
+                availQty,
+                applyAmountDiscountPerUnit: amt,
+              );
+            } else {
+              consumeFromPool(targetIds, availQty);
+              promoDiscountDouble = round2(math.min(availVal, amt * sets));
             }
           }
         }
       }
 
-      // ✅ เจอโปรที่ qualify แล้ว — หยุด (ไม่สะสม)
-      return PromotionResult(
-        discountAmount: discount,
-        appliedPromotion: promo,
-        freeItems: freeItems,
-      );
+      // ── 4. ยอดซื้อรวมขั้นต่ำทั้งบิล (min_spend — คำนวณจากยอดหลังหักโปรอื่นแล้ว) ─
+      else if (conditions.containsKey('min_spend')) {
+        final double minSpend =
+            double.tryParse(conditions['min_spend']?.toString() ?? '0') ?? 0.0;
+        final double remainingBillTotal =
+            (cartTotal - totalPromoDiscount).toDouble();
+
+        if (minSpend > 0 && remainingBillTotal >= minSpend) {
+          promoMatched = true;
+          final bool stepRepeat = conditions['step_repeat'] == true;
+          final int sets =
+              stepRepeat ? (remainingBillTotal / minSpend).floor() : 1;
+
+          if (rewardType == 'discount_percent' ||
+              rewards.containsKey('discount_percent')) {
+            final pct = double.tryParse(
+                    rewards['discount_percent']?.toString() ?? '0') ??
+                0.0;
+            promoDiscountDouble = round2(remainingBillTotal * (pct / 100.0));
+          } else {
+            final amt = double.tryParse(
+                    rewards['discount_amount']?.toString() ?? '0') ??
+                0.0;
+            promoDiscountDouble =
+                round2(math.min(remainingBillTotal, amt * sets));
+          }
+        }
+      }
+
+      if (!promoMatched) continue;
+
+      final discDec = toDecimal(promoDiscountDouble);
+      final remainingCap = cartTotal - totalPromoDiscount;
+      final clampedDisc = discDec > remainingCap ? remainingCap : discDec;
+
+      totalPromoDiscount += clampedDisc;
+      appliedPromos.add(promo);
+      appliedDetails.add(AppliedPromotionDetail(
+        promotion: promo,
+        discountAmount: clampedDisc,
+        fulfilledGiftQty: fulfilledGiftQty,
+        missingGiftQty: missingGiftQty,
+      ));
     }
 
-    return PromotionResult(); // ไม่มีโปรที่ apply
+    if (appliedPromos.isEmpty) {
+      return PromotionResult();
+    }
+
+    return PromotionResult(
+      discountAmount: totalPromoDiscount,
+      appliedPromotion: appliedPromos.first,
+      appliedPromotions: appliedPromos,
+      appliedDetails: appliedDetails,
+      freeItems: pendingFreeItems,
+    );
   }
 
   /// คำนวณยอดรวม, VAT, ส่วนลดทั้งหมด
@@ -347,9 +736,8 @@ class PriceCalculationService {
     Customer? customer,
     MemberTier? tier,
     String? roundingMode,
-    double vatRate = 7.0, // ✅ รับ VAT Rate จาก Settings แทน Hardcode
+    double vatRate = 7.0,
   }) {
-    // 1. Sum Item Totals (แยกยอดซื้อและยอดรวม)
     Decimal sumTotal = Decimal.zero;
     Decimal sumPurchases = Decimal.zero;
     for (var item in cart) {
@@ -374,19 +762,15 @@ class PriceCalculationService {
 
     Decimal subtotalAfterTier = sumTotal - tierDiscountAmount;
 
-    // 3. Bill Discount 1
     Decimal billDiscountAmount = Decimal.zero;
     if (subtotalAfterTier > Decimal.zero) {
       if (isPercentDiscount) {
-        // val is %, e.g. 10.0
         final percent = (toDecimal(billDiscountVal) / toDecimal(100))
             .toDecimal(scaleOnInfinitePrecision: 10);
-
         billDiscountAmount = subtotalAfterTier * percent;
       } else {
         billDiscountAmount = toDecimal(billDiscountVal);
       }
-      // Clamp
       if (billDiscountAmount > subtotalAfterTier) {
         billDiscountAmount = subtotalAfterTier;
       }
@@ -394,7 +778,6 @@ class PriceCalculationService {
 
     Decimal subtotalAfterBill1 = subtotalAfterTier - billDiscountAmount;
 
-    // 3.5 Extra Bill Discount (Discount 2)
     Decimal extraDiscountAmount = Decimal.zero;
     if (subtotalAfterBill1 > Decimal.zero && extraDiscountVal > 0) {
       extraDiscountAmount = toDecimal(extraDiscountVal);
@@ -405,7 +788,6 @@ class PriceCalculationService {
 
     Decimal subtotalAfterBill = subtotalAfterBill1 - extraDiscountAmount;
 
-    // 4. Promo Discount
     Decimal promoDiscount = toDecimal(promoDiscountVal);
     if (subtotalAfterBill > Decimal.zero && promoDiscount > subtotalAfterBill) {
       promoDiscount = subtotalAfterBill;
@@ -415,7 +797,6 @@ class PriceCalculationService {
 
     Decimal subtotalAfterPromo = subtotalAfterBill - promoDiscount;
 
-    // 5. Point / coupon discount (ก่อน VAT). UI and checkout enforce either-or.
     Decimal pointDiscount = toDecimal(pointDiscountAmount);
     Decimal couponDiscount = toDecimal(couponDiscountAmount);
     Decimal subtotalAfterPts = subtotalAfterPromo;
@@ -423,7 +804,7 @@ class PriceCalculationService {
 
     if (subtotalAfterPromo > Decimal.zero) {
       if (pointDiscount > subtotalAfterPromo) {
-        pointDiscount = subtotalAfterPromo; // ไม่ให้ยอดติดลบ
+        pointDiscount = subtotalAfterPromo;
       }
       subtotalAfterPts = subtotalAfterPromo - pointDiscount;
       if (couponDiscount > subtotalAfterPts) {
@@ -431,14 +812,12 @@ class PriceCalculationService {
       }
       subtotalAfterDiscounts = subtotalAfterPts - couponDiscount;
     } else {
-      // ✅ บิลติดลบ (คืนของมากกว่าซื้อ) ไม่หักส่วนลดแต้ม/คูปอง และไม่ทำให้ยอดบิลกลายเป็น 0
       pointDiscount = Decimal.zero;
       couponDiscount = Decimal.zero;
       subtotalAfterPts = subtotalAfterPromo;
       subtotalAfterDiscounts = subtotalAfterPromo;
     }
 
-    // 6. VAT Calculation
     Decimal vat = Decimal.zero;
     Decimal grandTotal = subtotalAfterDiscounts;
     Decimal netTotal = subtotalAfterDiscounts;
@@ -450,10 +829,7 @@ class PriceCalculationService {
       grandTotal = subtotalAfterDiscounts + vat;
     }
 
-    // 7. Rounding Logic
     Decimal roundedGrandTotal = grandTotal;
-    // Default 'none' if undefined.
-
     if (roundingMode != null && roundingMode != 'none') {
       double val = grandTotal.toDouble();
       if (roundingMode == 'up') {
@@ -468,9 +844,7 @@ class PriceCalculationService {
       roundedGrandTotal = toDecimal(val);
     }
 
-    // Recalculate VAT/Net based on Rounded Total if VAT Included
     if (vatType == VatType.included) {
-      // VAT In: ยอด = Net + VAT → Net = Total / (1 + rate/100)
       final vatRatio = (toDecimal(vatRate) / toDecimal(100 + vatRate))
           .toDecimal(scaleOnInfinitePrecision: 10);
       vat = roundedGrandTotal * vatRatio;
@@ -481,8 +855,7 @@ class PriceCalculationService {
 
     return PriceCalculationResult(
       totalBeforeDiscount: sumTotal,
-      billDiscountAmount: billDiscountAmount +
-          tierDiscountAmount, // existing API keeps tier inside billDiscount
+      billDiscountAmount: billDiscountAmount + tierDiscountAmount,
       extraDiscountAmount: extraDiscountAmount,
       subtotalAfterBillDiscount: subtotalAfterBill,
       promoDiscountAmount: promoDiscount,

@@ -14,6 +14,7 @@ import 'widgets/digital_clock.dart';
 import 'widgets/customer_card.dart';
 import 'widgets/display_box.dart';
 import 'widgets/action_button.dart';
+import 'widgets/pos_promotion_precheck_dialog.dart';
 
 // PaymentType enum moved to lib/models/payment/payment_type.dart
 // Re-exported for backward compatibility with existing imports
@@ -31,7 +32,12 @@ class PosPaymentPanel extends ConsumerWidget {
     this.onHoldSuccess,
   });
 
-  void _openPaymentModal(BuildContext context) async {
+  void _openPaymentModal(BuildContext context, PosStateNotifier posState) async {
+    final ready = await PosPromotionPrecheckDialog.ensureReadyBeforePayment(
+      context,
+      posState,
+    );
+    if (!ready || !context.mounted) return;
     await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -133,7 +139,9 @@ class PosPaymentPanel extends ConsumerWidget {
                   const SizedBox(height: 4),
                   if (posState.promoDiscount > 0) ...[
                     DisplayBox(
-                      label: "🎯 ${posState.appliedPromotion?.name ?? 'โปรโมชั่น'}",
+                      label: posState.appliedPromotions.length > 1
+                          ? "🎯 โปรโมชัน (${posState.appliedPromotions.length} โปร)"
+                          : "🎯 ${posState.appliedPromotion?.name ?? 'โปรโมชั่น'}",
                       val: posState.promoDiscount,
                       color: Colors.purple,
                       icon: Icons.local_activity,
@@ -238,7 +246,7 @@ class PosPaymentPanel extends ConsumerWidget {
                           ? const [Color(0xFFE67E22), Color(0xFFD35400)]
                           : const [Color(0xFF27AE60), Color(0xFF2ECC71)],
                       onPressed: posState.cart.isNotEmpty
-                          ? () => _openPaymentModal(context)
+                          ? () => _openPaymentModal(context, posState)
                           : null,
                     ),
                   ),

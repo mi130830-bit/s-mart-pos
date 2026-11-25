@@ -10,6 +10,7 @@ import 'barcode_printing_screen.dart';
 import '../stock/stock_alert_screen.dart'; // ✅ Added import
 import 'dead_stock_screen.dart'; // ✅ Dead Stock Report Screen
 import 'stock_write_off_claims_screen.dart'; // ✅ ตัดสต็อกพิเศษ & ของรอเคลม
+import '../promotions/promotion_list_screen.dart'; // ✅ โปรโมชัน & ของแถม
 
 class ProductManagementScreen extends ConsumerStatefulWidget {
   const ProductManagementScreen({super.key});
@@ -46,6 +47,8 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
         return 'แจ้งของหมด / แจ้งซ่อม';
       case 'WRITE_OFF_CLAIMS':
         return 'ตัดสต็อกพิเศษ / ของรอเคลม (Write-off & Claims)';
+      case 'PROMOTIONS':
+        return 'โปรโมชัน & ของแถม (Promotions)';
       default:
         return 'เมนูคลังสินค้า';
     }
@@ -109,6 +112,8 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
         return const StockAlertScreen();
       case 'WRITE_OFF_CLAIMS':
         return const StockWriteOffClaimsScreen();
+      case 'PROMOTIONS':
+        return const PromotionListScreen(embedded: true);
       default:
         return _buildMenu();
     }
@@ -188,6 +193,13 @@ class _ProductManagementScreenState extends ConsumerState<ProductManagementScree
           icon: Icons.qr_code_2,
           color: Colors.deepPurple,
           onTap: () => _navigateTo('BARCODE'),
+        ),
+      if (auth.hasSubPermission('manage_stock', 'manage_promotions'))
+        _buildMenuCard(
+          label: 'โปรโมชัน & ของแถม\n(Promotions)',
+          icon: Icons.local_offer,
+          color: Colors.pink,
+          onTap: () => _navigateTo('PROMOTIONS'),
         ),
     ];
 

@@ -24,6 +24,32 @@
   - `flutter test test/repositories/debtor_repository_test.dart --name "partial payment|Dynamic Billing Note"`: ผ่านครบ `6/6` เคสใหม่ (ครอบคลุมเลือกบิลจ่ายบางส่วน, ออกใบวางบิล `PENDING` -> จ่ายบางส่วน -> หักลบกลบหนี้อัตโนมัติ -> จ่ายเพิ่มจนครบ `PAID`, `updateStatus PAID` ไม่หักซ้ำ, `payDebt` หักลบใบวางบิล + `voidDebtPaymentReceipt` คืนสถานะ `PENDING`)
   - หมายเหตุการรัน `flutter test test/repositories/debtor_repository_test.dart` ทั้งไฟล์: ผ่าน `19/23` เคส (4 เคสที่ล้มเหลวคือเคสเดิม #9, #10, #12, #13 ที่ Mock เดิมขาด `SUM(dt.amount)` และ `isDeleted: 1` ซึ่งล้มเหลวอยู่ก่อนแล้วจากการทดสอบ baseline)
 
+### 2. พัฒนาระบบโปรโมชัน & ของแถมครบวงจร (1 แถม 1 แบบ CJ, ชิ้นที่ 2 ลดราคา, การซ้อนโปรโมชัน & ป้องกันสต๊อกเพี้ยน)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์ต้นฉบับทั้ง 16 ไฟล์ผ่าน scripts/rotate_backups.ps1 จัดเก็บใน c:\pos_desktop\backup_archive\ เรียบร้อยโดยไม่ทิ้งไฟล์ .bak ค้างใน lib/
+- **ย้ายเมนูจัดการโปรโมชันเข้ารวมในหมวดสินค้า/คลัง + สิทธิ์การใช้งาน (lib/screens/products/product_management_screen.dart, lib/state/auth_provider.dart)**:
+  - เพิ่มการ์ด โปรโมชัน & ของแถม (Promotions) ในเมนูคลังสินค้า (ProductManagementScreen) คู่กับการ์ดจัดการสินค้า/รับเข้า/รับคืน พร้อมโหมดแสดงผลแบบ embedded: true
+  - เพิ่มสิทธิ์ย่อย manage_promotions ภายใต้ manage_stock ใน uth_provider.dart พร้อม Fallback รองรับผู้ใช้เดิมที่มีสิทธิ์ manage_product
+- **อัปเกรดโมเดล ฐานข้อมูล และเครื่องยนต์คำนวณโปรโมชัน (lib/models/promotion.dart, lib/repositories/promotion_repository.dart, lib/services/sales/price_calculation_service.dart)**:
+  - รองรับ 4 สูตรสำเร็จ: ซื้อ X แถม Y (ทั้งแถมตัวเดียวกัน 1 แถม 1 และแถมข้ามรายการเลือกได้หลายตัว), ซื้อครบชุด ชิ้นที่ 2 ลดราคา / ลด % / ราคาพิเศษ (
+th_item), ยอดซื้อสุทธิครบ X ลดทั้งบิล (min_spend + step_repeat), และ ลดเฉพาะสินค้าที่ร่วมรายการ (	arget_products)
+  - รองรับการตั้งค่าซ้อนโปรโมชัน (stack_mode: exclusive ใช้โปรเดียว, stack_all ร่วมกับโปรอื่นได้ทั้งหมด, stack_selected ร่วมเฉพาะโปรที่ระบุ) โดยคำนวณหักส่วนลดโปรระดับสินค้าออกก่อนเสมอ แล้วจึงนำยอดสุทธิที่เหลือไปตรวจเกณฑ์โปรยอดซื้อรวมทั้งบิล (min_spend)
+  - ปรับการคิดโปร 1 แถม 1 และของแถมเป็น **แบบ A (สไตล์ CJ/เซเว่น)**: หากลูกค้าหยิบสินค้าครบคู่ในตะกร้าแล้ว ระบบจับคู่และหักเป็นบรรทัดส่วนลดโปรโมชันอัตโนมัติโดยไม่เด้งหน้าต่างถามซ้ำ และตัดสต๊อกตามจำนวนชิ้นขายจริงทุกชิ้น 100%
+  - แก้บั๊กและอุดช่องโหว่ซ้ำซ้อนที่ตรวจพบ:
+    1. แก้ PromotionRepository.savePromotion() ให้บันทึกคอลัมน์ Legacy NOT NULL (conditionType, ctionType, conditionValue, ctionValue, eligibleProductIds) ป้องกัน MySQL Strict Mode Error และเช็ค hasConfig() ใน 	ry/catch ก่อนต่อฐานข้อมูล
+    2. เพิ่ม Legacy Fallback ใน Promotion.fromJson() ให้โปรเก่าในฐานข้อมูลที่ conditions/ewards เป็น NULL ทำงานได้ทันที และปรับ endDate เวลา  0:00:00 ให้มีผลถึงสิ้นวัน (23:59:59.999)
+    3. แก้บั๊ก PromotionEditController ที่เดิมบันทึกของแถมได้แค่ตัวแรก (ewardProductIds.first) ให้บันทึกได้ครบทุกตัว และเปลี่ยน late final TextEditingController เป็นฟิลด์ปกติพร้อม ef.onDispose ป้องกัน LateInitializationError
+    4. แก้บั๊ก uy_items + discount_percent ที่เดิมคิด % จากยอดรวมทั้งบิล ให้คิดเฉพาะยอดสินค้าที่ร่วมรายการ และเพิ่มการตรวจ memberOnly กับลูกค้าปัจจุบัน (พร้อมคำนวณใหม่ทันทีเมื่อเลือก/ล้างลูกค้า)
+    5. ป้องกันการคิดส่วนลดโปรโมชันซ้ำซ้อนในโหมดแก้ไขบิลค้างชำระ (_editingOrderId != null ใน pos_edit_order_mixin.dart และ pos_pricing_mixin.dart)
+    6. กรณีแคชเชียร์กด ไม่รับของแถม (declinedFreeGiftPromoIds) เมื่อยังไม่มีคู่แถมครบในตะกร้า ระบบจะปลดล็อกสิทธิ์ให้โปรโมชันลำดับถัดไปทำงานแทนได้ ไม่บล็อกสิทธิ์บิลเปล่า
+- **หน้าสร้างโปรโมชันแบบคีย์ง่าย + แจ้งเตือนสแกนของแถมก่อนชำระเงินแบบ CJ (lib/screens/promotions/promotion_edit_screen.dart, lib/screens/promotions/promotion_list_screen.dart, lib/screens/pos/widgets/pos_promotion_precheck_dialog.dart, lib/screens/pos/widgets/pos_promotion_card_banner.dart, lib/screens/pos/pos_payment_panel.dart, lib/screens/pos/mixins/pos_barcode_handler_mixin.dart)**:
+  - ออกแบบหน้า PromotionEditScreen เป็นการ์ดเลือกสูตร 4 ปุ่มแบบ Responsive ไม่ล้นจอ มีสวิตช์ แถมสินค้าตัวเดียวกัน (1 แถม 1) กดคลิกเดียวจบ แสดงชื่อสินค้าที่เลือกเป็น Chip และมีแถบพรีวิวสรุปเงื่อนไขภาษาคนแบบ Real-time
+  - สร้าง PosPromotionPrecheckDialog ดักก่อนเข้าหน้าชำระเงินทั้งปุ่มกดคิดเงินและคีย์ลัด F9 / Enter: ถ้าในตะกร้ามีของครบแล้วจะเข้าชำระเงินทันที แต่ถ้ายังหยิบของแถมไม่ครบจะแสดงรายการของแถมที่เลือกได้ (พร้อมยอดสต๊อกคงเหลือจริง), ช่องยิงบาร์โค้ดของแถม (พร้อมระบบกันยิงบาร์โค้ดแพ็ค/ลังผิดหน่วย), ปุ่มกดบวกเพิ่มลงบิล และปุ่มข้ามไม่รับของแถม
+  - เชื่อม promotionSyncProvider ให้หน้าขาย POS รีโหลดโปรโมชันอัตโนมัติทันทีที่สร้าง/แก้ไข/เปิด-ปิด/ลบโปรโมชันโดยไม่ต้องปิดเปิดแอป
+- **ผลตรวจเช็คและทดสอบ (	est/services/price_calculation_service_test.dart, 	est/services/promotion_workflow_test.dart)**:
+  - dart analyze บนไฟล์ที่แก้ไขและสร้างใหม่ทั้งหมด 16 ไฟล์: **No issues found!**
+  - lutter test รวม 5 ชุดทดสอบ (price_calculation_service_test.dart, promotion_workflow_test.dart, pos_returns_test.dart, dual_entity_cart_splitter_test.dart, pos_state_manager_test.dart): **ผ่านครบ 63/63 เคส (0 failures)**
+
 ## [2026-11-23]
 
 ### 1. ยกระดับความปลอดภัยข้อมูลลูกค้าและระบบ Server (Security Hardening: Critical + High + Medium + Live LXC 101 Lockdown)

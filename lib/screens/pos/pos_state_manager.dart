@@ -63,6 +63,8 @@ class PosState {
   final List<Promotion> activePromotions;
   final Decimal promoDiscount;
   final Promotion? appliedPromotion;
+  final List<Promotion> appliedPromotions;
+  final List<AppliedPromotionDetail> appliedPromoDetails;
   final List<FreeItemRequest> pendingFreeItems;
   final Set<int> dismissedPromoIds;
   final Set<int> declinedFreeGiftPromoIds;
@@ -94,6 +96,8 @@ class PosState {
     this.activePromotions = const [],
     required this.promoDiscount,
     this.appliedPromotion,
+    this.appliedPromotions = const [],
+    this.appliedPromoDetails = const [],
     this.pendingFreeItems = const [],
     this.dismissedPromoIds = const {},
     this.declinedFreeGiftPromoIds = const {},
@@ -132,6 +136,8 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
       activePromotions: List.unmodifiable(_activePromotions),
       promoDiscount: _promoDiscount,
       appliedPromotion: _appliedPromotion,
+      appliedPromotions: List.unmodifiable(_appliedPromotions),
+      appliedPromoDetails: List.unmodifiable(_appliedPromoDetails),
       pendingFreeItems: List.unmodifiable(_pendingFreeItems),
       dismissedPromoIds: Set.unmodifiable(_dismissedPromoIds),
       declinedFreeGiftPromoIds: Set.unmodifiable(_declinedFreeGiftPromoIds),
@@ -206,6 +212,11 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
   Decimal _promoDiscount = Decimal.zero;
   Promotion? _appliedPromotion;
   Promotion? get appliedPromotion => _appliedPromotion;
+  List<Promotion> _appliedPromotions = const [];
+  List<Promotion> get appliedPromotions => List.unmodifiable(_appliedPromotions);
+  List<AppliedPromotionDetail> _appliedPromoDetails = const [];
+  List<AppliedPromotionDetail> get appliedPromoDetails =>
+      List.unmodifiable(_appliedPromoDetails);
   List<FreeItemRequest> _pendingFreeItems = const [];
   final Set<int> _dismissedPromoIds = {};
   final Set<int> _declinedFreeGiftPromoIds = {};
@@ -258,6 +269,10 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
       _updateDisplay();
       _saveCartToPrefs();
       _notify();
+    });
+
+    ref.listen(promotionSyncProvider, (prev, next) {
+      unawaited(reloadPromotions());
     });
 
     SettingsService().addListener(() {
@@ -344,6 +359,8 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
     _extraBillDiscount = 0.0;
     _promoDiscount = Decimal.zero;
     _appliedPromotion = null;
+    _appliedPromotions = const [];
+    _appliedPromoDetails = const [];
     _pendingFreeItems = const [];
     _dismissedPromoIds.clear();
     _declinedFreeGiftPromoIds.clear();

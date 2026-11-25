@@ -62,6 +62,8 @@ extension PosCartExtension on PosStateNotifier {
     _isPercentDiscount = false;
     _promoDiscount = Decimal.zero;
     _appliedPromotion = null;
+    _appliedPromotions = const [];
+    _appliedPromoDetails = const [];
     _pendingFreeItems = const [];
     _dismissedPromoIds.clear();
     _declinedFreeGiftPromoIds.clear();

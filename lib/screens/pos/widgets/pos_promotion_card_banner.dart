@@ -3,8 +3,9 @@ import 'package:intl/intl.dart';
 import '../../../repositories/product_repository.dart';
 import '../../../services/sales/price_calculation_service.dart';
 import '../pos_state_manager.dart';
+import 'pos_promotion_precheck_dialog.dart';
 
-/// แถบการ์ดแจ้งเตือนโปรโมชันและของแถมหน้าจอแคชเชียร์ (แบบ ก: แจ้งเตือนพร้อมปุ่มกดรับ/ไม่แถม/ปิดโปร)
+/// แถบการ์ดแจ้งเตือนโปรโมชันและของแถมหน้าจอแคชเชียร์ (แบบ CJ + ซ้อนโปร)
 class PosPromotionCardBanner extends StatefulWidget {
   final PosStateNotifier posState;
 
@@ -37,21 +38,22 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
   Future<void> _resolvePendingProductNames() async {
     final pending = widget.posState.pendingFreeItems;
     for (final req in pending) {
-      if (_productNames.containsKey(req.productId) ||
-          _loadingIds.contains(req.productId)) {
-        continue;
-      }
-      _loadingIds.add(req.productId);
-      try {
-        final product = await _productRepo.getProductById(req.productId);
-        if (mounted && product != null) {
-          setState(() {
-            _productNames[req.productId] = product.name;
-          });
+      for (final pid in req.eligibleProductIds) {
+        if (_productNames.containsKey(pid) || _loadingIds.contains(pid)) {
+          continue;
         }
-      } catch (_) {
-      } finally {
-        _loadingIds.remove(req.productId);
+        _loadingIds.add(pid);
+        try {
+          final product = await _productRepo.getProductById(pid);
+          if (mounted && product != null) {
+            setState(() {
+              _productNames[pid] = product.name;
+            });
+          }
+        } catch (_) {
+        } finally {
+          _loadingIds.remove(pid);
+        }
       }
     }
   }
@@ -59,20 +61,52 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
   String _formatFreeItemsSummary(List<FreeItemRequest> items) {
     final qtyFmt = NumberFormat('#,##0.##');
     return items.map((req) {
+      if (req.eligibleProductIds.length > 1) {
+        final previewNames = req.eligibleProductIds
+            .take(2)
+            .map((id) => _productNames[id] ?? '#$id')
+            .join(' / ');
+        final extra = req.eligibleProductIds.length > 2
+            ? ' (+${req.eligibleProductIds.length - 2})'
+            : '';
+        return 'เลือก $previewNames$extra x ${qtyFmt.format(req.quantity)}';
+      }
       final name = _productNames[req.productId] ?? 'สินค้ารหัส #${req.productId}';
       return '$name x ${qtyFmt.format(req.quantity)}';
     }).join(', ');
   }
 
+  Future<void> _handleAddPending(BuildContext context) async {
+    final pending = widget.posState.pendingFreeItems;
+    final hasMultiChoice =
+        pending.any((req) => req.eligibleProductIds.length > 1);
+    if (hasMultiChoice) {
+      await PosPromotionPrecheckDialog.ensureReadyBeforePayment(
+          context, widget.posState);
+      return;
+    }
+
+    final err = await widget.posState.acceptPendingFreeItems();
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('⚠️ $err'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final appliedList = widget.posState.appliedPromotions;
     final promo = widget.posState.appliedPromotion;
     final pendingFree = widget.posState.pendingFreeItems;
     final hasDismissedOrDeclined =
         widget.posState.dismissedPromoIds.isNotEmpty ||
             widget.posState.declinedFreeGiftPromoIds.isNotEmpty;
 
-    if (promo == null) {
+    if (promo == null && appliedList.isEmpty) {
       if (hasDismissedOrDeclined && widget.posState.cart.isNotEmpty) {
         return Container(
           margin: const EdgeInsets.fromLTRB(8, 4, 8, 2),
@@ -111,6 +145,9 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
     final hasDiscount = widget.posState.promoDiscount > 0;
     final hasPendingGift = pendingFree.isNotEmpty;
     final moneyFmt = NumberFormat('#,##0.00');
+    final promoNames = appliedList.isNotEmpty
+        ? appliedList.map((p) => p.name).join(' + ')
+        : (promo?.name ?? '');
 
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 6, 8, 4),
@@ -140,7 +177,7 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '🎯 การ์ดโปรโมชัน: ${promo.name}',
+                  '🎯 โปรโมชัน${appliedList.length > 1 ? ' (${appliedList.length} โปร)' : ''}: $promoNames',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -159,7 +196,7 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    'ลดราคา -฿${moneyFmt.format(widget.posState.promoDiscount)}',
+                    'ส่วนลดโปร -฿${moneyFmt.format(widget.posState.promoDiscount)}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -176,7 +213,8 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  child: const Text('เปิดรับของแถม', style: TextStyle(fontSize: 12)),
+                  child: const Text('เปิดรับของแถม',
+                      style: TextStyle(fontSize: 12)),
                 ),
               ],
               TextButton.icon(
@@ -199,7 +237,7 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
               children: [
                 Expanded(
                   child: Text(
-                    '🎁 มีของแถมเพิ่ม: ${_formatFreeItemsSummary(pendingFree)}',
+                    '🎁 ยังขาดของแถม: ${_formatFreeItemsSummary(pendingFree)} (ระบบจะแจ้งก่อนชำระเงินด้วย)',
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
@@ -209,9 +247,9 @@ class _PosPromotionCardBannerState extends State<PosPromotionCardBanner> {
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
-                  onPressed: () => widget.posState.acceptPendingFreeItems(),
-                  icon: const Icon(Icons.add_shopping_cart, size: 16),
-                  label: const Text('เพิ่มของแถมลงบิล (฿0)'),
+                  onPressed: () => _handleAddPending(context),
+                  icon: const Icon(Icons.qr_code_scanner, size: 16),
+                  label: const Text('เลือก/สแกนของแถม'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green.shade700,
                     foregroundColor: Colors.white,

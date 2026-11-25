@@ -36,13 +36,13 @@ extension PosEditOrderExtension on PosStateNotifier {
         );
       }).toList();
 
-      // ล้างตะกร้าเดิมและโหลดรายการจากบิล
+      // ตั้ง editingOrderId ก่อน setCart เพื่อป้องกัน _calculatePromotions() คิดส่วนลดซ้ำกับบิลเดิม
+      _editingOrderId = orderId;
       _cartService.setCart(items);
       _currentCustomer = customer;
       _billDiscount = double.tryParse(orderMap['discount']?.toString() ?? '0') ?? 0.0;
       _isPercentDiscount = false;
       _extraBillDiscount = 0.0;
-      _editingOrderId = orderId;
       _editingOldStatus = orderMap['status']?.toString().toUpperCase();
       _editingOldGrandTotal = double.tryParse(orderMap['grandTotal']?.toString() ?? '0') ?? 0.0;
       final wasFullyPaid =

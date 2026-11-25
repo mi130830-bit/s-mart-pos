@@ -19,6 +19,7 @@ import '../../../widgets/common/confirm_dialog.dart';
 import '../pos_state_manager.dart';
 
 import '../payment_modal.dart';
+import '../widgets/pos_promotion_precheck_dialog.dart';
 import '../dialogs/pos_weighing_dialog.dart';
 import '../dialogs/pos_quick_sale_dialog.dart';
 import '../dialogs/pos_multiple_matches_dialog.dart';
@@ -140,6 +141,15 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
   void openPaymentModal() async {
     final posState = ProviderScope.containerOf(context).read(posProvider.notifier);
     if (posState.cart.isEmpty) return;
+
+    final ready = await PosPromotionPrecheckDialog.ensureReadyBeforePayment(
+      context,
+      posState,
+    );
+    if (!ready || !mounted) {
+      barcodeFocusNode.requestFocus();
+      return;
+    }
 
     final result = await showDialog<bool>(
       context: context,

@@ -5,6 +5,7 @@ import 'package:pos_desktop/services/sales/price_calculation_service.dart';
 import 'package:pos_desktop/models/order_item.dart';
 import 'package:pos_desktop/models/product.dart';
 import 'package:pos_desktop/models/promotion.dart';
+import 'package:pos_desktop/models/customer.dart';
 
 void main() {
   late PriceCalculationService calcService;
@@ -488,6 +489,361 @@ void main() {
       expect(decoded.conditions['repeatable'], false);
       expect(decoded.rewards['type'], 'get_items');
       expect((decoded.rewards['get_items'] as List).first['product_id'], 5060);
+    });
+
+    test('CJ-Style 1-for-1 (Same Item Free - Type A): 1 pc prompts pending, 2 pcs auto-discounts without prompt, 3 pcs discounts 1 + prompts 1', () {
+      final promo1Get1 = Promotion(
+        id: 100,
+        name: 'โปร 1 แถม 1 กาวซีเมนต์',
+        type: 'buy_x_get_y',
+        isActive: true,
+        conditions: {
+          'buy_items': [
+            {
+              'product_ids': [701],
+              'product_id': 701,
+              'qty': 1.0,
+            }
+          ],
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'get_items',
+          'same_item_free': true,
+          'gift_qty': 1.0,
+          'get_items': [
+            {'product_id': 701, 'qty': 1.0}
+          ],
+        },
+      );
+
+      // 1 pc scanned -> missing 1 free pc, discount 0
+      final res1 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 1)],
+        [promo1Get1],
+      );
+      expect(res1.discountAmount.toDouble(), 0.0);
+      expect(res1.freeItems.length, 1);
+      expect(res1.freeItems.first.quantity, 1.0);
+      expect(res1.freeItems.first.eligibleProductIds, [701]);
+
+      // 2 pcs scanned -> complete bundle in cart! Discount = 300, no pending free item!
+      final res2 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 2)],
+        [promo1Get1],
+      );
+      expect(res2.discountAmount.toDouble(), 300.0);
+      expect(res2.freeItems, isEmpty);
+
+      // 3 pcs scanned -> 1 complete pair (-300) + 1 pending free item for the 3rd pc
+      final res3 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 3)],
+        [promo1Get1],
+      );
+      expect(res3.discountAmount.toDouble(), 300.0);
+      expect(res3.freeItems.length, 1);
+      expect(res3.freeItems.first.quantity, 1.0);
+
+      // 4 pcs scanned -> 2 complete pairs (-600), no pending free item
+      final res4 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 4)],
+        [promo1Get1],
+      );
+      expect(res4.discountAmount.toDouble(), 600.0);
+      expect(res4.freeItems, isEmpty);
+    });
+
+    test('Declining pending free gift releases exclusive slot when 0 completed sets, or keeps completed sets when qty=3', () {
+      final promo1Get1Exclusive = Promotion(
+        id: 101,
+        name: '1 แถม 1 Exclusive',
+        type: 'buy_x_get_y',
+        priority: 10,
+        isActive: true,
+        conditions: {
+          'stack_mode': 'exclusive',
+          'buy_items': [
+            {'product_ids': [701], 'qty': 1.0}
+          ],
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'get_items',
+          'same_item_free': true,
+          'gift_qty': 1.0,
+          'get_items': [
+            {'product_id': 701, 'qty': 1.0}
+          ],
+        },
+      );
+      final promoBill = Promotion(
+        id: 102,
+        name: 'ซื้อครบ 1,000 ลด 100',
+        type: 'simple',
+        priority: 1,
+        isActive: true,
+        conditions: {'min_spend': 1000.0, 'stack_mode': 'exclusive'},
+        rewards: {'type': 'discount_amount', 'discount_amount': 100.0},
+      );
+
+      // Customer buys 1 pc @ 1200, declines freebie (out of stock) -> should fall through to 100฿ bill discount!
+      final resDeclinedSingle = calcService.calculatePromotions(
+        [createLinkedItem(701, 1200, 1)],
+        [promo1Get1Exclusive, promoBill],
+        declinedFreeGiftPromoIds: {101},
+      );
+      expect(resDeclinedSingle.appliedPromotion?.id, 102);
+      expect(resDeclinedSingle.discountAmount.toDouble(), 100.0);
+      expect(resDeclinedSingle.freeItems, isEmpty);
+
+      // Customer buys 3 pcs @ 300, declines extra 4th pc -> keeps first pair -300฿, clears pending
+      final resDeclinedExtra = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 3)],
+        [promo1Get1Exclusive],
+        declinedFreeGiftPromoIds: {101},
+      );
+      expect(resDeclinedExtra.appliedPromotion?.id, 101);
+      expect(resDeclinedExtra.discountAmount.toDouble(), 300.0);
+      expect(resDeclinedExtra.freeItems, isEmpty);
+    });
+
+    test('Cross-item multi-choice free gift & overlapping ID protection', () {
+      final promoCross = Promotion(
+        id: 110,
+        name: 'ซื้อสี 2 ถัง แถมเลือกแปรงทาสี 1 อัน',
+        type: 'buy_x_get_y',
+        isActive: true,
+        conditions: {
+          'buy_items': [
+            {
+              'product_ids': [101, 102],
+              'qty': 2.0,
+            }
+          ],
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'get_items',
+          'same_item_free': false,
+          'gift_qty': 1.0,
+          'get_items': [
+            {'product_id': 102, 'qty': 1.0}, // overlaps with buyer!
+            {'product_id': 801, 'qty': 1.0},
+            {'product_id': 802, 'qty': 1.0},
+          ],
+        },
+      );
+
+      // Cart has 101 x 1 + 102 x 1 -> 102 is used as buyer, MUST NOT self-satisfy as free gift!
+      final resMissing = calcService.calculatePromotions(
+        [createLinkedItem(101, 500, 1), createLinkedItem(102, 500, 1)],
+        [promoCross],
+      );
+      expect(resMissing.discountAmount.toDouble(), 0.0);
+      expect(resMissing.freeItems.length, 1);
+      expect(resMissing.freeItems.first.eligibleProductIds, [102, 801, 802]);
+
+      // Now customer also scans brush #802 (85฿) -> matched automatically in cart!
+      final resFulfilled = calcService.calculatePromotions(
+        [
+          createLinkedItem(101, 500, 1),
+          createLinkedItem(102, 500, 1),
+          createLinkedItem(802, 85, 1),
+        ],
+        [promoCross],
+      );
+      expect(resFulfilled.discountAmount.toDouble(), 85.0);
+      expect(resFulfilled.freeItems, isEmpty);
+    });
+
+    test('Nth-item discount (ชิ้นที่ 2 ลดราคา / ลด % / ราคาพิเศษ) discounts lowest-priced unit per set', () {
+      final promo2ndHalf = Promotion(
+        id: 120,
+        name: 'ซื้อ 2 ชิ้น ชิ้นที่ 2 ลด 50%',
+        type: 'nth_item',
+        isActive: true,
+        conditions: {
+          'nth_item': {
+            'product_ids': [901, 902],
+            'buy_qty': 2.0,
+          },
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'discount_percent',
+          'discount_percent': 50.0,
+        },
+      );
+
+      // 1 pc -> no discount
+      expect(
+        calcService
+            .calculatePromotions([createLinkedItem(901, 200, 1)], [promo2ndHalf])
+            .discountAmount
+            .toDouble(),
+        0.0,
+      );
+
+      // Mix 901 (200฿) + 902 (100฿) -> 50% off the 100฿ item = 50฿
+      expect(
+        calcService
+            .calculatePromotions(
+              [createLinkedItem(901, 200, 1), createLinkedItem(902, 100, 1)],
+              [promo2ndHalf],
+            )
+            .discountAmount
+            .toDouble(),
+        50.0,
+      );
+
+      // Special price mode: 2nd item at 59฿ (normal 100฿ -> discount 41฿)
+      final promoSpecial = promo2ndHalf.copyWith(
+        id: 121,
+        rewards: {'type': 'special_price', 'special_price': 59.0},
+      );
+      expect(
+        calcService
+            .calculatePromotions([createLinkedItem(902, 100, 2)], [promoSpecial])
+            .discountAmount
+            .toDouble(),
+        41.0,
+      );
+    });
+
+    test('Stacking & Net Spend Rule: 1,200 cart - 300 freebie = 900 (< 1,000 threshold -> does not qualify); 1,300 - 300 = 1,000 qualifies', () {
+      final promo1Get1Stack = Promotion(
+        id: 130,
+        name: '1 แถม 1 (ร่วมโปรอื่นได้)',
+        type: 'buy_x_get_y',
+        isActive: true,
+        conditions: {
+          'stack_mode': 'stack_all',
+          'buy_items': [
+            {'product_ids': [701], 'qty': 1.0}
+          ],
+          'repeatable': true,
+        },
+        rewards: {
+          'type': 'get_items',
+          'same_item_free': true,
+          'gift_qty': 1.0,
+          'get_items': [
+            {'product_id': 701, 'qty': 1.0}
+          ],
+        },
+      );
+
+      final promoSpend1000 = Promotion(
+        id: 131,
+        name: 'ซื้อครบ 1,000 ลด 100 (ร่วมโปรอื่นได้)',
+        type: 'simple',
+        isActive: true,
+        conditions: {
+          'stack_mode': 'stack_all',
+          'min_spend': 1000.0,
+        },
+        rewards: {
+          'type': 'discount_amount',
+          'discount_amount': 100.0,
+        },
+      );
+
+      // Gross 1,200 (701: 300x2 = 600 + 999: 600x1 = 600). After 1+1 (-300), net is 900 < 1,000!
+      final res900 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 2), createLinkedItem(999, 600, 1)],
+        [promo1Get1Stack, promoSpend1000],
+      );
+      expect(res900.discountAmount.toDouble(), 300.0);
+      expect(res900.appliedPromotions.map((p) => p.id).toList(), [130]);
+
+      // Gross 1,300 (701: 300x2 = 600 + 999: 700x1 = 700). After 1+1 (-300), net is 1,000 >= 1,000 -> -100 more!
+      final res1000 = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 2), createLinkedItem(999, 700, 1)],
+        [promo1Get1Stack, promoSpend1000],
+      );
+      expect(res1000.discountAmount.toDouble(), 400.0);
+      expect(res1000.appliedPromotions.map((p) => p.id).toList(), [130, 131]);
+
+      // Selective stacking: 130 only allows stacking with #999 (not #131)
+      final promoSelective = promo1Get1Stack.copyWith(
+        conditions: {
+          ...promo1Get1Stack.conditions,
+          'stack_mode': 'stack_selected',
+          'stack_with_ids': [999],
+        },
+      );
+      final resBlocked = calcService.calculatePromotions(
+        [createLinkedItem(701, 300, 2), createLinkedItem(999, 700, 1)],
+        [promoSelective, promoSpend1000],
+      );
+      expect(resBlocked.discountAmount.toDouble(), 300.0);
+      expect(resBlocked.appliedPromotions.map((p) => p.id).toList(), [130]);
+    });
+
+    test('Legacy DB row fallback (conditions=null, conditionType=totalSpend), memberOnly check, and buy_items % bugfix', () {
+      // Exact legacy structure of row id=1 in sorborikan.promotion
+      final legacyPromo = Promotion.fromJson({
+        'id': 1,
+        'name': 'ซื้อครบ 1,000 ลด 100',
+        'type': 'simple',
+        'isActive': 1,
+        'member_only': 1,
+        'priority': 0,
+        'conditionType': 'totalSpend',
+        'conditionValue': 1000,
+        'actionType': 'discountAmount',
+        'actionValue': 100,
+        'conditions': null,
+        'rewards': null,
+      });
+
+      final cart = [createLinkedItem(501, 1200, 1)];
+      // Without member -> skipped because member_only=1
+      expect(
+        calcService.calculatePromotions(cart, [legacyPromo]).discountAmount,
+        Decimal.zero,
+      );
+
+      // With member -> applies 100฿
+      final dummyMember = Customer(
+        id: 9,
+        memberCode: 'M009',
+        currentPoints: 0,
+        firstName: 'ทดสอบ',
+      );
+      expect(
+        calcService
+            .calculatePromotions(cart, [legacyPromo], customer: dummyMember)
+            .discountAmount
+            .toDouble(),
+        100.0,
+      );
+
+      // buy_items + discount_percent applies % ONLY to matching product, NOT entire cart!
+      final promoBuyPct = Promotion(
+        id: 140,
+        name: 'ซื้อสินค้า 501 ครบ 2 ชิ้น ลด 10%',
+        type: 'simple',
+        isActive: true,
+        conditions: {
+          'buy_items': [
+            {'product_ids': [501], 'qty': 2.0}
+          ],
+          'repeatable': true,
+        },
+        rewards: {'type': 'discount_percent', 'discount_percent': 10.0},
+      );
+      final mixedCart = [
+        createLinkedItem(501, 100, 2), // 200฿ eligible -> 10% = 20฿
+        createLinkedItem(999, 1000, 1), // unrelated 1000฿ -> must NOT get 10%!
+      ];
+      expect(
+        calcService
+            .calculatePromotions(mixedCart, [promoBuyPct])
+            .discountAmount
+            .toDouble(),
+        20.0,
+      );
     });
   });
 }

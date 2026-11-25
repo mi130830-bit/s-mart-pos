@@ -41,31 +41,20 @@ class PromotionListController extends Notifier<PromotionListState> {
   }
 
   Future<void> toggleStatus(Promotion promo) async {
-    final newPromo = Promotion(
-      id: promo.id,
-      name: promo.name,
-      type: promo.type,
-      startDate: promo.startDate,
-      endDate: promo.endDate,
-      startTime: promo.startTime,
-      endTime: promo.endTime,
-      daysOfWeek: promo.daysOfWeek,
-      memberOnly: promo.memberOnly,
-      priority: promo.priority,
-      isActive: !promo.isActive,
-      conditions: promo.conditions,
-      rewards: promo.rewards,
-    );
+    final newPromo = promo.copyWith(isActive: !promo.isActive);
     await _repo.savePromotion(newPromo);
+    ref.read(promotionSyncProvider.notifier).notifyChanged();
     await loadData();
   }
 
   Future<void> deletePromotion(int id) async {
     await _repo.deletePromotion(id);
+    ref.read(promotionSyncProvider.notifier).notifyChanged();
     await loadData();
   }
 }
 
-final promotionListProvider = NotifierProvider<PromotionListController, PromotionListState>(
+final promotionListProvider =
+    NotifierProvider<PromotionListController, PromotionListState>(
   () => PromotionListController(),
 );

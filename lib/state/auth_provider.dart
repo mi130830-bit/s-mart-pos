@@ -71,6 +71,7 @@ const List<PermissionGroup> kAppPermissionGroups = [
       PermissionItem(key: 'dead_stock', label: 'การ์ด: สินค้าไม่เคลื่อนไหว'),
       PermissionItem(key: 'import_product', label: 'การ์ด: นำเข้าสินค้า (Excel)'),
       PermissionItem(key: 'print_barcode', label: 'การ์ด: พิมพ์บาร์โค้ด', defaultForNewUser: true),
+      PermissionItem(key: 'manage_promotions', label: 'การ์ด: โปรโมชัน & ของแถม'),
     ],
   ),
   PermissionGroup(
@@ -263,6 +264,8 @@ bool resolveSubPermission(
     case 'stock_write_off_claims':
       return (permissions['adjust_stock'] == true) ||
           (permissions['manage_product'] == true);
+    case 'manage_promotions':
+      return permissions['manage_product'] == true;
     case 'dead_stock':
       return (permissions['view_stock_card'] == true) ||
           (permissions['manage_product'] == true);
