@@ -1,0 +1,414 @@
+part of 'stock_in_create_page.dart';
+
+extension _StockInCreateActions on _StockInCreatePageState {
+  void _processAction(String targetStatus) async {
+    if (_stockInItems.isEmpty) return;
+
+    if (_selectedSupplierId == null || _selectedSupplierId == 0) {
+      AlertService.show(
+        context: context,
+        message: 'กรุณาเลือกผู้ขายก่อน',
+        type: 'warning',
+      );
+      return;
+    }
+
+    if (targetStatus == 'RECEIVED') {
+      final barcodeOk = await _checkAndHandleMissingBarcodes();
+      if (!barcodeOk || !mounted) return;
+    }
+
+    final pendingItems = _stockInItems.where((i) => i.product.id <= 0).toList();
+    if (pendingItems.isNotEmpty) {
+      _applyState(() => _isLoading = true);
+
+      try {
+        for (var item in pendingItems) {
+          final oldId = item.product.id;
+          int newId = await _productRepo.saveProduct(item.product);
+          if (newId > 0) {
+            _applyState(() {
+              item.product = item.product.copyWith(id: newId);
+              if (oldId != newId) {
+                final controllers = _itemControllers.remove(oldId);
+                if (controllers != null) {
+                  _itemControllers[newId] = controllers;
+                }
+              }
+            });
+          } else {
+            throw Exception(
+                'ไม่สามารถบันทึกสินค้า "${item.product.name}" ลงฐานข้อมูลได้');
+          }
+        }
+        if (mounted) _applyState(() => _isLoading = false);
+      } catch (e) {
+        if (mounted) {
+          _applyState(() => _isLoading = false);
+          AlertService.show(
+            context: context,
+            message: 'Error saving new products: $e',
+            type: 'error',
+          );
+        }
+        return;
+      }
+    }
+
+    if (widget.existingPoId != null &&
+        (_poStatus == 'ORDERED' ||
+            _poStatus == 'PARTIAL' ||
+            _poStatus == 'DRAFT') &&
+        targetStatus == 'RECEIVED') {
+      if (!mounted) return;
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('ยืนยันการรับสินค้า'),
+          content: const Text('เลือกรูปแบบการรับสินค้า:\n\n'
+              '• รับทั้งหมด: รับสินค้าครบทุกรายการตามใบสั่งซื้อ\n'
+              '• รับบางส่วน: เลือกรับเฉพาะรายการที่มาถึง (รายการที่เหลือจะค้างอยู่ใน PO เดิม)'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'CANCEL'),
+              child: const Text('ยกเลิก', style: TextStyle(color: Colors.grey)),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, 'PARTIAL'),
+              child: const Text('รับบางส่วน'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, 'FULL'),
+              child: const Text('รับทั้งหมด'),
+            ),
+          ],
+        ),
+      );
+
+      if (choice == 'CANCEL' || choice == null) return;
+      if (choice == 'PARTIAL') {
+        await _handlePartialReceive();
+        return;
+      }
+      if (choice == 'FULL') {
+        await _handleFullReceive();
+        return;
+      }
+    }
+
+    if (!mounted) return;
+
+    final bool isEditingReceived =
+        widget.existingPoId != null && _poStatus == 'RECEIVED';
+
+    final bool? confirm = await ConfirmDialog.show(
+      context,
+      title: targetStatus == 'RECEIVED'
+          ? (isEditingReceived
+              ? 'ยืนยันการแก้ไขข้อมูลรับเข้า?'
+              : 'ยืนยันการรับเข้าสินค้า?')
+          : 'บันทึกใบสั่งซื้อ?',
+      content: targetStatus == 'RECEIVED'
+          ? (isEditingReceived
+              ? 'ระบบจะทำการหักลบยอดเดิมออกทั้งหมด และบันทึกยอดใหม่เข้าไปแทน\n(สต็อกจะถูกปรับให้ตรงกับยอดใหม่)'
+              : 'สินค้าจะถูกเพิ่มเข้าสต็อกทันทีและราคาทุนจะถูกอัปเดต')
+          : 'บันทึกเป็นใบสั่งซื้อ (ยังไม่เข้าสต็อก)',
+      confirmText: 'ยืนยัน',
+      cancelText: 'ยกเลิก',
+    );
+
+    if (confirm != true) return;
+    if (!mounted) return;
+
+    _applyState(() => _isLoading = true);
+
+    try {
+      _calculateTotals();
+      final itemsMap = _stockInItems
+          .map((item) => {
+                'productId': item.product.id,
+                'productName': item.product.name,
+                'quantity': item.quantity,
+                'costPrice': item.costPrice,
+                'retailPrice': item.product.retailPrice,
+                'total': item.total,
+              })
+          .toList();
+
+      if (widget.existingPoId != null) {
+        await _stockRepo.updatePurchaseOrder(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: targetStatus,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      } else {
+        final poId = await _stockRepo.createPurchaseOrder(
+          idempotencyKey: _purchaseOrderIdempotencyKey,
+          supplierId: _selectedSupplierId!,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: targetStatus == 'RECEIVED' ? 'ORDERED' : targetStatus,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+        if (targetStatus == 'RECEIVED') {
+          _newReceiptOperationKey ??= const Uuid().v4();
+          await _stockRepo.receiveRemainingPurchaseOrder(
+            poId: poId,
+            operationKey: _newReceiptOperationKey!,
+          );
+          _newReceiptOperationKey = null;
+        }
+      }
+
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = _stockInItems.map((e) => e.product.name).toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
+      if (mounted) {
+        _applyState(() => _isLoading = false);
+        final shortageNotice = resolvedShortages.isNotEmpty
+            ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+            : '';
+        AlertService.show(
+          context: context,
+          message:
+              'บันทึก ${targetStatus == 'ORDERED' ? 'ใบสั่งซื้อ' : 'รับสินค้า'} เรียบร้อยแล้ว$shortageNotice',
+          type: 'success',
+        );
+        Navigator.pop(context, targetStatus);
+      }
+    } catch (e) {
+      if (mounted) {
+        _applyState(() => _isLoading = false);
+        AlertService.show(
+          context: context,
+          message: 'Error: $e',
+          type: 'error',
+        );
+      }
+    }
+  }
+
+  Future<void> _handleFullReceive() async {
+    if (widget.existingPoId == null || !mounted) return;
+    final barcodeOk = await _checkAndHandleMissingBarcodes();
+    if (!barcodeOk || !mounted) return;
+    final bool? confirm = await ConfirmDialog.show(
+      context,
+      title: 'ยืนยันการรับสินค้าคงเหลือทั้งหมด?',
+      content: 'ระบบจะรับเข้าเฉพาะจำนวนที่ยังค้างอยู่ในใบสั่งซื้อนี้ '
+          'โดยไม่ย้อนหรือลบสต็อกที่รับไปแล้ว',
+      confirmText: 'รับสินค้าคงเหลือ',
+      cancelText: 'ยกเลิก',
+    );
+    if (confirm != true || !mounted) return;
+    _applyState(() => _isLoading = true);
+    try {
+      _calculateTotals();
+      final itemsMap = _stockInItems
+          .map((item) => {
+                'productId': item.product.id,
+                'productName': item.product.name,
+                'quantity': item.quantity,
+                'costPrice': item.costPrice,
+                'retailPrice': item.product.retailPrice,
+                'total': item.total,
+              })
+          .toList();
+
+      final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
+          _stockInItems.any((i) => i.receivedQuantity > 0);
+      if (hasPartialReceipts) {
+        await _stockRepo.updatePurchaseOrderHeaderMetadata(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          documentNo: _docNoCtrl.text,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      } else {
+        await _stockRepo.updatePurchaseOrder(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: 'ORDERED',
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      }
+
+      _fullReceiptOperationKey ??= const Uuid().v4();
+      await _stockRepo.receiveRemainingPurchaseOrder(
+        poId: widget.existingPoId!,
+        operationKey: _fullReceiptOperationKey!,
+      );
+      _fullReceiptOperationKey = null;
+
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = _stockInItems.map((e) => e.product.name).toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
+      if (!mounted) return;
+      _applyState(() => _isLoading = false);
+      final shortageNotice = resolvedShortages.isNotEmpty
+          ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+          : '';
+      AlertService.show(
+        context: context,
+        message: '✅ รับสินค้าคงเหลือเข้าสต็อกเรียบร้อยแล้ว$shortageNotice',
+        type: 'success',
+      );
+      Navigator.of(context).pop('RECEIVED');
+    } catch (e) {
+      if (!mounted) return;
+      _applyState(() => _isLoading = false);
+      AlertService.show(
+          context: context, message: 'เกิดข้อผิดพลาด: $e', type: 'error');
+    }
+  }
+
+  Future<void> _handlePartialReceive() async {
+    _calculateTotals();
+
+    final List<Map<String, dynamic>>? selectedItems =
+        await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PartialReceiveDialog(items: _stockInItems),
+    );
+
+    if (selectedItems == null || selectedItems.isEmpty) return;
+    if (!mounted) return;
+
+    final selectedProductIds = selectedItems
+        .map((e) => int.tryParse(e['productId'].toString()) ?? 0)
+        .toSet();
+    final itemsToReceive = _stockInItems
+        .where((i) => selectedProductIds.contains(i.product.id))
+        .toList();
+    final barcodeOk =
+        await _checkAndHandleMissingBarcodes(specificItems: itemsToReceive);
+    if (!barcodeOk || !mounted) return;
+
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
+    _applyState(() => _isLoading = true);
+
+    try {
+      final itemsMap = _stockInItems
+          .map((item) => {
+                'productId': item.product.id,
+                'productName': item.product.name,
+                'quantity': item.quantity,
+                'costPrice': item.costPrice,
+                'retailPrice': item.product.retailPrice,
+                'total': item.total,
+              })
+          .toList();
+      final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
+          _stockInItems.any((i) => i.receivedQuantity > 0);
+      if (hasPartialReceipts) {
+        await _stockRepo.updatePurchaseOrderHeaderMetadata(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          documentNo: _docNoCtrl.text,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      } else {
+        await _stockRepo.updatePurchaseOrder(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: 'ORDERED',
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      }
+
+      _partialReceiptOperationKey ??= const Uuid().v4();
+      await _stockRepo.receivePartialPurchaseOrder(
+        originalPoId: widget.existingPoId!,
+        receivedItems: selectedItems,
+        operationKey: _partialReceiptOperationKey!,
+      );
+      _partialReceiptOperationKey = null;
+
+      // Auto-mark matching open shortages as 'ordered' (Option A)
+      List<String> resolvedShortages = [];
+      try {
+        final productNames = selectedItems
+            .map((e) => e['productName']?.toString() ?? '')
+            .where((n) => n.isNotEmpty)
+            .toList();
+        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
+      } catch (e) {
+        debugPrint('Non-fatal error auto-marking shortages: $e');
+      }
+
+      if (mounted) {
+        _applyState(() => _isLoading = false);
+        final shortageNotice = resolvedShortages.isNotEmpty
+            ? '\n(ออโต้ตัดของขาดให้แล้ว ${resolvedShortages.length} รายการ: ${resolvedShortages.join(', ')})'
+            : '';
+        AlertService.show(
+          context: context,
+          message: '✅ บันทึกยอดรับสินค้าเรียบร้อยแล้ว (Updated Received Qty)$shortageNotice',
+          type: 'success',
+        );
+
+        await Future.delayed(const Duration(milliseconds: 100));
+
+        if (mounted) {
+          Navigator.of(context).pop('RECEIVED');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        _applyState(() => _isLoading = false);
+        AlertService.show(
+            context: context, message: 'เกิดข้อผิดพลาด: $e', type: 'error');
+      }
+    }
+  }
+
+}

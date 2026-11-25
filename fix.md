@@ -8833,3 +8833,16 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 - **การตรวจสอบรอบที่ 4**:
   - Backend: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125 เคส
   - S-Link: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25 เคส
+- **รอบที่ 5 — แยกไฟล์ขนาดใหญ่ (>1,300 บรรทัด) ฝั่ง POS Desktop เป็นโมดูล `part` และโมเดลแยก (Zero Regression)**:
+  - `purchase_order_history_tab.dart` (`2,929` → `952` บรรทัด): แยก `_PurchaseOrderHistoryActions` (`purchase_order_history_actions_part.dart`), `_PurchaseOrderHistoryBatch` (`purchase_order_history_batch_part.dart`), `_PurchaseOrderHistorySlip` (`purchase_order_history_slip_part.dart`), `_PurchaseOrderHistorySummary` (`purchase_order_history_summary_part.dart`)
+  - `tax_document_hub_screen.dart` (`2,029` → `356` บรรทัด): แยกโมเดล `TaxExpenseItem` (`tax_expense_item_model.dart`) และ `part` 3 ส่วน (`tax_hub_plan_section_part.dart`, `tax_hub_expense_dialogs_part.dart`, `tax_hub_receipt_audit_part.dart`)
+  - `stock_write_off_claims_screen.dart` (`2,022` → `162` บรรทัด): แยก `part` 3 ส่วน (`stock_claims_actions_part.dart`, `stock_claims_panes_part.dart`, `stock_claims_history_part.dart`)
+  - `pos_return_selection_dialog.dart` (`1,816` → `269` บรรทัด): แยก `part` 3 ส่วน (`pos_return_logic_part.dart`, `pos_return_steps_part.dart`, `pos_return_items_part.dart`)
+  - `stock_in_create_page.dart` (`1,387` → `520` บรรทัด): แยก `part` 2 ส่วน (`stock_in_create_helpers_part.dart`, `stock_in_create_actions_part.dart`)
+  - `accounting_export_service.dart` (`1,335` → `210` บรรทัด): แยก `part` 3 ส่วน (`accounting_export_tax_books_part.dart`, `accounting_export_inventory_ar_part.dart`, `accounting_export_wht_payroll_part.dart`) พร้อมคงตัวเชื่อม `*Public` บน `AccountingExportService`
+  - `order_processing_service.dart` (`1,380` → `1,006` บรรทัด): แยก `_ensureCheckoutColumns`, `_processCustomerLoyaltyAndPoints`, `_dispatchSaleNotifications`, `_lockSourceOnlineOrder`, `_lockCoupon` ออกไปยัง `order_processing_helpers_part.dart`
+- **การตรวจสอบรวมทั้งหมดหลังจบรอบที่ 5 (0 ไฟล์ `.bak` ตกค้าง)**:
+  - `smartpos_core`: `dart test` ผ่าน **5/5** เคส
+  - `backend`: `dart analyze` `No issues found!`, `dart test` ผ่าน **125/125** เคส
+  - `s_link`: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน **25/25** เคส
+  - `pos_desktop`: `flutter analyze --no-pub lib/` `No issues found!`, ชุด Unit/Regression Test 10 ไฟล์ (PO / Debt / POS Return & Checkout / Dual Entity / HR Payroll & Voucher / Accounting Export / WHT) ผ่าน **96/96** เคส
