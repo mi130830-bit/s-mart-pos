@@ -6,8 +6,11 @@ import 'package:decimal/decimal.dart';
 
 import '../../../models/order_item.dart';
 import '../../../models/product.dart';
+import '../../../models/promotion.dart';
+import '../../../repositories/promotion_repository.dart';
 import '../../../repositories/sales_repository.dart';
 import '../../../repositories/product_repository.dart';
+import '../../../services/sales/promo_return_calculator.dart';
 import '../../../state/auth_provider.dart';
 import '../../../widgets/dialogs/admin_auth_dialog.dart';
 import '../pos_state_manager.dart';
@@ -51,6 +54,8 @@ class _PosReturnSelectionDialogState
     extends ConsumerState<PosReturnSelectionDialog> {
   final SalesRepository _salesRepo = SalesRepository();
   final ProductRepository _productRepo = ProductRepository();
+  final PromotionRepository _promoRepo = PromotionRepository();
+  final PromoReturnCalculator _promoReturnCalc = PromoReturnCalculator();
 
   // Mode: 0 = คืนอ้างอิงบิล (Linked Return), 1 = คืนไม่มีบิล (No-receipt Return)
   int _selectedTab = 0;
@@ -81,6 +86,9 @@ class _PosReturnSelectionDialogState
 
   // Hard stop flags
   bool _hasCouponOrPoints = false;
+  bool _hasPromotion = false;
+  List<OrderPromoUsageRecord> _promoRecords = const [];
+  List<Promotion> _allPromotions = const [];
   bool _hasUnlinkedProductReturnHistory = false;
 
   // Mode 1 (คืนไม่มีบิล)
@@ -110,7 +118,18 @@ class _PosReturnSelectionDialogState
       _noReceiptProduct = _filterProduct;
       _noReceiptPriceCtrl.text = NumberFormat('#.##').format(_filterProduct!.retailPrice);
     }
+    _allPromotions = ref.read(posProvider).activePromotions;
+    _loadAllPromotionsForWarning();
     _searchOrders();
+  }
+
+  Future<void> _loadAllPromotionsForWarning() async {
+    try {
+      final list = await _promoRepo.getAllPromotions();
+      if (mounted && list.isNotEmpty) {
+        setState(() => _allPromotions = list);
+      }
+    } catch (_) {}
   }
 
 
@@ -161,6 +180,8 @@ class _PosReturnSelectionDialogState
       _previouslyReturnedQtys.clear();
       _previouslyRefundedTotals.clear();
       _netItemTotals.clear();
+      _promoRecords = const [];
+      _hasPromotion = false;
     });
 
     final orderId = int.tryParse(order['id']?.toString() ?? '') ?? 0;
@@ -179,6 +200,13 @@ class _PosReturnSelectionDialogState
     final pointCount = int.tryParse(order['pointUsageCount']?.toString() ?? '') ?? 0;
 
     _hasCouponOrPoints = (couponCount > 0) || (pointCount > 0);
+
+    final rawPromoUsages = (details['promoUsages'] as List?) ?? const [];
+    _promoRecords = rawPromoUsages
+        .whereType<Map>()
+        .map((m) => OrderPromoUsageRecord.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+    _hasPromotion = _promoRecords.isNotEmpty;
 
     // ตรวจสอบประวัติ unlinked return ของลูกค้า
     final custId = int.tryParse(order['customerId']?.toString() ?? '');
@@ -303,31 +331,72 @@ class _PosReturnSelectionDialogState
     });
   }
 
-  // คำนวณยอดเงินคืนรวมของรายการที่เลือกใน Step 2
-  Decimal _calculateSelectedRefundTotal() {
-    Decimal total = Decimal.zero;
-    for (var it in _orderItems) {
-      final itemId = int.tryParse(it['id']?.toString() ?? '') ?? 0;
-      if (_itemSelected[itemId] == true) {
-        final qty = _itemReturnQty[itemId] ?? Decimal.zero;
-        if (qty > Decimal.zero) {
-          final origQty = _originalPurchasedQtys[itemId] ?? Decimal.zero;
-          final netTotal = _netItemTotals[itemId] ?? Decimal.zero;
-          final prevQty = _previouslyReturnedQtys[itemId] ?? Decimal.zero;
-          final prevRef = _previouslyRefundedTotals[itemId] ?? Decimal.zero;
+  PromoReturnEvaluation _buildPromoEvaluation() {
+    final billDiscount =
+        double.tryParse(_selectedOrder?['discount']?.toString() ?? '') ?? 0.0;
+    final lines = <PromoReturnLineInput>[];
+    final selectedMap = <int, Decimal>{};
 
-          final refund = OrderItem.calculateCumulativeRefund(
-            originalPurchasedQty: origQty,
-            netItemTotal: netTotal,
-            previouslyReturnedQty: prevQty,
-            previouslyRefundedTotal: prevRef,
-            returnQtyThisTime: qty,
-          );
-          total += refund;
+    for (final it in _orderItems) {
+      final itemId = int.tryParse(it['id']?.toString() ?? '') ?? 0;
+      final pid = int.tryParse(it['productId']?.toString() ?? '') ?? 0;
+      final pName = it['productName']?.toString() ?? '';
+      final origQty = _originalPurchasedQtys[itemId] ?? Decimal.zero;
+      final unitPrice = Decimal.tryParse(it['price']?.toString() ?? '0') ?? Decimal.zero;
+      final itemTotal = Decimal.tryParse(it['total']?.toString() ?? '0') ?? Decimal.zero;
+      final prevQty = _previouslyReturnedQtys[itemId] ?? Decimal.zero;
+      final prevRef = _previouslyRefundedTotals[itemId] ?? Decimal.zero;
+      final netTotal = _netItemTotals[itemId] ?? Decimal.zero;
+
+      final isSel = _itemSelected[itemId] == true;
+      final selQty = isSel ? (_itemReturnQty[itemId] ?? Decimal.zero) : Decimal.zero;
+      if (selQty > Decimal.zero) {
+        selectedMap[itemId] = selQty;
+      }
+
+      final proRata = selQty > Decimal.zero
+          ? OrderItem.calculateCumulativeRefund(
+              originalPurchasedQty: origQty,
+              netItemTotal: netTotal,
+              previouslyReturnedQty: prevQty,
+              previouslyRefundedTotal: prevRef,
+              returnQtyThisTime: selQty,
+            )
+          : Decimal.zero;
+
+      lines.add(PromoReturnLineInput(
+        itemId: itemId,
+        productId: pid,
+        productName: pName,
+        purchasedQty: origQty,
+        unitPrice: unitPrice,
+        itemTotal: itemTotal,
+        previouslyReturnedQty: prevQty,
+        previouslyRefundedTotal: prevRef,
+        proRataLineRefund: proRata,
+      ));
+    }
+
+    return _promoReturnCalc.evaluate(
+      orderBillDiscount: billDiscount,
+      lines: lines,
+      selectedReturnQtyByItemId: selectedMap,
+      promoRecords: _promoRecords,
+    );
+  }
+
+  void _selectAllPromoItems(Set<int> promoItemIds) {
+    setState(() {
+      for (final it in _orderItems) {
+        final itemId = int.tryParse(it['id']?.toString() ?? '') ?? 0;
+        final quota = _maxReturnableQuotas[itemId] ?? Decimal.zero;
+        if (quota <= Decimal.zero) continue;
+        if (promoItemIds.isEmpty || promoItemIds.contains(itemId)) {
+          _itemSelected[itemId] = true;
+          _itemReturnQty[itemId] = quota;
         }
       }
-    }
-    return total;
+    });
   }
 
   // --- ยืนยันการเพิ่มรายการคืนลงตะกร้า (Step 2) ---
@@ -335,8 +404,8 @@ class _PosReturnSelectionDialogState
     final authState = ref.read(authProvider);
     final currentUser = authState.currentUser;
 
-    // ตรวจสอบ Hard Stop: คูปอง / แต้ม
-    if (_hasCouponOrPoints) {
+    // ตรวจสอบ Hard Stop: คูปอง / แต้ม / บิลติดโปรโมชัน (ต้องให้ Admin อนุมัติ)
+    if (_hasCouponOrPoints || _hasPromotion) {
       if (!authState.isAdmin) {
         final approved = await AdminAuthDialog.show(context);
         if (!approved || !mounted) return;
@@ -361,6 +430,7 @@ class _PosReturnSelectionDialogState
       return;
     }
 
+    final promoEval = _buildPromoEvaluation();
     final List<OrderItem> returnOrderItems = [];
     final orderId = int.tryParse(_selectedOrder?['id']?.toString() ?? '') ?? 0;
     final orderNum = _selectedOrder?['orderNumber']?.toString() ?? '$orderId';
@@ -380,39 +450,40 @@ class _PosReturnSelectionDialogState
       final prevQty = _previouslyReturnedQtys[itemId] ?? Decimal.zero;
       final prevRef = _previouslyRefundedTotals[itemId] ?? Decimal.zero;
 
-      // ✅ คำนวณเงินคืนสะสมตามจำนวนคืนเพื่อไม่ให้เศษสตางค์คลาดเคลื่อน
-      final netLineRefund = OrderItem.calculateCumulativeRefund(
-        originalPurchasedQty: origQty,
-        netItemTotal: netTotal,
-        previouslyReturnedQty: prevQty,
-        previouslyRefundedTotal: prevRef,
-        returnQtyThisTime: qty,
-      );
+      final netLineRefund = promoEval.hasPromotions
+          ? (promoEval.allocatedRefundByItemId[itemId] ?? Decimal.zero)
+          : OrderItem.calculateCumulativeRefund(
+              originalPurchasedQty: origQty,
+              netItemTotal: netTotal,
+              previouslyReturnedQty: prevQty,
+              previouslyRefundedTotal: prevRef,
+              returnQtyThisTime: qty,
+            );
 
       final effectiveUnitPrice = qty > Decimal.zero
           ? (netLineRefund / qty).toDecimal(scaleOnInfinitePrecision: 10)
           : Decimal.zero;
 
-      // สร้าง OrderItem เป็นจำนวนติดลบ
+      // สร้าง OrderItem เป็นจำนวนติดลบ (สำหรับบิลโปรโมชัน ล็อกโควตาและราคาตามที่คำนวณหักสิทธิ์โปรแล้ว)
       final returnItem = OrderItem(
         productId: pid,
         productName: pName,
-        quantity: -qty, // ✅ Negative quantity for return
+        quantity: -qty,
         price: effectiveUnitPrice,
         discount: Decimal.zero,
-        total: -netLineRefund, // ✅ Negative total
+        total: -netLineRefund,
         costPrice: cost,
         conversionFactor: factor,
         comment: _noteCtrl.text.trim(),
         originalOrderItemId: itemId,
         originalOrderId: orderId,
         originalOrderNumber: orderNum,
-        maxReturnableQty: maxQuota,
-        allocatedBillDiscount: allocatedDisc,
-        originalPurchasedQty: origQty,
-        previouslyReturnedQty: prevQty,
-        previouslyRefundedTotal: prevRef,
-        netItemTotal: netTotal,
+        maxReturnableQty: promoEval.hasPromotions ? qty : maxQuota,
+        allocatedBillDiscount: promoEval.hasPromotions ? Decimal.zero : allocatedDisc,
+        originalPurchasedQty: promoEval.hasPromotions ? null : origQty,
+        previouslyReturnedQty: promoEval.hasPromotions ? null : prevQty,
+        previouslyRefundedTotal: promoEval.hasPromotions ? null : prevRef,
+        netItemTotal: promoEval.hasPromotions ? null : netTotal,
         returnReason: _returnReason,
         returnApprovedBy: currentUser?.id,
       );
@@ -728,6 +799,8 @@ class _PosReturnSelectionDialogState
                         final hasCoupon = (int.tryParse(ord['couponCount']?.toString() ?? '') ?? 0) > 0;
                         final hasPoints = (int.tryParse(ord['pointUsageCount']?.toString() ?? '') ?? 0) > 0;
                         final hasLegacy = (int.tryParse(ord['legacyReturnCount']?.toString() ?? '') ?? 0) > 0;
+                        final hasPromo = (int.tryParse(ord['promoCount']?.toString() ?? '') ?? 0) > 0;
+                        final promoNames = ord['promoNames']?.toString() ?? '';
 
                         return Container(
                           decoration: BoxDecoration(
@@ -759,6 +832,28 @@ class _PosReturnSelectionDialogState
                                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                                 ),
                                 const SizedBox(width: 10),
+                                if (hasPromo)
+                                  Flexible(
+                                    child: Container(
+                                      margin: const EdgeInsets.only(right: 4),
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.pink.shade100,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        promoNames.isNotEmpty
+                                            ? '🎁 โปร: $promoNames'
+                                            : '🎁 โปรโมชัน',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.pink.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 if (hasCoupon)
                                   Container(
                                     margin: const EdgeInsets.only(right: 4),
@@ -869,7 +964,8 @@ class _PosReturnSelectionDialogState
     final custName = '${_selectedOrder?['firstName'] ?? ''} ${_selectedOrder?['lastName'] ?? ''}'.trim();
     final grandTotal = double.tryParse(_selectedOrder?['grandTotal']?.toString() ?? '') ?? 0.0;
     final billDiscount = double.tryParse(_selectedOrder?['discount']?.toString() ?? '') ?? 0.0;
-    final totalRefund = _calculateSelectedRefundTotal();
+    final promoEval = _buildPromoEvaluation();
+    final totalRefund = promoEval.totalRefundThisTime;
 
     return Column(
       children: [
@@ -927,6 +1023,78 @@ class _PosReturnSelectionDialogState
         ),
 
         // Hard Stop / Audit Warnings
+        if (_hasPromotion)
+          Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: promoEval.isPromoBrokenByPartialReturn
+                  ? Colors.red.shade50
+                  : Colors.pink.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: promoEval.isPromoBrokenByPartialReturn
+                    ? Colors.red.shade400
+                    : Colors.pink.shade300,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      promoEval.isPromoBrokenByPartialReturn
+                          ? Icons.gpp_maybe_rounded
+                          : Icons.card_giftcard,
+                      color: promoEval.isPromoBrokenByPartialReturn
+                          ? Colors.red.shade800
+                          : Colors.pink.shade800,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '🎁 บิลนี้ใช้โปรโมชัน: ${_promoRecords.map((r) => r.promotionName).join(' + ')} (ต้องอนุมัติโดย Admin ก่อนรับคืน)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: promoEval.isPromoBrokenByPartialReturn
+                              ? Colors.red.shade900
+                              : Colors.pink.shade900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _selectAllPromoItems(promoEval.promoLinkedItemIds),
+                      icon: const Icon(Icons.done_all, size: 15),
+                      label: const Text('เลือกคืนครบชุดโปรโมชัน',
+                          style: TextStyle(fontSize: 11.5)),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: Colors.pink.shade900,
+                        side: BorderSide(color: Colors.pink.shade400),
+                      ),
+                    ),
+                  ],
+                ),
+                if (promoEval.warningMessage != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '⚠️ ${promoEval.warningMessage}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.red.shade800,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
         if (_hasCouponOrPoints)
           Container(
             margin: const EdgeInsets.only(top: 8),
@@ -1025,13 +1193,16 @@ class _PosReturnSelectionDialogState
               final prevQty = _previouslyReturnedQtys[itemId] ?? Decimal.zero;
               final prevRef = _previouslyRefundedTotals[itemId] ?? Decimal.zero;
 
-              final lineRefund = OrderItem.calculateCumulativeRefund(
-                originalPurchasedQty: origQty,
-                netItemTotal: netTotal,
-                previouslyReturnedQty: prevQty,
-                previouslyRefundedTotal: prevRef,
-                returnQtyThisTime: currentReturnQty,
-              );
+              final lineRefund = promoEval.hasPromotions
+                  ? (promoEval.allocatedRefundByItemId[itemId] ?? Decimal.zero)
+                  : OrderItem.calculateCumulativeRefund(
+                      originalPurchasedQty: origQty,
+                      netItemTotal: netTotal,
+                      previouslyReturnedQty: prevQty,
+                      previouslyRefundedTotal: prevRef,
+                      returnQtyThisTime: currentReturnQty,
+                    );
+              final rowBadges = promoEval.itemPromoBadges[itemId] ?? const [];
 
               final alreadyReturned = math.max(0.0, purchasedQty - maxQuota.toDouble());
 
@@ -1075,6 +1246,41 @@ class _PosReturnSelectionDialogState
                           ),
                           if (barcode.isNotEmpty)
                             Text(barcode, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          if (rowBadges.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 2,
+                              children: rowBadges.map((b) {
+                                final isGift = b.startsWith('🎁');
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    color: isGift
+                                        ? Colors.pink.shade50
+                                        : Colors.indigo.shade50,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: isGift
+                                          ? Colors.pink.shade300
+                                          : Colors.indigo.shade200,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    b,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isGift
+                                          ? Colors.pink.shade900
+                                          : Colors.indigo.shade900,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1370,7 +1576,7 @@ class _PosReturnSelectionDialogState
           // Product Selector
           const Text('1. เลือกสินค้าที่ต้องการรับคืน:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
           const SizedBox(height: 6),
-          if (_noReceiptProduct != null)
+          if (_noReceiptProduct != null) ...[
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -1398,7 +1604,45 @@ class _PosReturnSelectionDialogState
                   ),
                 ],
               ),
-            )
+            ),
+            Builder(
+              builder: (context) {
+                final matchedPromos = PromoReturnCalculator.findPromotionsForProduct(
+                  _noReceiptProduct!.id,
+                  _allPromotions,
+                );
+                if (matchedPromos.isEmpty) return const SizedBox.shrink();
+                final names = matchedPromos.map((p) => p.name).join(' / ');
+                return Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.red.shade400, width: 1.5),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.report_problem_rounded,
+                          color: Colors.red.shade800, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '🚨 ระวัง! สินค้านี้ผูกกับโปรโมชัน: "$names"\nห้ามคืนราคาเต็มโดยไม่ตรวจใบเสร็จ (อาจซื้อจากโปร 1 แถม 1 หรือได้รับเป็นของแถมฟรี) แนะนำให้กดสลับไปแท็บ "คืนอ้างอิงบิล"!',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ]
           else ...[
             Row(
               children: [

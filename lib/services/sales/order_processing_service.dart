@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'order_point_usage_service.dart';
 import 'payment_totals_service.dart';
+import 'price_calculation_service.dart';
 import 'returns_audit_snapshot.dart';
 import 'linked_return_guard.dart';
 import 'package:flutter/foundation.dart';
@@ -99,6 +101,7 @@ class OrderProcessingService {
     String? auditVatMode,
     double? auditVatRate,
     List<Promotion>? activePromotions, // ✅ โปรโมชั่นที่กำลัง active
+    List<AppliedPromotionDetail>? appliedPromoDetails, // ✅ โปรโมชันที่ใช้จริงในบิลนี้พร้อม snapshot
     MemberTier? currentTier, // ✅ ระดับสมาชิก สำหรับคูณแต้ม
   }) async {
     // Legacy non-POS callers may omit a key; the desktop checkout always
@@ -545,6 +548,49 @@ class OrderProcessingService {
                 {'note': linkedPrimaryNote, 'id': orderId},
               );
             } catch (_) {}
+          }
+
+          // บันทึกประวัติการใช้โปรโมชันติดไว้กับบิล (รองรับแจ้งเตือนและดึงส่วนลดคืนตอนรับคืนสินค้า F6)
+          if (appliedPromoDetails != null && appliedPromoDetails.isNotEmpty) {
+            try {
+              const sqlPromoUsage = '''
+                INSERT INTO order_promotion_usage
+                  (order_id, promotion_id, promotion_name, promotion_type, discount_amount, promo_snapshot)
+                VALUES (:oid, :pid, :pname, :ptype, :disc, :snap)
+              ''';
+              final double totalSub = (split.isMixed && total > 0) ? total : 0.0;
+              final double primaryRatio = (split.isMixed && totalSub > 0)
+                  ? (primaryTotal / totalSub).clamp(0.0, 1.0)
+                  : 1.0;
+
+              for (final detail in appliedPromoDetails) {
+                final promo = detail.promotion;
+                final snapJson = jsonEncode(promo.toJson());
+                final fullDisc = detail.discountAmount.toDouble();
+                final pDisc = split.isMixed ? round2(fullDisc * primaryRatio) : fullDisc;
+                await _dbService.execute(sqlPromoUsage, {
+                  'oid': orderId,
+                  'pid': promo.id,
+                  'pname': promo.name,
+                  'ptype': promo.type,
+                  'disc': pDisc,
+                  'snap': snapJson,
+                });
+                if (companyOrderId != null) {
+                  final cDisc = round2(fullDisc - pDisc);
+                  await _dbService.execute(sqlPromoUsage, {
+                    'oid': companyOrderId,
+                    'pid': promo.id,
+                    'pname': promo.name,
+                    'ptype': promo.type,
+                    'disc': cDisc,
+                    'snap': snapJson,
+                  });
+                }
+              }
+            } catch (e) {
+              debugPrint('⚠️ Skipped saving order_promotion_usage: $e');
+            }
           }
 
           // Consume the coupon in this same transaction. The status, owner,

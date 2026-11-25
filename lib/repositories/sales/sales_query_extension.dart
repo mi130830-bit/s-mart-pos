@@ -404,7 +404,42 @@ extension SalesQueryExtension on SalesRepository {
         LIMIT $limit;
       ''';
 
-      return await _dbService.query(sql, params);
+      final orders = await _dbService.query(sql, params);
+      if (orders.isEmpty) return orders;
+
+      // แนบข้อมูลโปรโมชันของแต่ละบิล (ถ้าตาราง order_promotion_usage พร้อมใช้งาน)
+      try {
+        final idsCsv = orders
+            .map((r) => int.tryParse(r['id']?.toString() ?? '0') ?? 0)
+            .where((id) => id > 0)
+            .join(',');
+        if (idsCsv.isNotEmpty) {
+          final promoRows = await _dbService.query('''
+            SELECT order_id, GROUP_CONCAT(promotion_name SEPARATOR ' + ') AS promoNames,
+                   COUNT(*) AS promoCount, COALESCE(SUM(discount_amount), 0) AS promoDiscount
+            FROM order_promotion_usage
+            WHERE order_id IN ($idsCsv)
+            GROUP BY order_id
+          ''');
+          final promoByOrder = <int, Map<String, dynamic>>{
+            for (final pr in promoRows)
+              (int.tryParse(pr['order_id']?.toString() ?? '0') ?? 0): pr,
+          };
+          return orders.map((ord) {
+            final oid = int.tryParse(ord['id']?.toString() ?? '0') ?? 0;
+            final pr = promoByOrder[oid];
+            if (pr == null) return ord;
+            return {
+              ...ord,
+              'promoCount': pr['promoCount'],
+              'promoNames': pr['promoNames'],
+              'promoDiscount': pr['promoDiscount'],
+            };
+          }).toList();
+        }
+      } catch (_) {}
+
+      return orders;
     } catch (e) {
       LoggerService.error('SalesRepository', 'Error in findEligibleOrdersForReturn', e);
       return [];
@@ -511,11 +546,22 @@ extension SalesQueryExtension on SalesRepository {
         }
       }
 
+      List<Map<String, dynamic>> promoUsages = const [];
+      try {
+        promoUsages = await _dbService.query('''
+          SELECT promotion_id, promotion_name, promotion_type, discount_amount, promo_snapshot
+          FROM order_promotion_usage
+          WHERE order_id = :id
+          ORDER BY id ASC
+        ''', {'id': orderId});
+      } catch (_) {}
+
       return {
         'order': orderData,
         'items': itemsRes,
         'returnedQtyMap': combinedReturnedQtyMap,
         'refundedTotalMap': combinedRefundedTotalMap,
+        'promoUsages': promoUsages,
       };
     } catch (e) {
       LoggerService.error('SalesRepository', 'Error in getOrderReturnQuotaDetails', e);

@@ -80,6 +80,7 @@ extension PosOrderExtension on PosStateNotifier {
         couponDiscountAmount: _couponDiscountAmount,
         sourceOnlineOrderId: _sourceOnlineOrderId,
         activePromotions: _activePromotions,
+        appliedPromoDetails: _appliedPromoDetails,
         currentTier: currentTier,
       );
 

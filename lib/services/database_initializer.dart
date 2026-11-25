@@ -370,6 +370,20 @@ class DatabaseInitializer {
         await _ensureColumn('promotion', 'priority', 'INT DEFAULT 0');
         await _ensureColumn('promotion', 'conditions', 'JSON NULL');
         await _ensureColumn('promotion', 'rewards', 'JSON NULL');
+        await _db.execute('''
+          CREATE TABLE IF NOT EXISTS order_promotion_usage (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            order_id INT NOT NULL,
+            promotion_id INT NOT NULL,
+            promotion_name VARCHAR(255) NOT NULL,
+            promotion_type VARCHAR(50) NOT NULL DEFAULT 'simple',
+            discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+            promo_snapshot JSON NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_opu_promo_order (order_id),
+            INDEX idx_opu_promo_id (promotion_id)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ''');
       });
 
       // 5. Performance Indices

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/order_item.dart';
 import '../../../models/product.dart';
+import '../../../repositories/sales_repository.dart';
 import '../../../services/alert_service.dart';
 import '../../../widgets/common/custom_buttons.dart';
 import '../../../widgets/common/custom_text_field.dart';
@@ -23,6 +24,8 @@ class _AddReturnItemDialogState extends ConsumerState<AddReturnItemDialog> {
   Map<String, dynamic>? _foundOrder;
   List<OrderItem>? _foundOrderItems;
   Map<int, double> _returnedMap = {};
+  List<String> _orderPromoNames = const [];
+  double _orderDiscount = 0.0;
   final Map<int, TextEditingController> _qtyControllers = {};
 
   @override
@@ -42,7 +45,19 @@ class _AddReturnItemDialogState extends ConsumerState<AddReturnItemDialog> {
     
     final controller = ref.read(stockReturnProvider.notifier);
     final res = await controller.searchOrder(id);
-    
+    List<String> promoNames = const [];
+    try {
+      final quotaDetails = await SalesRepository().getOrderReturnQuotaDetails(id);
+      final usages = quotaDetails?['promoUsages'];
+      if (usages is List && usages.isNotEmpty) {
+        promoNames = usages
+            .map((u) => (u as Map)['promotion_name']?.toString() ?? '')
+            .where((s) => s.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
     setState(() => _isSearching = false);
 
     if (res != null) {
@@ -50,6 +65,10 @@ class _AddReturnItemDialogState extends ConsumerState<AddReturnItemDialog> {
         _foundOrder = res['order'];
         _foundOrderItems = res['items'] as List<OrderItem>;
         _returnedMap = res['returnedMap'] as Map<int, double>? ?? {};
+        _orderPromoNames = promoNames;
+        _orderDiscount = double.tryParse(
+                _foundOrder?['discount']?.toString() ?? '0') ??
+            0.0;
 
         // Reset and populate controllers
         for (var ctrl in _qtyControllers.values) {
@@ -207,6 +226,38 @@ class _AddReturnItemDialogState extends ConsumerState<AddReturnItemDialog> {
                     ],
                   ),
                 ),
+                if (_orderPromoNames.isNotEmpty || _orderDiscount > 0) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.pink.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.pink.shade300),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.card_giftcard,
+                            size: 18, color: Colors.pink.shade800),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _orderPromoNames.isNotEmpty
+                                ? '🎁 บิลนี้ใช้โปรโมชัน: ${_orderPromoNames.join(' + ')} (ส่วนลดรวม ฿${NumberFormat('#,##0.00').format(_orderDiscount)})\nกรุณาตรวจสอบของแถมคู่โปรโมชันและทำเรื่องคืนเงินผ่านหน้าขาย POS (F6) เพื่อคำนวณหักส่วนลดอัตโนมัติ'
+                                : '⚠️ บิลนี้มีส่วนลดท้ายบิล ฿${NumberFormat('#,##0.00').format(_orderDiscount)} แนะนำให้รับคืนเงินผ่านหน้าขาย POS (F6)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.pink.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 const Text('เลือกสินค้าที่ต้องการคืน',
                     style: TextStyle(fontWeight: FontWeight.bold)),

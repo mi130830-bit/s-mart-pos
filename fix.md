@@ -50,6 +50,23 @@ th_item), ยอดซื้อสุทธิครบ X ลดทั้งบ�
   - dart analyze บนไฟล์ที่แก้ไขและสร้างใหม่ทั้งหมด 16 ไฟล์: **No issues found!**
   - lutter test รวม 5 ชุดทดสอบ (price_calculation_service_test.dart, promotion_workflow_test.dart, pos_returns_test.dart, dual_entity_cart_splitter_test.dart, pos_state_manager_test.dart): **ผ่านครบ 63/63 เคส (0 failures)**
 
+- **ต่อยอดระบบรับคืนสินค้าโปรโมชัน (แบบที่ 1: แจ้งเตือน & บังคับรหัส Admin + แบบที่ 2: บังคับคืนคู่โปร / คำนวณดึงส่วนลดโปรคืนอัตโนมัติ)**:
+  - สำรองไฟล์เพิ่มเติมทั้ง 6 ไฟล์ผ่าน scripts/rotate_backups.ps1 เรียบร้อย
+  - **บันทึก Snapshot โปรโมชันติดกับบิลขาย (lib/services/database_initializer.dart, lib/services/sales/order_processing_service.dart, lib/screens/pos/mixins/pos_order_mixin.dart, lib/repositories/sales/sales_query_extension.dart)**:
+    - เพิ่มตาราง order_promotion_usage เก็บ promotion_id, promotion_name, promotion_type, discount_amount และ promo_snapshot (JSON) ติดไว้กับบิลขายทุกใบ (รวมถึงบิลที่แยก 2 กองสต๊อกอัตโนมัติ) เพื่อให้ย้อนกลับมาตรวจสอบและคำนวณเงื่อนไขโปรโมชันเดิมได้แม่นยำแม้ภายหลังโปรโมชันจะหมดอายุหรือถูกแก้ไขไปแล้ว
+  - **เครื่องยนต์คำนวณเงินคืนบิลโปรโมชัน (lib/services/sales/promo_return_calculator.dart)**:
+    - ประเมินสิทธิ์โปรโมชันใหม่จาก **"สินค้าที่ลูกค้ายังเก็บไว้จริง"** หลังหักยอดคืน:
+      - กรณีโปร 1 แถม 1: คืนแยกชิ้นเดียวโดยเก็บของแถมไว้ → สินค้าที่เก็บไว้คิดราคาเต็ม ยอดคืนเป็น ฿0.00 (ต้องนำมาคืนครบคู่จึงได้เงินคืนเต็มยอดที่จ่ายจริง)
+      - กรณีโปรแถมข้ามรายการ (เช่น ซื้อสี 2 ถัง แถมแปรง): หากเอาเฉพาะของแถมมาขอคืนเงินสด ยอดคืนเป็น ฿0.00; หากเอาตัวหลักมาคืนแต่ไม่คืนของแถม ระบบหักมูลค่าของแถมออกอัตโนมัติ (และหากนำของแถมตามมาคืนในวันถัดไป ระบบจะคืนเงินส่วนของแถมที่หักไว้ให้ครบตามจริง)
+      - กรณีโปร ชิ้นที่ 2 ลดราคา และ ซื้อครบ X ลดทั้งบิล: หากของที่เหลือยังผ่านเกณฑ์โปรโมชันจะได้คืนเต็มจำนวน แต่หากหลุดเกณฑ์จะดึงส่วนลดโปรโมชันคืนอัตโนมัติ
+  - **อัปเกรดหน้าจอรับคืนสินค้า POS (F6 — lib/screens/pos/dialogs/pos_return_selection_dialog.dart) และหน้าคลังรับคืน (lib/screens/products/dialogs/add_return_item_dialog.dart)**:
+    - หน้ารายชื่อบิล (Step 1): ติดป้าย [🎁 โปร: ชื่อโปรโมชัน] เด่นชัดคู่กับป้ายคูปอง/แต้ม
+    - หน้ารายการคืนในบิล (Step 2): แสดงกล่องเตือนชื่อโปรโมชัน + ปุ่มลัด เลือกคืนครบชุดโปรโมชัน + ป้ายกำกับรายสินค้า (🎁 ของแถมจากโปร, 🎁 โปรแถมตัวเดิม, 🏷️ สินค้าโปร) + บังคับอนุมัติรหัสผ่าน Admin ก่อนรับคืน (AdminAuthDialog) และล็อกโควตา/ราคาสุทธิในตะกร้าไม่ให้ถูกแก้จนหลุดการหักส่วนลดโปร
+    - แท็บ คืนไม่มีบิล และหน้าคลัง รับคืนสินค้า: แจ้งเตือนสีแดงทันทีเมื่อเลือกสินค้าที่ผูกกับโปรโมชันในระบบ เพื่อป้องกันการคืนเงินเต็มราคาโดยไม่มีใบเสร็จ
+  - **ผลตรวจเช็คและทดสอบรอบรับคืนโปรโมชัน (	est/services/promo_return_calculator_test.dart)**:
+    - dart analyze บนไฟล์ที่เกี่ยวข้องทั้งหมด: **No issues found!**
+    - lutter test รวม 5 ชุดทดสอบ (promo_return_calculator_test.dart, pos_returns_test.dart, pos_safe_linked_returns_test.dart, price_calculation_service_test.dart, promotion_workflow_test.dart): **ผ่านครบ 64/64 เคส (0 failures)**
+
 ## [2026-11-23]
 
 ### 1. ยกระดับความปลอดภัยข้อมูลลูกค้าและระบบ Server (Security Hardening: Critical + High + Medium + Live LXC 101 Lockdown)
