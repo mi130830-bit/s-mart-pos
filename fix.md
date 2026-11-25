@@ -8810,3 +8810,26 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - `smartpos_core`: `dart test` ผ่าน 5/5 เคส
   - `backend`: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125 เคส
   - `s_link`: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25 เคส
+- **รอบที่ 4 — แยกไฟล์ขนาดใหญ่ (>700 บรรทัด) ฝั่ง Backend และ S-Link ให้ดูแลรักษาง่าย (Zero Regression)**:
+  - **Backend (`c:\pos_desktop\backend\lib`)**:
+    - สร้าง `ImageStorageService` (`services/image_storage_service.dart`) รวมการแปลง/ตรวจขนาด Base64 และบันทึกไฟล์รูปภาพสำหรับ `ProductController`, `JobController`, `ChatController`, `StockAuditController`, `LineController`, และ `PaintController`
+    - แยกไฟล์ขนาดใหญ่เป็น `part` modules เฉพาะทาง:
+      - `membership_service.dart` → `membership_security.dart`, `membership_pairing_ops.dart`, `membership_admin_ops.dart`
+      - `line_controller.dart` → `line_push_handlers.dart`, `line_webhook_handlers.dart`
+      - `shop_controller.dart` → `shop_member_order_handlers.dart`, `shop_paint_auth_handlers.dart`
+      - `online_order_service.dart` → `online_order_rules.dart`
+      - `product_controller.dart` → `product_write_handlers.dart`
+      - `chat_controller.dart` → `chat_leave_handlers.dart`
+      - `job_controller.dart` → `job_history_handlers.dart`
+      - `mobile_checkout_controller.dart` → `mobile_checkout_helpers.dart`
+  - **S-Link (`c:\s_link\lib`)**:
+    - แยกหน้าจอและ Provider ที่ยาวเกิน 700 บรรทัดออกเป็น `part` modules:
+      - `attendance_screen.dart` → `attendance_dialogs_part.dart`
+      - `job_provider.dart` → `job_provider_actions_part.dart`
+      - `stock_check_screen.dart` → `stock_check_ops_part.dart`
+      - `po_scan_screen.dart` → `po_scan_cards_part.dart`
+      - `cart_screen.dart` → `cart_search_results_part.dart`
+      - `payment_screen.dart` → `payment_ops_part.dart`
+- **การตรวจสอบรอบที่ 4**:
+  - Backend: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125 เคส
+  - S-Link: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25 เคส

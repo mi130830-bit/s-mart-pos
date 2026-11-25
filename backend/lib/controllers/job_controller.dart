@@ -5,10 +5,12 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:http/http.dart' as http;
 import '../db_config.dart';
-import '../env_config.dart';
+import '../services/image_storage_service.dart';
 import 'customer_tracking_controller.dart';
 import 'line_controller.dart';
 import 'gps_controller.dart';
+
+part 'job_history_handlers.dart';
 
 
 /// POST /jobs/complete — เรียกจาก S-Link เมื่อพนักงานส่งของเสร็จ
@@ -18,9 +20,9 @@ class JobController {
   Router get router {
     final router = Router();
     router.post('/complete', _completeJob);
-    router.post('/upload', _uploadProofImage);
-    router.get('/list', _listJobs);
-    router.get('/stats', _getStats);
+    router.post('/upload', (Request r) => _uploadProofImage(r));
+    router.get('/list', (Request r) => _listJobs(r));
+    router.get('/stats', (Request r) => _getStats(r));
     router.get('/active', _getActiveJobs); // ✅ [M2] Offline Sync Endpoint
     return router;
   }
@@ -495,240 +497,17 @@ class JobController {
     }
   }
 
-  /// GET /jobs/list?start=2026-03-01&end=2026-03-31&vehicle=กก1234
-  Future<Response> _listJobs(Request request) async {
-    try {
-      final params = request.url.queryParameters;
-      final String start = params['start'] ?? '';
-      final String end = params['end'] ?? '';
-      final String? vehicle = params['vehicle'];
-
-      final conn = await DbConfig().connection;
-
-      String sql;
-      Map<String, dynamic> sqlParams = {};
-
-      if (start.isNotEmpty && end.isNotEmpty) {
-        if (vehicle != null && vehicle.isNotEmpty) {
-          sql = '''
-            SELECT * FROM delivery_history
-            WHERE DATE(completedAt) >= :start AND DATE(completedAt) <= :end
-              AND vehiclePlate = :vehicle
-            ORDER BY completedAt DESC
-            LIMIT 500
-          ''';
-          sqlParams = {'start': start, 'end': end, 'vehicle': vehicle};
-        } else {
-          sql = '''
-            SELECT * FROM delivery_history
-            WHERE DATE(completedAt) >= :start AND DATE(completedAt) <= :end
-            ORDER BY completedAt DESC
-            LIMIT 500
-          ''';
-          sqlParams = {'start': start, 'end': end};
-        }
-      } else {
-        sql = '''
-          SELECT * FROM delivery_history
-          ORDER BY completedAt DESC
-          LIMIT 100
-        ''';
-      }
-
-      final result = await conn.execute(sql, sqlParams);
-      final rows = result.rows.map((r) => r.assoc()).toList();
-
-      return Response.ok(
-        jsonEncode({'success': true, 'data': rows, 'count': rows.length}),
-        headers: {'content-type': 'application/json'},
-      );
-    } catch (e) {
-      stderr.writeln('❌ [JobController] listJobs error: $e');
-      return Response.internalServerError(
-        body: jsonEncode({'error': 'Failed to list jobs: $e'}),
-        headers: {'content-type': 'application/json'},
-      );
-    }
-  }
-
-  /// GET /jobs/stats
-  Future<Response> _getStats(Request request) async {
-    try {
-      final conn = await DbConfig().connection;
-
-      // 1. Total Jobs
-      final totalRes = await conn.execute(
-          "SELECT COUNT(*) as total FROM delivery_history WHERE status = 'completed'");
-      final int totalCount =
-          int.tryParse(totalRes.rows.first.colAt(0) ?? '0') ?? 0;
-
-      // 2. Stats by Driver
-      final driverRes = await conn.execute('''
-        SELECT driverName as name, COUNT(*) as count 
-        FROM delivery_history 
-        WHERE status = 'completed' AND driverName IS NOT NULL AND driverName != ''
-        GROUP BY driverName
-        ORDER BY count DESC
-      ''');
-      final driverStats = driverRes.rows.map((r) {
-        final count = int.tryParse(r.colAt(1) ?? '0') ?? 0;
-        return {
-          'name': r.colAt(0),
-          'count': count,
-          'percentage': totalCount > 0 ? (count / totalCount * 100) : 0
-        };
-      }).toList();
-
-      // 3. Stats by Vehicle
-      final vehicleRes = await conn.execute('''
-        SELECT vehiclePlate as name, COUNT(*) as count 
-        FROM delivery_history 
-        WHERE status = 'completed' AND vehiclePlate IS NOT NULL AND vehiclePlate != ''
-        GROUP BY vehiclePlate
-        ORDER BY count DESC
-      ''');
-      final vehicleStats = vehicleRes.rows.map((r) {
-        final count = int.tryParse(r.colAt(1) ?? '0') ?? 0;
-        return {
-          'name': r.colAt(0),
-          'count': count,
-          'percentage': totalCount > 0 ? (count / totalCount * 100) : 0
-        };
-      }).toList();
-
-      return Response.ok(
-        jsonEncode({
-          'success': true,
-          'totalJobs': totalCount,
-          'drivers': driverStats,
-          'vehicles': vehicleStats,
-        }),
-        headers: {'content-type': 'application/json'},
-      );
-    } catch (e) {
-      stderr.writeln('❌ [JobController] getStats error: $e');
-      return Response.internalServerError(
-        body: jsonEncode({'error': 'Failed to get stats: $e'}),
-        headers: {'content-type': 'application/json'},
-      );
-    }
-  }
-
-  /// POST /jobs/upload — อัปโหลดรูปภาพหลักฐานส่งของมาเก็บไว้ที่เครื่องแม่ (Local Server / สมุดโน๊ต)
-  Future<Response> _uploadProofImage(Request request) async {
-    final tag = '[JobController/upload]';
-    try {
-      final body = await request.readAsString();
-      final Map<String, dynamic> payload = jsonDecode(body);
-
-      final String imageBase64 = payload['image']?.toString() ?? '';
-      final String rawJobId = payload['jobId']?.toString() ?? 'job';
-      final String safeJobId = rawJobId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-      if (imageBase64.isEmpty) {
-        return Response.badRequest(
-          body: jsonEncode({'success': false, 'message': 'No image data'}),
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      if (imageBase64.length > 14000000) {
-        return Response(
-          413,
-          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
-          headers: {'content-type': 'application/json'},
-        );
-      }
-
-      final bytes = base64Decode(imageBase64);
-      if (bytes.length > 10 * 1024 * 1024) {
-        return Response(
-          413,
-          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
-          headers: {'content-type': 'application/json'},
-        );
-      }
-
-      final proofsDir = Directory('${EnvConfig().writableDir}/bills/proofs');
-      if (!proofsDir.existsSync()) {
-        proofsDir.createSync(recursive: true);
-      }
-
-      final fileName = 'proof_${safeJobId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final file = File('${proofsDir.path}/$fileName');
-      await file.writeAsBytes(bytes);
-
-      stdout.writeln('📸 $tag Saved proof image to ${file.path}');
-
-      final String relativeUrl = '/public/bills/proofs/$fileName';
-
-      return Response.ok(
-        jsonEncode({
-          'success': true,
-          'url': relativeUrl,
-          'filename': fileName,
-        }),
-        headers: {'content-type': 'application/json'},
-      );
-    } catch (e, st) {
-      stdout.writeln('❌ $tag Error uploading image: $e\n$st');
-      return Response.internalServerError(
-        body: jsonEncode({'success': false, 'message': 'Image upload failed'}),
-        headers: {'content-type': 'application/json'},
-      );
-    }
-  }
-
-  void _notifyN8nDeliveryCompleted({
-    required int orderId,
-    required String driverName,
-    required String vehiclePlate,
-    required String customerName,
-    required double totalAmount,
-    double? collectedCod,
-    required String locationUrl,
-    required String billImageUrl,
-    String slipImageUrl = '',
-    required String note,
-  }) {
-    try {
-      final uri = Uri.parse('http://192.168.1.205:5678/webhook/pos-notify');
-      http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'event': 'delivery_completed',
-              'orderId': orderId,
-              'driver': driverName,
-              'vehicle': vehiclePlate,
-              'customerName': customerName,
-              'totalAmount': totalAmount,
-              'collectedCod': collectedCod,
-              'locationUrl': locationUrl,
-              'billImageUrl': billImageUrl,
-              'slipImageUrl': slipImageUrl,
-              'note': note,
-            }),
-          )
-          .timeout(const Duration(seconds: 3))
-          .catchError((e) {
-            stderr.writeln(
-              '⚠️ [JobController] n8n delivery_completed notification error: $e',
-            );
-            return http.Response('', 500);
-          });
-    } catch (e) {
-      stderr.writeln(
-        '⚠️ [JobController] Failed to dispatch n8n delivery_completed: $e',
-      );
-    }
-  }
-
-  static Future<double> _calculateRoadDistanceRoundTrip(double destLat, double destLng) async {
+  static Future<double> _calculateRoadDistanceRoundTrip(
+    double destLat,
+    double destLng,
+  ) async {
     const double shopLat = 16.160189;
     const double shopLng = 100.802307;
     try {
-      final url = 'http://router.project-osrm.org/route/v1/driving/$shopLng,$shopLat;$destLng,$destLat?overview=false';
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      final url =
+          'http://router.project-osrm.org/route/v1/driving/$shopLng,$shopLat;$destLng,$destLat?overview=false';
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 4);
       final req = await client.getUrl(Uri.parse(url));
       req.headers.set('User-Agent', 'POS-Backend/1.0');
       final resp = await req.close();
@@ -743,22 +522,32 @@ class JobController {
         }
       }
     } catch (e) {
-      stderr.writeln('⚠️ [JobController] OSRM failed, falling back to Haversine: $e');
+      stderr.writeln(
+        '⚠️ [JobController] OSRM failed, falling back to Haversine: $e',
+      );
     }
-    // Fallback: Haversine * 1.4 road factor * 2 round-trip
-    return double.parse((_haversine(shopLat, shopLng, destLat, destLng) * 1.4 * 2).toStringAsFixed(2));
+    return double.parse(
+      (_haversine(shopLat, shopLng, destLat, destLng) * 1.4 * 2)
+          .toStringAsFixed(2),
+    );
   }
 
-  static double _haversine(double lat1, double lon1, double lat2, double lon2) {
-    const double R = 6371.0;
+  static double _haversine(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const double earthRadiusKm = 6371.0;
     final double dLat = (lat2 - lat1) * (pi / 180.0);
     final double dLon = (lon2 - lon1) * (pi / 180.0);
-    final double a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(lat1 * (pi / 180.0)) * cos(lat2 * (pi / 180.0)) *
-        sin(dLon / 2) * sin(dLon / 2);
+    final double a =
+        sin(dLat / 2) * sin(dLat / 2) +
+        cos(lat1 * (pi / 180.0)) *
+            cos(lat2 * (pi / 180.0)) *
+            sin(dLon / 2) *
+            sin(dLon / 2);
     final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
-    return R * c;
+    return earthRadiusKm * c;
   }
 }
-
-

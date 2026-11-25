@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
-import '../env_config.dart';
 import '../middlewares/role_middleware.dart';
+import '../services/image_storage_service.dart';
 import '../services/linked_stock_service.dart';
 
 class StockAuditController {
@@ -376,38 +375,27 @@ class StockAuditController {
       final Map<String, dynamic> data = jsonDecode(bodyStr);
       final String imageBase64 = data['image']?.toString() ?? '';
 
-      if (imageBase64.isEmpty) {
-        return Response.badRequest(
-          body: jsonEncode({
-            'success': false,
-            'message': 'Missing base64 image data',
-          }),
-          headers: {'Content-Type': 'application/json'},
-        );
-      }
-      if (imageBase64.length > 14000000) {
-        return Response(
-          413,
-          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
-          headers: {'Content-Type': 'application/json'},
-        );
-      }
-
-      final bytes = base64Decode(imageBase64);
-      final proofsDir = Directory('${EnvConfig().writableDir}/bills/proofs');
-      if (!proofsDir.existsSync()) {
-        proofsDir.createSync(recursive: true);
-      }
-
       final fileName =
-          'audit_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}.jpg';
-      final file = File('${proofsDir.path}/$fileName');
-      await file.writeAsBytes(bytes);
-
-      final relativeUrl = '/public/bills/proofs/$fileName';
+          'audit_${DateTime.now().millisecondsSinceEpoch}_${ImageStorageService.randomSuffix()}.jpg';
+      final saved = await ImageStorageService.saveBase64Image(
+        rawEncoded: imageBase64,
+        subDir: 'bills/proofs',
+        fileName: fileName,
+        emptyMessage: 'Missing base64 image data',
+      );
 
       return Response.ok(
-        jsonEncode({'success': true, 'url': relativeUrl, 'filename': fileName}),
+        jsonEncode({
+          'success': true,
+          'url': saved.relativeUrl,
+          'filename': saved.fileName,
+        }),
+        headers: {'Content-Type': 'application/json'},
+      );
+    } on ImageUploadException catch (e) {
+      return Response(
+        e.statusCode,
+        body: jsonEncode({'success': false, 'message': e.message}),
         headers: {'Content-Type': 'application/json'},
       );
     } catch (e, st) {

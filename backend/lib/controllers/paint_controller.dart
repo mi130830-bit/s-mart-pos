@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:http/http.dart' as http;
+import '../services/image_storage_service.dart';
 
 class PaintController {
   static const String _aiServiceUrl = 'http://192.168.1.204:8000';
@@ -70,11 +71,11 @@ class PaintController {
         multiReq.fields['staff_name'] = staffName;
 
         if (photo1Base64 != null && photo1Base64.isNotEmpty) {
-          final bytes1 = base64Decode(photo1Base64.replaceAll(RegExp(r'^data:image\/[a-zA-Z]+;base64,'), ''));
+          final bytes1 = ImageStorageService.decodeBase64Bounded(photo1Base64);
           multiReq.files.add(http.MultipartFile.fromBytes('photo1', bytes1, filename: 'photo1.jpg'));
         }
         if (photo2Base64 != null && photo2Base64.isNotEmpty) {
-          final bytes2 = base64Decode(photo2Base64.replaceAll(RegExp(r'^data:image\/[a-zA-Z]+;base64,'), ''));
+          final bytes2 = ImageStorageService.decodeBase64Bounded(photo2Base64);
           multiReq.files.add(http.MultipartFile.fromBytes('photo2', bytes2, filename: 'photo2.jpg'));
         }
 
@@ -154,8 +155,7 @@ class PaintController {
         multiReq.fields['staff_name'] = staffName;
 
         for (int i = 0; i < photos.length; i++) {
-          final b64 = photos[i].replaceAll(RegExp(r'^data:image\/[a-zA-Z]+;base64,'), '');
-          final bytes = base64Decode(b64);
+          final bytes = ImageStorageService.decodeBase64Bounded(photos[i]);
           multiReq.files.add(http.MultipartFile.fromBytes('photos', bytes, filename: 'page_${i + 1}.jpg'));
         }
 
