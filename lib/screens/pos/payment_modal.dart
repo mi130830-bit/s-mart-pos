@@ -24,6 +24,7 @@ import '../../services/system/hardware_service.dart';
 import '../../services/cashier_feed_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
 import '../../models/delivery_type.dart';
+import '../../services/sales/dual_entity_cart_splitter.dart';
 import '../../widgets/delivery_queue_alert_dialog.dart';
 import '../../state/auth_provider.dart';
 import '../../utils/snackbar_utils.dart';
@@ -258,27 +259,92 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                         ),
                         const SizedBox(height: 8),
 
-                        // 🧾 ส่วนเลือกออกใบกำกับภาษีเต็มรูป (Full Tax Invoice)
-                        PaymentTaxInvoiceSection(
-                          customer: posState.currentCustomer,
-                          isTaxInvoiceRequested: _isTaxInvoiceRequested,
-                          paperFormat: _taxInvoicePaperFormat,
-                          canIssueDirectly: canIssueTaxInvoiceDirectly,
-                          onToggleRequested: (val) {
-                            setState(() {
-                              _isTaxInvoiceRequested = val;
-                            });
-                          },
-                          onPaperFormatChanged: (fmt) {
-                            setState(() {
-                              _taxInvoicePaperFormat = fmt;
-                            });
-                          },
-                          onCustomerUpdated: (updatedCust) {
-                            posState.selectCustomer(updatedCust);
-                            setState(() {});
-                          },
-                        ),
+                        Builder(builder: (context) {
+                          final splitPreview =
+                              DualEntityCartSplitter.splitCart(posState.cart);
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (splitPreview.hasCompanyItems)
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: splitPreview.isMixed
+                                        ? Colors.orange.shade50
+                                        : Colors.blue.shade50,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: splitPreview.isMixed
+                                          ? Colors.orange.shade400
+                                          : Colors.blue.shade300,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        splitPreview.isMixed
+                                            ? Icons.call_split_rounded
+                                            : Icons.business_rounded,
+                                        color: splitPreview.isMixed
+                                            ? Colors.orange.shade800
+                                            : Colors.blue.shade800,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          splitPreview.isMixed
+                                              ? 'มีรายการตัดสต็อกบริษัทใหม่ ${splitPreview.companyItems.length} รายการ (สต็อกร้านเดิมหมด)\nใบเสร็จพิมพ์รวม 1 ใบ แต่ระบบจะแยกบันทึกหลังบ้านเป็น 2 บิล (ร้านเดิม + บริษัทใหม่) อัตโนมัติ'
+                                              : 'รายการทั้งหมดในบิลนี้ตัดจากสต็อกบริษัทใหม่ (${splitPreview.companyItems.length} รายการ)',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: splitPreview.isMixed
+                                                ? Colors.orange.shade900
+                                                : Colors.blue.shade900,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              // 🧾 ส่วนเลือกออกใบกำกับภาษีเต็มรูป (Full Tax Invoice)
+                              PaymentTaxInvoiceSection(
+                                customer: posState.currentCustomer,
+                                isTaxInvoiceRequested: _isTaxInvoiceRequested,
+                                paperFormat: _taxInvoicePaperFormat,
+                                canIssueDirectly: canIssueTaxInvoiceDirectly,
+                                onToggleRequested: (val) {
+                                  if (val && splitPreview.hasPersonalItems) {
+                                    AlertService.show(
+                                      context: context,
+                                      message:
+                                          '⚠️ มีสินค้าที่เป็นสต็อกร้านเดิมปนอยู่ ไม่สามารถออกใบกำกับภาษีในนามบริษัทใหม่ได้',
+                                      type: 'warning',
+                                    );
+                                    return;
+                                  }
+                                  setState(() {
+                                    _isTaxInvoiceRequested = val;
+                                  });
+                                },
+                                onPaperFormatChanged: (fmt) {
+                                  setState(() {
+                                    _taxInvoicePaperFormat = fmt;
+                                  });
+                                },
+                                onCustomerUpdated: (updatedCust) {
+                                  posState.selectCustomer(updatedCust);
+                                  setState(() {});
+                                },
+                              ),
+                            ],
+                          );
+                        }),
                         const SizedBox(height: 12),
 
                         PaymentMethodInputSection(

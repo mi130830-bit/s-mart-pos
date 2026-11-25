@@ -27,6 +27,7 @@ import '../settings_service.dart'; // Added
 import '../idempotency_payload.dart';
 import 'coupon_eligibility_rules.dart';
 import 'loyalty_award_rules.dart';
+import 'dual_entity_cart_splitter.dart';
 
 class OrderProcessingService {
   final MySQLService _dbService;
@@ -57,6 +58,7 @@ class OrderProcessingService {
       ('`order`', 'note', 'TEXT NULL'),
       ('`order`', 'sales_channel', "VARCHAR(30) DEFAULT 'POS'"),
       ('`order`', 'return_reference_order_id', 'INT NULL'),
+      ('`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'"),
       ('orderitem', 'original_order_item_id', 'INT NULL'),
       ('orderitem', 'original_order_id', 'INT NULL'),
       ('orderitem', 'original_order_number', 'VARCHAR(50) NULL'),
@@ -329,7 +331,111 @@ class OrderProcessingService {
           double debtAmt = (grandTotal - received).clamp(0.0, double.infinity);
           final fullyPaid = status == 'COMPLETED' && !hasCreditPayment;
 
-          // 3. Insert Order Header (✅ เพิ่ม userId, changeAmount, deliveryType, note, sales_channel)
+          // ✅ ล็อกและอ่านสต็อกสด (ร้านเดิม vs บริษัทใหม่) เพื่อแยกฝั่งอัตโนมัติแบบ FIFO (ของร้านเดิมหมดก่อนจึงตัดบริษัท)
+          final productIds = filteredCart
+              .where((item) => item.quantity > Decimal.zero && item.productId > 0)
+              .map((item) => item.productId)
+              .toSet()
+              .toList();
+          final liveStockMap = <int, ({double stockQty, double companyQty})>{};
+          if (productIds.isNotEmpty) {
+            final idsCsv = productIds.join(',');
+            final liveRows = await _dbService.query(
+              'SELECT id, COALESCE(stockQuantity, 0) AS stockQuantity, COALESCE(company_stock_qty, 0) AS company_stock_qty FROM product WHERE id IN ($idsCsv) FOR UPDATE',
+            );
+            for (final row in liveRows) {
+              final pid = int.tryParse(row['id']?.toString() ?? '');
+              if (pid == null) continue;
+              final stockQty =
+                  double.tryParse(row['stockQuantity']?.toString() ?? '0') ?? 0.0;
+              final compQty =
+                  double.tryParse(row['company_stock_qty']?.toString() ?? '0') ?? 0.0;
+              liveStockMap[pid] = (stockQty: stockQty, companyQty: compQty);
+            }
+          }
+          final split = DualEntityCartSplitter.splitCart(
+            filteredCart,
+            liveStock: liveStockMap.isEmpty ? null : liveStockMap,
+          );
+          final primaryEntity = split.primaryEntity;
+
+          // คำนวณยอดแยกตามสัดส่วนเมื่อมีรายการผสมทั้ง 2 ฝั่ง
+          double round2(double v) => (v * 100).round() / 100.0;
+          double primaryTotal = total;
+          double primaryDiscount = discountAmount;
+          double primaryGrandTotal = grandTotal;
+          double primaryReceived = received;
+          double primaryChange = currentChange;
+          String primaryStatus = status;
+          List<PaymentRecord> primaryPayments = payments;
+          String primaryPaymentMethodStr = paymentMethodStr;
+
+          double companyTotal = 0.0;
+          double companyDiscount = 0.0;
+          double companyGrandTotal = 0.0;
+          double companyReceived = 0.0;
+          double companyChange = 0.0;
+          String companyStatus = status;
+          List<PaymentRecord> companyPayments = const [];
+          String companyPaymentMethodStr = paymentMethodStr;
+
+          if (split.isMixed) {
+            final personalSub = split.personalItems
+                .fold<double>(0.0, (s, i) => s + i.total.toDouble());
+            final companySub = split.companyItems
+                .fold<double>(0.0, (s, i) => s + i.total.toDouble());
+            final combinedSub = personalSub + companySub;
+            final compRatio = combinedSub.abs() > 0.001
+                ? (companySub / combinedSub).clamp(0.0, 1.0)
+                : 0.0;
+
+            companyGrandTotal = round2(grandTotal * compRatio);
+            primaryGrandTotal = round2(grandTotal - companyGrandTotal);
+            companyDiscount = round2(discountAmount * compRatio);
+            primaryDiscount = round2(discountAmount - companyDiscount);
+            companyTotal = round2(total * compRatio);
+            primaryTotal = round2(total - companyTotal);
+
+            final payRatio = grandTotal.abs() > 0.01
+                ? (companyGrandTotal / grandTotal).clamp(0.0, 1.0)
+                : compRatio;
+            final persPayList = <PaymentRecord>[];
+            final compPayList = <PaymentRecord>[];
+            double persRecv = 0.0;
+            double compRecv = 0.0;
+            for (final p in payments) {
+              final cAmt = round2(p.amount * payRatio);
+              final pAmt = round2(p.amount - cAmt);
+              final isCredit = p.method.toUpperCase().contains('CREDIT') ||
+                  p.method.contains('เงินเชื่อ');
+              if (pAmt.abs() > 0.001 || payments.length == 1) {
+                persPayList.add(PaymentRecord(method: p.method, amount: pAmt));
+                if (!isCredit) persRecv += pAmt;
+              }
+              if (cAmt.abs() > 0.001 || payments.length == 1) {
+                compPayList.add(PaymentRecord(method: p.method, amount: cAmt));
+                if (!isCredit) compRecv += cAmt;
+              }
+            }
+            primaryPayments = persPayList;
+            companyPayments = compPayList;
+            primaryReceived = round2(persRecv);
+            companyReceived = round2(compRecv);
+            primaryChange =
+                PaymentTotalsService.change(primaryGrandTotal, primaryReceived);
+            companyChange =
+                PaymentTotalsService.change(companyGrandTotal, companyReceived);
+            primaryStatus =
+                (primaryReceived < primaryGrandTotal - 0.01) ? 'UNPAID' : 'COMPLETED';
+            companyStatus =
+                (companyReceived < companyGrandTotal - 0.01) ? 'UNPAID' : 'COMPLETED';
+            primaryPaymentMethodStr =
+                primaryPayments.map((p) => p.method).toSet().join(',');
+            companyPaymentMethodStr =
+                companyPayments.map((p) => p.method).toSet().join(',');
+          }
+
+          // 3. Insert Order Header (✅ เพิ่ม userId, changeAmount, deliveryType, note, sales_channel, bill_entity)
           final isOnline = sourceOnlineOrderId != null;
           final channel = isOnline ? 'ONLINE' : 'POS';
           final formattedNote = isOnline
@@ -337,18 +443,23 @@ class OrderProcessingService {
                   ? (note.contains('(LINE OA)') ? note : '(LINE OA) $note')
                   : '(LINE OA)')
               : note;
+          final String? baseOrderNote = effectiveReturnReferenceOrderId != null
+              ? 'คืนสินค้า อ้างอิงบิล #$effectiveReturnReferenceOrderId${formattedNote?.isNotEmpty == true ? '\n$formattedNote' : ''}'
+              : (formattedNote != null && formattedNote.isNotEmpty)
+                  ? formattedNote
+                  : null;
 
           final sqlOrder = '''
         INSERT INTO `order` (
           customerId, total, discount, grandTotal, 
           paymentMethod, received, changeAmount, 
           userId, branchId, status, deliveryType, note,
-          idempotencyKey, idempotencyPayloadHash, sales_channel, return_reference_order_id, createdAt
+          idempotencyKey, idempotencyPayloadHash, sales_channel, return_reference_order_id, bill_entity, createdAt
         )
         VALUES (
           :cid, :total, :disc, :grand, 
           :pm, :rcv, :chg, 
-          :uid, :bid, :status, :dtype, :note, :idempotencyKey, :payloadHash, :channel, :retRefId, NOW()
+          :uid, :bid, :status, :dtype, :note, :idempotencyKey, :payloadHash, :channel, :retRefId, :billEntity, NOW()
         )
       ''';
 
@@ -367,25 +478,22 @@ class OrderProcessingService {
 
           final resOrder = await _dbService.execute(sqlOrder, {
             'cid': validCid,
-            'total': total,
-            'disc': discountAmount,
-            'grand': grandTotal,
-            'pm': paymentMethodStr,
-            'rcv': received,
-            'chg': currentChange,
+            'total': primaryTotal,
+            'disc': primaryDiscount,
+            'grand': primaryGrandTotal,
+            'pm': primaryPaymentMethodStr,
+            'rcv': primaryReceived,
+            'chg': primaryChange,
             'uid': userId ?? 1, // ✅ ใส่ userId (ถ้าไม่มี Default เป็น 1/Admin)
             'bid': 1,
-            'status': status,
+            'status': primaryStatus,
             'dtype': deliveryType.name,
-            'note': effectiveReturnReferenceOrderId != null
-                ? 'คืนสินค้า อ้างอิงบิล #$effectiveReturnReferenceOrderId${formattedNote?.isNotEmpty == true ? '\n$formattedNote' : ''}'
-                : (formattedNote != null && formattedNote.isNotEmpty)
-                ? formattedNote
-                : null,
+            'note': baseOrderNote,
             'idempotencyKey': operationKey,
             'payloadHash': payloadHash,
             'channel': channel,
             'retRefId': effectiveReturnReferenceOrderId,
+            'billEntity': primaryEntity,
           });
 
           final orderId = resOrder.lastInsertID.toInt();
@@ -396,6 +504,48 @@ class OrderProcessingService {
               {'num': orderNum, 'id': orderId},
             );
           } catch (_) {}
+
+          int? companyOrderId;
+          if (split.isMixed) {
+            final compNote = baseOrderNote != null
+                ? '$baseOrderNote\n[แยกบิลบริษัทอัตโนมัติคู่กับบิลร้านเดิม #$orderId]'
+                : '[แยกบิลบริษัทอัตโนมัติคู่กับบิลร้านเดิม #$orderId]';
+            final resCompOrder = await _dbService.execute(sqlOrder, {
+              'cid': validCid,
+              'total': companyTotal,
+              'disc': companyDiscount,
+              'grand': companyGrandTotal,
+              'pm': companyPaymentMethodStr,
+              'rcv': companyReceived,
+              'chg': companyChange,
+              'uid': userId ?? 1,
+              'bid': 1,
+              'status': companyStatus,
+              'dtype': deliveryType.name,
+              'note': compNote,
+              'idempotencyKey': '$operationKey:COMPANY',
+              'payloadHash': payloadHash,
+              'channel': channel,
+              'retRefId': effectiveReturnReferenceOrderId,
+              'billEntity': 'COMPANY',
+            });
+            companyOrderId = resCompOrder.lastInsertID.toInt();
+            final compOrderNum =
+                isOnline ? 'ON-$companyOrderId' : '$companyOrderId';
+            final linkedPrimaryNote = baseOrderNote != null
+                ? '$baseOrderNote\n[แยกบิลอัตโนมัติคู่กับบิลบริษัท #$companyOrderId]'
+                : '[แยกบิลอัตโนมัติคู่กับบิลบริษัท #$companyOrderId]';
+            try {
+              await _dbService.execute(
+                "UPDATE `order` SET orderNumber = :num WHERE id = :id",
+                {'num': compOrderNum, 'id': companyOrderId},
+              );
+              await _dbService.execute(
+                "UPDATE `order` SET note = :note WHERE id = :id",
+                {'note': linkedPrimaryNote, 'id': orderId},
+              );
+            } catch (_) {}
+          }
 
           // Consume the coupon in this same transaction. The status, owner,
           // expiry and stored discount are all checked again at checkout time.
@@ -503,97 +653,195 @@ class OrderProcessingService {
         )
       ''';
 
-          var auditIndex = 0;
-          for (var item in filteredCart) {
-            final isReturn = item.quantity < Decimal.zero;
-            final approver = item.returnApprovedBy;
-            final reason = item.returnReason ?? (isReturn ? (note?.isNotEmpty == true ? note : 'รับคืนสินค้า') : null);
+          Future<void> insertOrderItems({
+            required int targetOrderId,
+            required List<OrderItem> targetItems,
+            required String targetOwnerType,
+            required AuditAmounts? targetAudit,
+          }) async {
+            var localIdx = 0;
+            for (final item in targetItems) {
+              final isReturn = item.quantity < Decimal.zero;
+              final approver = item.returnApprovedBy;
+              final reason = item.returnReason ??
+                  (isReturn
+                      ? (note?.isNotEmpty == true ? note : 'รับคืนสินค้า')
+                      : null);
 
-            final insertedItem = await _dbService.execute(sqlItem, {
-              'oid': orderId,
-              'pid': item.productId,
-              'pname': item.productName,
-              'qty': item.quantity.toDouble(),
-              'price': item.price.toDouble(),
-              'disc': item.discount.toDouble(),
-              'total': item.total.toDouble(),
-              'factor': item.conversionFactor,
-              'origItemId': item.originalOrderItemId,
-              'origOrderId': item.originalOrderId,
-              'origOrderNum': item.originalOrderNumber,
-              'retReason': reason,
-              'retApprovedBy': approver,
-              'allocatedDisc': item.allocatedBillDiscount?.toDouble() ?? 0.0,
-            });
-            if (audit != null) {
-              double? cost;
-              if (!isReturn && item.product != null && !item.product!.isComposite &&
-                  item.costPrice > Decimal.zero) {
-                cost = item.costPrice.toDouble() * item.quantity.toDouble() * item.conversionFactor;
-              } else if (isReturn && item.originalOrderItemId != null) {
-                final original = await _dbService.query('''
-                  SELECT s.cost_amount, s.quantity FROM order_item_audit_snapshot s
-                  JOIN orderitem oi ON oi.id = s.order_item_id
-                  WHERE s.order_item_id = :id AND s.quantity = oi.quantity
-                    AND s.line_total = oi.total AND s.conversion_factor = oi.conversionFactor
-                  FOR UPDATE
-                ''', {'id': item.originalOrderItemId});
-                if (original.isNotEmpty && original.first['cost_amount'] != null) {
-                  final quantity = double.tryParse('${original.first['quantity']}') ?? 0;
-                  if (quantity > 0) {
-                    cost = double.parse('${original.first['cost_amount']}') /
-                        quantity * item.quantity.toDouble();
+              final insertedItem = await _dbService.execute(sqlItem, {
+                'oid': targetOrderId,
+                'pid': item.productId,
+                'pname': item.productName,
+                'qty': item.quantity.toDouble(),
+                'price': item.price.toDouble(),
+                'disc': item.discount.toDouble(),
+                'total': item.total.toDouble(),
+                'factor': item.conversionFactor,
+                'origItemId': item.originalOrderItemId,
+                'origOrderId': item.originalOrderId,
+                'origOrderNum': item.originalOrderNumber,
+                'retReason': reason,
+                'retApprovedBy': approver,
+                'allocatedDisc': item.allocatedBillDiscount?.toDouble() ?? 0.0,
+              });
+              if (targetAudit != null) {
+                double? cost;
+                if (!isReturn &&
+                    item.product != null &&
+                    !item.product!.isComposite &&
+                    item.costPrice > Decimal.zero) {
+                  cost = item.costPrice.toDouble() *
+                      item.quantity.toDouble() *
+                      item.conversionFactor;
+                } else if (isReturn && item.originalOrderItemId != null) {
+                  final original = await _dbService.query('''
+                    SELECT s.cost_amount, s.quantity FROM order_item_audit_snapshot s
+                    JOIN orderitem oi ON oi.id = s.order_item_id
+                    WHERE s.order_item_id = :id AND s.quantity = oi.quantity
+                      AND s.line_total = oi.total AND s.conversion_factor = oi.conversionFactor
+                    FOR UPDATE
+                  ''', {'id': item.originalOrderItemId});
+                  if (original.isNotEmpty &&
+                      original.first['cost_amount'] != null) {
+                    final quantity =
+                        double.tryParse('${original.first['quantity']}') ?? 0;
+                    if (quantity > 0) {
+                      cost = double.parse('${original.first['cost_amount']}') /
+                          quantity *
+                          item.quantity.toDouble();
+                    }
                   }
                 }
+                await _dbService.execute('''INSERT INTO order_item_audit_snapshot
+                  (order_item_id, order_id, quantity, line_total, conversion_factor,
+                   net_amount, cost_amount, bill_discount, approved_by)
+                  VALUES (:itemId, :orderId, :qty, :total, :factor, :net, :cost, :discount, :approver)
+                ''', {
+                  'itemId': insertedItem.lastInsertID.toInt(),
+                  'orderId': targetOrderId,
+                  'qty': item.quantity.toDouble(),
+                  'total': item.total.toDouble(),
+                  'factor': item.conversionFactor,
+                  'net': targetAudit.lineNets[localIdx],
+                  'cost': cost,
+                  'discount': targetAudit.discounts[localIdx],
+                  'approver': approver,
+                });
+                localIdx++;
               }
-              await _dbService.execute('''INSERT INTO order_item_audit_snapshot
-                (order_item_id, order_id, quantity, line_total, conversion_factor,
-                 net_amount, cost_amount, bill_discount, approved_by)
-                VALUES (:itemId, :orderId, :qty, :total, :factor, :net, :cost, :discount, :approver)
-              ''', {'itemId': insertedItem.lastInsertID.toInt(), 'orderId': orderId,
-                'qty': item.quantity.toDouble(), 'total': item.total.toDouble(),
-                'factor': item.conversionFactor, 'net': audit.lineNets[auditIndex],
-                'cost': cost, 'discount': audit.discounts[auditIndex], 'approver': approver});
-              auditIndex++;
-            }
 
-            if (item.productId != 0 && item.productId != -999) {
-              await _stockRepo.adjustStock(
-                productId: item.productId,
-                quantityChange:
-                    -(item.quantity.toDouble() * item.conversionFactor),
-                note: isReturn
-                    ? 'รับคืนในบิลขาย #$orderId${item.originalOrderNumber != null ? ' (อ้างอิง #${item.originalOrderNumber})' : ''} (${item.productName})'
-                    : 'Sale #$orderId',
-                type: isReturn ? 'RETURN_IN' : 'SALE',
-                orderId: orderId,
-                useTransaction: false, // ✅ Critical Fix: External transaction
-              );
+              if (item.productId != 0 && item.productId != -999) {
+                await _stockRepo.adjustStock(
+                  productId: item.productId,
+                  quantityChange:
+                      -(item.quantity.toDouble() * item.conversionFactor),
+                  note: isReturn
+                      ? 'รับคืนในบิลขาย #$targetOrderId${item.originalOrderNumber != null ? ' (อ้างอิง #${item.originalOrderNumber})' : ''} (${item.productName})'
+                      : 'Sale #$targetOrderId ($targetOwnerType)',
+                  type: isReturn ? 'RETURN_IN' : 'SALE',
+                  orderId: targetOrderId,
+                  useTransaction: false, // ✅ Critical Fix: External transaction
+                  ownerType: targetOwnerType,
+                );
+              }
             }
           }
 
+          final List<OrderItem> primaryItemsList =
+              split.isMixed ? split.personalItems : filteredCart;
+          final AuditAmounts? primaryAudit = split.isMixed && auditVatMode != null
+              ? ReturnsAuditSnapshot.calculate(
+                  primaryItemsList,
+                  primaryDiscount,
+                  primaryGrandTotal,
+                  auditVatMode,
+                  auditVatRate ?? _settings.vatRate,
+                )
+              : audit;
+
+          await insertOrderItems(
+            targetOrderId: orderId,
+            targetItems: primaryItemsList,
+            targetOwnerType: primaryEntity,
+            targetAudit: primaryAudit,
+          );
+
+          AuditAmounts? companyAudit;
+          if (split.isMixed && companyOrderId != null) {
+            companyAudit = auditVatMode != null
+                ? ReturnsAuditSnapshot.calculate(
+                    split.companyItems,
+                    companyDiscount,
+                    companyGrandTotal,
+                    auditVatMode,
+                    auditVatRate ?? _settings.vatRate,
+                  )
+                : null;
+            await insertOrderItems(
+              targetOrderId: companyOrderId,
+              targetItems: split.companyItems,
+              targetOwnerType: 'COMPANY',
+              targetAudit: companyAudit,
+            );
+          }
+
           // 5. Insert Payments
-          if (audit != null) {
+          if (primaryAudit != null) {
             await _dbService.execute('''INSERT INTO order_audit_snapshot
               (order_id, vat_mode, vat_rate, net_amount, vat_amount, rounding_amount,
                grand_total, bill_discount, item_count, recorded_by)
               VALUES (:id, :mode, :rate, :net, :vat, :rounding, :grand, :discount, :count, :user)
-            ''', {'id': orderId, 'mode': audit.mode, 'rate': audit.rate,
-              'net': audit.net, 'vat': audit.vat, 'rounding': audit.rounding,
-              'grand': grandTotal, 'discount': discountAmount, 'count': filteredCart.length,
-              'user': userId});
+            ''', {
+              'id': orderId,
+              'mode': primaryAudit.mode,
+              'rate': primaryAudit.rate,
+              'net': primaryAudit.net,
+              'vat': primaryAudit.vat,
+              'rounding': primaryAudit.rounding,
+              'grand': primaryGrandTotal,
+              'discount': primaryDiscount,
+              'count': primaryItemsList.length,
+              'user': userId,
+            });
+          }
+          if (split.isMixed && companyOrderId != null && companyAudit != null) {
+            await _dbService.execute('''INSERT INTO order_audit_snapshot
+              (order_id, vat_mode, vat_rate, net_amount, vat_amount, rounding_amount,
+               grand_total, bill_discount, item_count, recorded_by)
+              VALUES (:id, :mode, :rate, :net, :vat, :rounding, :grand, :discount, :count, :user)
+            ''', {
+              'id': companyOrderId,
+              'mode': companyAudit.mode,
+              'rate': companyAudit.rate,
+              'net': companyAudit.net,
+              'vat': companyAudit.vat,
+              'rounding': companyAudit.rounding,
+              'grand': companyGrandTotal,
+              'discount': companyDiscount,
+              'count': split.companyItems.length,
+              'user': userId,
+            });
           }
           final sqlPayment = '''
         INSERT INTO order_payment (orderId, paymentMethod, amount, createdAt)
         VALUES (:oid, :method, :amt, NOW())
       ''';
 
-          for (var p in payments) {
+          for (var p in primaryPayments) {
             await _dbService.execute(sqlPayment, {
               'oid': orderId,
               'method': p.method,
               'amt': p.amount,
             });
+          }
+          if (split.isMixed && companyOrderId != null) {
+            for (var p in companyPayments) {
+              await _dbService.execute(sqlPayment, {
+                'oid': companyOrderId,
+                'method': p.method,
+                'amt': p.amount,
+              });
+            }
           }
 
           // 6. Handle Debt

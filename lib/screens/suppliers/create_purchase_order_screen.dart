@@ -31,7 +31,7 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
   String? _note;
   // [TAX-PHASE1] เลขที่ใบกำกับภาษีจากผู้ขาย ม.87(2)
   final TextEditingController _supplierInvoiceNoCtrl = TextEditingController();
-  final String _ownerType = 'COMPANY'; // ✅ แยกกองสต๊อกรับเข้า: 'COMPANY' (กอง A) vs 'PERSONAL_OLD' (กอง B)
+  String _ownerType = 'PERSONAL_OLD'; // ✅ แยกกองสต๊อกรับเข้า: 'PERSONAL_OLD' (ร้านเดิม) vs 'COMPANY' (บริษัทใหม่)
 
   @override
   void initState() {
@@ -214,6 +214,32 @@ class _CreatePurchaseOrderScreenState extends State<CreatePurchaseOrderScreen> {
                       helperText: 'ข้อมูลนี้จะใช้ใน Excel ภาษีซื้อที่ส่งสำนักงานบัญชีทุกเดือน',
                       helperStyle: TextStyle(color: Colors.grey.shade600),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.domain_verification_rounded, size: 18, color: Colors.orange),
+                      const SizedBox(width: 6),
+                      const Text('กองสต๊อกที่รับเข้า:', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 10),
+                      ChoiceChip(
+                        label: const Text('🏠 กอง B: ร้านเดิม (PERSONAL_OLD - ค่าเริ่มต้น)'),
+                        selected: _ownerType == 'PERSONAL_OLD',
+                        selectedColor: Colors.orange.shade100,
+                        onSelected: (v) {
+                          if (v) setState(() => _ownerType = 'PERSONAL_OLD');
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('🏢 กอง A: บริษัทใหม่ (COMPANY)'),
+                        selected: _ownerType == 'COMPANY',
+                        selectedColor: Colors.blue.shade100,
+                        onSelected: (v) {
+                          if (v) setState(() => _ownerType = 'COMPANY');
+                        },
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
 

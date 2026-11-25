@@ -117,7 +117,7 @@ class StockRepository {
     String? note,
     int? orderId,
     bool useTransaction = true,
-    String ownerType = 'COMPANY',
+    String ownerType = 'PERSONAL_OLD',
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!_dbService.isConnected()) return false;
@@ -265,7 +265,7 @@ class StockRepository {
 
   Future<void> _adjustRecursive(
       int pId, double qty, String type, String? note, int? oId,
-      {Set<int>? visited, int maxDepth = 10, String ownerType = 'COMPANY'}) async {
+      {Set<int>? visited, int maxDepth = 10, String ownerType = 'PERSONAL_OLD'}) async {
     // 0. ตรวจสอบความปลอดภัย (Safety Checks)
     if (maxDepth <= 0) {
       debugPrint(

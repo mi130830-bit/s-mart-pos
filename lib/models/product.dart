@@ -189,9 +189,8 @@ class Product {
       ),
       companyStockQty: json['company_stock_qty'] != null || json['companyStockQty'] != null
           ? parseDouble(json['company_stock_qty'] ?? json['companyStockQty'])
-          : (CompanyBeginningInventoryData.items[parseInt(json['id'])]?.qty ?? 0.0),
-      companyLotSource: (json['company_lot_source'] ?? json['companyLotSource'])?.toString() ??
-          CompanyBeginningInventoryData.items[parseInt(json['id'])]?.lot,
+          : 0.0,
+      companyLotSource: (json['company_lot_source'] ?? json['companyLotSource'])?.toString(),
     );
   }
 
@@ -202,9 +201,6 @@ class Product {
     }
     if (rawOwner != null && (rawOwner == 'COMPANY' || rawOwner == 'PERSONAL_OLD')) {
       return rawOwner;
-    }
-    if (CompanyBeginningInventoryData.items.containsKey(id)) {
-      return 'COMPANY';
     }
     return 'PERSONAL_OLD';
   }

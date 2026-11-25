@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../../models/order_item.dart';
 import '../../../repositories/sales_repository.dart';
+import '../../../services/sales/dual_entity_cart_splitter.dart';
 import '../../../services/settings_service.dart';
 import 'pos_cart_constants.dart';
 
@@ -309,6 +310,7 @@ class _CartItemTileState extends State<CartItemTile> {
   Widget build(BuildContext context) {
     final bool isReturnItem = widget.item.isReturn;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final entityAlloc = DualEntityCartSplitter.inspectItem(widget.item);
 
     return Container(
       decoration: BoxDecoration(
@@ -444,6 +446,39 @@ class _CartItemTileState extends State<CartItemTile> {
                                 ? Colors.red.shade900
                                 : Theme.of(context).textTheme.bodyLarge?.color),
                       ),
+                      if (!isReturnItem && entityAlloc.usesCompanyStock)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            margin: const EdgeInsets.only(left: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: entityAlloc.isSplit
+                                  ? Colors.amber.shade100
+                                  : Colors.blue.shade100,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: entityAlloc.isSplit
+                                    ? Colors.amber.shade700
+                                    : Colors.blue.shade600,
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              entityAlloc.isSplit
+                                  ? '🏢 แยกตัดบริษัท ${NumberFormat('#.##').format(entityAlloc.companyUnitQty)} ชิ้น'
+                                  : '🏢 สต็อกบริษัท (สต็อกร้านเดิมหมด)',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: entityAlloc.isSplit
+                                    ? Colors.amber.shade900
+                                    : Colors.blue.shade900,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (widget.item.comment.isNotEmpty)
                         TextSpan(
                           text: ' (${widget.item.comment})',

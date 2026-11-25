@@ -8659,3 +8659,20 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - เปิดให้โหลดหน้าเว็บ /gps ผ่าน Cloudflare Tunnel (https://api.namecheap.work/gps) ได้ โดยยังคงล็อกข้อมูลพิกัด /api/v1/gps และ /api/v1/gps/stream ไว้เหมือนเดิม 100%
   - เพิ่มหน้าล็อกอินรหัสพนักงานเดียวกับ POS (POST /api/v1/auth/login) ใน gps.html เมื่อเปิดจากภายนอกร้าน (ส่วนใน LAN ร้านยังเข้าดูได้ทันทีโดยไม่ต้องล็อกอิน) และรองรับ ?token= สำหรับ SSE Stream
   - Deploy ขึ้น LXC 101 (smartpos-backend สถานะ ctive) และทดสอบผ่านเรียบร้อย
+
+## [2026-11-25]
+
+### 1. ระบบเปลี่ยนผ่าน Dual-Entity (ตัดของร้านเดิมหมดก่อน + แยกบันทึก 2 บิลหลังบ้านอัตโนมัติ + พิมพ์ใบเสร็จรวม 1 ใบ)
+- **รีเซ็ตฐานข้อมูลตั้งต้นกลับฝั่งร้านเดิม (PERSONAL_OLD 100%)**:
+  - สำรองตาราง product, purchase_order, order บน LXC 100 ไว้ที่ /root/backup_pre_dual_entity_split_2026_11_25.sql (4.3 MB)
+  - รีเซ็ต product (6,340 รายการ) เป็น owner_type = 'PERSONAL_OLD', company_stock_qty = 0, company_lot_source = NULL และตั้ง purchase_order (392 ใบ) กับ order (14,853 บิล) เป็น PERSONAL_OLD ทั้งหมด พร้อมตั้ง company_transition_mode_v2 = 'RESET_ALL_PERSONAL_OLD' ใน system_settings`r
+  - ลบ Fallback ไปยัง CompanyBeginningInventoryData ใน lib/models/product.dart และเปลี่ยนค่าเริ่มต้น ownerType ใน lib/repositories/stock_repository.dart เป็น 'PERSONAL_OLD'`r
+- **นำแถบเลือก กอง B (ร้านเดิม) / กอง A (บริษัทใหม่) กลับมาเฉพาะหน้ารับเข้า & สร้าง PO**:
+  - คืนค่าแถบเลือกกองสต็อกใน lib/screens/products/stock_in/pages/stock_in_create_page.dart และ lib/screens/suppliers/create_purchase_order_screen.dart โดยตั้งค่าเริ่มต้นเป็น PERSONAL_OLD (ร้านเดิม) เพื่อป้องกันการรับเข้าบริษัทผิดพลาด
+- **ขาขาย & ตัดสต็อกแบบ Personal-First + แยกบันทึก 2 บิลในฐานข้อมูล**:
+  - สร้าง lib/services/sales/dual_entity_cart_splitter.dart (DualEntityCartSplitter) คำนวณตัด personalStockQty ให้หมดก่อนจึงดึงจาก companyStockQty (รองรับการขายจำนวนคร่อมระหว่าง 2 ฝั่ง)
+  - อัปเดต lib/services/sales/order_processing_service.dart: ล็อกสต็อกสดและแบ่งบิลอัตโนมัติใน Transaction เดียวกัน กรณีผสมทั้งร้านเดิมและบริษัทใหม่ จะบันทึก 2 บิล (ill_entity = 'PERSONAL_OLD' และ ill_entity = 'COMPANY') เรียงลำดับรายการใหม่แยกตามบิล พร้อมปันส่วนยอดและช่องทางชำระเงินตามสัดส่วน โดยคืนค่า orderId หลักเพื่อพิมพ์ **ใบเสร็จรวม 1 ใบ** ให้ลูกค้า
+- **การแจ้งเตือน & ป้องกันออกใบกำกับภาษีผิดร้านบนหน้า POS**:
+  - lib/screens/pos/widgets/cart_item_tile.dart: แสดงป้าย 🏢 สต็อกบริษัท (สต็อกร้านเดิมหมด) / 🏢 แยกตัดบริษัท X ชิ้น บนรายการที่ตัดสต็อกบริษัท
+  - lib/screens/pos/payment_modal.dart: แสดงแบนเนอร์แจ้งเตือนแยกบันทึก 2 บิล (พิมพ์รวม 1 ใบ) และบล็อกการเปิดใบกำกับภาษีเต็มรูปของบริษัทใหม่หากยังมีสินค้าสต็อกร้านเดิมปนอยู่
+- **การตรวจสอบ (Verification)**: lutter analyze ผ่าน 100% (No issues found!) และ Unit Test 	est/services/dual_entity_cart_splitter_test.dart ผ่าน 4/4 ข้อ

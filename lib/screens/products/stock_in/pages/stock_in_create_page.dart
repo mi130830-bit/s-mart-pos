@@ -61,7 +61,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   List<Unit> _units = [];
   int? _selectedSupplierId;
   String _poStatus = 'NEW'; // NEW, DRAFT, ORDERED, RECEIVED
-  String _ownerType = 'COMPANY'; // 'COMPANY' (กอง A) or 'PERSONAL_OLD' (กอง B)
+  String _ownerType = 'PERSONAL_OLD'; // 'PERSONAL_OLD' (ร้านเดิม - ค่าเริ่มต้น) or 'COMPANY' (บริษัทใหม่)
   int _vatType = 2; // 0=Included, 1=Excluded, 2=NoVAT
   bool _isPaid = false;
   int _creditDays = 0;
@@ -214,7 +214,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
         _selectedSupplierId = int.tryParse(header['supplierId'].toString());
         _docNoCtrl.text = header['documentNo'] ?? '';
         _poStatus = header['status'] ?? 'NEW';
-        _ownerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+        _ownerType = (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
         _vatType = int.tryParse(header['vatType'].toString()) ?? 0;
         _isPaid = (int.tryParse(header['isPaid'].toString()) ?? 0) == 1;
         _creditDays = int.tryParse(header['creditDays']?.toString() ?? '') ?? 0;
@@ -1227,6 +1227,64 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               color: Colors.indigo.shade50,
               child: Column(
                 children: [
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _ownerType == 'COMPANY'
+                          ? Colors.blue.shade50
+                          : Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: _ownerType == 'COMPANY'
+                            ? Colors.blue.shade300
+                            : Colors.orange.shade300,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _ownerType == 'COMPANY'
+                              ? Icons.business_rounded
+                              : Icons.storefront_rounded,
+                          color: _ownerType == 'COMPANY'
+                              ? Colors.blue.shade800
+                              : Colors.orange.shade800,
+                        ),
+                        const SizedBox(width: 10),
+                        const Text(
+                          'รับเข้าคลังสต๊อก / ภาษีซื้อของ:',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(width: 12),
+                        ChoiceChip(
+                          label: const Text('🏠 กอง B: ร้านเดิม (PERSONAL_OLD - ค่าเริ่มต้น)'),
+                          selected: _ownerType == 'PERSONAL_OLD',
+                          selectedColor: Colors.orange.shade700,
+                          labelStyle: TextStyle(
+                            color: _ownerType == 'PERSONAL_OLD' ? Colors.white : Colors.black87,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          onSelected: (selected) {
+                            if (selected) setState(() => _ownerType = 'PERSONAL_OLD');
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('🏢 กอง A: บริษัทใหม่ (COMPANY - เคลม VAT)'),
+                          selected: _ownerType == 'COMPANY',
+                          selectedColor: Colors.blue.shade600,
+                          labelStyle: TextStyle(
+                            color: _ownerType == 'COMPANY' ? Colors.white : Colors.black87,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          onSelected: (selected) {
+                            if (selected) setState(() => _ownerType = 'COMPANY');
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                   StockInSettingsPanel(
                     suppliers: _suppliers,
                     selectedSupplierId: _selectedSupplierId,
