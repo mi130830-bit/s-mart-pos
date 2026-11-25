@@ -132,7 +132,7 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
 
       Decimal alreadyInCart = Decimal.zero;
       for (var item in state.items) {
-        if (item.productId == product.id) {
+        if (!item.isReturn && item.productId == product.id) {
           alreadyInCart += (item.quantity *
               Decimal.parse(item.conversionFactor.toString()));
         }
@@ -271,7 +271,9 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
 
       Decimal alreadyInCart = Decimal.zero;
       for (int i = 0; i < currentCart.length; i++) {
-        if (i != index && currentCart[i].productId == existing.productId) {
+        if (i != index &&
+            !currentCart[i].isReturn &&
+            currentCart[i].productId == existing.productId) {
           alreadyInCart += (currentCart[i].quantity *
               Decimal.parse(currentCart[i].conversionFactor.toString()));
         }

@@ -83,6 +83,31 @@ class _PosReturnSelectionDialogState
   final Map<int, Decimal> _netItemTotals = {};
   String _returnReason = 'สินค้าชำรุด / เสียหาย';
   final TextEditingController _noteCtrl = TextEditingController();
+  final Map<int, TextEditingController> _rowQtyCtrls = {};
+
+  void _clearRowQtyCtrls() {
+    for (final ctrl in _rowQtyCtrls.values) {
+      ctrl.dispose();
+    }
+    _rowQtyCtrls.clear();
+  }
+
+  TextEditingController _qtyControllerFor(int itemId, Decimal qty) {
+    final formatted = NumberFormat('#.##').format(qty.toDouble());
+    final existing = _rowQtyCtrls[itemId];
+    if (existing == null) {
+      final ctrl = TextEditingController(text: formatted);
+      _rowQtyCtrls[itemId] = ctrl;
+      return ctrl;
+    }
+    if (existing.text != formatted) {
+      existing.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+    }
+    return existing;
+  }
 
   // Hard stop flags
   bool _hasCouponOrPoints = false;
@@ -135,6 +160,7 @@ class _PosReturnSelectionDialogState
 
   @override
   void dispose() {
+    _clearRowQtyCtrls();
     _searchCtrl.dispose();
     _noteCtrl.dispose();
     _noReceiptSearchCtrl.dispose();
@@ -167,6 +193,7 @@ class _PosReturnSelectionDialogState
 
   // --- Step 2: เลือกบิลและคำนวณโควตา/ส่วนลดเฉลี่ย ---
   Future<void> _selectOrder(Map<String, dynamic> order) async {
+    _clearRowQtyCtrls();
     setState(() {
       _isLoadingItems = true;
       _selectedOrder = order;
@@ -1397,8 +1424,8 @@ class _PosReturnSelectionDialogState
                                       border: OutlineInputBorder(),
                                       isDense: true,
                                     ),
-                                    controller: TextEditingController(
-                                        text: NumberFormat('#.##').format(currentReturnQty.toDouble())),
+                                    controller: _qtyControllerFor(
+                                        itemId, currentReturnQty),
                                     onSubmitted: (v) {
                                       final parsed = Decimal.tryParse(v.trim());
                                       if (parsed != null && parsed > Decimal.zero) {

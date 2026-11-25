@@ -52,6 +52,17 @@ class _WhtFilingTabState extends State<WhtFilingTab> {
     _loadData();
   }
 
+  @override
+  void didUpdateWidget(covariant WhtFilingTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialYear != oldWidget.initialYear ||
+        widget.initialMonth != oldWidget.initialMonth) {
+      _year = widget.initialYear;
+      _month = widget.initialMonth;
+      _loadData();
+    }
+  }
+
   Future<void> _loadData() async {
     setState(() => _loading = true);
     try {
@@ -100,29 +111,48 @@ class _WhtFilingTabState extends State<WhtFilingTab> {
     }
 
     int added = 0;
+    final remainingExisting = List<WhtRecord>.from(_records);
     for (final item in widget.taxExpensePlan) {
       final name = (item['payeeName'] ?? '').toString().trim();
       final gross = (item['grossAmount'] as num?)?.toDouble() ?? 0.0;
       final rate = (item['whtRate'] as num?)?.toDouble() ?? 0.0;
       if (name.isEmpty || gross <= 0) continue;
 
-      final exists = _records.any((r) =>
-          r.payeeName.trim() == name && (r.grossAmount - gross).abs() < 0.01);
-      if (exists) continue;
+      final desc = (item['description'] ?? '').toString().trim();
+      final expectedDesc = desc.isNotEmpty ? desc : name;
+
+      // Match one-to-one against existing records using payee + gross + description
+      // so distinct items with identical payee & gross (e.g. multiple 5,000 THB cars)
+      // are all imported rather than skipped after the first match.
+      int matchIdx = remainingExisting.indexWhere((r) =>
+          r.payeeName.trim() == name &&
+          (r.grossAmount - gross).abs() < 0.01 &&
+          r.incomeDescription.trim() == expectedDesc);
+      if (matchIdx == -1 && desc.isEmpty) {
+        matchIdx = remainingExisting.indexWhere((r) =>
+            r.payeeName.trim() == name &&
+            (r.grossAmount - gross).abs() < 0.01);
+      }
+      if (matchIdx != -1) {
+        remainingExisting.removeAt(matchIdx);
+        continue;
+      }
 
       final cat = (item['category'] ?? 'RENT').toString();
       final formType = cat == 'SALARY' ? 'PND1' : 'PND3';
       final incomeCode = cat == 'SALARY'
           ? '40_1'
           : (cat == 'RENT' ? '40_5_RENT' : '40_2');
-      final desc = (item['description'] ?? '').toString().trim();
       final taxId = (item['payeeIdCard'] ?? '').toString();
       final address = (item['payeeAddress'] ?? '').toString();
-      final wht = WhtRecord.computeWhtAmount(
-        grossAmount: gross,
-        whtRate: rate,
-        payerCondition: 'WITHHOLD',
-      );
+      final fixedWht = (item['fixedWhtAmount'] as num?)?.toDouble();
+      final wht = (rate <= 0 && fixedWht != null && fixedWht >= 0)
+          ? fixedWht
+          : WhtRecord.computeWhtAmount(
+              grossAmount: gross,
+              whtRate: rate,
+              payerCondition: 'WITHHOLD',
+            );
 
       final rec = WhtRecord(
         docNo: '',

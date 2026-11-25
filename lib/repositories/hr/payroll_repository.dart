@@ -138,9 +138,20 @@ class PayrollRepository {
   /// The only command allowed to turn a draft payroll into CONFIRMED.
   /// It locks the payroll and its outstanding advances, creates the immutable
   /// deduction ledger, adjusts balances, and confirms in one MySQL transaction.
-  Future<void> confirmWithAdvanceDeductions(int id, int confirmedBy) async {
-    await _db.execute('START TRANSACTION');
-    try {
+  Future<void> confirmWithAdvanceDeductions(int id, int confirmedBy) {
+    return _db.runExclusiveTransaction(() async {
+      await _db.execute('START TRANSACTION');
+      try {
+        await _confirmWithAdvanceDeductionsInTx(id, confirmedBy);
+        await _db.execute('COMMIT');
+      } catch (_) {
+        await _db.execute('ROLLBACK');
+        rethrow;
+      }
+    });
+  }
+
+  Future<void> _confirmWithAdvanceDeductionsInTx(int id, int confirmedBy) async {
       final payrollRows = await _db.query('''
         SELECT id, employee_id, period_end, advance_deductions, status
         FROM payroll_record WHERE id = :id FOR UPDATE
@@ -214,11 +225,6 @@ class PayrollRepository {
       if (confirmed.affectedRows.toInt() != 1) {
         throw StateError('ไม่สามารถยืนยันสลิปเงินเดือนได้');
       }
-      await _db.execute('COMMIT');
-    } catch (_) {
-      await _db.execute('ROLLBACK');
-      rethrow;
-    }
   }
 
   Future<void> markPaid(int id) async {
@@ -320,18 +326,88 @@ class PayrollRepository {
     return results.map((row) => PayrollRecord.fromJson(row)).toList();
   }
 
-  Future<int> markAllPaidForPeriod(DateTime start, DateTime end) async {
-    final result = await _db.execute('''
-      UPDATE payroll_record 
-      SET status = 'PAID', paid_at = NOW() 
-      WHERE period_start = :start 
-        AND period_end = :end 
-        AND status = 'CONFIRMED'
-    ''', {
-      'start': start.toIso8601String().split('T')[0],
-      'end': end.toIso8601String().split('T')[0],
+  Future<int> markAllPaidForPeriod(DateTime start, DateTime end) {
+    return _db.runExclusiveTransaction(() async {
+      final result = await _db.execute('''
+        UPDATE payroll_record 
+        SET status = 'PAID', paid_at = NOW() 
+        WHERE period_start = :start 
+          AND period_end = :end 
+          AND status = 'CONFIRMED'
+      ''', {
+        'start': start.toIso8601String().split('T')[0],
+        'end': end.toIso8601String().split('T')[0],
+      });
+      return result.affectedRows.toInt();
     });
-    return result.affectedRows.toInt();
+  }
+
+  /// Atomically confirms DRAFT records in the period, checks against duplicate
+  /// payroll expenses, saves the expense row, and marks all CONFIRMED rows PAID.
+  Future<bool> confirmSaveExpenseAndMarkPaid({
+    required DateTime start,
+    required DateTime end,
+    required List<int> draftRecordIds,
+    required int confirmedBy,
+    required String expenseTitle,
+    required double totalNetPay,
+    required String expenseNote,
+  }) {
+    final now = DateTime.now();
+    String p2(int n) => n.toString().padLeft(2, '0');
+    final expenseDateSql =
+        '${now.year}-${p2(now.month)}-${p2(now.day)} ${p2(now.hour)}:${p2(now.minute)}:${p2(now.second)}';
+    final startSql = start.toIso8601String().split('T')[0];
+    final endSql = end.toIso8601String().split('T')[0];
+
+    return _db.runExclusiveTransaction(() async {
+      await _db.execute('START TRANSACTION');
+      try {
+        final existingExpense = await _db.query(
+          '''
+          SELECT id FROM expense
+          WHERE title = :title AND category = 'เงินเดือน' AND ABS(amount - :amount) < 0.01
+          LIMIT 1 FOR UPDATE
+          ''',
+          {'title': expenseTitle, 'amount': totalNetPay},
+        );
+        if (existingExpense.isNotEmpty) {
+          await _db.execute('ROLLBACK');
+          return false;
+        }
+
+        for (final id in draftRecordIds) {
+          await _confirmWithAdvanceDeductionsInTx(id, confirmedBy);
+        }
+
+        await _db.execute(
+          'INSERT INTO expense (title, amount, category, expenseDate, note, type) '
+          'VALUES (:title, :amount, :category, :expenseDate, :note, :type)',
+          {
+            'title': expenseTitle,
+            'amount': totalNetPay,
+            'category': 'เงินเดือน',
+            'expenseDate': expenseDateSql,
+            'note': expenseNote,
+            'type': 'EXPENSE',
+          },
+        );
+
+        await _db.execute('''
+          UPDATE payroll_record
+          SET status = 'PAID', paid_at = NOW()
+          WHERE period_start = :start
+            AND period_end = :end
+            AND status = 'CONFIRMED'
+        ''', {'start': startSql, 'end': endSql});
+
+        await _db.execute('COMMIT');
+        return true;
+      } catch (_) {
+        await _db.execute('ROLLBACK');
+        rethrow;
+      }
+    });
   }
 
   Future<List<PayrollRecord>> getHistory({

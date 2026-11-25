@@ -181,5 +181,11 @@ class PosEditItemDialog {
         },
       ),
     );
+    qtyCtrl.dispose();
+    priceCtrl.dispose();
+    qtyFocus.dispose();
+    priceFocus.dispose();
+    discountCtrl.dispose();
+    commentCtrl.dispose();
   }
 }

@@ -1,8 +1,10 @@
+import '../../models/hr/employee_profile.dart';
 import '../../models/hr/payroll_record.dart';
 import '../../repositories/hr/employee_repository.dart';
 import '../../repositories/hr/attendance_repository.dart';
 import '../../repositories/hr/leave_repository.dart';
 import '../../repositories/hr/advance_repository.dart';
+import 'hr_payroll_rules.dart';
 
 class PayrollCalculationService {
   final EmployeeRepository _employeeRepo = EmployeeRepository();
@@ -14,24 +16,57 @@ class PayrollCalculationService {
       DateTime start, DateTime end,
       {String? payCycleFilter, bool skipAdvanceDeduction = false}) async {
     final employees = await _employeeRepo.getAll(activeOnly: true);
-    List<PayrollRecord> records = [];
+    final isAllCycle = payCycleFilter == 'ALL';
+    final eligible = <EmployeeProfile>[];
 
-    for (var emp in employees) {
-      // ✅ กรองเฉพาะคนที่ตรงกับรอบบิลที่เลือก
+    for (final emp in employees) {
       if (payCycleFilter != null &&
           payCycleFilter != 'ALL' &&
           emp.payCycle != payCycleFilter) {
         continue;
       }
-
-      // ✅ ถ้ารวมทุกรอบจ่าย (ALL) ให้ดึงแค่ รายวัน กับ รายสัปดาห์ (ข้ามรายเดือน)
-      if (payCycleFilter == 'ALL' && emp.payCycle == 'MONTHLY') {
+      if (isAllCycle && emp.payCycle == 'MONTHLY') {
         continue;
       }
+      eligible.add(emp);
+    }
+    if (eligible.isEmpty) return [];
 
-      final record = await calculatePayroll(emp.id, start, end,
-          isAllCycle: payCycleFilter == 'ALL',
-          skipAdvanceDeduction: skipAdvanceDeduction);
+    // Pre-compute work days in batch per date window to eliminate N+1 queries.
+    final dailyFinalDayEmployees = <EmployeeProfile>[];
+    final fullPeriodEmployees = <EmployeeProfile>[];
+    for (final emp in eligible) {
+      if (emp.payCycle == 'DAILY' && isAllCycle) {
+        dailyFinalDayEmployees.add(emp);
+      } else {
+        fullPeriodEmployees.add(emp);
+      }
+    }
+
+    final Map<int, double> workDaysByEmp = {};
+    if (fullPeriodEmployees.isNotEmpty) {
+      workDaysByEmp.addAll(
+        await _attendanceRepo.countWorkDaysMap(fullPeriodEmployees, start, end),
+      );
+    }
+    if (dailyFinalDayEmployees.isNotEmpty) {
+      workDaysByEmp.addAll(
+        await _attendanceRepo.countWorkDaysMap(
+            dailyFinalDayEmployees, end, end),
+      );
+    }
+
+    final List<PayrollRecord> records = [];
+    for (final emp in eligible) {
+      final record = await calculatePayroll(
+        emp.id,
+        start,
+        end,
+        isAllCycle: isAllCycle,
+        skipAdvanceDeduction: skipAdvanceDeduction,
+        preloadedEmployee: emp,
+        preloadedWorkDays: workDaysByEmp[emp.id] ?? 0.0,
+      );
       if (record != null) {
         records.add(record);
       }
@@ -41,9 +76,12 @@ class PayrollCalculationService {
 
   Future<PayrollRecord?> calculatePayroll(
       int employeeId, DateTime periodStart, DateTime periodEnd,
-      {bool isAllCycle = false, bool skipAdvanceDeduction = false}) async {
+      {bool isAllCycle = false,
+      bool skipAdvanceDeduction = false,
+      EmployeeProfile? preloadedEmployee,
+      double? preloadedWorkDays}) async {
     // 1. Get Employee Profile
-    final emp = await _employeeRepo.getById(employeeId);
+    final emp = preloadedEmployee ?? await _employeeRepo.getById(employeeId);
     if (emp == null) return null;
 
     // 2. Adjust Period based on Pay Cycle
@@ -58,7 +96,7 @@ class PayrollCalculationService {
     }
 
     // 3. Count Work Days from Attendance
-    final workDays =
+    final workDays = preloadedWorkDays ??
         await _attendanceRepo.countWorkDays(employeeId, calcStart, calcEnd);
 
     // We'll skip absent/late calc for now to keep it simple unless needed.
@@ -132,8 +170,13 @@ class PayrollCalculationService {
       }
     }
 
-    double socialSecurity =
-        0.0; // Implement SS logic if needed (e.g. 5% max 750)
+    // Compute SSO for enrolled monthly staff using shared 1,650 - 15,000 rule;
+    // daily/weekly cash vouchers remain 0 unless monthly cycle.
+    final double socialSecurity =
+        HrPayrollRules.computeSocialSecurityContribution(
+      grossPay,
+      isSocialSecurity: emp.isSocialSecurity && emp.payCycle == 'MONTHLY',
+    );
     double otherDeductions = 0.0;
 
     double totalDeductions = actualDeducted + socialSecurity + otherDeductions;

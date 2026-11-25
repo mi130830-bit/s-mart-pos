@@ -8778,3 +8778,21 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - POS Desktop: `flutter analyze --no-pub lib/` ผ่าน `No issues found!` และเทสที่เกี่ยวข้อง 73/73 เคสผ่านครบ
   - Backend: `dart analyze` ผ่าน `No issues found!` และ `dart test` ผ่านครบ 125/125 เคส
   - S-Link: `flutter analyze --no-pub` ผ่าน `No issues found!` และ `flutter test --no-pub` ผ่านครบ 25/25 เคส
+- **รอบที่ 2 — แก้บั๊กระดับ High (ภาษี บัญชี HR Memory Leaks และ N+1 Query)**:
+  - **ภาษี & บัญชี (`wht_filing_tab.dart`, `accounting_export_service.dart`)**:
+    - เพิ่ม `didUpdateWidget` ให้ `WhtFilingTab` โหลดข้อมูลตามเดือน/ปีที่เปลี่ยนทันที, แก้ `_importFromTaxPlan` ให้จับคู่แบบ 1-to-1 รวมคำอธิบายรายการ (`description`) เพื่อนำเข้ารถเช่าของพี่ติครบทุกคันแม้ยอด `5,000` บาทเท่ากัน และอ่าน `fixedWhtAmount` เพื่อดึงภาษี ภ.ง.ด.1 (`791.67`) อย่างถูกต้อง
+    - แก้ `AccountingExportService._buildArAgingReport` ให้ใช้วันที่ `asOf` (สิ้นวัน) จริงแทน `DateTime.now()` และปรับ `_buildPayrollSummaryReport` ให้รวมยอดรายคนใน Subquery ป้องกันแถวซ้ำเมื่อมีหลายงวดต่อเดือน
+  - **HR & Payroll (`hr_payroll_rules.dart`, `monthly_payroll_summary_service.dart`, `payroll_calculation_service.dart`, `attendance_repository.dart`, `payroll_repository.dart`, `payroll_provider.dart`)**:
+    - สร้าง `HrPayrollRules` กลางคุมฐานประกันสังคม `1,650–15,000` บาท (`5%` = `83–750` บาท) ใช้ร่วมกันใน `MonthlyPayrollSummaryService` และ `PayrollCalculationService` (รอบรายเดือน)
+    - เพิ่ม `AttendanceRepository.countWorkDaysMap` คำนวณวันทำงานแบบ Batch ลด N+1 Query ในรอบคำนวณเงินเดือนทั้งเดือน
+    - เพิ่ม `PayrollRepository.confirmSaveExpenseAndMarkPaid` พร้อมล็อก `runExclusiveTransaction`, กันกดลงรายจ่ายซ้ำใน `PayrollNotifier._isSavingExpense` และเช็คบิลรายจ่ายเดิมใน Transaction
+  - **N+1 Query & Performance (`delivery_history_repository.dart`, `backend/lib/controllers/product_controller.dart`)**:
+    - `backfillDistanceAndFuel` แปลง `completedAt` ISO String ถูกต้อง (ไม่เพี้ยนเป็นราคาน้ำมันวันนี้) และแคชราคาน้ำมันต่อวันร่วมกับ `getEfficiencyMap()` ลดคิวรีในลูป
+    - `ProductController._searchProducts` คัดกรองด้วย SQL `LIKE` + `productIds` เฉพาะรายการที่ตรง (`LIMIT 300`) ก่อนจัดอันดับ ลดการโหลดสินค้าทั้งร้านทุกคีย์เวิร์ด (คง Fallback สแกนเต็มกรณีหาไม่เจอเพื่อรองรับคำสะกดใกล้เคียง)
+  - **Memory Leaks, Mounted Guards & Stock Validation (`pos_desktop` & `s_link`)**:
+    - ย้าย `TextEditingController` ออกจาก `itemBuilder` ใน `pos_return_selection_dialog.dart` พร้อมเคลียร์เมื่อเปลี่ยนบิล/ปิดหน้าต่าง; เพิ่ม `dispose()` ใน `shop_info_screen.dart`, `edit_billing_screen.dart`, `billing_list_screen.dart`, `product_multi_selection_dialog.dart`, `pos_edit_item_dialog.dart` และ `s_link` (`cart_screen.dart`, `pos_cart_section.dart`, `attendance_screen.dart`, `sync_service.dart`, `notification_service.dart`)
+    - เพิ่ม `if (!mounted) return;` หลังสแกนบาร์โค้ดใน S-Link (`stock_receive_screen.dart`, `price_check_screen.dart`, `warehouse_price_screen.dart`) และแก้ `CartService` ไม่ให้นำจำนวนสินค้าคืนติดลบมาหักลดยอดเช็คสต๊อกขาขายใหม่
+- **การตรวจสอบรอบที่ 2**:
+  - POS Desktop: `flutter analyze --no-pub lib/` `No issues found!`; `hr_payroll_rules_test.dart`, `weekly_payroll_voucher_days_test.dart`, `accounting_export_service_test.dart`, `wht_record_test.dart`, `pos_returns_test.dart`
+  - Backend: `dart analyze` `No issues found!`, `dart test` ผ่าน 125/125
+  - S-Link: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน 25/25

@@ -1,5 +1,6 @@
 import '../../services/mysql_service.dart';
 import '../../models/hr/attendance_log.dart';
+import '../../models/hr/employee_profile.dart';
 import '../../models/hr/leave_request.dart';
 import '../../services/hr/attendance_calculation_service.dart';
 import 'special_holiday_repository.dart';
@@ -280,6 +281,81 @@ class AttendanceRepository {
     return result;
   }
 
+  /// Batch work-days calculation across multiple employees for [start]..[end],
+  /// issuing constant queries instead of N+1 queries per employee.
+  Future<Map<int, double>> countWorkDaysMap(
+    List<EmployeeProfile> employees,
+    DateTime start,
+    DateTime end,
+  ) async {
+    if (employees.isEmpty) return {};
+
+    final startStr = _dateStr(start);
+    final endStr = _dateStr(end);
+
+    final results = await _db.query('''
+      SELECT *
+      FROM attendance_log
+      WHERE date >= :start
+        AND date <= :end
+        AND clock_in IS NOT NULL
+    ''', {'start': startStr, 'end': endStr});
+
+    final holidays =
+        await SpecialHolidayRepository().getHolidaysInRange(start, end);
+    final holidayDates =
+        holidays.map((h) => h.date.toIso8601String().split('T')[0]).toSet();
+    final leaveMapByEmp = await getApprovedLeaveDaysByDateRange(start, end);
+
+    final logsByEmp = <int, List<AttendanceLog>>{};
+    for (final row in results) {
+      final log = AttendanceLog.fromJson(row);
+      logsByEmp.putIfAbsent(log.employeeId, () => []).add(log);
+    }
+
+    final Map<int, double> workDaysByEmp = {};
+    for (final emp in employees) {
+      final empLogs = logsByEmp[emp.id] ?? const <AttendanceLog>[];
+      workDaysByEmp[emp.id] = _sumWorkDaysForLogs(
+        logs: empLogs,
+        end: end,
+        roleType: emp.roleType,
+        holidayDates: holidayDates,
+        approvedLeaveByDate:
+            leaveMapByEmp[emp.id] ?? const <String, double>{},
+      );
+    }
+    return workDaysByEmp;
+  }
+
+  double _sumWorkDaysForLogs({
+    required List<AttendanceLog> logs,
+    required DateTime end,
+    required String roleType,
+    required Set<String> holidayDates,
+    required Map<String, double> approvedLeaveByDate,
+  }) {
+    double totalDays = 0.0;
+    for (final log in logs) {
+      final logDateStr = log.date.toIso8601String().split('T')[0];
+      if (holidayDates.contains(logDateStr)) continue;
+      final isFinalDay = log.date.year == end.year &&
+          log.date.month == end.month &&
+          log.date.day == end.day;
+      final rawDays = AttendanceCalculationService.calculateFractionalDays(
+        log,
+        isFinalDay: isFinalDay,
+        roleType: roleType,
+      );
+      totalDays += AttendanceCalculationService.applyApprovedLeaveCap(
+        rawDays,
+        hasClockOut: log.clockOut != null,
+        approvedLeaveDays: approvedLeaveByDate[logDateStr] ?? 0.0,
+      );
+    }
+    return totalDays;
+  }
+
   Future<double> countWorkDays(int employeeId, DateTime start, DateTime end) async {
     // ดึง roleType ของพนักงาน เพื่อใช้คำนวณเวลากะเข้างานที่ถูกต้อง
     final empResult = await _db.query(
@@ -317,27 +393,13 @@ class AttendanceRepository {
     );
     final approvedLeaveByDate = leaveMapByEmp[employeeId] ?? const <String, double>{};
     
-    double totalDays = 0.0;
-    for (var row in results) {
-      final log = AttendanceLog.fromJson(row);
-      final logDateStr = log.date.toIso8601String().split('T')[0];
-      if (holidayDates.contains(logDateStr)) continue;
-      bool isFinalDay = log.date.year == end.year &&
-          log.date.month == end.month &&
-          log.date.day == end.day;
-      final rawDays = AttendanceCalculationService.calculateFractionalDays(
-        log,
-        isFinalDay: isFinalDay,
-        roleType: roleType,
-      );
-      totalDays += AttendanceCalculationService.applyApprovedLeaveCap(
-        rawDays,
-        hasClockOut: log.clockOut != null,
-        approvedLeaveDays: approvedLeaveByDate[logDateStr] ?? 0.0,
-      );
-    }
-    
-    return totalDays;
+    return _sumWorkDaysForLogs(
+      logs: results.map((row) => AttendanceLog.fromJson(row)).toList(),
+      end: end,
+      roleType: roleType,
+      holidayDates: holidayDates,
+      approvedLeaveByDate: approvedLeaveByDate,
+    );
   }
 
   /// Emergency Close: Clock Out พนักงานทุกคนที่ยังเข้างานอยู่ในวันนี้

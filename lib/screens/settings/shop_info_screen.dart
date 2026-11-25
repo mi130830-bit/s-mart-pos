@@ -129,6 +129,18 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
   }
 
   @override
+  void dispose() {
+    _shopNameController.dispose();
+    _shopAddressController.dispose();
+    _shopTaxIdController.dispose();
+    _shopFooterController.dispose();
+    _shopName80mmController.dispose();
+    _shopAddress80mmController.dispose();
+    _shopPhoneController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(

@@ -900,6 +900,7 @@ class AccountingExportService {
   Future<File?> _buildArAgingReport(DateTime asOf) async {
     try {
       final generatedAt = DateTime.now();
+      final asOfCutoff = DateTime(asOf.year, asOf.month, asOf.day, 23, 59, 59);
       final rows = await _db.query('''
         SELECT
           c.id AS customerId,
@@ -924,7 +925,7 @@ class AccountingExportService {
         GROUP BY c.id, c.firstName, c.phone, c.memberCode, c.currentDebt
         HAVING totalOutstanding > 0
         ORDER BY totalOutstanding DESC
-      ''', {'asOf': generatedAt.toIso8601String()});
+      ''', {'asOf': asOfCutoff.toIso8601String()});
 
       final excel = Excel.createExcel();
       final sheet = excel['ลูกหนี้คงค้าง (AR Aging)'];
@@ -1146,21 +1147,35 @@ class AccountingExportService {
           COALESCE(ep.display_name, 'พนักงาน') AS empName,
           COALESCE(ep.id_card, '') AS idCard,
           COALESCE(ep.position, 'พนักงานประจำร้าน') AS position,
-          pr.base_salary AS baseSalary,
+          pr.baseSalary,
           COALESCE(ep.daily_wage, 0) AS dailyWage,
           COALESCE(ep.is_social_security, 1) AS isSocialSecurity,
-          COALESCE(pr.work_days, 0) AS workDays,
-          COALESCE(pr.daily_wage_total, 0) AS dailyWageTotal,
-          (COALESCE(pr.overtime_pay, 0) + COALESCE(pr.bonus, 0) + COALESCE(pr.trip_total_fee, 0)) AS additionalPay,
-          pr.gross_pay AS prGrossPay,
-          pr.social_security AS prSocialSecurity,
-          pr.advance_deductions AS prAdvance,
-          pr.net_pay AS prNetPay,
+          COALESCE(pr.workDays, 0) AS workDays,
+          COALESCE(pr.dailyWageTotal, 0) AS dailyWageTotal,
+          COALESCE(pr.additionalPay, 0) AS additionalPay,
+          pr.prGrossPay,
+          pr.prSocialSecurity,
+          pr.prAdvance,
+          pr.prNetPay,
           COALESCE(pr.status, 'ESTIMATED') AS status
         FROM employee_profile ep
-        LEFT JOIN payroll_record pr ON ep.id = pr.employee_id
-          AND pr.period_start >= :start AND pr.period_end <= :end
-        WHERE ep.is_active = 1 OR pr.id IS NOT NULL
+        LEFT JOIN (
+          SELECT
+            employee_id,
+            SUM(COALESCE(base_salary, 0)) AS baseSalary,
+            SUM(COALESCE(work_days, 0)) AS workDays,
+            SUM(COALESCE(daily_wage_total, 0)) AS dailyWageTotal,
+            SUM(COALESCE(overtime_pay, 0) + COALESCE(bonus, 0) + COALESCE(trip_total_fee, 0)) AS additionalPay,
+            SUM(gross_pay) AS prGrossPay,
+            SUM(social_security) AS prSocialSecurity,
+            SUM(advance_deductions) AS prAdvance,
+            SUM(net_pay) AS prNetPay,
+            MAX(status) AS status
+          FROM payroll_record
+          WHERE period_end >= :start AND period_end <= :end
+          GROUP BY employee_id
+        ) pr ON ep.id = pr.employee_id
+        WHERE ep.is_active = 1 OR pr.employee_id IS NOT NULL
         ORDER BY ep.sort_order ASC, ep.id ASC
       ''', {
         'start': start.toIso8601String().split('T')[0],

@@ -9,6 +9,7 @@ import '../../repositories/hr/employee_repository.dart';
 import '../../repositories/hr/attendance_repository.dart';
 import '../../repositories/hr/leave_repository.dart';
 import '../logger_service.dart';
+import 'hr_payroll_rules.dart';
 
 class MonthlyPayrollSummaryService {
   final EmployeeRepository _employeeRepo = EmployeeRepository();
@@ -22,12 +23,16 @@ class MonthlyPayrollSummaryService {
     final endOfMonth = DateTime(month.year, month.month + 1, 0);
 
     final employees = await _employeeRepo.getAll(activeOnly: true);
+    final workDaysMap = await _attendanceRepo.countWorkDaysMap(
+      employees,
+      startOfMonth,
+      endOfMonth,
+    );
     final List<MonthlySocialSecurityRecord> list = [];
 
     for (final emp in employees) {
       // 1. คำนวณวันทำงานจริง (นับเฉพาะวันทำงานที่มีการลงเวลาเข้างาน ไม่รวมวันหยุดพิเศษ)
-      final workDays = await _attendanceRepo.countWorkDays(
-          emp.id, startOfMonth, endOfMonth);
+      final workDays = workDaysMap[emp.id] ?? 0.0;
 
       // 2. คำนวณวันลาที่ได้รับอนุมัติ
       final leaves = await _leaveRepo.getApprovedInRange(
@@ -38,21 +43,18 @@ class MonthlyPayrollSummaryService {
       }
 
       // 3. คำนวณค่าจ้างรวมทั้งเดือน (Gross Wage)
-      double grossWage = 0.0;
-      if (emp.wageType == 'DAILY') {
-        grossWage = (workDays + leaveDays) * emp.dailyWage;
-      } else {
-        // MONTHLY (รายเดือน)
-        grossWage = emp.baseSalary;
-      }
+      final double grossWage = HrPayrollRules.computeBaseOrDailyGross(
+        emp,
+        workDays: workDays,
+        leaveDays: leaveDays,
+        includeApprovedLeaveForDaily: true,
+      );
 
-      // 4. คำนวณเงินสมทบประกันสังคม (5% สูงสุด 750 บาท ตามเพดาน 15,000 บาท เฉพาะผู้ที่อยู่ในระบบประกันสังคม)
-      double employeeSS = 0.0;
-      if (emp.isSocialSecurity && grossWage > 0) {
-        final cappedWage = grossWage > 15000.0 ? 15000.0 : grossWage;
-        final calculated = (cappedWage * 0.05).roundToDouble();
-        employeeSS = calculated > 750.0 ? 750.0 : calculated;
-      }
+      // 4. คำนวณเงินสมทบประกันสังคม (5% บนฐาน 1,650 - 15,000 บาท = 83 - 750 บาท)
+      final double employeeSS = HrPayrollRules.computeSocialSecurityContribution(
+        grossWage,
+        isSocialSecurity: emp.isSocialSecurity,
+      );
       final employerSS = employeeSS;
       final totalSS = employeeSS + employerSS;
 

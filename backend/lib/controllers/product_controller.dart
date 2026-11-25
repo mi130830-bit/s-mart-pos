@@ -422,17 +422,81 @@ class ProductController {
       }
 
       final conn = await DbConfig().connection;
-      final prodResult = await conn.execute('''
+      final fixedBarcode = ProductSearchService.fixThaiBarcodeIfNumeric(q);
+      final tokens = q
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty)
+          .take(5)
+          .toList();
+
+      final Map<String, dynamic> sqlParams = {};
+      final List<String> tokenClauses = [];
+      for (int i = 0; i < tokens.length; i++) {
+        final paramKey = 't$i';
+        sqlParams[paramKey] = '%${tokens[i]}%';
+        tokenClauses.add('''(
+          LOWER(COALESCE(name, '')) LIKE :$paramKey
+          OR LOWER(COALESCE(alias, '')) LIKE :$paramKey
+          OR LOWER(COALESCE(barcode, '')) LIKE :$paramKey
+          OR EXISTS (
+            SELECT 1 FROM product_barcode pb
+            WHERE pb.productId = product.id
+              AND LOWER(pb.barcode) LIKE :$paramKey
+          )
+        )''');
+      }
+
+      String candidateWhere = tokenClauses.isNotEmpty
+          ? tokenClauses.join(' AND ')
+          : '1=1';
+      if (fixedBarcode != null) {
+        sqlParams['fixedBc'] = '%${fixedBarcode.toLowerCase()}%';
+        candidateWhere = '''(
+          ($candidateWhere)
+          OR LOWER(COALESCE(barcode, '')) LIKE :fixedBc
+          OR EXISTS (
+            SELECT 1 FROM product_barcode pb
+            WHERE pb.productId = product.id
+              AND LOWER(pb.barcode) LIKE :fixedBc
+          )
+        )''';
+      }
+
+      var prodResult = await conn.execute('''
         SELECT id, barcode, name, alias, productType, categoryId,
                retailPrice, wholesalePrice, imageUrl, stockQuantity, isWarehouseItem
         FROM product
         WHERE isActive = 1 $warehouseCondition
-      ''');
-      final allProducts = prodResult.rows.map((r) => r.assoc()).toList();
-      final extraMap = await _loadExtraBarcodesMap(conn);
+          AND ($candidateWhere)
+        LIMIT 300
+      ''', sqlParams);
+
+      List<Map<String, dynamic>> candidateProducts =
+          prodResult.rows.map((r) => r.assoc()).toList();
+      Map<int, List<Map<String, dynamic>>> extraMap;
+
+      if (candidateProducts.isNotEmpty) {
+        final candidateIds = candidateProducts
+            .map((r) => int.tryParse(r['id']?.toString() ?? '0') ?? 0)
+            .where((id) => id > 0)
+            .toList();
+        extraMap = await _loadExtraBarcodesMap(conn, productIds: candidateIds);
+      } else {
+        // Fallback to full active catalog scan only when SQL LIKE yields 0 candidates
+        // so typo-tolerant Dice similarity fuzzy search still works.
+        prodResult = await conn.execute('''
+          SELECT id, barcode, name, alias, productType, categoryId,
+                 retailPrice, wholesalePrice, imageUrl, stockQuantity, isWarehouseItem
+          FROM product
+          WHERE isActive = 1 $warehouseCondition
+        ''');
+        candidateProducts = prodResult.rows.map((r) => r.assoc()).toList();
+        extraMap = await _loadExtraBarcodesMap(conn);
+      }
 
       final ranked = ProductSearchService.searchAndRank(
-        products: allProducts,
+        products: candidateProducts,
         extraBarcodesByProductId: extraMap,
         rawQuery: q,
         limit: 50,

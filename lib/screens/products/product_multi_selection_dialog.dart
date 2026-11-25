@@ -55,6 +55,7 @@ class _ProductMultiSelectionDialogState
   @override
   void dispose() {
     _debounce?.cancel();
+    _searchCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }

@@ -245,6 +245,15 @@ class _EditBillingScreenState extends State<EditBillingScreen> {
   }
 
   @override
+  void dispose() {
+    _customerDisplayCtrl.dispose();
+    _noteCtrl.dispose();
+    _dueDateCtrl.dispose();
+    _docNoCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Dialog(
       insetPadding: const EdgeInsets.all(20),

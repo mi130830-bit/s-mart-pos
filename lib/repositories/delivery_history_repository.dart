@@ -487,7 +487,11 @@ class DeliveryHistoryRepository {
         LIMIT 200
       ''');
 
+      final fuelRepo = FuelPriceRepository();
+      final efficiencyMap = await VehicleSettingsRepository().getEfficiencyMap();
+      final Map<String, double> fuelPriceByDate = {};
       int updated = 0;
+
       for (final row in rows) {
         final id = row['id'];
         final dLat = double.tryParse(row['destinationLat']?.toString() ?? '') ?? 0.0;
@@ -496,14 +500,20 @@ class DeliveryHistoryRepository {
 
         try {
           final dist = await calcRoadDistance(shopLat, shopLng, dLat, dLng);
-          
+
           final completedAtRaw = row['completedAt'];
-          final completedAt = (completedAtRaw is DateTime) ? completedAtRaw : DateTime.now();
-          final vehiclePlate = row['vehiclePlate']?.toString() ?? '';
-          
-          final fuelPrice = await FuelPriceRepository().getPriceForDate(completedAt) ?? 30.0;
-          final efficiency = await VehicleSettingsRepository().getEfficiency(vehiclePlate);
-          
+          final completedAt = completedAtRaw is DateTime
+              ? completedAtRaw
+              : (DateTime.tryParse(completedAtRaw?.toString() ?? '') ??
+                  DateTime.now());
+          final dateKey = DateFormat('yyyy-MM-dd').format(completedAt);
+          final vehiclePlate = (row['vehiclePlate']?.toString() ?? '').trim().toUpperCase();
+
+          final fuelPrice = fuelPriceByDate[dateKey] ??=
+              (await fuelRepo.getPriceForDate(completedAt) ?? 30.0);
+          final efficiency = efficiencyMap[vehiclePlate] ??
+              VehicleSettingsRepository.defaultEfficiency;
+
           final fuel = (dist / efficiency) * fuelPrice;
           
           await _db.execute(

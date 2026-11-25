@@ -5,8 +5,6 @@ import '../../services/hr/payroll_calculation_service.dart';
 import '../../repositories/activity_repository.dart';
 import '../auth_provider.dart';
 import 'package:intl/intl.dart';
-import '../../repositories/expense_repository.dart';
-import '../../models/expense.dart';
 
 class PayrollState {
   final List<PayrollRecord>
@@ -49,6 +47,7 @@ final payrollProvider =
 class PayrollNotifier extends AutoDisposeNotifier<PayrollState> {
   final PayrollRepository _repo = PayrollRepository();
   final PayrollCalculationService _service = PayrollCalculationService();
+  bool _isSavingExpense = false;
 
   @override
   PayrollState build() {
@@ -309,39 +308,40 @@ class PayrollNotifier extends AutoDisposeNotifier<PayrollState> {
 
   Future<void> saveTotalToExpense(DateTime start, DateTime end,
       double totalNetPay, int totalRecords, {int? confirmedBy}) async {
+    if (_isSavingExpense) {
+      throw StateError('กำลังบันทึกรายจ่ายเงินเดือน กรุณารอสักครู่');
+    }
+    _isSavingExpense = true;
     state = state.copyWith(isLoading: true, error: null);
     try {
       final currentUserId =
           confirmedBy ?? ref.read(authProvider).currentUser?.id ?? 1;
-
-      // 1. Auto-confirm any DRAFT records first to log advance deductions and update balances
-      for (final rec in state.records) {
-        if (rec.status == 'DRAFT') {
-          await _repo.confirmWithAdvanceDeductions(rec.id, currentUserId);
-        }
-      }
-
-      // 2. Record Expense
       final dateFormat = DateFormat('dd/MM/yyyy');
-      final repo = ExpenseRepository();
-      final expense = Expense(
-        id: 0,
-        title:
-            'จ่ายเงินเดือนรอบ ${dateFormat.format(start)} - ${dateFormat.format(end)}',
-        amount: totalNetPay,
-        category: 'เงินเดือน',
-        date: DateTime.now(),
-        type: 'EXPENSE',
-        note: 'บันทึกอัตโนมัติจากระบบเงินเดือน ($totalRecords คน)',
-      );
-      await repo.saveExpense(expense);
+      final title =
+          'จ่ายเงินเดือนรอบ ${dateFormat.format(start)} - ${dateFormat.format(end)}';
+      final draftIds = state.records
+          .where((rec) => rec.status == 'DRAFT')
+          .map((rec) => rec.id)
+          .toList();
 
-      // 3. Mark all CONFIRMED records as PAID
-      await _repo.markAllPaidForPeriod(start, end);
+      final saved = await _repo.confirmSaveExpenseAndMarkPaid(
+        start: start,
+        end: end,
+        draftRecordIds: draftIds,
+        confirmedBy: currentUserId,
+        expenseTitle: title,
+        totalNetPay: totalNetPay,
+        expenseNote: 'บันทึกอัตโนมัติจากระบบเงินเดือน ($totalRecords คน)',
+      );
+      if (!saved) {
+        throw StateError('รอบจ่ายนี้ถูกบันทึกลงรายจ่ายไว้แล้ว ไม่สามารถบันทึกซ้ำได้');
+      }
       await loadByPeriod(start, end);
     } catch (e) {
       state = state.copyWith(error: e.toString(), isLoading: false);
       rethrow;
+    } finally {
+      _isSavingExpense = false;
     }
   }
 }
