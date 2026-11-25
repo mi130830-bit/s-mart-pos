@@ -8854,3 +8854,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 - **ปรับมาตรฐานวันลาของพนักงานรายวัน (`DAILY`) เป็นแบบ ก (หยุด/ลา = ไม่ได้ค่าแรง) ทั้งระบบ HR**:
   - `hr_payroll_rules.dart`: ปรับค่าเริ่มต้น `includeApprovedLeaveForDaily = false` ใน `HrPayrollRules.computeBaseOrDailyGross()` ให้พนักงานรายวันคิดจาก `workDays * dailyWage` เสมอ
   - `monthly_payroll_summary_service.dart` & `payroll_calculation_service.dart`: ให้ทั้งหน้าคิดค่าแรงรายงวดและหน้าสรุปประกันสังคมรายเดือนเรียก `HrPayrollRules.computeBaseOrDailyGross(..., includeApprovedLeaveForDaily: false)` ตรงกัน 100% พร้อมเพิ่มเทสใน `test/services/hr_payroll_rules_test.dart`
+- **ปรับแก้ข้อมูลปฏิบัติการและเพิ่ม Index ใน MySQL (`sorborikan` — จุดเซฟที่ [db_ops_repair_backup_20261126.json](file:///c:/pos_desktop/backup_archive/2026-11-26/db_ops_repair_backup_20261126.json))**:
+  - `purchase_order_item#1757` (`PO #ORTA6910000028` — ล้อร่องกลม 3"): แก้ `receivedQuantity` จาก `60.00` → `30.00` ให้ตรงกับยอดสั่งซื้อ (`30`), ยอดเงิน (`3,150.00`) และ `stockledger#34737` (`+30.00`)
+  - `product#1726` (`ค่าจัดส่ง`, `trackStock = 0`): ปรับ `stockQuantity` จาก `-40.00` → `0.00`
+  - เติมแถว `order_payment` ให้บิล `COMPLETED` ที่มีรายการสินค้าจริงและยอดรับครบ **47 บิล** *(เว้นบิล 0 รายการ/ยอด 0.00 จำนวน 9 ใบ)*
+  - เพิ่ม 5 Index เพิ่มความเร็วการสืบค้นรายงาน: `idx_stockledger_createdAt`, `idx_stockledger_product_created` (`stockledger`), `idx_point_ledger_cust_exp` (`point_ledger`), `idx_shortage_logs_status_created` (`shortage_logs`), `idx_order_audit_created` (`order_audit_snapshot`)
