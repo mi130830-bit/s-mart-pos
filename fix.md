@@ -67,6 +67,10 @@ th_item), ยอดซื้อสุทธิครบ X ลดทั้งบ�
     - dart analyze บนไฟล์ที่เกี่ยวข้องทั้งหมด: **No issues found!**
     - lutter test รวม 5 ชุดทดสอบ (promo_return_calculator_test.dart, pos_returns_test.dart, pos_safe_linked_returns_test.dart, price_calculation_service_test.dart, promotion_workflow_test.dart): **ผ่านครบ 64/64 เคส (0 failures)**
 
+- **อัปเกรดเลขเวอร์ชัน อัปเดต README และบิลด์ตัวติดตั้ง 3.0.0 (pubspec.yaml, pos_desktop.iss, README.md)**:
+  - อัปเดตเลขเวอร์ชันจาก 2.0.8 เป็น 3.0.0 ใน pubspec.yaml และ pos_desktop.iss พร้อมปรับปรุง README.md ให้ตรงกับฟีเจอร์และสถาปัตยกรรมล่าสุด (3.0.0)
+  - บิลด์ lutter build windows --release และแพ็กตัวติดตั้ง Inno Setup สำเร็จที่ C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.0.exe (ขนาด 29,093,989 ไบต์)
+
 ## [2026-11-23]
 
 ### 1. ยกระดับความปลอดภัยข้อมูลลูกค้าและระบบ Server (Security Hardening: Critical + High + Medium + Live LXC 101 Lockdown)
