@@ -166,18 +166,61 @@ extension PurchaseOrderCommandExtension on StockRepository {
     String? ownerType,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    if (!{'DRAFT', 'ORDERED'}.contains(status)) {
-      throw StateError('แก้ไขใบสั่งซื้อได้เฉพาะสถานะ DRAFT หรือ ORDERED');
+    if (!{'DRAFT', 'ORDERED', 'RECEIVED', 'PARTIAL'}.contains(status)) {
+      throw StateError('สถานะใบสั่งซื้อไม่ถูกต้อง: $status');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
     await _dbService.ensureColumn(
         'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+    final isarSyncQueue = <({int pid, double? cost, double? retail, double delta})>[];
     await _dbService.runExclusiveTransaction(() async {
       await _dbService.execute('START TRANSACTION');
       try {
-        await _lockMutablePurchaseOrder(poId);
+        final headerRows = await _dbService.query(
+          "SELECT id, status, COALESCE(owner_type, 'PERSONAL_OLD') AS owner_type FROM purchase_order WHERE id = :id FOR UPDATE",
+          {'id': poId},
+        );
+        if (headerRows.length != 1) {
+          throw StateError('ไม่พบใบสั่งซื้อ');
+        }
+        final oldStatus = (headerRows.first['status']?.toString() ?? '').toUpperCase();
+        final oldOwnerType = (headerRows.first['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+        final effectiveOwnerType = (ownerType ?? oldOwnerType).toUpperCase();
+
+        final oldItems = await _dbService.query('''
+          SELECT id, productId, productName,
+                 COALESCE(quantity, 0) AS quantity,
+                 COALESCE(receivedQuantity, 0) AS receivedQuantity
+          FROM purchase_order_item WHERE poId = :id FOR UPDATE
+        ''', {'id': poId});
+
+        final bool oldWasReceived = oldStatus == 'RECEIVED' ||
+            oldStatus == 'PARTIAL' ||
+            oldItems.any((r) => (double.tryParse('${r['receivedQuantity']}') ?? 0) > 0);
+
+        final oldQtyByPid = <int, double>{};
+        if (oldWasReceived) {
+          for (final oldRow in oldItems) {
+            final oldPid = int.tryParse('${oldRow['productId']}') ?? 0;
+            final oldOrderQty = double.tryParse('${oldRow['quantity']}') ?? 0.0;
+            final oldRecv = double.tryParse('${oldRow['receivedQuantity']}') ?? 0.0;
+            final oldRecvQty = oldRecv > 0 ? oldRecv : (oldStatus == 'RECEIVED' ? oldOrderQty : 0.0);
+            if (oldPid > 0 && oldRecvQty > 0) {
+              oldQtyByPid[oldPid] = (oldQtyByPid[oldPid] ?? 0.0) + oldRecvQty;
+              await _adjustRecursive(
+                oldPid,
+                -oldRecvQty,
+                'PO_EDIT_REVERT',
+                'ปรับแก้ใบ PO #$poId (หักยอดรับเดิมออก)',
+                poId,
+                maxDepth: 10,
+                ownerType: oldOwnerType,
+              );
+            }
+          }
+        }
 
         final supplierUpdateClause =
             supplierId != null ? 'supplierId = :supplierId,' : '';
@@ -199,7 +242,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
           params['supplierId'] = supplierId;
         }
         if (ownerType != null) {
-          params['ownerType'] = ownerType;
+          params['ownerType'] = effectiveOwnerType;
         }
 
         await _dbService.execute(
@@ -221,11 +264,18 @@ extension PurchaseOrderCommandExtension on StockRepository {
           {'id': poId},
         );
 
+        final newQtyByPid = <int, double>{};
+        final newCostByPid = <int, double>{};
+        final newRetailByPid = <int, double>{};
+
         for (var item in items) {
           final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
           final recvQty = (status == 'RECEIVED') ? qty : 0.0;
+          final cost = double.tryParse(item['costPrice']?.toString() ?? '') ?? 0.0;
           final retail = double.tryParse(item['retailPrice']?.toString() ?? '') ?? 0.0;
-          final pId = item['productId'];
+          final pIdRaw = item['productId'];
+          final pId = pIdRaw is int ? pIdRaw : int.tryParse(pIdRaw?.toString() ?? '') ?? 0;
+
           await _dbService.execute(
             '''
           INSERT INTO purchase_order_item (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
@@ -233,16 +283,48 @@ extension PurchaseOrderCommandExtension on StockRepository {
           ''',
             {
               'poId': poId,
-              'pId': pId,
+              'pId': pIdRaw,
               'pName': item['productName'],
               'qty': qty,
               'recvQty': recvQty,
-              'cost': item['costPrice'],
+              'cost': cost,
               'retail': retail,
               'total': item['total'],
             },
           );
-          if (retail > 0 && pId != null && (pId is int ? pId > 0 : int.tryParse(pId.toString()) != null && int.parse(pId.toString()) > 0)) {
+
+          if (status == 'RECEIVED' && pId > 0) {
+            if (qty > 0) {
+              newQtyByPid[pId] = (newQtyByPid[pId] ?? 0.0) + qty;
+              await _adjustRecursive(
+                pId,
+                qty,
+                'PO_EDIT_APPLY',
+                'ปรับแก้ใบ PO #$poId (บวกยอดรับใหม่)',
+                poId,
+                maxDepth: 10,
+                ownerType: effectiveOwnerType,
+              );
+            }
+            if (cost > 0) newCostByPid[pId] = cost;
+            if (retail > 0) newRetailByPid[pId] = retail;
+            if (cost > 0 && retail > 0) {
+              await _dbService.execute(
+                'UPDATE product SET costPrice = :cost, retailPrice = :retail, updatedAt = NOW() WHERE id = :id',
+                {'cost': cost, 'retail': retail, 'id': pId},
+              );
+            } else if (cost > 0) {
+              await _dbService.execute(
+                'UPDATE product SET costPrice = :cost, updatedAt = NOW() WHERE id = :id',
+                {'cost': cost, 'id': pId},
+              );
+            } else if (retail > 0) {
+              await _dbService.execute(
+                'UPDATE product SET retailPrice = :retail, updatedAt = NOW() WHERE id = :id',
+                {'retail': retail, 'id': pId},
+              );
+            }
+          } else if (retail > 0 && pId > 0) {
             await _dbService.execute(
               'UPDATE product SET retailPrice = :retail, updatedAt = NOW() WHERE id = :id',
               {'retail': retail, 'id': pId},
@@ -250,9 +332,20 @@ extension PurchaseOrderCommandExtension on StockRepository {
           }
         }
 
+        final affectedPids = {...oldQtyByPid.keys, ...newQtyByPid.keys, ...newCostByPid.keys};
+        for (final pid in affectedPids) {
+          final delta = (newQtyByPid[pid] ?? 0.0) - (oldQtyByPid[pid] ?? 0.0);
+          isarSyncQueue.add((
+            pid: pid,
+            cost: newCostByPid[pid],
+            retail: newRetailByPid[pid],
+            delta: delta,
+          ));
+        }
+
         await _writePurchaseOrderAudit(
           poId: poId,
-          eventType: 'PO_UPDATED',
+          eventType: oldWasReceived ? 'PO_UPDATED_RECEIVED' : 'PO_UPDATED',
           payload: {
             'status': status,
             'totalAmount': totalAmount,
@@ -268,6 +361,17 @@ extension PurchaseOrderCommandExtension on StockRepository {
         rethrow;
       }
     });
+
+    for (final entry in isarSyncQueue) {
+      if (entry.delta.abs() > 0.0001 || entry.cost != null || entry.retail != null) {
+        _syncReceiptToIsar(
+          entry.pid,
+          entry.cost,
+          entry.retail,
+          entry.delta.abs() > 0.0001 ? entry.delta : null,
+        );
+      }
+    }
   }
 
   Future<void> deletePurchaseOrder(int poId) async {

@@ -8676,3 +8676,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - lib/screens/pos/widgets/cart_item_tile.dart: แสดงป้าย 🏢 สต็อกบริษัท (สต็อกร้านเดิมหมด) / 🏢 แยกตัดบริษัท X ชิ้น บนรายการที่ตัดสต็อกบริษัท
   - lib/screens/pos/payment_modal.dart: แสดงแบนเนอร์แจ้งเตือนแยกบันทึก 2 บิล (พิมพ์รวม 1 ใบ) และบล็อกการเปิดใบกำกับภาษีเต็มรูปของบริษัทใหม่หากยังมีสินค้าสต็อกร้านเดิมปนอยู่
 - **การตรวจสอบ (Verification)**: lutter analyze ผ่าน 100% (No issues found!) และ Unit Test 	est/services/dual_entity_cart_splitter_test.dart ผ่าน 4/4 ข้อ
+
+### 2. ปลดล็อกการแก้ไขใบ PO ที่รับเข้าแล้ว (RECEIVED) แบบเต็มรูปแบบในหน้าจัดการใบสั่งซื้อ
+- แก้ไข updatePurchaseOrder ใน lib/repositories/stock/purchase_order_command_extension.dart:
+  - รองรับการแก้ไขใบ PO สถานะ RECEIVED / PARTIAL โดยตรง (แก้ไขราคาทุน, ราคาขาย, จำนวน, เพิ่ม/ลบรายการสินค้า)
+  - หักลบยอดรับเดิมออกจากสต็อกแล้วบวกยอดใหม่เข้าแบบ Atomic Transaction พร้อมอัปเดตราคาทุน/ราคาขาย สต็อกตัวแม่-ลูก (product_components) และซิงค์ข้อมูลไปยัง Isar Cache อัตโนมัติ พร้อมบันทึก purchase_order_audit_log (PO_UPDATED_RECEIVED)
