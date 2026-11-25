@@ -128,8 +128,12 @@ class PayrollCalculationService {
     double baseSalary = 0.0;
 
     if (emp.wageType == 'DAILY') {
-      // Paid for work days only
-      dailyWageTotal = workDays * emp.dailyWage;
+      // Paid for actual work days only (หยุด/ลา ไม่ได้ค่าแรงสำหรับรายวัน)
+      dailyWageTotal = HrPayrollRules.computeBaseOrDailyGross(
+        emp,
+        workDays: workDays,
+        leaveDays: leaveDays,
+      );
     } else {
       // MONTHLY
       baseSalary = emp.baseSalary;

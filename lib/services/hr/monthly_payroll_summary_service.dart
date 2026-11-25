@@ -42,12 +42,12 @@ class MonthlyPayrollSummaryService {
         leaveDays += l.totalDays;
       }
 
-      // 3. คำนวณค่าจ้างรวมทั้งเดือน (Gross Wage)
+      // 3. คำนวณค่าจ้างรวมทั้งเดือน (Gross Wage — พนักงานรายวันคิดเฉพาะวันที่มาทำงานจริง)
       final double grossWage = HrPayrollRules.computeBaseOrDailyGross(
         emp,
         workDays: workDays,
         leaveDays: leaveDays,
-        includeApprovedLeaveForDaily: true,
+        includeApprovedLeaveForDaily: false,
       );
 
       // 4. คำนวณเงินสมทบประกันสังคม (5% บนฐาน 1,650 - 15,000 บาท = 83 - 750 บาท)

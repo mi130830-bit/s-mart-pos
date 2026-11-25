@@ -8851,3 +8851,6 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
     - **27 ราย** (ตัดซ้ำ/COD เกิน/บิลปิดแล้ว): ปรับเป็น **`0.00`** บาท
     - **4 ราย** (ยกยอดรับชำระบิลเก่าปี 2568 + คงเหลือบิล `UNPAID` ปี 2569 ที่ยังไม่จ่ายจริง): `168 คนดี รีสอร์ท = 5,150.00`, `814 กล้วย = 7,610.00`, `749 ป้าเล็ก เหล็กดัด = 1,950.00`, `793 แมว = 7,860.00`
   - แก้ไข `order` ที่ค้าง `UNPAID` ทั้งที่รับเงินเกิน (`#13013`, `#13334`, `#14056`) เป็น `COMPLETED` (`received = grandTotal`) และปรับ `order.received = grandTotal` ใน `9` บิลที่โดนตัดเบิ้ล `2x` (`#12450`, `#10771`, `#5598`, `#5604`, `#12669`, `#13038`, `#12260`, `#5564`, `#11532`)
+- **ปรับมาตรฐานวันลาของพนักงานรายวัน (`DAILY`) เป็นแบบ ก (หยุด/ลา = ไม่ได้ค่าแรง) ทั้งระบบ HR**:
+  - `hr_payroll_rules.dart`: ปรับค่าเริ่มต้น `includeApprovedLeaveForDaily = false` ใน `HrPayrollRules.computeBaseOrDailyGross()` ให้พนักงานรายวันคิดจาก `workDays * dailyWage` เสมอ
+  - `monthly_payroll_summary_service.dart` & `payroll_calculation_service.dart`: ให้ทั้งหน้าคิดค่าแรงรายงวดและหน้าสรุปประกันสังคมรายเดือนเรียก `HrPayrollRules.computeBaseOrDailyGross(..., includeApprovedLeaveForDaily: false)` ตรงกัน 100% พร้อมเพิ่มเทสใน `test/services/hr_payroll_rules_test.dart`

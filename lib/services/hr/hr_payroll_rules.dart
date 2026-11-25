@@ -20,11 +20,13 @@ class HrPayrollRules {
   }
 
   /// Computes base/daily gross wage consistently across payroll calculators.
+  /// Daily-paid staff are paid strictly for actual worked days by default
+  /// (approved leave days are unpaid for DAILY wageType).
   static double computeBaseOrDailyGross(
     EmployeeProfile emp, {
     required double workDays,
     required double leaveDays,
-    bool includeApprovedLeaveForDaily = true,
+    bool includeApprovedLeaveForDaily = false,
   }) {
     if (emp.wageType == 'DAILY') {
       final paidDays =
