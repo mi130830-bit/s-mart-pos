@@ -133,6 +133,10 @@ extension DebtorRepositoryTrash on DebtorRepository {
         {'id': transactionId, 'reason': 'User Deleted'},
       );
 
+      if (type == 'DEBT_PAYMENT' || type == 'PAYMENT') {
+        await syncBillingNotesOnReversal(customerId);
+      }
+
       await _dbService.execute('COMMIT;');
 
       // ✅ อัปเดตสถานะขึ้น Cloud Firestore Job เมื่อยกเลิกการชำระหนี้ (Fire & Forget)
@@ -261,6 +265,10 @@ extension DebtorRepositoryTrash on DebtorRepository {
             source: 'DEBT_PAYMENT_RESTORE',
           );
         }
+      }
+
+      if (type == 'DEBT_PAYMENT' || type == 'PAYMENT') {
+        await syncPendingBillingNotes(customerId);
       }
 
       await _dbService.execute('COMMIT;');

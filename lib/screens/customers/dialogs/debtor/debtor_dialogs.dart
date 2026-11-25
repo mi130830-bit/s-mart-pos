@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../../models/order_item.dart';
 import '../../../../repositories/debtor_repository.dart';
@@ -127,113 +128,216 @@ class DebtorDialogs {
     }
   }
 
-  /// Shows the payment keypad dialog to settle outstanding amount.
+  /// Shows the payment keypad dialog to settle outstanding amount (supports partial payment & cash/transfer).
   static Future<void> showPaymentDialog({
     required BuildContext context,
     required int orderId,
     required double remainingAmount,
     required DebtorRepository debtorRepo,
     required VoidCallback onSuccess,
+    double? customerCurrentDebt,
   }) async {
-    final TextEditingController amountController = TextEditingController();
-    amountController.text = NumberFormat('#,###.##').format(remainingAmount);
+    final double safeRemaining =
+        remainingAmount.clamp(0.0, double.infinity).toDouble();
+    final double effectiveRemaining = customerCurrentDebt != null
+        ? safeRemaining
+            .clamp(0.0, customerCurrentDebt.clamp(0.0, double.infinity))
+            .toDouble()
+        : safeRemaining;
 
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            double getRawAmount() =>
-                double.tryParse(amountController.text.replaceAll(',', '')) ?? 0.0;
-            double inputAmount = getRawAmount();
+    String formatEditable(double val) {
+      if (val <= 0) return '0';
+      final s = val.toStringAsFixed(2);
+      if (s.endsWith('.00')) return s.substring(0, s.length - 3);
+      if (s.endsWith('0')) return s.substring(0, s.length - 1);
+      return s;
+    }
 
-            return AlertDialog(
-              title: Text('ชำระเงิน (บิล #$orderId)'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'ยอดคงค้าง: ${NumberFormat('#,##0.00').format(remainingAmount)}',
-                    style: const TextStyle(fontSize: 16, color: Colors.red),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: amountController,
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'ระบุยอดชำระ',
-                      border: OutlineInputBorder(),
-                      suffixText: 'บาท',
-                    ),
-                    onChanged: (val) {
-                      setStateDialog(() {});
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  if (inputAmount > remainingAmount)
-                    const Text(
-                      'ยอดชำระเกินยอดคงค้าง!',
-                      style: TextStyle(color: Colors.red, fontSize: 12),
-                    ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('ยกเลิก'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: (inputAmount > 0 &&
-                          inputAmount <= remainingAmount + 0.01)
-                      ? () async {
-                          Navigator.pop(context);
-                          
-                          // Show loading spinner
-                          showDialog(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => const Center(
-                              child: CircularProgressIndicator(),
+    final TextEditingController amountController =
+        TextEditingController(text: formatEditable(effectiveRemaining));
+    final moneyFmt = NumberFormat('#,##0.00');
+    String paymentMethod = 'CASH';
+
+    try {
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (builderContext, setStateDialog) {
+              double getRawAmount() =>
+                  double.tryParse(
+                      amountController.text.replaceAll(',', '').trim()) ??
+                  0.0;
+              final double inputAmount = getRawAmount();
+              final bool isExceeded = inputAmount > effectiveRemaining + 0.01;
+              final double afterPayRemaining = (effectiveRemaining - inputAmount)
+                  .clamp(0.0, double.infinity)
+                  .toDouble();
+
+              return AlertDialog(
+                title: Text('ชำระเงิน (บิล #$orderId)'),
+                content: SizedBox(
+                  width: 380,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ยอดคงค้างบิล: ${moneyFmt.format(safeRemaining)} บาท',
+                        style: const TextStyle(fontSize: 15, color: Colors.red),
+                      ),
+                      if (effectiveRemaining < safeRemaining - 0.01) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'ยอดสุทธิที่ต้องจ่ายจริง (หักกลบแล้ว): ${moneyFmt.format(effectiveRemaining)} บาท',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Center(child: Text('💵 เงินสด')),
+                              selected: paymentMethod == 'CASH',
+                              onSelected: (val) {
+                                if (val) {
+                                  setStateDialog(() => paymentMethod = 'CASH');
+                                }
+                              },
                             ),
-                          );
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Center(child: Text('📲 โอนเงิน')),
+                              selected: paymentMethod == 'TRANSFER',
+                              onSelected: (val) {
+                                if (val) {
+                                  setStateDialog(
+                                      () => paymentMethod = 'TRANSFER');
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d{0,2}')),
+                        ],
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'ระบุยอดชำระ (ชำระบางส่วนได้)',
+                          border: OutlineInputBorder(),
+                          suffixText: 'บาท',
+                        ),
+                        onChanged: (_) => setStateDialog(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      if (isExceeded)
+                        const Text(
+                          '⚠️ ยอดชำระเกินยอดคงค้างสุทธิ!',
+                          style: TextStyle(color: Colors.red, fontSize: 12),
+                        )
+                      else
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'ยอดคงเหลือของบิลหลังชำระครั้งนี้:',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                              Text(
+                                '${moneyFmt.format(afterPayRemaining)} บาท',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: afterPayRemaining <= 0.01
+                                      ? Colors.green
+                                      : Colors.orange.shade800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('ยกเลิก'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: (inputAmount > 0 && !isExceeded)
+                        ? () async {
+                            Navigator.pop(dialogContext);
 
-                          final success = await debtorRepo.paySpecificBill(
-                            orderId: orderId,
-                            amount: inputAmount,
-                          );
-
-                          if (!context.mounted) return;
-                          Navigator.pop(context); // Close loading spinner
-
-                          if (success) {
-                            AlertService.show(
+                            showDialog(
                               context: context,
-                              message: 'บันทึกการชำระเงินสำเร็จ',
-                              type: 'success',
+                              barrierDismissible: false,
+                              builder: (_) => const Center(
+                                child: CircularProgressIndicator(),
+                              ),
                             );
-                            onSuccess();
-                          } else {
-                            AlertService.show(
-                              context: context,
-                              message: 'เกิดข้อผิดพลาดในการบันทึก',
-                              type: 'error',
+
+                            final success = await debtorRepo.paySpecificBill(
+                              orderId: orderId,
+                              amount: inputAmount,
+                              paymentMethod: paymentMethod,
                             );
+
+                            if (!context.mounted) return;
+                            Navigator.pop(context); // Close loading spinner
+
+                            if (success) {
+                              AlertService.show(
+                                context: context,
+                                message: 'บันทึกการชำระเงินสำเร็จ',
+                                type: 'success',
+                              );
+                              onSuccess();
+                            } else {
+                              AlertService.show(
+                                context: context,
+                                message: 'เกิดข้อผิดพลาดในการบันทึก',
+                                type: 'error',
+                              );
+                            }
                           }
-                        }
-                      : null,
-                  child: const Text('ยืนยัน'),
-                )
-              ],
-            );
-          },
-        );
-      },
-    );
+                        : null,
+                    child: const Text('ยืนยัน'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      amountController.dispose();
+    }
   }
 }

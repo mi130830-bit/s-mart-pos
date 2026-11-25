@@ -32,6 +32,7 @@ class _CustomerDebtorScreenState extends State<CustomerDebtorScreen> {
   List<DebtorTransaction> _ledger = [];
   List<Map<String, dynamic>> _historyOrders = [];
   Set<int> _outstandingOrderIds = {};
+  Map<int, double> _orderRemainingMap = {};
   final Set<int> _selectedIds = {};
 
   bool _isLoading = true;
@@ -82,6 +83,7 @@ class _CustomerDebtorScreenState extends State<CustomerDebtorScreen> {
       setState(() {
         _currentCustomer = updated;
         _outstandingOrderIds = pending.map((e) => e.orderId).toSet();
+        _orderRemainingMap = {for (final b in pending) b.orderId: b.remaining};
       });
       _loadLedger();
       _loadHistory();
@@ -120,6 +122,7 @@ class _CustomerDebtorScreenState extends State<CustomerDebtorScreen> {
       currentCustomer: _currentCustomer,
       ledger: _ledger,
       selectedIds: _selectedIds,
+      orderRemainingMap: _orderRemainingMap,
       debtRepo: _debtRepo,
       onSuccess: () {
         setState(() => _selectedIds.clear());
@@ -296,6 +299,7 @@ class _CustomerDebtorScreenState extends State<CustomerDebtorScreen> {
               ledger: _ledger,
               selectedIds: _selectedIds,
               outstandingOrderIds: _outstandingOrderIds,
+              orderRemainingMap: _orderRemainingMap,
               isLoading: _isLoading,
               moneyFormat: _moneyFormat,
               dateFormat: _dateFormat,

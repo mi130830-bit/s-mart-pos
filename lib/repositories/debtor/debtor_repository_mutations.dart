@@ -57,6 +57,7 @@ extension DebtorRepositoryMutations on DebtorRepository {
         note: 'ชำระหนี้',
       );
 
+      await syncPendingBillingNotes(customerId);
       await _dbService.execute('COMMIT;');
 
       // ✅ Notify Debt Payment (Line OA Case 5 + Telegram)
@@ -179,6 +180,7 @@ extension DebtorRepositoryMutations on DebtorRepository {
         );
       }
 
+      await syncPendingBillingNotes(customerId);
       await _dbService.execute('COMMIT;');
 
       // ✅ แจ้งเตือน Line OA/Telegram ว่าชำระหนี้แล้ว
@@ -283,6 +285,7 @@ extension DebtorRepositoryMutations on DebtorRepository {
             note: 'ชำระหนี้ (ไม่ระบุบิล/ชำระเกิน)');
       }
 
+      await syncPendingBillingNotes(customerId);
       await _dbService.execute('COMMIT;');
 
       // Notify ยอดรวม
@@ -456,32 +459,38 @@ extension DebtorRepositoryMutations on DebtorRepository {
         targetOrderIds = pendingBills.map((b) => b.orderId).toList();
       }
 
-      double remainingToAssign = decTotalPaid.toDouble();
+      final Decimal epsilon = Decimal.parse('0.01');
+      Decimal remainingToAssign = decTotalPaid;
 
       for (final oId in targetOrderIds) {
-        if (remainingToAssign <= 0.01) break;
+        if (remainingToAssign <= epsilon) break;
 
         final oRes = await _dbService.query(
-          'SELECT grandTotal, received FROM `order` WHERE id = :id FOR UPDATE',
+          'SELECT grandTotal, received, status FROM `order` WHERE id = :id FOR UPDATE',
           {'id': oId},
         );
         if (oRes.isEmpty) continue;
+        if (oRes.first['status']?.toString() == 'VOID') continue;
 
-        final double grandTotal = double.tryParse(oRes.first['grandTotal'].toString()) ?? 0.0;
-        final double received = double.tryParse(oRes.first['received'].toString()) ?? 0.0;
-        final double outstanding = grandTotal - received;
+        final Decimal grandTotal =
+            Decimal.parse(oRes.first['grandTotal']?.toString() ?? '0');
+        final Decimal received =
+            Decimal.parse(oRes.first['received']?.toString() ?? '0');
+        final Decimal outstanding = grandTotal - received;
 
-        if (outstanding <= 0.01) continue;
+        if (outstanding <= epsilon) continue;
 
-        double payForThis = remainingToAssign >= outstanding ? outstanding : remainingToAssign;
-        double newReceived = received + payForThis;
+        final Decimal payForThis =
+            remainingToAssign >= outstanding ? outstanding : remainingToAssign;
+        final Decimal newReceived = received + payForThis;
 
         await _dbService.execute(
           'UPDATE `order` SET received = :recv WHERE id = :id',
-          {'recv': newReceived, 'id': oId},
+          {'recv': newReceived.toDouble(), 'id': oId},
         );
 
-        if ((grandTotal - newReceived).abs() <= 0.01) {
+        final bool isBillClosed = (grandTotal - newReceived).abs() <= epsilon;
+        if (isBillClosed) {
           await _dbService.execute(
             "UPDATE `order` SET status = 'COMPLETED', paymentMethod = 'credit' WHERE id = :id",
             {'id': oId},
@@ -492,12 +501,13 @@ extension DebtorRepositoryMutations on DebtorRepository {
           );
         }
 
-        final billNote = 'ชำระหนี้บิล #$oId (ใบรับเงิน #$receiptNo)';
-        final Decimal payDecimal = -Decimal.parse(payForThis.toString());
+        final String billNote = isBillClosed
+            ? 'ชำระหนี้บิล #$oId (ใบรับเงิน #$receiptNo)'
+            : 'ชำระบางส่วนบิล #$oId (เหลือ ${(grandTotal - newReceived).toStringAsFixed(2)}) (ใบรับเงิน #$receiptNo)';
 
         await transactDebt(
           customerId: customerId,
-          amountChange: payDecimal,
+          amountChange: -payForThis,
           transactionType: 'DEBT_PAYMENT',
           note: billNote,
           orderId: oId,
@@ -509,18 +519,21 @@ extension DebtorRepositoryMutations on DebtorRepository {
       }
 
       // ถ้ายังมียอดเหลือจากการตัดบิล (หรือไม่มีบิลค้างให้อัปเดต)
-      if (remainingToAssign > 0.01) {
-        final Decimal payDecimal = -Decimal.parse(remainingToAssign.toString());
+      if (remainingToAssign > epsilon) {
+        final String generalNote = (note != null && note.trim().isNotEmpty)
+            ? '${note.trim()} (ใบรับเงิน #$receiptNo)'
+            : 'ชำระหนี้ (ใบรับเงิน #$receiptNo)';
         await transactDebt(
           customerId: customerId,
-          amountChange: payDecimal,
+          amountChange: -remainingToAssign,
           transactionType: 'DEBT_PAYMENT',
-          note: 'ชำระหนี้ (ใบรับเงิน #$receiptNo)',
+          note: generalNote,
           receiptId: receiptId,
           paymentMethod: paymentMethod,
         );
       }
 
+      await syncPendingBillingNotes(customerId);
       await _dbService.execute('COMMIT;');
 
       // Fetch created receipt
@@ -624,12 +637,139 @@ extension DebtorRepositoryMutations on DebtorRepository {
         {'rid': receiptId, 'reason': reason},
       );
 
+      await syncBillingNotesOnReversal(customerId);
       await _dbService.execute('COMMIT;');
       return true;
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
       debugPrint('Error voiding debt payment receipt: $e');
       rethrow;
+    }
+  }
+
+  /// ซิงค์ใบวางบิลที่ยังค้างอยู่ (PENDING) ให้ปิดเป็น PAID อัตโนมัติเมื่อบิลข้างในถูกชำระ/หักกลบครบแล้ว
+  Future<void> syncPendingBillingNotes(int customerId) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final rows = await _dbService.query('''
+        SELECT 
+          b.id,
+          b.totalAmount,
+          MAX(COALESCE(c.currentDebt, 0)) as customerCurrentDebt,
+          COUNT(bni.id) as itemCount,
+          COALESCE(SUM(
+            CASE 
+              WHEN o.id IS NULL THEN bni.amount
+              WHEN o.status = 'VOID' THEN 0
+              WHEN bni.amount < 0 THEN bni.amount
+              ELSE LEAST(bni.amount, GREATEST(o.grandTotal - o.received, 0))
+            END
+          ), 0) as rawRemainingAmount
+        FROM billing_notes b
+        LEFT JOIN customer c ON b.customerId = c.id
+        LEFT JOIN billing_note_items bni ON b.id = bni.billingNoteId
+        LEFT JOIN `order` o ON bni.orderId = o.id
+        WHERE b.customerId = :cid
+          AND b.status NOT IN ('PAID', 'CANCELLED')
+        GROUP BY b.id
+      ''', {'cid': customerId});
+
+      for (final r in rows) {
+        final int? bid = int.tryParse(r['id']?.toString() ?? '');
+        if (bid == null) continue;
+        final double totalAmount =
+            double.tryParse(r['totalAmount']?.toString() ?? '') ?? 0.0;
+        if (totalAmount <= 0) continue;
+        final int itemCount =
+            int.tryParse(r['itemCount']?.toString() ?? '') ?? 0;
+        if (itemCount <= 0) continue;
+
+        final double rawRemaining =
+            double.tryParse(r['rawRemainingAmount']?.toString() ?? '') ??
+                totalAmount;
+        final double customerDebt = r.containsKey('customerCurrentDebt') &&
+                r['customerCurrentDebt'] != null
+            ? (double.tryParse(r['customerCurrentDebt'].toString()) ?? 0.0)
+                .clamp(0.0, double.infinity)
+                .toDouble()
+            : rawRemaining;
+
+        final double effectiveRemaining =
+            (rawRemaining < customerDebt ? rawRemaining : customerDebt)
+                .clamp(0.0, totalAmount)
+                .toDouble();
+
+        if (effectiveRemaining <= 0.01) {
+          await _dbService.execute(
+            "UPDATE billing_notes SET status = 'PAID', paymentDate = COALESCE(paymentDate, NOW()) WHERE id = :id",
+            {'id': bid},
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Error syncing pending billing notes: $e');
+    }
+  }
+
+  /// เมื่อยกเลิกใบรับเงินหรือลบรายการชำระ ให้ตรวจใบวางบิลที่เคย PAID ว่ามียอดค้างกลับมาหรือไม่
+  Future<void> syncBillingNotesOnReversal(int customerId) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    try {
+      final rows = await _dbService.query('''
+        SELECT 
+          b.id,
+          b.totalAmount,
+          MAX(COALESCE(c.currentDebt, 0)) as customerCurrentDebt,
+          COUNT(bni.id) as itemCount,
+          COALESCE(SUM(
+            CASE 
+              WHEN o.id IS NULL THEN bni.amount
+              WHEN o.status = 'VOID' THEN 0
+              WHEN bni.amount < 0 THEN bni.amount
+              ELSE LEAST(bni.amount, GREATEST(o.grandTotal - o.received, 0))
+            END
+          ), 0) as rawRemainingAmount
+        FROM billing_notes b
+        LEFT JOIN customer c ON b.customerId = c.id
+        LEFT JOIN billing_note_items bni ON b.id = bni.billingNoteId
+        LEFT JOIN `order` o ON bni.orderId = o.id
+        WHERE b.customerId = :cid
+          AND b.status = 'PAID'
+        GROUP BY b.id
+      ''', {'cid': customerId});
+
+      for (final r in rows) {
+        final int? bid = int.tryParse(r['id']?.toString() ?? '');
+        if (bid == null) continue;
+        final double totalAmount =
+            double.tryParse(r['totalAmount']?.toString() ?? '') ?? 0.0;
+        final int itemCount =
+            int.tryParse(r['itemCount']?.toString() ?? '') ?? 0;
+        if (itemCount <= 0) continue;
+
+        final double rawRemaining =
+            double.tryParse(r['rawRemainingAmount']?.toString() ?? '') ?? 0.0;
+        final double customerDebt = r.containsKey('customerCurrentDebt') &&
+                r['customerCurrentDebt'] != null
+            ? (double.tryParse(r['customerCurrentDebt'].toString()) ?? 0.0)
+                .clamp(0.0, double.infinity)
+                .toDouble()
+            : rawRemaining;
+
+        final double effectiveRemaining =
+            (rawRemaining < customerDebt ? rawRemaining : customerDebt)
+                .clamp(0.0, totalAmount < 0 ? 0.0 : totalAmount)
+                .toDouble();
+
+        if (effectiveRemaining > 0.01) {
+          await _dbService.execute(
+            "UPDATE billing_notes SET status = 'PENDING', paymentDate = NULL WHERE id = :id",
+            {'id': bid},
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Error syncing billing notes on reversal: $e');
     }
   }
 }

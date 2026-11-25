@@ -8,18 +8,57 @@ class DebtPaymentController {
 
   DebtPaymentController({required this.debtRepo});
 
-  /// คำนวณยอดหนี้เริ่มต้นจากรายการที่เลือก หรือยอดรวมลูกค้า
+  /// คำนวณยอดหนี้เริ่มต้นจากรายการที่เลือก (หักยอดที่เคยชำระแล้วออก) หรือยอดรวมลูกค้า
   double calculateDefaultAmount(
-      Customer customer, List<DebtorTransaction> ledger, Set<int> selectedIds) {
-    double selectedTotal = 0.0;
-    for (var item in ledger) {
-      if (item.type == 'CREDIT_SALE' && selectedIds.contains(item.id)) {
-        selectedTotal += item.amount.toDouble();
+    Customer customer,
+    List<DebtorTransaction> ledger,
+    Set<int> selectedIds, {
+    Map<int, double>? orderRemainingMap,
+  }) {
+    final double safeCustomerDebt =
+        customer.currentDebt.clamp(0.0, double.infinity).toDouble();
+    if (selectedIds.isEmpty) {
+      return safeCustomerDebt;
+    }
+
+    // Fallback กรณีไม่ได้ส่ง orderRemainingMap: รวมยอดที่เคยชำระ/ลดหนี้ผูกกับแต่ละ orderId
+    final Map<int, double> paidByOrderFromLedger = {};
+    for (final tx in ledger) {
+      if (tx.orderId != null &&
+          (tx.type == 'DEBT_PAYMENT' ||
+              tx.type == 'RETURN_REFUND' ||
+              tx.type == 'RETURN_CREDIT')) {
+        paidByOrderFromLedger[tx.orderId!] =
+            (paidByOrderFromLedger[tx.orderId!] ?? 0.0) +
+                tx.amount.toDouble().abs();
       }
     }
-    return selectedIds.isNotEmpty
-        ? selectedTotal.clamp(0.0, customer.currentDebt.clamp(0.0, double.infinity))
-        : customer.currentDebt;
+
+    double selectedTotal = 0.0;
+    final Set<int> countedOrderIds = {};
+    for (final item in ledger) {
+      if (item.type == 'CREDIT_SALE' && selectedIds.contains(item.id)) {
+        final int? oid = item.orderId;
+        if (oid != null &&
+            orderRemainingMap != null &&
+            orderRemainingMap.containsKey(oid)) {
+          if (countedOrderIds.add(oid)) {
+            selectedTotal +=
+                orderRemainingMap[oid]!.clamp(0.0, double.infinity).toDouble();
+          }
+        } else if (oid != null) {
+          if (countedOrderIds.add(oid)) {
+            final double original = item.amount.toDouble();
+            final double alreadyPaid = paidByOrderFromLedger[oid] ?? 0.0;
+            selectedTotal +=
+                (original - alreadyPaid).clamp(0.0, original).toDouble();
+          }
+        } else {
+          selectedTotal += item.amount.toDouble();
+        }
+      }
+    }
+    return selectedTotal.clamp(0.0, safeCustomerDebt).toDouble();
   }
 
   /// ประมวลผลการรับชำระหนี้แบบมีหลักฐานใบรับเงิน (รองรับ เงินสด / โอน / ผสม)
@@ -31,18 +70,23 @@ class DebtPaymentController {
     required String paymentMethod,
     required List<DebtorTransaction> ledger,
     required Set<int> selectedIds,
+    List<int>? targetOrderIdsOverride,
     int? shiftId,
     int? receivedBy,
     String? note,
     String? idempotencyKey,
   }) async {
-    final List<int> targetOrderIds = selectedIds.isNotEmpty
-        ? ledger
-            .where((item) =>
-                selectedIds.contains(item.id) && item.orderId != null)
-            .map((item) => item.orderId!)
-            .toList()
-        : [];
+    final List<int> targetOrderIds = (targetOrderIdsOverride != null &&
+            targetOrderIdsOverride.isNotEmpty)
+        ? targetOrderIdsOverride
+        : (selectedIds.isNotEmpty
+            ? ledger
+                .where((item) =>
+                    selectedIds.contains(item.id) && item.orderId != null)
+                .map((item) => item.orderId!)
+                .toSet()
+                .toList()
+            : []);
 
     return await debtRepo.settleDebtPayment(
       customerId: customer.id,

@@ -72,9 +72,11 @@ class _EditBillingScreenState extends State<EditBillingScreen> {
         final dt =
             DateTime.tryParse(map['orderDate'].toString()) ?? DateTime.now();
         final amount = double.tryParse(map['orderTotal'].toString()) ?? 0.0;
-        final remaining = double.tryParse(map['amount'].toString()) ??
-            0.0; // This is the billed amount
-        final received = amount - remaining;
+        final remaining = double.tryParse(
+                (map['remainingAmount'] ?? map['amount']).toString()) ??
+            0.0; // Use actual remaining after partial payments
+        final received =
+            (amount - remaining).clamp(0.0, double.infinity).toDouble();
 
         return OutstandingBill(
           orderId: int.tryParse(map['orderId'].toString()) ?? 0,

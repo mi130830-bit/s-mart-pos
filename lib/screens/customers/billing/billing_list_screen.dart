@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../../../models/billing_note.dart';
+import '../../../models/customer.dart';
 import '../../../repositories/billing_repository.dart';
+import '../../../repositories/customer_repository.dart';
+import '../../../repositories/debtor_repository.dart';
 import '../../../services/printing/pdf_document_service.dart';
+import '../dialogs/customer_debtor/customer_debtor_payment_dialog.dart';
 import 'create_billing_screen.dart';
 import 'edit_billing_screen.dart';
 import '../../../services/alert_service.dart';
@@ -113,43 +117,93 @@ class _BillingListScreenState extends State<BillingListScreen> {
   }
 
   Future<void> _confirmPay(BillingNote note) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ยืนยันการชำระเงิน'),
-        content: Text(
-            'ต้องการเปลี่ยนสถานะเอกสาร ${note.documentNo} เป็น "ชำระแล้ว" หรือไม่?\nยอดเงิน: ฿${NumberFormat('#,##0.00').format(note.totalAmount)}'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('ยกเลิก')),
-          ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green, foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('ยืนยันชำระเงิน')),
-        ],
-      ),
-    );
+    if (note.id == null) return;
 
-    if (result == true) {
+    if (note.effectiveRemaining <= 0.01) {
       await _repo.updateStatus(
           note.id!, 'PAID', note.totalAmount, note.customerId);
+      if (mounted) {
+        AlertService.show(
+          context: context,
+          message: 'อัปเดตสถานะใบวางบิล ${note.documentNo} เป็นชำระครบแล้ว',
+          type: 'success',
+        );
+      }
       _loadNotes();
+      return;
     }
+
+    Customer? customer;
+    try {
+      customer = await CustomerRepository().getCustomerById(note.customerId);
+    } catch (_) {}
+    customer ??= Customer(
+      id: note.customerId,
+      memberCode: '',
+      firstName: note.customerName?.trim().isNotEmpty == true
+          ? note.customerName!.trim()
+          : 'ลูกค้า #${note.customerId}',
+      currentPoints: 0,
+      currentDebt: note.effectiveRemaining,
+    );
+
+    final items = await _repo.getBillingNoteItems(note.id!);
+    final List<int> orderIds = [];
+    final Map<int, double> orderRemainingMap = {};
+
+    for (final item in items) {
+      final oid = int.tryParse(item['orderId']?.toString() ?? '');
+      if (oid != null && oid > 0) {
+        orderIds.add(oid);
+        final rem = double.tryParse(
+            (item['remainingAmount'] ?? item['amount']).toString());
+        if (rem != null) {
+          orderRemainingMap[oid] = rem;
+        }
+      }
+    }
+
+    if (!mounted) return;
+    await showDebtPaymentDialog(
+      context: context,
+      currentCustomer: customer,
+      ledger: const [],
+      selectedIds: const {},
+      debtRepo: DebtorRepository(),
+      billingNoteId: note.id,
+      initialAmountDue: note.effectiveRemaining,
+      targetOrderIds: orderIds.isNotEmpty ? orderIds : null,
+      orderRemainingMap: orderRemainingMap,
+      billedTotalAmount: note.totalAmount,
+      alreadyPaidAmount: note.effectivePaid,
+      customTitle: 'รับชำระตามใบวางบิล ${note.documentNo}',
+      customNote: 'ชำระตามใบวางบิล ${note.documentNo}',
+      onSuccess: _loadNotes,
+    );
   }
 
   Future<void> _printBillingNote(BillingNote note) async {
     try {
       final items = await _repo.getBillingNoteItems(note.id!);
+      final bool isPaid = note.status == 'PAID';
 
       final mappedItems = items.map((i) {
         final orderId = i['orderId'];
-        final amount = i['amount'];
-        // Use default description if not joined
+        final double billedAmount =
+            double.tryParse((i['billedAmount'] ?? i['amount']).toString()) ??
+                0.0;
+        final double remainingAmount = double.tryParse(
+                (i['remainingAmount'] ?? billedAmount).toString()) ??
+            billedAmount;
+        final double paidAmount =
+            double.tryParse((i['paidAmount'] ?? 0).toString()) ?? 0.0;
         return {
+          'orderId': orderId,
+          'orderDate': i['orderDate'],
           'description': 'บิล/Invoice #$orderId',
-          'amount': amount,
+          'billedAmount': billedAmount,
+          'paidAmount': isPaid ? 0.0 : paidAmount,
+          'amount': isPaid ? billedAmount : remainingAmount,
         };
       }).toList();
 
@@ -301,10 +355,38 @@ class _BillingListScreenState extends State<BillingListScreen> {
                                     flex: 4),
                                 _buildTextCell('${note.itemCount}',
                                     flex: 2, align: TextAlign.center),
-                                _buildTextCell(
-                                    '฿${NumberFormat("#,##0.00").format(note.totalAmount)}',
-                                    flex: 3,
-                                    fontWeight: FontWeight.bold),
+                                Expanded(
+                                  flex: 3,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '฿${NumberFormat("#,##0.00").format(isPaid ? note.totalAmount : note.effectiveRemaining)}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: isPaid
+                                              ? Colors.green.shade800
+                                              : (note.effectivePaid > 0.01
+                                                  ? Colors.orange.shade900
+                                                  : Colors.black),
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (!isPaid && note.effectivePaid > 0.01)
+                                        Text(
+                                          'จาก ฿${NumberFormat("#,##0.00").format(note.totalAmount)} (หักจ่ายแล้ว -฿${NumberFormat("#,##0.00").format(note.effectivePaid)})',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.green.shade700,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                    ],
+                                  ),
+                                ),
                                 _buildTextCell(
                                     DateFormat('dd-MM-yyyy HH:mm')
                                         .format(note.issueDate),
@@ -338,14 +420,20 @@ class _BillingListScreenState extends State<BillingListScreen> {
                                         )
                                       : ElevatedButton(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
+                                            backgroundColor: note.isPartiallyPaid
+                                                ? Colors.orange.shade700
+                                                : Colors.red,
                                             foregroundColor: Colors.white,
                                             padding: EdgeInsets.zero,
                                             minimumSize: const Size(0, 30),
                                           ),
                                           onPressed: () => _confirmPay(note),
-                                          child: const Text('จ่ายเงิน',
-                                              style: TextStyle(fontSize: 12)),
+                                          child: Text(
+                                              note.isPartiallyPaid
+                                                  ? 'จ่ายที่เหลือ'
+                                                  : 'จ่ายเงิน',
+                                              style: const TextStyle(
+                                                  fontSize: 12)),
                                         ),
                                 ),
 

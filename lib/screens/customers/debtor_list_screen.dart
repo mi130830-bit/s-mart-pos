@@ -200,6 +200,7 @@ class _DebtorListScreenContentState extends ConsumerState<_DebtorListScreenConte
                             context: context,
                             orderId: t.orderId,
                             remainingAmount: t.remaining,
+                            customerCurrentDebt: t.currentDebt,
                             debtorRepo: controller.debtorRepo,
                             onSuccess: controller.loadData,
                           ),

@@ -10,6 +10,7 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
   final List<DebtorTransaction> ledger;
   final Set<int> selectedIds;
   final Set<int> outstandingOrderIds;
+  final Map<int, double> orderRemainingMap;
   final bool isLoading;
   final NumberFormat moneyFormat;
   final DateFormat dateFormat;
@@ -25,6 +26,7 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
     required this.ledger,
     required this.selectedIds,
     required this.outstandingOrderIds,
+    this.orderRemainingMap = const {},
     required this.isLoading,
     required this.moneyFormat,
     required this.dateFormat,
@@ -145,6 +147,17 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
         final bool isFullyPaid = isCreditSale &&
             item.orderId != null &&
             !outstandingOrderIds.contains(item.orderId);
+        final double? orderRemaining =
+            (isCreditSale && item.orderId != null)
+                ? orderRemainingMap[item.orderId]
+                : null;
+        final bool isPartiallyPaid = !isFullyPaid &&
+            orderRemaining != null &&
+            orderRemaining > 0.01 &&
+            orderRemaining < amount - 0.01;
+        final double paidSoFar = isPartiallyPaid
+            ? (amount - orderRemaining).clamp(0.0, amount).toDouble()
+            : 0.0;
 
         return ListTile(
           leading: isCreditSale
@@ -166,8 +179,29 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
             children: [
               Text(isPayment
                   ? 'ชำระหนี้'
-                  : isReturn ? 'คืนสินค้าลดหนี้ (บิล #${item.orderId ?? "-"})'
-                  : 'ซื้อเชื่อ (บิล #${item.orderId ?? "-"})'),
+                  : isReturn
+                      ? 'คืนสินค้าลดหนี้ (บิล #${item.orderId ?? "-"})'
+                      : 'ซื้อเชื่อ (บิล #${item.orderId ?? "-"})'),
+              if (isPartiallyPaid) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.orange.shade300),
+                  ),
+                  child: Text(
+                    'ค้าง ฿${moneyFormat.format(orderRemaining)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.orange.shade900,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
               if (isPayment) ...[
                 const SizedBox(width: 8),
                 Container(
@@ -197,10 +231,25 @@ class CustomerDebtorLedgerTab extends StatelessWidget {
               ],
             ],
           ),
-          subtitle: Text(
-            '${dateFormat.format(dt)}${item.note.isNotEmpty ? " • ${item.note}" : ""}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${dateFormat.format(dt)}${item.note.isNotEmpty ? " • ${item.note}" : ""}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (isPartiallyPaid)
+                Text(
+                  'ยอดเต็ม ฿${moneyFormat.format(amount)} • ชำระแล้ว ฿${moneyFormat.format(paidSoFar)} • คงค้าง ฿${moneyFormat.format(orderRemaining)}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.orange.shade900,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

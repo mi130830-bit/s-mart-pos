@@ -57,7 +57,13 @@ class BillingNotePdfGenerator extends PdfTemplate {
 
     final dateFmt = DateFormat('dd/MM/yyyy');
     final numFmt = NumberFormat('#,##0.00');
-    final bahtText = ThaiBahtText.format(note.totalAmount);
+    final double netPayableAmount =
+        note.status == 'PAID' ? note.totalAmount : note.effectiveRemaining;
+    final double alreadyPaidAmount =
+        note.status == 'PAID' ? 0.0 : note.effectivePaid;
+    final bool hasPartialOffset =
+        note.status != 'PAID' && alreadyPaidAmount > 0.01;
+    final bahtText = ThaiBahtText.format(netPayableAmount);
 
     pdf.addPage(
       pw.MultiPage(
@@ -205,14 +211,58 @@ class BillingNotePdfGenerator extends PdfTemplate {
                       color: PdfColors.grey200,
                       border: pw.Border.all(color: PdfColors.grey600),
                     ),
-                    child: pw.Row(
-                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                      children: [
-                        pw.Text('รวมจำนวนเงินทั้งสิ้น', style: style('h3')),
-                        pw.Text('${numFmt.format(note.totalAmount)} บาท',
-                            style: style('h3')),
-                      ],
-                    ),
+                    child: hasPartialOffset
+                        ? pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                            children: [
+                              pw.Row(
+                                mainAxisAlignment:
+                                    pw.MainAxisAlignment.spaceBetween,
+                                children: [
+                                  pw.Text('รวมยอดตามใบวางบิลเดิม',
+                                      style: style('small')),
+                                  pw.Text('${numFmt.format(note.totalAmount)} บาท',
+                                      style: style('body')),
+                                ],
+                              ),
+                              pw.SizedBox(height: 2),
+                              pw.Row(
+                                mainAxisAlignment:
+                                    pw.MainAxisAlignment.spaceBetween,
+                                children: [
+                                  pw.Text('หัก ชำระแล้ว/ลดหนี้ระหว่างรอบ',
+                                      style: style('small',
+                                          color: PdfColors.green800)),
+                                  pw.Text(
+                                      '-${numFmt.format(alreadyPaidAmount)} บาท',
+                                      style: style('bold',
+                                          color: PdfColors.green800)),
+                                ],
+                              ),
+                              pw.Divider(color: PdfColors.grey600, height: 6),
+                              pw.Row(
+                                mainAxisAlignment:
+                                    pw.MainAxisAlignment.spaceBetween,
+                                children: [
+                                  pw.Text('รวมจำนวนเงินที่ต้องชำระสุทธิ',
+                                      style: style('h3')),
+                                  pw.Text(
+                                      '${numFmt.format(netPayableAmount)} บาท',
+                                      style: style('h3')),
+                                ],
+                              ),
+                            ],
+                          )
+                        : pw.Row(
+                            mainAxisAlignment:
+                                pw.MainAxisAlignment.spaceBetween,
+                            children: [
+                              pw.Text('รวมจำนวนเงินทั้งสิ้น',
+                                  style: style('h3')),
+                              pw.Text('${numFmt.format(netPayableAmount)} บาท',
+                                  style: style('h3')),
+                            ],
+                          ),
                   ),
                 ),
               ],
@@ -301,7 +351,19 @@ class BillingNotePdfGenerator extends PdfTemplate {
               ? (DateTime.tryParse(docDateRaw.toString()) ?? note.issueDate)
               : note.issueDate;
           final amount = double.tryParse(item['amount'].toString()) ?? 0.0;
-          final itemNote = item['note']?.toString() ?? '-';
+          final billedAmt = double.tryParse(
+                  (item['billedAmount'] ?? item['amount']).toString()) ??
+              amount;
+          final paidAmt =
+              double.tryParse(item['paidAmount']?.toString() ?? '') ?? 0.0;
+          String itemNote = item['note']?.toString() ?? '-';
+          if (note.status != 'PAID' && paidAmt > 0.01) {
+            final offsetText =
+                'ยอดเต็ม ${numFmt.format(billedAmt)} (ชำระแล้ว ${numFmt.format(paidAmt)})';
+            itemNote = (itemNote == '-' || itemNote.trim().isEmpty)
+                ? offsetText
+                : '$itemNote ($offsetText)';
+          }
 
           return pw.TableRow(
             children: [
