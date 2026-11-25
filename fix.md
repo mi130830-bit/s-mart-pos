@@ -8846,3 +8846,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - `backend`: `dart analyze` `No issues found!`, `dart test` ผ่าน **125/125** เคส
   - `s_link`: `flutter analyze --no-pub` `No issues found!`, `flutter test --no-pub` ผ่าน **25/25** เคส
   - `pos_desktop`: `flutter analyze --no-pub lib/` `No issues found!`, ชุด Unit/Regression Test 10 ไฟล์ (PO / Debt / POS Return & Checkout / Dual Entity / HR Payroll & Voucher / Accounting Export / WHT) ผ่าน **96/96** เคส
+- **ปรับแก้ข้อมูลลูกหนี้ติดลบในฐานข้อมูลจริง (`sorborikan` — มีจุดเซฟที่ [db_debt_repair_backup_20261126.json](file:///c:/pos_desktop/backup_archive/2026-11-26/db_debt_repair_backup_20261126.json))**:
+  - ลงรายการ `CREDIT_ADJUSTMENT` แบบ Transaction เดียวครบ **31 ราย** โดยยังคง `customer.currentDebt == SUM(debtor_transaction.amount)` ตรง 100% (`ledgerMismatches = 0`, `negLeft = 0`):
+    - **27 ราย** (ตัดซ้ำ/COD เกิน/บิลปิดแล้ว): ปรับเป็น **`0.00`** บาท
+    - **4 ราย** (ยกยอดรับชำระบิลเก่าปี 2568 + คงเหลือบิล `UNPAID` ปี 2569 ที่ยังไม่จ่ายจริง): `168 คนดี รีสอร์ท = 5,150.00`, `814 กล้วย = 7,610.00`, `749 ป้าเล็ก เหล็กดัด = 1,950.00`, `793 แมว = 7,860.00`
+  - แก้ไข `order` ที่ค้าง `UNPAID` ทั้งที่รับเงินเกิน (`#13013`, `#13334`, `#14056`) เป็น `COMPLETED` (`received = grandTotal`) และปรับ `order.received = grandTotal` ใน `9` บิลที่โดนตัดเบิ้ล `2x` (`#12450`, `#10771`, `#5598`, `#5604`, `#12669`, `#13038`, `#12260`, `#5564`, `#11532`)
