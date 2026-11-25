@@ -8761,3 +8761,20 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 
 ### 4. ปิดงานและทดสอบระบบวางบิล / ชำระหนี้บางส่วน (DebtorRepository & BillingNote)
 - ปรับปรุง StatefulMockDB และเทสกู้คืนรายการใน 	est/repositories/debtor_repository_test.dart ให้สอดคล้องกับการคำนวณยอดหนี้จาก Ledger จริง ผ่านครบ 23/23 ข้อ และ Commit เข้าจุดเซฟถาวร (e91099b)
+
+### 5. ตรวจสอบและแก้ไขข้อผิดพลาดร้ายแรงรอบที่ 1 (Critical Financial, Stock, Debt, Security & COD Integrity Audit — Round 1)
+- **สร้างจุดเซฟและตรวจสอบฐานข้อมูลจริง (`sorborikan`)**:
+  - ตรวจสอบความสมบูรณ์ข้อมูลการเงินจริงบน MySQL และส่งออกรายงานลูกค้าหนี้ติดลบทั้ง 31 ราย + ความผิดปกติ PO/สต็อก/การจ่ายเงินลงใน Artifact `negative_debt_customers_report.md` และแผนปรับปรุง 5 รอบลงใน `audit_report.md` (ไม่แก้ไขข้อมูลประวัติในฐานข้อมูลโดยพลการ)
+- **รอบ 1A — ระบบรับเข้าสินค้า (PO Receiving), สต็อก และจ่ายเงินซัพพลายเออร์ (`c:\pos_desktop\lib\repositories\stock\...`)**:
+  - ครอบคำสั่ง `runExclusiveTransaction` ให้ `applySLinkStockCheckAdjustments`, `adjustStock`, `updateStockToExact`, `updateReceivedPurchaseOrderQty`, `updatePaymentStatus`, `updateBatchPaymentStatus`, `recordSpecialStockOut`, `resolveClaim`, `cancelClaim`
+  - แก้บั๊กเบิ้ล `company_stock_qty` ตอนรับเข้า (`purchase_order_receiving_extension.dart`), คำนวณต้นทุนเฉลี่ย (WAC) จาก `stockQuantity` ก่อนรับจริง, ล็อคไม่ให้ `PARTIAL` ทับยอดรับเดิมผ่าน `updatePurchaseOrderHeaderMetadata`, ป้องกันแก้ราคาขายเป็น `0` ในรับเข้าบางส่วน, บล็อกจ่ายเงิน PO สถานะ `CANCELLED` พร้อมบันทึก Audit Log และเปลี่ยนเลขที่ Claim เป็น `MAX FOR UPDATE`
+- **รอบ 1B — ระบบขาย, บิลผสม 2 ฝั่ง, คืนสินค้า, ลูกหนี้ และใบกำกับภาษี (`order_processing_service.dart`, `sales_return_extension.dart`, `debtor_repository_mutations.dart`, `billing_repository.dart`, `tax_invoice_service.dart`)**:
+  - ย้าย `ALTER TABLE` ออกจาก Transaction (`customer.lastActivity`), บันทึก `costPrice` ลง `orderitem` จริง และแยกบันทึก `debtor_transaction` ตาม `billEntity` (`orderId` / `companyOrderId`) กรณีบิลผสม 2 ฝั่ง
+  - คูณ `conversionFactor` เมื่อคืนสินค้า, จำกัดยอดลดหนี้ (`RETURN_REFUND`) ไม่ให้เกินยอดค้างของบิลต้นทางป้องกันหนี้ติดลบ, ครอบ `runExclusiveTransaction` + `FOR UPDATE` ทุกจุดรับชำระหนี้ ใบวางบิล และรันเลขใบกำกับภาษี (`tax_invoices`), แก้การนับเงินรับไม่ให้นับ `'CREDIT'` รวมเป็นเงินสด (`PaymentTotalsService`) และแก้ SQL `WHERE barcode IN (...)` แบบ Parameterized
+- **รอบ 1C — ความปลอดภัย Backend (`c:\pos_desktop\backend`) และระบบเก็บเงินปลายทาง S-Link (`c:\s_link`)**:
+  - Backend: ลบ Token สำรองในโค้ด (`line_service.dart`), ปิดช่องโหว่ Webhook/Verify-Slip (`Fail-Closed` + JWT & Role Guard), จำกัด Rate Limit หน้า `/login`, ลบการ Log รหัสผ่าน, เพิ่ม Idempotency Key และตัดสต็อก/บันทึก `order_payment` ใน `order_controller.dart`, ป้องกันจ่ายหนี้ COD เกินยอดหรือซ้ำใน `debt_controller.dart` พร้อมรักษารูปแบบชำระจริง, ปิด Path Traversal ใน `job_controller.dart`, ตรวจสิทธิ์ข้ามคนใน `attendance_controller.dart`
+  - S-Link: แก้ Tag EMVCo `01` Dynamic QR (`12` vs `11`) และ `try/catch` หน้า Driver QR, รีเฟรช JWT เฉพาะ `401`, ส่ง `idempotencyKey` ใน `CartScreen`/`PaymentScreen`, จำกัดยอด COD `<= job.price` พร้อมส่งช่องทางชำระจริง (`QR`/`CASH`) และโยนเข้าคิวออฟไลน์ทันทีหากตัดหนี้ไม่สำเร็จ, แยกสิทธิ์เมนู POS/Stock Audit/Stock Check ใน `shop_menu_screen.dart` ให้ตรงตาม Backend พร้อมแปลงตัวเลขแบบ Null-safe
+- **การตรวจสอบรอบที่ 1**:
+  - POS Desktop: `flutter analyze --no-pub lib/` ผ่าน `No issues found!` และเทสที่เกี่ยวข้อง 73/73 เคสผ่านครบ
+  - Backend: `dart analyze` ผ่าน `No issues found!` และ `dart test` ผ่านครบ 125/125 เคส
+  - S-Link: `flutter analyze --no-pub` ผ่าน `No issues found!` และ `flutter test --no-pub` ผ่านครบ 25/25 เคส

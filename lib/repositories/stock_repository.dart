@@ -44,69 +44,73 @@ class StockRepository {
       throw ArgumentError('S-Link stock adjustments require a source sheet');
     }
 
-    await _dbService.execute('START TRANSACTION');
-    try {
-      // Lock every source sheet first.  This makes a concurrent POS session
-      // wait and then fail here after the first session has closed the sheet.
-      for (final sheetId in sheetIds) {
-        final sheet = await _dbService.query(
-          '''SELECT stock_checked_at FROM shop_work_logs
-             WHERE sync_id = :syncId FOR UPDATE''',
-          {'syncId': sheetId},
-        );
-        if (sheet.length != 1 || sheet.first['stock_checked_at'] != null) {
-          throw StateError('ใบตรวจนับถูกยืนยันไปแล้วหรือไม่พบ: $sheetId');
-        }
-      }
-
-      for (final adjustment in adjustments) {
-        final product = await _dbService.query(
-          'SELECT stockQuantity FROM product WHERE id = :id FOR UPDATE',
-          {'id': adjustment.productId},
-        );
-        if (product.isEmpty) {
-          throw StateError(
-              'ไม่พบสินค้าสำหรับใบตรวจนับ: ${adjustment.productId}');
-        }
-        final current =
-            double.tryParse(product.first['stockQuantity'].toString()) ?? 0.0;
-        final difference = adjustment.countedQty - current;
-        if (difference == 0) {
-          await _dbService.execute(
-            '''INSERT INTO stockledger
-                 (productId, transactionType, quantityChange, note, createdAt)
-               VALUES (:pid, 'ADJUST_FIX', 0, :note, NOW())''',
-            {'pid': adjustment.productId, 'note': adjustment.note},
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION');
+      try {
+        // Lock every source sheet first.  This makes a concurrent POS session
+        // wait and then fail here after the first session has closed the sheet.
+        for (final sheetId in sheetIds) {
+          final sheet = await _dbService.query(
+            '''SELECT stock_checked_at FROM shop_work_logs
+               WHERE sync_id = :syncId FOR UPDATE''',
+            {'syncId': sheetId},
           );
-        } else {
-          await _adjustRecursive(
-            adjustment.productId,
-            difference,
-            'ADJUST_FIX',
-            adjustment.note,
-            null,
-            maxDepth: 10,
-          );
+          if (sheet.length != 1 || sheet.first['stock_checked_at'] != null) {
+            throw StateError('ใบตรวจนับถูกยืนยันไปแล้วหรือไม่พบ: $sheetId');
+          }
         }
-      }
 
-      for (final sheetId in sheetIds) {
-        final closed = await _dbService.execute(
-          '''UPDATE shop_work_logs
-             SET stock_checked_at = NOW(), stock_checked_by = :checkedBy,
-                 stock_check_note = 'ปรับสต๊อกจากผลตรวจนับ S-Link'
-             WHERE sync_id = :syncId AND stock_checked_at IS NULL''',
-          {'checkedBy': checkedBy, 'syncId': sheetId},
-        );
-        if (closed.affectedRows.toInt() != 1) {
-          throw StateError('ไม่สามารถปิดใบตรวจนับ: $sheetId');
+        for (final adjustment in adjustments) {
+          final product = await _dbService.query(
+            'SELECT stockQuantity FROM product WHERE id = :id FOR UPDATE',
+            {'id': adjustment.productId},
+          );
+          if (product.isEmpty) {
+            throw StateError(
+                'ไม่พบสินค้าสำหรับใบตรวจนับ: ${adjustment.productId}');
+          }
+          final current =
+              double.tryParse(product.first['stockQuantity'].toString()) ?? 0.0;
+          final difference = adjustment.countedQty - current;
+          if (difference == 0) {
+            await _dbService.execute(
+              '''INSERT INTO stockledger
+                   (productId, transactionType, quantityChange, note, createdAt)
+                 VALUES (:pid, 'ADJUST_FIX', 0, :note, NOW())''',
+              {'pid': adjustment.productId, 'note': adjustment.note},
+            );
+          } else {
+            await _adjustRecursive(
+              adjustment.productId,
+              difference,
+              'ADJUST_FIX',
+              adjustment.note,
+              null,
+              maxDepth: 10,
+            );
+          }
         }
+
+        for (final sheetId in sheetIds) {
+          final closed = await _dbService.execute(
+            '''UPDATE shop_work_logs
+               SET stock_checked_at = NOW(), stock_checked_by = :checkedBy,
+                   stock_check_note = 'ปรับสต๊อกจากผลตรวจนับ S-Link'
+               WHERE sync_id = :syncId AND stock_checked_at IS NULL''',
+            {'checkedBy': checkedBy, 'syncId': sheetId},
+          );
+          if (closed.affectedRows.toInt() != 1) {
+            throw StateError('ไม่สามารถปิดใบตรวจนับ: $sheetId');
+          }
+        }
+        await _dbService.execute('COMMIT');
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK');
+        } catch (_) {}
+        rethrow;
       }
-      await _dbService.execute('COMMIT');
-    } catch (e) {
-      await _dbService.execute('ROLLBACK');
-      rethrow;
-    }
+    });
   }
 
   // ... (ฟังก์ชัน adjustStock ของเดิม ห้ามลบ เก็บไว้เหมือนเดิม) ...
@@ -122,39 +126,48 @@ class StockRepository {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!_dbService.isConnected()) return false;
 
+    Future<bool> runBody() async {
+      if (useTransaction) {
+        await _dbService.execute('START TRANSACTION;');
+      }
+
+      try {
+        // ✅ Add Max Depth to prevent infinite recursion
+        await _adjustRecursive(productId, quantityChange, type, note, orderId,
+            maxDepth: 10, ownerType: ownerType);
+
+        if (useTransaction) {
+          await _dbService.execute('COMMIT;');
+        }
+
+        // --- Notification Logic (Fire & Forget) ---
+        // ✅ ย้ายออกนอก transaction เพื่อไม่ให้ block
+        _checkAndNotify(productId, quantityChange, type, note);
+
+        ActivityRepository().log(
+          action: 'ADJUST_STOCK',
+          details:
+              'Product ID: $productId, Change: $quantityChange, Type: $type, Note: ${note ?? "-"}',
+        );
+
+        return true;
+      } catch (e) {
+        if (useTransaction) {
+          try {
+            await _dbService.execute('ROLLBACK;');
+          } catch (_) {}
+          debugPrint('Error adjusting stock: $e');
+          return false;
+        } else {
+          rethrow;
+        }
+      }
+    }
+
     if (useTransaction) {
-      await _dbService.execute('START TRANSACTION;');
+      return await _dbService.runExclusiveTransaction(runBody);
     }
-
-    try {
-      // ✅ Add Max Depth to prevent infinite recursion
-      await _adjustRecursive(productId, quantityChange, type, note, orderId,
-          maxDepth: 10, ownerType: ownerType);
-
-      if (useTransaction) {
-        await _dbService.execute('COMMIT;');
-      }
-
-      // --- Notification Logic (Fire & Forget) ---
-      // ✅ ย้ายออกนอก transaction เพื่อไม่ให้ block
-      _checkAndNotify(productId, quantityChange, type, note);
-
-      ActivityRepository().log(
-        action: 'ADJUST_STOCK',
-        details:
-            'Product ID: $productId, Change: $quantityChange, Type: $type, Note: ${note ?? "-"}',
-      );
-
-      return true;
-    } catch (e) {
-      if (useTransaction) {
-        await _dbService.execute('ROLLBACK;');
-        debugPrint('Error adjusting stock: $e');
-        return false;
-      } else {
-        rethrow;
-      }
-    }
+    return await runBody();
   }
 
   /// Marks S-Link count sheets as reviewed only after every item in the sheet
@@ -287,7 +300,10 @@ class StockRepository {
         const String updateSql = '''
         UPDATE product 
         SET stockQuantity = stockQuantity + :qty,
-            company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) + :qty)
+            company_stock_qty = CASE
+              WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 0
+              ELSE GREATEST(0, COALESCE(company_stock_qty, 0) + :qty)
+            END
         WHERE id = :id;
         ''';
         await _dbService.execute(updateSql, {'qty': qty, 'id': pId});
@@ -367,88 +383,92 @@ class StockRepository {
       {String? note}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      final res = await _dbService.query(
-          'SELECT stockQuantity FROM product WHERE id = :id FOR UPDATE',
-          {'id': productId});
+      try {
+        final res = await _dbService.query(
+            'SELECT stockQuantity FROM product WHERE id = :id FOR UPDATE',
+            {'id': productId});
 
-      if (res.isEmpty) {
-        await _dbService.execute('ROLLBACK;');
-        return false;
-      }
+        if (res.isEmpty) {
+          await _dbService.execute('ROLLBACK;');
+          return false;
+        }
 
-      double currentStock =
-          double.tryParse(res.first['stockQuantity'].toString()) ?? 0.0;
+        double currentStock =
+            double.tryParse(res.first['stockQuantity'].toString()) ?? 0.0;
 
-      // ✅ ตรวจสอบว่าถ้าสินค้านี้เป็นตัวแม่ (Parent) ให้คำนวณ effectiveStock จากตัวลูก
-      // เพื่อป้องกันกรณีที่สต็อกตัวแม่กับตัวลูกหลุดซิงค์กันมาก่อน
-      final compRes = await _dbService.query(
-        '''
-        SELECT pc.quantity as ratio, p.stockQuantity as child_stock
-        FROM product_components pc
-        JOIN product p ON pc.child_product_id = p.id
-        WHERE pc.parent_product_id = :pid
-        ''',
-        {'pid': productId},
-      );
+        // ✅ ตรวจสอบว่าถ้าสินค้านี้เป็นตัวแม่ (Parent) ให้คำนวณ effectiveStock จากตัวลูก
+        // เพื่อป้องกันกรณีที่สต็อกตัวแม่กับตัวลูกหลุดซิงค์กันมาก่อน
+        final compRes = await _dbService.query(
+          '''
+          SELECT pc.quantity as ratio, p.stockQuantity as child_stock
+          FROM product_components pc
+          JOIN product p ON pc.child_product_id = p.id
+          WHERE pc.parent_product_id = :pid
+          ''',
+          {'pid': productId},
+        );
 
-      double effectiveStock = currentStock;
-      if (compRes.isNotEmpty) {
-        double minPossible = double.infinity;
-        for (final c in compRes) {
-          final ratio = double.tryParse(c['ratio'].toString()) ?? 0.0;
-          final cStock = double.tryParse(c['child_stock'].toString()) ?? 0.0;
-          if (ratio > 0) {
-            final possible = cStock / ratio;
-            if (possible < minPossible) {
-              minPossible = possible;
+        double effectiveStock = currentStock;
+        if (compRes.isNotEmpty) {
+          double minPossible = double.infinity;
+          for (final c in compRes) {
+            final ratio = double.tryParse(c['ratio'].toString()) ?? 0.0;
+            final cStock = double.tryParse(c['child_stock'].toString()) ?? 0.0;
+            if (ratio > 0) {
+              final possible = cStock / ratio;
+              if (possible < minPossible) {
+                minPossible = possible;
+              }
             }
           }
+          if (minPossible != double.infinity) {
+            effectiveStock = minPossible;
+          }
         }
-        if (minPossible != double.infinity) {
-          effectiveStock = minPossible;
+
+        double diff = actualQty - effectiveStock;
+
+        if (diff == 0) {
+          await _dbService.execute(
+            '''
+            INSERT INTO stockledger (productId, transactionType, quantityChange, note, createdAt)
+            VALUES (:pid, 'ADJUST_FIX', 0, :note, NOW());
+            ''',
+            {
+              'pid': productId,
+              'note': note ?? 'Stock Count (Verified)',
+            },
+          );
+          await _dbService.execute('COMMIT;');
+          return true;
         }
-      }
 
-      double diff = actualQty - effectiveStock;
+        await _adjustRecursive(
+            productId, diff, 'ADJUST_FIX', note ?? 'Stock Count', null,
+            maxDepth: 10);
 
-      if (diff == 0) {
-        await _dbService.execute(
-          '''
-          INSERT INTO stockledger (productId, transactionType, quantityChange, note, createdAt)
-          VALUES (:pid, 'ADJUST_FIX', 0, :note, NOW());
-          ''',
-          {
-            'pid': productId,
-            'note': note ?? 'Stock Count (Verified)',
-          },
-        );
         await _dbService.execute('COMMIT;');
+
+        _checkAndNotify(productId, diff, 'ADJUST_FIX', note);
+
+        ActivityRepository().log(
+          action: 'ADJUST_STOCK_EXACT',
+          details:
+              'Product ID: $productId, Set to: $actualQty (Diff: $diff), Note: ${note ?? "-"}',
+        );
+
         return true;
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error setting exact stock: $e');
+        return false;
       }
-
-      await _adjustRecursive(
-          productId, diff, 'ADJUST_FIX', note ?? 'Stock Count', null,
-          maxDepth: 10);
-
-      await _dbService.execute('COMMIT;');
-
-      _checkAndNotify(productId, diff, 'ADJUST_FIX', note);
-
-      ActivityRepository().log(
-        action: 'ADJUST_STOCK_EXACT',
-        details:
-            'Product ID: $productId, Set to: $actualQty (Diff: $diff), Note: ${note ?? "-"}',
-      );
-
-      return true;
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error setting exact stock: $e');
-      return false;
-    }
+    });
   }
 
   Future<void> recalculateParentStock(int parentId) async {

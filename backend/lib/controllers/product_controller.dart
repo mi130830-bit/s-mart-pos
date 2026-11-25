@@ -618,12 +618,11 @@ class ProductController {
 
         await conn.execute(
           '''
-          INSERT INTO activity_log (action, entity, entityId, details, createdAt)
-          VALUES ('PRODUCT_PRICE_UPDATE', 'PRODUCT', :eid, :details, NOW())
+          INSERT INTO activity_log (action, details, createdAt)
+          VALUES ('PRODUCT_PRICE_UPDATE', :details, NOW())
           ''',
           {
-            'eid': id.toString(),
-            'details': auditDetails,
+            'details': 'Product #$id | $auditDetails',
           },
         );
       } catch (logErr) {

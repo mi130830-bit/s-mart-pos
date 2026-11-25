@@ -25,115 +25,124 @@ extension SpecialStockWriteOffExtension on StockRepository {
       return {'success': false, 'error': 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้'};
     }
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      // 1. Pessimistic Row Lock เพื่อตรวจเช็คสินค้าและความถูกต้อง
-      final productRows = await _dbService.query(
-        'SELECT id, name, stockQuantity FROM product WHERE id = :id FOR UPDATE;',
-        {'id': productId},
-      );
-
-      if (productRows.isEmpty) {
-        await _dbService.execute('ROLLBACK;');
-        return {'success': false, 'error': 'ไม่พบสินค้ารหัส #$productId'};
-      }
-
-      final product = productRows.first;
-      final String productName = product['name']?.toString() ?? 'ไม่ระบุชื่อ';
-      final String unit = 'ชิ้น';
-
-      // 2. ตัดสต็อกโดยใช้ _adjustRecursive เพื่อให้สินค้าชุด/แม่ลูก (Components) ปรับยอดอย่างถูกต้อง
-      // ค่าเป็นลบ (-quantity) เพื่อตัดสต็อกออกจากคลัง
-      final noteText = '$reason ${userName != null ? "(โดย $userName)" : ""}';
-      await _adjustRecursive(
-        productId,
-        -quantity,
-        typeCode,
-        noteText,
-        null,
-        maxDepth: 10,
-      );
-
-      String? claimNo;
-      int? claimId;
-
-      // 3. ถ้าเป็นของรอเคลมโรงงาน (CLAIM_PENDING) บันทึกลงตาราง stock_claims
-      if (typeCode == 'CLAIM_PENDING') {
-        final now = DateTime.now();
-        final datePrefix =
-            '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-
-        // นับลำดับของวันนี้เพื่อสร้างเลขที่เคลม เช่น CLM-20261011-0001
-        final countResult = await _dbService.query(
-          "SELECT COUNT(*) as cnt FROM stock_claims WHERE claim_no LIKE :pattern;",
-          {'pattern': 'CLM-$datePrefix-%'},
-        );
-        final int nextSeq =
-            (int.tryParse(countResult.first['cnt'].toString()) ?? 0) + 1;
-        claimNo = 'CLM-$datePrefix-${nextSeq.toString().padLeft(4, '0')}';
-
-        final insertResult = await _dbService.execute(
+      try {
+        // 1. Pessimistic Row Lock เพื่อตรวจเช็คสินค้าและความถูกต้อง พร้อมดึงหน่วยจริงของสินค้า
+        final productRows = await _dbService.query(
           '''
-          INSERT INTO stock_claims (
-            claim_no, branch_id, product_id, product_name, quantity, unit,
-            supplier_id, supplier_name, serial_number, reason, status, image_url,
-            created_by, created_by_name, created_at
-          ) VALUES (
-            :claimNo, :branchId, :productId, :productName, :quantity, :unit,
-            :supplierId, :supplierName, :serialNumber, :reason, 'PENDING', :imageUrl,
-            :createdBy, :createdByName, NOW()
-          );
+          SELECT p.id, p.name, p.stockQuantity, COALESCE(NULLIF(TRIM(u.name), ''), 'ชิ้น') AS unitName
+          FROM product p
+          LEFT JOIN unit u ON u.id = p.unitId
+          WHERE p.id = :id FOR UPDATE;
           ''',
-          {
-            'claimNo': claimNo,
-            'branchId': branchId,
-            'productId': productId,
-            'productName': productName,
-            'quantity': quantity,
-            'unit': unit,
-            'supplierId': supplierId,
-            'supplierName': supplierName,
-            'serialNumber': serialNumber,
-            'reason': reason,
-            'imageUrl': imageUrl,
-            'createdBy': userId,
-            'createdByName': userName,
-          },
+          {'id': productId},
         );
-        claimId = insertResult.lastInsertID.toInt();
+
+        if (productRows.isEmpty) {
+          await _dbService.execute('ROLLBACK;');
+          return {'success': false, 'error': 'ไม่พบสินค้ารหัส #$productId'};
+        }
+
+        final product = productRows.first;
+        final String productName = product['name']?.toString() ?? 'ไม่ระบุชื่อ';
+        final String unit = product['unitName']?.toString() ?? 'ชิ้น';
+
+        // 2. ตัดสต็อกโดยใช้ _adjustRecursive เพื่อให้สินค้าชุด/แม่ลูก (Components) ปรับยอดอย่างถูกต้อง
+        // ค่าเป็นลบ (-quantity) เพื่อตัดสต็อกออกจากคลัง
+        final noteText = '$reason ${userName != null ? "(โดย $userName)" : ""}';
+        await _adjustRecursive(
+          productId,
+          -quantity,
+          typeCode,
+          noteText,
+          null,
+          maxDepth: 10,
+        );
+
+        String? claimNo;
+        int? claimId;
+
+        // 3. ถ้าเป็นของรอเคลมโรงงาน (CLAIM_PENDING) บันทึกลงตาราง stock_claims
+        if (typeCode == 'CLAIM_PENDING') {
+          final now = DateTime.now();
+          final datePrefix =
+              '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+
+          // ล็อกหาเลขลำดับสูงสุดของวันนี้ป้องกัน race condition
+          final seqResult = await _dbService.query(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(claim_no, '-', -1) AS UNSIGNED)), 0) AS maxSeq FROM stock_claims WHERE claim_no LIKE :pattern FOR UPDATE;",
+            {'pattern': 'CLM-$datePrefix-%'},
+          );
+          final int nextSeq =
+              (int.tryParse(seqResult.first['maxSeq']?.toString() ?? '0') ?? 0) + 1;
+          claimNo = 'CLM-$datePrefix-${nextSeq.toString().padLeft(4, '0')}';
+
+          final insertResult = await _dbService.execute(
+            '''
+            INSERT INTO stock_claims (
+              claim_no, branch_id, product_id, product_name, quantity, unit,
+              supplier_id, supplier_name, serial_number, reason, status, image_url,
+              created_by, created_by_name, created_at
+            ) VALUES (
+              :claimNo, :branchId, :productId, :productName, :quantity, :unit,
+              :supplierId, :supplierName, :serialNumber, :reason, 'PENDING', :imageUrl,
+              :createdBy, :createdByName, NOW()
+            );
+            ''',
+            {
+              'claimNo': claimNo,
+              'branchId': branchId,
+              'productId': productId,
+              'productName': productName,
+              'quantity': quantity,
+              'unit': unit,
+              'supplierId': supplierId,
+              'supplierName': supplierName,
+              'serialNumber': serialNumber,
+              'reason': reason,
+              'imageUrl': imageUrl,
+              'createdBy': userId,
+              'createdByName': userName,
+            },
+          );
+          claimId = insertResult.lastInsertID.toInt();
+        }
+
+        await _dbService.execute('COMMIT;');
+
+        // 4. บันทึกประวัติกิจกรรมและส่งแจ้งเตือน Telegram (Post-Transaction)
+        ActivityRepository().log(
+          action: 'SPECIAL_STOCK_OUT',
+          details:
+              'Type: $typeCode, Product: $productName (ID: $productId), Qty: -$quantity $unit, Reason: $reason, ClaimNo: ${claimNo ?? "-"}',
+        );
+
+        _notifySpecialStockOut(
+          productName: productName,
+          quantity: quantity,
+          unit: unit,
+          typeCode: typeCode,
+          reason: reason,
+          userName: userName,
+          claimNo: claimNo,
+        );
+
+        return {
+          'success': true,
+          'claimNo': claimNo,
+          'claimId': claimId,
+          'productName': productName,
+        };
+      } catch (e, stack) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error in recordSpecialStockOut: $e\n$stack');
+        return {'success': false, 'error': 'บันทึกตัดสต็อกไม่สำเร็จ: $e'};
       }
-
-      await _dbService.execute('COMMIT;');
-
-      // 4. บันทึกประวัติกิจกรรมและส่งแจ้งเตือน Telegram (Post-Transaction)
-      ActivityRepository().log(
-        action: 'SPECIAL_STOCK_OUT',
-        details:
-            'Type: $typeCode, Product: $productName (ID: $productId), Qty: -$quantity $unit, Reason: $reason, ClaimNo: ${claimNo ?? "-"}',
-      );
-
-      _notifySpecialStockOut(
-        productName: productName,
-        quantity: quantity,
-        unit: unit,
-        typeCode: typeCode,
-        reason: reason,
-        userName: userName,
-        claimNo: claimNo,
-      );
-
-      return {
-        'success': true,
-        'claimNo': claimNo,
-        'claimId': claimId,
-        'productName': productName,
-      };
-    } catch (e, stack) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error in recordSpecialStockOut: $e\n$stack');
-      return {'success': false, 'error': 'บันทึกตัดสต็อกไม่สำเร็จ: $e'};
-    }
+    });
   }
 
   /// อัปเดตสถานะการเคลม เช่น 'SENT_SUPPLIER' (ส่งโรงงานแล้ว) หรือ 'CANCELLED' (ยกเลิก)
@@ -181,81 +190,85 @@ extension SpecialStockWriteOffExtension on StockRepository {
       return {'success': false, 'error': 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้'};
     }
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      final claimRows = await _dbService.query(
-        'SELECT * FROM stock_claims WHERE id = :id FOR UPDATE;',
-        {'id': claimId},
-      );
-
-      if (claimRows.isEmpty) {
-        await _dbService.execute('ROLLBACK;');
-        return {'success': false, 'error': 'ไม่พบใบเคลม #$claimId'};
-      }
-
-      final claim = claimRows.first;
-      final currentStatus = claim['status']?.toString();
-      if (currentStatus == 'RESOLVED_REPLACED' ||
-          currentStatus == 'RESOLVED_REFUNDED' ||
-          currentStatus == 'CANCELLED') {
-        await _dbService.execute('ROLLBACK;');
-        return {'success': false, 'error': 'ใบเคลมนี้ถูกปิดรายการไปแล้ว ($currentStatus)'};
-      }
-
-      final int productId = int.tryParse(claim['product_id'].toString()) ?? 0;
-      final double quantity = double.tryParse(claim['quantity'].toString()) ?? 1.0;
-      final String claimNo = claim['claim_no']?.toString() ?? '';
-      final String productName = claim['product_name']?.toString() ?? '';
-
-      // 1. ถ้าได้ของใหม่มาเปลี่ยน (RESOLVED_REPLACED) -> บวกสต็อกกลับเข้าคลัง (+quantity)
-      if (resolutionType == 'RESOLVED_REPLACED') {
-        final note = 'เคลมสำเร็จ ได้ของใหม่ทดแทน ($claimNo) ${resolvedNote ?? ""}';
-        await _adjustRecursive(
-          productId,
-          quantity, // ค่าบวก เพิ่มสต็อกกลับ
-          'CLAIM_RESOLVED',
-          note,
-          null,
-          maxDepth: 10,
+      try {
+        final claimRows = await _dbService.query(
+          'SELECT * FROM stock_claims WHERE id = :id FOR UPDATE;',
+          {'id': claimId},
         );
+
+        if (claimRows.isEmpty) {
+          await _dbService.execute('ROLLBACK;');
+          return {'success': false, 'error': 'ไม่พบใบเคลม #$claimId'};
+        }
+
+        final claim = claimRows.first;
+        final currentStatus = claim['status']?.toString();
+        if (currentStatus == 'RESOLVED_REPLACED' ||
+            currentStatus == 'RESOLVED_REFUNDED' ||
+            currentStatus == 'CANCELLED') {
+          await _dbService.execute('ROLLBACK;');
+          return {'success': false, 'error': 'ใบเคลมนี้ถูกปิดรายการไปแล้ว ($currentStatus)'};
+        }
+
+        final int productId = int.tryParse(claim['product_id'].toString()) ?? 0;
+        final double quantity = double.tryParse(claim['quantity'].toString()) ?? 1.0;
+        final String claimNo = claim['claim_no']?.toString() ?? '';
+        final String productName = claim['product_name']?.toString() ?? '';
+
+        // 1. ถ้าได้ของใหม่มาเปลี่ยน (RESOLVED_REPLACED) -> บวกสต็อกกลับเข้าคลัง (+quantity)
+        if (resolutionType == 'RESOLVED_REPLACED') {
+          final note = 'เคลมสำเร็จ ได้ของใหม่ทดแทน ($claimNo) ${resolvedNote ?? ""}';
+          await _adjustRecursive(
+            productId,
+            quantity, // ค่าบวก เพิ่มสต็อกกลับ
+            'CLAIM_RESOLVED',
+            note,
+            null,
+            maxDepth: 10,
+          );
+        }
+
+        // 2. อัปเดตสถานะในตาราง stock_claims
+        await _dbService.execute(
+          '''
+          UPDATE stock_claims 
+          SET status = :status,
+              resolved_by = :resolvedBy,
+              resolved_by_name = :resolvedByName,
+              resolved_at = NOW(),
+              resolved_note = :resolvedNote,
+              updated_at = NOW()
+          WHERE id = :id;
+          ''',
+          {
+            'id': claimId,
+            'status': resolutionType,
+            'resolvedBy': resolvedBy,
+            'resolvedByName': resolvedByName,
+            'resolvedNote': resolvedNote,
+          },
+        );
+
+        await _dbService.execute('COMMIT;');
+
+        ActivityRepository().log(
+          action: 'RESOLVE_CLAIM',
+          details:
+              'ClaimNo: $claimNo, Resolution: $resolutionType, Product: $productName, Qty: $quantity, By: ${resolvedByName ?? "-"}',
+        );
+
+        return {'success': true};
+      } catch (e, stack) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error in resolveClaim: $e\n$stack');
+        return {'success': false, 'error': 'ปิดงานเคลมไม่สำเร็จ: $e'};
       }
-
-      // 2. อัปเดตสถานะในตาราง stock_claims
-      await _dbService.execute(
-        '''
-        UPDATE stock_claims 
-        SET status = :status,
-            resolved_by = :resolvedBy,
-            resolved_by_name = :resolvedByName,
-            resolved_at = NOW(),
-            resolved_note = :resolvedNote,
-            updated_at = NOW()
-        WHERE id = :id;
-        ''',
-        {
-          'id': claimId,
-          'status': resolutionType,
-          'resolvedBy': resolvedBy,
-          'resolvedByName': resolvedByName,
-          'resolvedNote': resolvedNote,
-        },
-      );
-
-      await _dbService.execute('COMMIT;');
-
-      ActivityRepository().log(
-        action: 'RESOLVE_CLAIM',
-        details:
-            'ClaimNo: $claimNo, Resolution: $resolutionType, Product: $productName, Qty: $quantity, By: ${resolvedByName ?? "-"}',
-      );
-
-      return {'success': true};
-    } catch (e, stack) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error in resolveClaim: $e\n$stack');
-      return {'success': false, 'error': 'ปิดงานเคลมไม่สำเร็จ: $e'};
-    }
+    });
   }
 
   /// ยกเลิกใบเคลมและคืนสต็อกกลับเข้าคลังแบบ Atomic Transaction
@@ -270,81 +283,85 @@ extension SpecialStockWriteOffExtension on StockRepository {
       return {'success': false, 'error': 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้'};
     }
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      final claimRows = await _dbService.query(
-        'SELECT * FROM stock_claims WHERE id = :id FOR UPDATE;',
-        {'id': claimId},
-      );
+      try {
+        final claimRows = await _dbService.query(
+          'SELECT * FROM stock_claims WHERE id = :id FOR UPDATE;',
+          {'id': claimId},
+        );
 
-      if (claimRows.isEmpty) {
-        await _dbService.execute('ROLLBACK;');
-        return {'success': false, 'error': 'ไม่พบใบเคลม #$claimId'};
+        if (claimRows.isEmpty) {
+          await _dbService.execute('ROLLBACK;');
+          return {'success': false, 'error': 'ไม่พบใบเคลม #$claimId'};
+        }
+
+        final claim = claimRows.first;
+        final currentStatus = claim['status']?.toString();
+        if (currentStatus != 'PENDING' && currentStatus != 'SENT_SUPPLIER') {
+          await _dbService.execute('ROLLBACK;');
+          return {
+            'success': false,
+            'error': 'ไม่สามารถยกเลิกได้ (สถานะปัจจุบัน: $currentStatus)',
+          };
+        }
+
+        final int productId = int.tryParse(claim['product_id'].toString()) ?? 0;
+        final double quantity =
+            double.tryParse(claim['quantity'].toString()) ?? 1.0;
+        final String claimNo = claim['claim_no']?.toString() ?? '';
+        final String productName = claim['product_name']?.toString() ?? '';
+        final String cleanReason = cancelReason?.trim() ?? '';
+
+        // คืนสต็อกกลับเข้าคลัง (+quantity)
+        final note =
+            'ยกเลิกใบเคลม ($claimNo)${cleanReason.isNotEmpty ? ': $cleanReason' : ''}';
+        await _adjustRecursive(
+          productId,
+          quantity,
+          'CLAIM_CANCELLED',
+          note,
+          null,
+          maxDepth: 10,
+        );
+
+        await _dbService.execute(
+          '''
+          UPDATE stock_claims
+          SET status = 'CANCELLED',
+              resolved_by = :cancelledBy,
+              resolved_by_name = :cancelledByName,
+              resolved_at = NOW(),
+              resolved_note = :cancelReason,
+              updated_at = NOW()
+          WHERE id = :id;
+          ''',
+          {
+            'id': claimId,
+            'cancelledBy': cancelledBy,
+            'cancelledByName': cancelledByName,
+            'cancelReason': cleanReason.isNotEmpty ? cleanReason : 'ยกเลิกใบเคลม',
+          },
+        );
+
+        await _dbService.execute('COMMIT;');
+
+        ActivityRepository().log(
+          action: 'CANCEL_CLAIM',
+          details:
+              'ClaimNo: $claimNo, Product: $productName, Qty: +$quantity, Reason: $cleanReason, By: ${cancelledByName ?? "-"}',
+        );
+
+        return {'success': true};
+      } catch (e, stack) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error in cancelClaim: $e\n$stack');
+        return {'success': false, 'error': 'ยกเลิกใบเคลมไม่สำเร็จ: $e'};
       }
-
-      final claim = claimRows.first;
-      final currentStatus = claim['status']?.toString();
-      if (currentStatus != 'PENDING' && currentStatus != 'SENT_SUPPLIER') {
-        await _dbService.execute('ROLLBACK;');
-        return {
-          'success': false,
-          'error': 'ไม่สามารถยกเลิกได้ (สถานะปัจจุบัน: $currentStatus)',
-        };
-      }
-
-      final int productId = int.tryParse(claim['product_id'].toString()) ?? 0;
-      final double quantity =
-          double.tryParse(claim['quantity'].toString()) ?? 1.0;
-      final String claimNo = claim['claim_no']?.toString() ?? '';
-      final String productName = claim['product_name']?.toString() ?? '';
-      final String cleanReason = cancelReason?.trim() ?? '';
-
-      // คืนสต็อกกลับเข้าคลัง (+quantity)
-      final note =
-          'ยกเลิกใบเคลม ($claimNo)${cleanReason.isNotEmpty ? ': $cleanReason' : ''}';
-      await _adjustRecursive(
-        productId,
-        quantity,
-        'CLAIM_CANCELLED',
-        note,
-        null,
-        maxDepth: 10,
-      );
-
-      await _dbService.execute(
-        '''
-        UPDATE stock_claims
-        SET status = 'CANCELLED',
-            resolved_by = :cancelledBy,
-            resolved_by_name = :cancelledByName,
-            resolved_at = NOW(),
-            resolved_note = :cancelReason,
-            updated_at = NOW()
-        WHERE id = :id;
-        ''',
-        {
-          'id': claimId,
-          'cancelledBy': cancelledBy,
-          'cancelledByName': cancelledByName,
-          'cancelReason': cleanReason.isNotEmpty ? cleanReason : 'ยกเลิกใบเคลม',
-        },
-      );
-
-      await _dbService.execute('COMMIT;');
-
-      ActivityRepository().log(
-        action: 'CANCEL_CLAIM',
-        details:
-            'ClaimNo: $claimNo, Product: $productName, Qty: +$quantity, Reason: $cleanReason, By: ${cancelledByName ?? "-"}',
-      );
-
-      return {'success': true};
-    } catch (e, stack) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error in cancelClaim: $e\n$stack');
-      return {'success': false, 'error': 'ยกเลิกใบเคลมไม่สำเร็จ: $e'};
-    }
+    });
   }
 
   /// ดึงรายการของรอเคลม (Stock Claims)

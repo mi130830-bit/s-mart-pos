@@ -110,32 +110,73 @@ class DebtController {
           final Decimal currentDebt = Decimal.parse(
             currentRow['currentDebt']?.toString() ?? '0',
           );
+          final Decimal epsilon = Decimal.parse('0.01');
 
-          // Paying debt means REDUCING debt
-          final Decimal amountChange = -payAmount;
-          final Decimal balanceAfter = currentDebt + amountChange;
-
-          // 2. Update customer debt
-          await conn.execute(
-            'UPDATE customer SET currentDebt = :bal WHERE id = :id',
-            {'bal': balanceAfter.toDouble(), 'id': customerId},
-          );
+          if (payAmount > currentDebt + epsilon) {
+            await conn.execute('ROLLBACK;');
+            return Response(
+              409,
+              body: jsonEncode({
+                'success': false,
+                'alreadySettled': currentDebt <= epsilon,
+                'error': 'ยอดชำระ COD ($payAmount) เกินยอดหนี้คงค้าง ($currentDebt)',
+              }),
+              headers: {'content-type': 'application/json'},
+            );
+          }
 
           var closedOrder = false;
           if (orderId > 0) {
             final orderRes = await conn.execute(
-              'SELECT grandTotal, received FROM `order` WHERE id = :id FOR UPDATE',
+              'SELECT grandTotal, received, status FROM `order` WHERE id = :id FOR UPDATE',
               {'id': orderId},
             );
 
             if (orderRes.rows.isNotEmpty) {
               final oRow = orderRes.rows.first.assoc();
+              final String orderStatus = (oRow['status']?.toString() ?? '').toUpperCase();
+              if (orderStatus == 'VOID') {
+                await conn.execute('ROLLBACK;');
+                return Response(
+                  409,
+                  body: jsonEncode({
+                    'success': false,
+                    'alreadySettled': true,
+                    'error': 'บิล #$orderId ถูกยกเลิกแล้ว',
+                  }),
+                  headers: {'content-type': 'application/json'},
+                );
+              }
               final Decimal grandTotal = Decimal.parse(
                 oRow['grandTotal']?.toString() ?? '0',
               );
               final Decimal currentReceived = Decimal.parse(
                 oRow['received']?.toString() ?? '0',
               );
+              final Decimal outstanding = grandTotal - currentReceived;
+              if (outstanding <= epsilon) {
+                await conn.execute('ROLLBACK;');
+                return Response(
+                  409,
+                  body: jsonEncode({
+                    'success': false,
+                    'alreadySettled': true,
+                    'error': 'บิล #$orderId ถูกชำระครบแล้วในระบบ POS',
+                  }),
+                  headers: {'content-type': 'application/json'},
+                );
+              }
+              if (payAmount > outstanding + epsilon) {
+                await conn.execute('ROLLBACK;');
+                return Response.badRequest(
+                  body: jsonEncode({
+                    'success': false,
+                    'error': 'ยอด COD ($payAmount) เกินยอดค้างของบิล #$orderId ($outstanding)',
+                  }),
+                  headers: {'content-type': 'application/json'},
+                );
+              }
+
               final Decimal newReceived = currentReceived + payAmount;
 
               await conn.execute(
@@ -143,12 +184,11 @@ class DebtController {
                 {'recv': newReceived.toDouble(), 'id': orderId},
               );
 
-              bool isFullyPaid =
-                  (grandTotal - newReceived).abs() <= Decimal.parse('0.01');
+              bool isFullyPaid = newReceived + epsilon >= grandTotal;
 
               if (isFullyPaid) {
                 await conn.execute(
-                  "UPDATE `order` SET status = 'COMPLETED', paymentMethod = 'credit' WHERE id = :id",
+                  "UPDATE `order` SET status = 'COMPLETED' WHERE id = :id",
                   {'id': orderId},
                 );
                 note =
@@ -161,15 +201,29 @@ class DebtController {
             }
           }
 
-          // 3.5 Create Receipt for COD
-          final String paymentMethod = (body['paymentMethod']?.toString().toUpperCase() ?? 'CASH');
+          // Paying debt means REDUCING debt (guarded against negative drift)
+          final Decimal amountChange = -payAmount;
+          final Decimal balanceAfter = currentDebt + amountChange;
+
+          // 2. Update customer debt
+          await conn.execute(
+            'UPDATE customer SET currentDebt = :bal WHERE id = :id',
+            {'bal': balanceAfter.toDouble(), 'id': customerId},
+          );
+
+          // 3.5 Create Receipt for COD (preserve actual tender method + locked sequence)
+          final rawMethod = (body['paymentMethod']?.toString() ?? 'CASH').trim().toUpperCase();
+          final String paymentMethod =
+              const {'CASH', 'QR', 'PROMPTPAY', 'TRANSFER'}.contains(rawMethod)
+                  ? rawMethod
+                  : 'CASH';
           final now = DateTime.now();
           final datePrefix = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-          final countRes = await conn.execute(
-            "SELECT COUNT(*) as c FROM debt_payment_receipt WHERE receiptNo LIKE :prefix",
+          final seqRes = await conn.execute(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(receiptNo, '-', -1) AS UNSIGNED)), 0) AS maxSeq FROM debt_payment_receipt WHERE receiptNo LIKE :prefix FOR UPDATE",
             {'prefix': 'RCP-$datePrefix-%'},
           );
-          final seq = (int.tryParse(countRes.rows.first.assoc()['c']?.toString() ?? '0') ?? 0) + 1;
+          final seq = (int.tryParse(seqRes.rows.first.assoc()['maxSeq']?.toString() ?? '0') ?? 0) + 1;
           final receiptNo = 'RCP-$datePrefix-${seq.toString().padLeft(4, '0')}';
 
           final double cashAmt = paymentMethod == 'CASH' ? amount : 0.0;
@@ -225,6 +279,19 @@ class DebtController {
               source: 'BACKEND_COD',
             );
           }
+
+          // Sync any PENDING billing notes whose underlying orders + debt are now settled
+          await conn.execute('''
+            UPDATE billing_notes b
+            SET status = 'PAID',
+                paymentDate = COALESCE(paymentDate, NOW())
+            WHERE b.customerId = :cid
+              AND b.status NOT IN ('PAID', 'CANCELLED')
+              AND b.totalAmount > 0
+              AND (
+                SELECT COALESCE(c.currentDebt, 0) FROM customer c WHERE c.id = b.customerId
+              ) <= 0.01
+          ''', {'cid': customerId});
 
           await conn.execute('COMMIT;');
           stdout.writeln(

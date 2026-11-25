@@ -25,6 +25,7 @@ import '../../services/sales/held_bill_manager.dart';
 import '../../services/settings_service.dart';
 import '../../services/local_settings_service.dart';
 import '../../services/sales/price_calculation_service.dart';
+import '../../services/sales/payment_totals_service.dart';
 import '../../services/sales/cart_service.dart';
 import '../../services/integration/delivery_integration_service.dart';
 import '../../services/system/hardware_service.dart';

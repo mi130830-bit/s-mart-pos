@@ -170,7 +170,6 @@ class ChatController {
           "Content-Type: text/event-stream\r\n"
           "Cache-Control: no-cache\r\n"
           "Connection: keep-alive\r\n"
-          "Access-Control-Allow-Origin: *\r\n"
           "X-Accel-Buffering: no\r\n\r\n",
         ),
       );
@@ -700,6 +699,13 @@ class ChatController {
           headers: {'Content-Type': 'application/json'},
         );
       }
+      if (imageBase64.length > 14000000) {
+        return Response(
+          413,
+          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
 
       final bytes = base64Decode(imageBase64);
       final proofsDir = Directory('${EnvConfig().writableDir}/bills/proofs');
@@ -721,7 +727,7 @@ class ChatController {
     } catch (e, st) {
       stderr.writeln('❌ [ChatController/uploadImage] Error: $e\n$st');
       return Response.internalServerError(
-        body: jsonEncode({'success': false, 'message': e.toString()}),
+        body: jsonEncode({'success': false, 'message': 'Image upload failed'}),
         headers: {'Content-Type': 'application/json'},
       );
     }

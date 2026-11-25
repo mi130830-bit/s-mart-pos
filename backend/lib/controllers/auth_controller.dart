@@ -8,6 +8,7 @@ import 'package:dbcrypt/dbcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import '../db_config.dart';
 import '../env_config.dart';
+import '../middlewares/ip_rate_limiter.dart';
 
 class AuthController {
   // Secret key for signing JWT (In production, use env variable)
@@ -18,7 +19,11 @@ class AuthController {
 
   Router get router {
     final router = Router();
-    router.post('/login', _login);
+    final loginLimiter = ipRateLimitMiddleware(
+      maxRequests: 15,
+      window: const Duration(minutes: 1),
+    );
+    router.post('/login', loginLimiter(_login));
     router.post('/refresh', _refresh);
     return router;
   }
@@ -140,7 +145,6 @@ class AuthController {
       }
 
       final row = result.rows.first.assoc();
-      stderr.writeln('🔍 Auth Debug: Fetch Row: $row');
       String? dbHash = row['passwordHash'];
 
       // Fallback: Check for snake_case
@@ -148,15 +152,12 @@ class AuthController {
         dbHash = row['password_hash'];
       }
 
-      // ⚠️ Fallback: If passwordHash is empty, try legacy 'password' column
+      // Fallback: Check legacy password column without printing sensitive values
       if (dbHash == null || dbHash.isEmpty) {
         if (row.containsKey('password')) {
           dbHash = row['password'];
-          stderr.writeln('⚠️ Auth: Using legacy "password" column: $dbHash');
         }
       }
-
-      stderr.writeln('🔍 Auth Debug: Final Hash to check: $dbHash');
 
       // Verify Password (BCrypt)
       bool isMatch = false;

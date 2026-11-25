@@ -5,9 +5,8 @@ import '../db_config.dart';
 import '../env_config.dart';
 
 class LineService {
-  // Fallback token if not set in DB or env — kept for reference only
-  static const String defaultChannelAccessToken =
-      'rbwbRRNy8wjP2GDiKog0TlimQwr7WZ0FIXrQu0FjzApCF4Qfu3zBB5Pm+lMLiUgoJFUdgrHJMZCq0wznkxCosr3B6QUHIvKuPSIO/BFVzs7lLcfHNwjQ0vDdre+VJ/eB1nysWDpSbVprK9PwZhlpkQdB04t89/1O/w1cDnyilFU==';
+  // Token must come from system_settings, .env, or LINE_CHANNEL_TOKEN.
+  static const String defaultChannelAccessToken = '';
 
   static const String n8nWebhookUrl = 'http://192.168.1.205:5678/webhook/pos-notify';
 

@@ -5,12 +5,19 @@
 // เป้าหมาย: ตรวจสอบว่า Logic การคำนวณยอดหนี้ถูกต้อง 100%
 // โดยใช้ StatefulMockMySQLService ที่ควบคุม Response ได้
 // ============================================================
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:decimal/decimal.dart';
 import 'package:mysql_client_plus/mysql_client_plus.dart';
 
+import 'package:pos_desktop/models/billing_note.dart';
+import 'package:pos_desktop/models/billing_note_item.dart';
+import 'package:pos_desktop/models/customer.dart';
+import 'package:pos_desktop/models/debtor_transaction.dart';
+import 'package:pos_desktop/repositories/billing_repository.dart';
 import 'package:pos_desktop/repositories/debtor_repository.dart';
 import 'package:pos_desktop/services/mysql_service.dart';
+import 'package:pos_desktop/state/debt_payment_controller.dart';
 
 // ---------------------------------------------------------------------------
 // Stateful Mock — จำค่าที่ถูก execute/query ล่าสุดเอาไว้
@@ -59,8 +66,21 @@ class StatefulMockDB implements MySQLService {
   bool isConnected() => true;
 
   @override
+  Future<T> runExclusiveTransaction<T>(Future<T> Function() action) => action();
+
+  @override
   Future<IResultSet> execute(String sql, [Map<String, dynamic>? params]) async {
     _record(sql, params);
+    if (sql.contains('UPDATE debtor_transaction') && transactionRow != null) {
+      final txAmt = double.tryParse('${transactionRow!['amount']}') ?? 0.0;
+      if (sql.contains('SET isDeleted = 1')) {
+        transactionRow!['isDeleted'] = 1;
+        customerDebt -= txAmt;
+      } else if (sql.contains('SET isDeleted = 0')) {
+        transactionRow!['isDeleted'] = 0;
+        customerDebt += txAmt;
+      }
+    }
     return _MockResultSet();
   }
 
@@ -70,6 +90,13 @@ class StatefulMockDB implements MySQLService {
     Map<String, dynamic>? params,
   ]) async {
     _record(sql, params);
+
+    // --- ตอบ SUM(dt.amount) สำหรับ recompute จาก ledger ---
+    if (sql.contains('SELECT SUM(dt.amount) as total')) {
+      return [
+        {'total': customerDebt},
+      ];
+    }
 
     // --- ตอบ currentDebt สำหรับ customer query ---
     if (sql.contains('SELECT currentDebt FROM customer')) {
@@ -81,6 +108,12 @@ class StatefulMockDB implements MySQLService {
     // --- ตอบ debtor_transaction (สำหรับ deleteTransaction / restoreTransaction) ---
     if (sql.contains('FROM debtor_transaction WHERE id')) {
       return transactionRow != null ? [transactionRow!] : [];
+    }
+
+    if (sql.contains('AS maxSeq FROM debt_payment_receipt')) {
+      return [
+        {'maxSeq': 0},
+      ];
     }
 
     // --- ตอบ order (สำหรับ paySpecificBill / processBatchPayment) ---
@@ -369,6 +402,7 @@ void main() {
           'id': 3,
           'customerId': '8',
           'amount': '500.0',
+          'isDeleted': 1,
         },
       );
       final repo = DebtorRepository(dbService: db);
@@ -391,6 +425,7 @@ void main() {
           'id': 4,
           'customerId': '8',
           'amount': '-300.0',
+          'isDeleted': 1,
         },
       );
       final repo = DebtorRepository(dbService: db);
@@ -506,4 +541,765 @@ void main() {
           reason: 'บันทึก debt transaction 1 รายการต่อการชำระทั้งหมด');
     });
   });
+
+  // =========================================================================
+  // GROUP 7: DebtPaymentController — คำนวณยอดหนี้ค้างจริงเมื่อเลือกบิล
+  // =========================================================================
+  group('DebtPaymentController — partial payment bill selection', () {
+    test('18. เลือกบิลที่ชำระบางส่วนไปแล้ว ต้องคืนยอดคงค้างจริงจาก orderRemainingMap', () {
+      final db = _InMemoryDebtBillingDB();
+      final controller = DebtPaymentController(debtRepo: DebtorRepository(dbService: db));
+      final customer = Customer(
+        id: 1,
+        memberCode: 'C001',
+        firstName: 'สมชาย',
+        currentPoints: 0,
+        currentDebt: 2600.0,
+      );
+      final ledger = [
+        DebtorTransaction(
+          id: 11,
+          customerId: 1,
+          orderId: 101,
+          type: 'CREDIT_SALE',
+          amount: Decimal.parse('1000.00'),
+          balanceBefore: Decimal.zero,
+          balanceAfter: Decimal.parse('1000.00'),
+          note: 'บิล #101',
+          createdAt: DateTime(2026, 11, 20),
+        ),
+        DebtorTransaction(
+          id: 12,
+          customerId: 1,
+          orderId: 102,
+          type: 'CREDIT_SALE',
+          amount: Decimal.parse('2000.00'),
+          balanceBefore: Decimal.parse('1000.00'),
+          balanceAfter: Decimal.parse('3000.00'),
+          note: 'บิล #102',
+          createdAt: DateTime(2026, 11, 21),
+        ),
+      ];
+
+      // บิล #101 ยอดเต็ม 1000 แต่ชำระไปแล้ว 400 เหลือค้างจริง 600
+      final amountSingle = controller.calculateDefaultAmount(
+        customer,
+        ledger,
+        {11},
+        orderRemainingMap: {101: 600.0, 102: 2000.0},
+      );
+      expect(amountSingle, closeTo(600.0, 0.001));
+
+      // เลือกทั้ง 2 บิล: 600 + 2000 = 2600
+      final amountBoth = controller.calculateDefaultAmount(
+        customer,
+        ledger,
+        {11, 12},
+        orderRemainingMap: {101: 600.0, 102: 2000.0},
+      );
+      expect(amountBoth, closeTo(2600.0, 0.001));
+    });
+
+    test('19. Fallback จาก ledger เมื่อไม่มี orderRemainingMap และไม่เกินหนี้สุทธิลูกค้า', () {
+      final db = _InMemoryDebtBillingDB();
+      final controller = DebtPaymentController(debtRepo: DebtorRepository(dbService: db));
+      final customer = Customer(
+        id: 1,
+        memberCode: 'C001',
+        firstName: 'สมชาย',
+        currentPoints: 0,
+        currentDebt: 500.0, // มีลดหนี้/จ่ายลอยเพิ่มจนหนี้รวมเหลือ 500
+      );
+      final ledger = [
+        DebtorTransaction(
+          id: 21,
+          customerId: 1,
+          orderId: 201,
+          type: 'CREDIT_SALE',
+          amount: Decimal.parse('1000.00'),
+          balanceBefore: Decimal.zero,
+          balanceAfter: Decimal.parse('1000.00'),
+          note: 'บิล #201',
+          createdAt: DateTime(2026, 11, 20),
+        ),
+        DebtorTransaction(
+          id: 22,
+          customerId: 1,
+          orderId: 201,
+          type: 'DEBT_PAYMENT',
+          amount: Decimal.parse('-350.00'),
+          balanceBefore: Decimal.parse('1000.00'),
+          balanceAfter: Decimal.parse('650.00'),
+          note: 'จ่ายบางส่วน #201',
+          createdAt: DateTime(2026, 11, 21),
+        ),
+      ];
+
+      // 1000 - 350 = 650 แต่ถูกจำกัดไม่เกินหนี้สุทธิลูกค้า 500
+      final cappedAmount = controller.calculateDefaultAmount(customer, ledger, {21});
+      expect(cappedAmount, closeTo(500.0, 0.001));
+    });
+  });
+
+  // =========================================================================
+  // GROUP 8: Partial Debt Payment & Dynamic Billing Note Offset (End-to-End)
+  // =========================================================================
+  group('Partial Debt Payment & Dynamic Billing Note Offset', () {
+    test('20. สร้างใบวางบิล PENDING -> ชำระบางส่วน -> ใบวางบิลหักลบกลบหนี้อัตโนมัติ -> ชำระเพิ่มจนครบเป็น PAID', () async {
+      final db = _InMemoryDebtBillingDB();
+      db.seedCustomer(id: 1, firstName: 'วิชัย', currentDebt: 0.0);
+      db.seedOrder(id: 101, customerId: 1, grandTotal: 1000.0, received: 0.0, status: 'UNPAID');
+      db.seedOrder(id: 102, customerId: 1, grandTotal: 2000.0, received: 0.0, status: 'UNPAID');
+
+      final debtorRepo = DebtorRepository(dbService: db);
+      final billingRepo = BillingRepository(dbService: db);
+
+      // 1. ตั้งหนี้ขายเชื่อ 2 บิล รวม 3,000 บาท
+      await debtorRepo.addDebt(customerId: 1, orderId: 101, amount: 1000.0);
+      await debtorRepo.addDebt(customerId: 1, orderId: 102, amount: 2000.0);
+      expect(db.customers[1]!['currentDebt'], closeTo(3000.0, 0.001));
+
+      // 2. ออกใบวางบิล 3,000 บาท (ยังไม่กดจ่าย: PENDING)
+      final created = await billingRepo.createBillingNote(
+        BillingNote(
+          customerId: 1,
+          documentNo: 'INV-2026-001',
+          issueDate: DateTime(2026, 11, 25),
+          dueDate: DateTime(2026, 12, 25),
+          totalAmount: 3000.0,
+          status: 'PENDING',
+        ),
+        [
+          BillingNoteItem(orderId: 101, amount: 1000.0),
+          BillingNoteItem(orderId: 102, amount: 2000.0),
+        ],
+      );
+      expect(created, isTrue);
+
+      // 3. ลูกค้ามาชำระบางส่วน 1,200 บาท
+      final receipt1 = await debtorRepo.settleDebtPayment(
+        customerId: 1,
+        amountDue: 1200.0,
+        cashReceived: 1200.0,
+        transferAmount: 0.0,
+        paymentMethod: 'CASH',
+      );
+      expect(receipt1.totalPaid, equals(Decimal.parse('1200')));
+      expect(db.customers[1]!['currentDebt'], closeTo(1800.0, 0.001));
+      expect(db.orders[101]!['received'], closeTo(1000.0, 0.001));
+      expect(db.orders[101]!['status'], equals('COMPLETED'));
+      expect(db.orders[102]!['received'], closeTo(200.0, 0.001));
+      expect(db.orders[102]!['status'], equals('UNPAID'));
+
+      // 4. เปิดดูใบวางบิลที่ยังไม่ได้กดจ่าย -> ต้องหักลบ 1,200 เหลือยอดต้องจ่ายจริง 1,800
+      final notesAfterFirstPay = await billingRepo.getBillingNotes(customerId: 1);
+      expect(notesAfterFirstPay.length, equals(1));
+      final bn1 = notesAfterFirstPay.first;
+      expect(bn1.status, equals('PENDING'));
+      expect(bn1.totalAmount, closeTo(3000.0, 0.001));
+      expect(bn1.effectivePaid, closeTo(1200.0, 0.001));
+      expect(bn1.effectiveRemaining, closeTo(1800.0, 0.001));
+      expect(bn1.isPartiallyPaid, isTrue);
+
+      final itemsAfterFirstPay = await billingRepo.getBillingNoteItems(bn1.id!);
+      expect(itemsAfterFirstPay.length, equals(2));
+      expect(itemsAfterFirstPay[0]['remainingAmount'], closeTo(0.0, 0.001));
+      expect(itemsAfterFirstPay[0]['paidAmount'], closeTo(1000.0, 0.001));
+      expect(itemsAfterFirstPay[1]['remainingAmount'], closeTo(1800.0, 0.001));
+      expect(itemsAfterFirstPay[1]['paidAmount'], closeTo(200.0, 0.001));
+
+      // 5. กดจ่ายบางส่วนเพิ่มจากใบวางบิลอีก 800 บาท (เงินสดรับ 1,000 ทอน 200)
+      final receipt2 = await billingRepo.payBillingNote(
+        billingNoteId: bn1.id!,
+        customerId: 1,
+        amountDue: 800.0,
+        cashReceived: 1000.0,
+        transferAmount: 0.0,
+        paymentMethod: 'CASH',
+      );
+      expect(receipt2.changeAmount, equals(Decimal.parse('200')));
+      expect(receipt2.netCash, equals(Decimal.parse('800')));
+      expect(db.customers[1]!['currentDebt'], closeTo(1000.0, 0.001));
+      expect(db.orders[102]!['received'], closeTo(1000.0, 0.001));
+
+      final notesAfterSecondPay = await billingRepo.getBillingNotes(customerId: 1);
+      expect(notesAfterSecondPay.first.status, equals('PENDING'));
+      expect(notesAfterSecondPay.first.effectivePaid, closeTo(2000.0, 0.001));
+      expect(notesAfterSecondPay.first.effectiveRemaining, closeTo(1000.0, 0.001));
+
+      // 6. กดจ่ายยอดที่เหลือทั้งหมด (1,000 บาท) จากใบวางบิล -> ปิดครบและไม่หักซ้ำ
+      await billingRepo.payBillingNote(
+        billingNoteId: bn1.id!,
+        customerId: 1,
+        amountDue: 1000.0,
+        cashReceived: 0.0,
+        transferAmount: 1000.0,
+        paymentMethod: 'TRANSFER',
+      );
+      expect(db.customers[1]!['currentDebt'], closeTo(0.0, 0.001));
+      expect(db.orders[102]!['received'], closeTo(2000.0, 0.001));
+      expect(db.orders[102]!['status'], equals('COMPLETED'));
+
+      final notesFinal = await billingRepo.getBillingNotes(customerId: 1);
+      expect(notesFinal.first.status, equals('PAID'));
+      expect(notesFinal.first.effectiveRemaining, closeTo(0.0, 0.001));
+    });
+
+    test('21. updateStatus PAID บนใบวางบิลที่เคยจ่ายบางส่วนแล้ว ต้องตัดเฉพาะยอดคงเหลือจริง ไม่หักหนี้ซ้ำ', () async {
+      final db = _InMemoryDebtBillingDB();
+      db.seedCustomer(id: 2, firstName: 'มานี', currentDebt: 0.0);
+      db.seedOrder(id: 201, customerId: 2, grandTotal: 1000.0, received: 0.0, status: 'UNPAID');
+      db.seedOrder(id: 202, customerId: 2, grandTotal: 1000.0, received: 0.0, status: 'UNPAID');
+
+      final debtorRepo = DebtorRepository(dbService: db);
+      final billingRepo = BillingRepository(dbService: db);
+
+      await debtorRepo.addDebt(customerId: 2, orderId: 201, amount: 1000.0);
+      await debtorRepo.addDebt(customerId: 2, orderId: 202, amount: 1000.0);
+
+      await billingRepo.createBillingNote(
+        BillingNote(
+          customerId: 2,
+          documentNo: 'INV-2026-002',
+          issueDate: DateTime(2026, 11, 25),
+          dueDate: DateTime(2026, 12, 25),
+          totalAmount: 2000.0,
+          status: 'PENDING',
+        ),
+        [
+          BillingNoteItem(orderId: 201, amount: 1000.0),
+          BillingNoteItem(orderId: 202, amount: 1000.0),
+        ],
+      );
+
+      // ชำระบางส่วนมาก่อน 700 บาท -> เหลือค้างจริง 1,300 บาท
+      await debtorRepo.paySpecificBill(orderId: 201, amount: 700.0);
+      expect(db.customers[2]!['currentDebt'], closeTo(1300.0, 0.001));
+
+      // กดเปลี่ยนสถานะเป็น PAID (ส่ง totalAmount เดิม 2000 เข้าไปตาม UI เก่า)
+      final noteId = db.billingNotes.first['id'] as int;
+      final ok = await billingRepo.updateStatus(noteId, 'PAID', 2000.0, 2);
+      expect(ok, isTrue);
+
+      // ต้องตัดหนี้เฉพาะ 1,300 ที่เหลือจริง ไม่ติดลบ และ order.received ไม่เกิน grandTotal
+      expect(db.customers[2]!['currentDebt'], closeTo(0.0, 0.001));
+      expect(db.orders[201]!['received'], closeTo(1000.0, 0.001));
+      expect(db.orders[202]!['received'], closeTo(1000.0, 0.001));
+      expect(db.orders[201]!['status'], equals('COMPLETED'));
+      expect(db.orders[202]!['status'], equals('COMPLETED'));
+
+      // ใบเสร็จใบล่าสุดต้องบันทึกยอดที่ตัดจริง 1,300 ไม่ใช่ 2,000
+      expect(db.receipts.last['totalPaid'], closeTo(1300.0, 0.001));
+    });
+
+    test('22. จ่ายไม่ระบุบิล (payDebt) หักลบใบวางบิล และถ้ายกเลิกใบรับเงิน ใบวางบิลกลับมา PENDING', () async {
+      final db = _InMemoryDebtBillingDB();
+      db.seedCustomer(id: 3, firstName: 'ปิติ', currentDebt: 0.0);
+      db.seedOrder(id: 301, customerId: 3, grandTotal: 1500.0, received: 0.0, status: 'UNPAID');
+
+      final debtorRepo = DebtorRepository(dbService: db);
+      final billingRepo = BillingRepository(dbService: db);
+
+      await debtorRepo.addDebt(customerId: 3, orderId: 301, amount: 1500.0);
+      await billingRepo.createBillingNote(
+        BillingNote(
+          customerId: 3,
+          documentNo: 'INV-2026-003',
+          issueDate: DateTime(2026, 11, 25),
+          dueDate: DateTime(2026, 12, 25),
+          totalAmount: 1500.0,
+          status: 'PENDING',
+        ),
+        [BillingNoteItem(orderId: 301, amount: 1500.0)],
+      );
+
+      // จ่ายแบบไม่ระบุบิล 500 -> currentDebt เหลือ 1,000
+      await debtorRepo.payDebt(customerId: 3, amount: 500.0);
+      final notesAfterGeneralPay = await billingRepo.getBillingNotes(customerId: 3);
+      expect(notesAfterGeneralPay.first.effectiveRemaining, closeTo(1000.0, 0.001));
+      expect(notesAfterGeneralPay.first.effectivePaid, closeTo(500.0, 0.001));
+
+      // จ่ายส่วนที่เหลือ 1,000 ผ่าน settleDebtPayment -> ใบวางบิลปิด PAID อัตโนมัติ
+      final receipt = await debtorRepo.settleDebtPayment(
+        customerId: 3,
+        amountDue: 1000.0,
+        cashReceived: 1000.0,
+        transferAmount: 0.0,
+        paymentMethod: 'CASH',
+      );
+      expect(db.customers[3]!['currentDebt'], closeTo(0.0, 0.001));
+      expect(db.billingNotes.first['status'], equals('PAID'));
+
+      // ยกเลิกใบรับเงิน -> ยอดหนี้คืนกลับมา 1,000 และใบวางบิลกลับมา PENDING
+      final voided = await debtorRepo.voidDebtPaymentReceipt(
+        receiptId: receipt.id,
+        reason: 'คีย์ผิด',
+        voidedBy: 1,
+      );
+      expect(voided, isTrue);
+      expect(db.customers[3]!['currentDebt'], closeTo(1000.0, 0.001));
+      final notesAfterVoid = await billingRepo.getBillingNotes(customerId: 3);
+      expect(notesAfterVoid.first.status, equals('PENDING'));
+      expect(notesAfterVoid.first.effectiveRemaining, closeTo(1000.0, 0.001));
+    });
+
+    test('23. BillingNote model getters คำนวณและ clamp ค่าได้ปลอดภัยแม้ totalAmount เป็น 0', () {
+      final zeroNote = BillingNote(
+        customerId: 1,
+        documentNo: 'INV-ZERO',
+        issueDate: DateTime(2026, 11, 25),
+        dueDate: DateTime(2026, 12, 25),
+        totalAmount: 0.0,
+        paidAmount: 0.0,
+        status: 'PENDING',
+      );
+      expect(zeroNote.effectiveRemaining, equals(0.0));
+      expect(zeroNote.effectivePaid, equals(0.0));
+      expect(zeroNote.isPartiallyPaid, isFalse);
+
+      final paidNote = BillingNote(
+        customerId: 1,
+        documentNo: 'INV-PAID',
+        issueDate: DateTime(2026, 11, 25),
+        dueDate: DateTime(2026, 12, 25),
+        totalAmount: 1000.0,
+        paidAmount: 200.0,
+        remainingAmount: 800.0,
+        status: 'PAID',
+      );
+      expect(paidNote.effectiveRemaining, equals(0.0));
+      expect(paidNote.effectivePaid, equals(1000.0));
+      expect(paidNote.isPartiallyPaid, isFalse);
+    });
+  });
+}
+
+/// Stateful In-Memory MySQL Mock สำหรับจำลองการทำงานจริงของ DebtorRepository + BillingRepository
+class _InMemoryDebtBillingDB implements MySQLService {
+  final Map<int, Map<String, dynamic>> customers = {};
+  final Map<int, Map<String, dynamic>> orders = {};
+  final List<Map<String, dynamic>> debtorTransactions = [];
+  final List<Map<String, dynamic>> receipts = [];
+  final List<Map<String, dynamic>> billingNotes = [];
+  final List<Map<String, dynamic>> billingNoteItems = [];
+
+  int _txSeq = 1;
+  int _receiptSeq = 1;
+  int _bnSeq = 1;
+  int _bniSeq = 1;
+
+  void seedCustomer({
+    required int id,
+    required String firstName,
+    String lastName = '',
+    double currentDebt = 0.0,
+  }) {
+    customers[id] = {
+      'id': id,
+      'memberCode': 'M$id',
+      'firstName': firstName,
+      'lastName': lastName,
+      'currentPoints': 0,
+      'currentDebt': currentDebt,
+      'totalSpending': 0.0,
+    };
+  }
+
+  void seedOrder({
+    required int id,
+    required int customerId,
+    required double grandTotal,
+    double received = 0.0,
+    String status = 'UNPAID',
+  }) {
+    orders[id] = {
+      'id': id,
+      'customerId': customerId,
+      'grandTotal': grandTotal,
+      'received': received,
+      'status': status,
+      'paymentMethod': 'credit',
+      'createdAt': DateTime(2026, 11, 20).toIso8601String(),
+    };
+  }
+
+  @override
+  Future<void> connect() async {}
+
+  @override
+  bool isConnected() => true;
+
+  @override
+  Future<T> runExclusiveTransaction<T>(Future<T> Function() action) => action();
+
+  @override
+  Future<IResultSet> execute(String sql, [Map<String, dynamic>? params]) async {
+    final p = params ?? {};
+    final normalized = sql.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+    if (normalized.startsWith('START TRANSACTION') ||
+        normalized.startsWith('COMMIT') ||
+        normalized.startsWith('ROLLBACK')) {
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('UPDATE customer SET currentDebt = currentDebt + :paid')) {
+      final cid = int.parse(p['cid'].toString());
+      final paid = double.parse(p['paid'].toString());
+      customers[cid]!['currentDebt'] =
+          (double.parse(customers[cid]!['currentDebt'].toString()) + paid);
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('UPDATE customer SET currentDebt = :bal')) {
+      final cid = int.parse(p['id'].toString());
+      customers[cid]!['currentDebt'] = double.parse(p['bal'].toString());
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('INSERT INTO debtor_transaction')) {
+      final id = _txSeq++;
+      debtorTransactions.add({
+        'id': id,
+        'customerId': p['cid'],
+        'orderId': p['oid'],
+        'receiptId': p['rid'],
+        'paymentMethod': p['pm'],
+        'transactionType': p['type'],
+        'amount': p['amt'],
+        'balanceBefore': p['bBefore'],
+        'balanceAfter': p['bAfter'],
+        'note': p['note'],
+        'isDeleted': 0,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      return _InMemoryResultSet(id);
+    }
+
+    if (normalized.startsWith('UPDATE debtor_transaction SET isDeleted = 1')) {
+      final rid = p['rid'];
+      for (final dt in debtorTransactions) {
+        if (rid != null && dt['receiptId'] == rid && (dt['isDeleted'] ?? 0) == 0) {
+          dt['isDeleted'] = 1;
+        } else if (p['id'] != null && dt['id'] == p['id']) {
+          dt['isDeleted'] = 1;
+        }
+      }
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('INSERT INTO debt_payment_receipt')) {
+      final id = _receiptSeq++;
+      receipts.add({
+        'id': id,
+        'receiptNo': p['no'],
+        'customerId': p['cid'],
+        'amountDue': p['due'],
+        'cashAmount': p['cash'] ?? 0.0,
+        'transferAmount': p['xfer'] ?? 0.0,
+        'changeAmount': p['chg'] ?? 0.0,
+        'netCash': p['netCash'] ?? 0.0,
+        'totalPaid': p['paid'],
+        'paymentMethod': p['pm'] ?? 'TRANSFER',
+        'shiftId': p['shiftId'],
+        'receivedBy': p['uid'] ?? 1,
+        'status': 'COMPLETED',
+        'idempotencyKey': p['idem'],
+        'note': p['note'],
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      return _InMemoryResultSet(id);
+    }
+
+    if (normalized.startsWith('UPDATE debt_payment_receipt SET status = \'VOID\'')) {
+      final rid = int.parse(p['rid'].toString());
+      for (final r in receipts) {
+        if (r['id'] == rid) r['status'] = 'VOID';
+      }
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('UPDATE `order` SET received = :recv, status = \'UNPAID\'')) {
+      final oid = int.parse(p['id'].toString());
+      orders[oid]!['received'] = double.parse(p['recv'].toString());
+      orders[oid]!['status'] = 'UNPAID';
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('UPDATE `order` SET received = :recv')) {
+      final oid = int.parse((p['id'] ?? p['oid']).toString());
+      orders[oid]!['received'] = double.parse(p['recv'].toString());
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith("UPDATE `order` SET status = 'COMPLETED'")) {
+      final oid = int.parse((p['id'] ?? p['oid']).toString());
+      orders[oid]!['status'] = 'COMPLETED';
+      return _MockResultSet();
+    }
+
+    if (normalized.startsWith('INSERT INTO billing_notes')) {
+      final id = _bnSeq++;
+      billingNotes.add({
+        'id': id,
+        'customerId': p['cid'],
+        'documentNo': p['docNo'],
+        'issueDate': p['issue'],
+        'dueDate': p['due'],
+        'totalAmount': p['amt'],
+        'note': p['note'],
+        'status': p['status'] ?? 'PENDING',
+        'createdAt': DateTime.now().toIso8601String(),
+        'paymentDate': null,
+      });
+      return _InMemoryResultSet(id);
+    }
+
+    if (normalized.startsWith('INSERT INTO billing_note_items')) {
+      final id = _bniSeq++;
+      billingNoteItems.add({
+        'id': id,
+        'billingNoteId': p['bid'],
+        'orderId': p['oid'],
+        'amount': p['amt'],
+      });
+      return _InMemoryResultSet(id);
+    }
+
+    if (normalized.startsWith('UPDATE billing_notes SET status = ')) {
+      final id = int.parse(p['id'].toString());
+      for (final bn in billingNotes) {
+        if (bn['id'] == id) {
+          if (normalized.contains("status = 'PAID'")) {
+            bn['status'] = 'PAID';
+            bn['paymentDate'] ??= DateTime.now().toIso8601String();
+          } else if (normalized.contains("status = 'PENDING'")) {
+            bn['status'] = 'PENDING';
+            bn['paymentDate'] = null;
+          } else if (p['st'] != null) {
+            bn['status'] = p['st'];
+            if (p['st'] == 'PAID') {
+              bn['paymentDate'] = DateTime.now().toIso8601String();
+            } else if (p['st'] == 'PENDING') {
+              bn['paymentDate'] = null;
+            }
+          }
+        }
+      }
+      return _MockResultSet();
+    }
+
+    return _MockResultSet();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> query(
+    String sql, [
+    Map<String, dynamic>? params,
+  ]) async {
+    final p = params ?? {};
+    final normalized = sql.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+    if (normalized.contains('SELECT currentDebt FROM customer')) {
+      final cid = int.parse((p['id'] ?? p['cid']).toString());
+      final c = customers[cid];
+      return c != null ? [{'currentDebt': c['currentDebt']}] : [];
+    }
+
+    if (normalized.contains('FROM customer WHERE id')) {
+      final cid = int.parse((p['id'] ?? p['cid'] ?? p['customerId']).toString());
+      final c = customers[cid];
+      return c != null ? [Map<String, dynamic>.from(c)] : [];
+    }
+
+    if (normalized.contains('FROM loyalty_order_award') ||
+        normalized.contains('FROM loyalty_tier_settings') ||
+        normalized.contains('JOIN member_tier')) {
+      return [];
+    }
+
+    if (normalized.contains("transactionType = 'RETURN_CREDIT'") &&
+        normalized.contains('SELECT id FROM debtor_transaction')) {
+      final cid = int.parse(p['cid'].toString());
+      final found = debtorTransactions.where((dt) =>
+          dt['customerId'] == cid &&
+          dt['transactionType'] == 'RETURN_CREDIT' &&
+          (dt['isDeleted'] ?? 0) == 0);
+      return found.map((e) => {'id': e['id']}).toList();
+    }
+
+    if (normalized.contains('FROM debtor_transaction WHERE receiptId = :rid')) {
+      final rid = int.parse(p['rid'].toString());
+      return debtorTransactions
+          .where((dt) => dt['receiptId'] == rid && (dt['isDeleted'] ?? 0) == 0)
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+
+    if (normalized.contains("dt.transactionType IN ('CREDIT_SALE', 'RETURN_CREDIT')")) {
+      final cid = int.parse(p['cid'].toString());
+      return debtorTransactions
+          .where((dt) =>
+              dt['customerId'] == cid &&
+              (dt['transactionType'] == 'CREDIT_SALE' ||
+                  dt['transactionType'] == 'RETURN_CREDIT') &&
+              (dt['isDeleted'] ?? 0) == 0)
+          .map((dt) {
+            final oid = dt['orderId'] as int?;
+            final o = oid != null ? orders[oid] : null;
+            return {
+              'orderId': oid,
+              'amount': dt['amount'],
+              'createdAt': dt['createdAt'],
+              'transactionType': dt['transactionType'],
+              'grandTotal': o?['grandTotal'] ?? dt['amount'],
+              'received': o?['received'] ?? 0.0,
+            };
+          })
+          .toList();
+    }
+
+    if (normalized.contains("transactionType = 'DEBT_PAYMENT'") &&
+        normalized.contains('orderId IS NOT NULL')) {
+      final cid = int.parse(p['cid'].toString());
+      return debtorTransactions
+          .where((dt) =>
+              dt['customerId'] == cid &&
+              dt['transactionType'] == 'DEBT_PAYMENT' &&
+              dt['orderId'] != null &&
+              (dt['isDeleted'] ?? 0) == 0)
+          .map((e) => {'orderId': e['orderId'], 'amount': e['amount']})
+          .toList();
+    }
+
+    if (normalized.contains('SELECT COUNT(*) as c FROM debt_payment_receipt')) {
+      return [
+        {'c': receipts.length}
+      ];
+    }
+
+    if (normalized.contains('AS maxSeq FROM debt_payment_receipt')) {
+      return [
+        {'maxSeq': receipts.length}
+      ];
+    }
+
+    if (normalized.contains('SELECT * FROM debt_payment_receipt WHERE idempotencyKey')) {
+      final key = p['key'];
+      return receipts
+          .where((r) => r['idempotencyKey'] == key)
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+
+    if (normalized.contains('SELECT * FROM debt_payment_receipt WHERE id = :id')) {
+      final id = int.parse(p['id'].toString());
+      return receipts
+          .where((r) => r['id'] == id)
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+
+    if (normalized.contains('FROM `order` WHERE id')) {
+      final oid = int.parse((p['id'] ?? p['oid'] ?? p['orderId']).toString());
+      final o = orders[oid];
+      return o != null ? [Map<String, dynamic>.from(o)] : [];
+    }
+
+    if (normalized.contains('SELECT status, customerId FROM billing_notes WHERE id = :id')) {
+      final id = int.parse(p['id'].toString());
+      return billingNotes
+          .where((bn) => bn['id'] == id)
+          .map((e) => {'status': e['status'], 'customerId': e['customerId']})
+          .toList();
+    }
+
+    if (normalized.contains('SELECT orderId, amount FROM billing_note_items WHERE billingNoteId = :bid')) {
+      final bid = int.parse(p['bid'].toString());
+      return billingNoteItems
+          .where((i) => i['billingNoteId'] == bid)
+          .map((e) => {'orderId': e['orderId'], 'amount': e['amount']})
+          .toList();
+    }
+
+    if (normalized.contains('FROM billing_note_items bni')) {
+      final bid = int.parse(p['bid'].toString());
+      return billingNoteItems.where((i) => i['billingNoteId'] == bid).map((i) {
+        final oid = i['orderId'] as int?;
+        final o = oid != null ? orders[oid] : null;
+        return {
+          ...i,
+          'orderDate': o?['createdAt'],
+          'orderTotal': o?['grandTotal'],
+          'orderReceived': o?['received'] ?? 0.0,
+          'orderStatus': o?['status'],
+        };
+      }).toList();
+    }
+
+    if (normalized.contains('FROM billing_notes b')) {
+      final cid = p['cid'] != null ? int.tryParse(p['cid'].toString()) : null;
+      return billingNotes.where((bn) {
+        if (cid != null && bn['customerId'] != cid) return false;
+        if (normalized.contains("b.status NOT IN ('PAID', 'CANCELLED')")) {
+          return bn['status'] != 'PAID' && bn['status'] != 'CANCELLED';
+        }
+        if (normalized.contains("b.status = 'PAID'")) {
+          return bn['status'] == 'PAID';
+        }
+        return true;
+      }).map((bn) {
+        final cust = customers[bn['customerId']];
+        final items = billingNoteItems.where((i) => i['billingNoteId'] == bn['id']).toList();
+        double rawRem = 0.0;
+        for (final item in items) {
+          final oid = item['orderId'] as int?;
+          final itemAmt = double.parse(item['amount'].toString());
+          if (oid == null) {
+            rawRem += itemAmt;
+          } else {
+            final o = orders[oid];
+            if (o == null) {
+              rawRem += itemAmt;
+            } else if (o['status'] == 'VOID') {
+              rawRem += 0.0;
+            } else if (itemAmt < 0) {
+              rawRem += itemAmt;
+            } else {
+              final orderRem = math.max(
+                0.0,
+                double.parse(o['grandTotal'].toString()) -
+                    double.parse(o['received'].toString()),
+              );
+              rawRem += math.min(itemAmt, orderRem);
+            }
+          }
+        }
+        return {
+          ...bn,
+          'firstName': cust?['firstName'] ?? '',
+          'lastName': cust?['lastName'] ?? '',
+          'customerCurrentDebt': cust?['currentDebt'] ?? 0.0,
+          'itemCount': items.length,
+          'rawRemainingAmount': rawRem,
+        };
+      }).toList();
+    }
+
+    return [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation inv) => super.noSuchMethod(inv);
+}
+
+class _InMemoryResultSet implements IResultSet {
+  _InMemoryResultSet(this._id);
+  final int _id;
+
+  @override
+  BigInt get lastInsertID => BigInt.from(_id);
+
+  @override
+  dynamic noSuchMethod(Invocation inv) => super.noSuchMethod(inv);
 }

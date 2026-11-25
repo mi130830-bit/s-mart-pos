@@ -98,12 +98,18 @@ class AttendanceController {
   // GET /attendance/today
   Future<Response> _getTodayAttendance(Request request) async {
     try {
-      final userId = request.url.queryParameters['user_id'];
-      stdout.writeln(
-        '🔍 [AttendanceController] /today called with user_id: $userId, url: ${request.url}',
-      );
-      if (userId == null || userId.isEmpty) {
-        stderr.writeln('❌ [AttendanceController] Missing user_id parameter');
+      final caller = request.context['user'] as Map<String, dynamic>?;
+      final callerRole = (caller?['role']?.toString() ?? '').trim().toLowerCase();
+      final callerId = caller?['id']?.toString() ?? '';
+      final requestedUserId = request.url.queryParameters['user_id'];
+      final isPrivileged = const {'admin', 'owner', 'hr'}.contains(callerRole);
+      final userId = isPrivileged
+          ? (requestedUserId != null && requestedUserId.isNotEmpty
+              ? requestedUserId
+              : callerId)
+          : callerId;
+
+      if (userId.isEmpty) {
         return Response.badRequest(
           body: jsonEncode({'error': 'Missing user_id parameter'}),
         );

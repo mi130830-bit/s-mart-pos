@@ -385,6 +385,13 @@ class StockAuditController {
           headers: {'Content-Type': 'application/json'},
         );
       }
+      if (imageBase64.length > 14000000) {
+        return Response(
+          413,
+          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
+          headers: {'Content-Type': 'application/json'},
+        );
+      }
 
       final bytes = base64Decode(imageBase64);
       final proofsDir = Directory('${EnvConfig().writableDir}/bills/proofs');
@@ -406,7 +413,7 @@ class StockAuditController {
     } catch (e, st) {
       stderr.writeln('❌ [StockAuditController/_uploadPhoto] Error: $e\n$st');
       return Response.internalServerError(
-        body: jsonEncode({'success': false, 'error': e.toString()}),
+        body: jsonEncode({'success': false, 'error': 'Image upload failed'}),
         headers: {'Content-Type': 'application/json'},
       );
     }

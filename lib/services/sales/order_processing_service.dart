@@ -61,6 +61,7 @@ class OrderProcessingService {
       ('`order`', 'sales_channel', "VARCHAR(30) DEFAULT 'POS'"),
       ('`order`', 'return_reference_order_id', 'INT NULL'),
       ('`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'"),
+      ('customer', 'lastActivity', 'DATETIME NULL'),
       ('orderitem', 'original_order_item_id', 'INT NULL'),
       ('orderitem', 'original_order_id', 'INT NULL'),
       ('orderitem', 'original_order_number', 'VARCHAR(50) NULL'),
@@ -688,12 +689,12 @@ class OrderProcessingService {
           // 4. Insert Items & Cut Stock
           final sqlItem = '''
         INSERT INTO orderitem (
-          orderId, productId, productName, quantity, price, discount, total, conversionFactor,
+          orderId, productId, productName, quantity, price, costPrice, discount, total, conversionFactor,
           original_order_item_id, original_order_id, original_order_number,
           return_reason, return_approved_by, allocated_bill_discount
         )
         VALUES (
-          :oid, :pid, :pname, :qty, :price, :disc, :total, :factor,
+          :oid, :pid, :pname, :qty, :price, :cost, :disc, :total, :factor,
           :origItemId, :origOrderId, :origOrderNum,
           :retReason, :retApprovedBy, :allocatedDisc
         )
@@ -720,6 +721,7 @@ class OrderProcessingService {
                 'pname': item.productName,
                 'qty': item.quantity.toDouble(),
                 'price': item.price.toDouble(),
+                'cost': item.costPrice.toDouble(),
                 'disc': item.discount.toDouble(),
                 'total': item.total.toDouble(),
                 'factor': item.conversionFactor,
@@ -890,13 +892,64 @@ class OrderProcessingService {
             }
           }
 
-          // 6. Handle Debt
-          double? updatedDebtBalance; // ✅ Capture for Notification
+          // 6. Handle Debt (แยกยอดหนี้ลงแต่ละบิลเมื่อเป็นบิลผสม 2 กอง)
+          double? updatedDebtBalance;
 
-          if (debtAmt > 0.01 &&
+          if (split.isMixed &&
+              companyOrderId != null &&
               currentCustomer != null &&
               currentCustomer.id != 0) {
-            // ✅ Refactored: Centralized Debt Logic
+            final primaryDebtAmt =
+                (primaryGrandTotal - primaryReceived).clamp(0.0, double.infinity);
+            final companyDebtAmt =
+                (companyGrandTotal - companyReceived).clamp(0.0, double.infinity);
+            if (primaryDebtAmt > 0.01) {
+              final bal = await _debtorRepo.transactDebt(
+                customerId: currentCustomer.id,
+                amountChange: Decimal.parse(primaryDebtAmt.toStringAsFixed(2)),
+                transactionType: 'CREDIT_SALE',
+                note: 'ซื้อเชื่อ (Credit Sales)',
+                orderId: orderId,
+              );
+              updatedDebtBalance = bal.toDouble();
+            }
+            if (companyDebtAmt > 0.01) {
+              final bal = await _debtorRepo.transactDebt(
+                customerId: currentCustomer.id,
+                amountChange: Decimal.parse(companyDebtAmt.toStringAsFixed(2)),
+                transactionType: 'CREDIT_SALE',
+                note: 'ซื้อเชื่อ (Credit Sales - บริษัท)',
+                orderId: companyOrderId,
+              );
+              updatedDebtBalance = bal.toDouble();
+            }
+            if (grandTotal < -0.01 && hasCreditPayment) {
+              if (primaryGrandTotal < -0.01) {
+                final bal = await _debtorRepo.transactDebt(
+                  customerId: currentCustomer.id,
+                  amountChange:
+                      -Decimal.parse(primaryGrandTotal.abs().toStringAsFixed(2)),
+                  transactionType: 'RETURN_CREDIT',
+                  note: 'ลดยอดหนี้จากบิลคืนสินค้า #$orderId',
+                  orderId: orderId,
+                );
+                updatedDebtBalance = bal.toDouble();
+              }
+              if (companyGrandTotal < -0.01) {
+                final bal = await _debtorRepo.transactDebt(
+                  customerId: currentCustomer.id,
+                  amountChange:
+                      -Decimal.parse(companyGrandTotal.abs().toStringAsFixed(2)),
+                  transactionType: 'RETURN_CREDIT',
+                  note: 'ลดยอดหนี้จากบิลคืนสินค้า #$companyOrderId',
+                  orderId: companyOrderId,
+                );
+                updatedDebtBalance = bal.toDouble();
+              }
+            }
+          } else if (debtAmt > 0.01 &&
+              currentCustomer != null &&
+              currentCustomer.id != 0) {
             final Decimal balanceAfterDecimal = await _debtorRepo.transactDebt(
               customerId: currentCustomer.id,
               amountChange: Decimal.parse(debtAmt.toString()),
@@ -905,14 +958,6 @@ class OrderProcessingService {
               orderId: orderId,
             );
             updatedDebtBalance = balanceAfterDecimal.toDouble();
-
-            // ❌ Remove old separate notification to avoid duplicates/confusion
-            // _notificationService.sendDebtNotification(
-            //   customer: currentCustomer,
-            //   orderId: orderId,
-            //   debtAmount: debtAmt,
-            //   totalDebt: balanceAfterDecimal.toDouble(),
-            // );
           } else if (grandTotal < -0.01 &&
               hasCreditPayment &&
               currentCustomer != null &&
@@ -1208,33 +1253,7 @@ class OrderProcessingService {
                   (currentCustomer.currentPoints + finalEarnedPoints) -
                       pointsUsed;
             } catch (e) {
-              // Self-Healing: Add missing column if not exists
-              if (e.toString().contains("Unknown column 'lastActivity'")) {
-                debugPrint('🔧 Migrating DB: Adding lastActivity column...');
-                await _dbService.execute(
-                  'ALTER TABLE customer ADD COLUMN lastActivity DATETIME',
-                );
-                // Retry Update
-                await _dbService.execute(
-                  '''
-                UPDATE customer 
-                SET 
-                  totalSpending = COALESCE(totalSpending, 0) + :spending,
-                  lastActivity = NOW()
-                WHERE id = :cid
-              ''',
-                  {
-                    'spending': fullyPaid ? grandTotal : 0,
-                    'cid': currentCustomer.id,
-                  },
-                );
-                if (pointsEarned > 0) {
-                  throw StateError(
-                      'ไม่สามารถบันทึกแต้มได้อย่างปลอดภัย กรุณาลองทำรายการใหม่');
-                }
-              } else {
-                rethrow;
-              }
+              rethrow;
             }
           }
 

@@ -881,17 +881,34 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
               })
           .toList();
 
-      await _stockRepo.updatePurchaseOrder(
-        poId: widget.existingPoId!,
-        supplierId: _selectedSupplierId,
-        totalAmount: _totalCost,
-        items: itemsMap,
-        documentNo: _docNoCtrl.text,
-        status: 'ORDERED',
-        vatType: _vatType,
-        isPaid: _isPaid,
-        ownerType: _ownerType,
-      );
+      final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
+          _stockInItems.any((i) => i.receivedQuantity > 0);
+      if (hasPartialReceipts) {
+        await _stockRepo.updatePurchaseOrderHeaderMetadata(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          documentNo: _docNoCtrl.text,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      } else {
+        await _stockRepo.updatePurchaseOrder(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: 'ORDERED',
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      }
 
       _fullReceiptOperationKey ??= const Uuid().v4();
       await _stockRepo.receiveRemainingPurchaseOrder(
@@ -966,17 +983,34 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                 'total': item.total,
               })
           .toList();
-      await _stockRepo.updatePurchaseOrder(
-        poId: widget.existingPoId!,
-        supplierId: _selectedSupplierId,
-        totalAmount: _totalCost,
-        items: itemsMap,
-        documentNo: _docNoCtrl.text,
-        status: 'ORDERED',
-        vatType: _vatType,
-        isPaid: _isPaid,
-        ownerType: _ownerType,
-      );
+      final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
+          _stockInItems.any((i) => i.receivedQuantity > 0);
+      if (hasPartialReceipts) {
+        await _stockRepo.updatePurchaseOrderHeaderMetadata(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          documentNo: _docNoCtrl.text,
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      } else {
+        await _stockRepo.updatePurchaseOrder(
+          poId: widget.existingPoId!,
+          supplierId: _selectedSupplierId,
+          totalAmount: _totalCost,
+          items: itemsMap,
+          documentNo: _docNoCtrl.text,
+          status: 'ORDERED',
+          vatType: _vatType,
+          isPaid: _isPaid,
+          creditDays: _creditDays,
+          dueDate: _dueDate,
+          ownerType: _ownerType,
+        );
+      }
 
       _partialReceiptOperationKey ??= const Uuid().v4();
       await _stockRepo.receivePartialPurchaseOrder(

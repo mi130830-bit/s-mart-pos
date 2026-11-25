@@ -172,7 +172,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     await _dbService.ensurePurchaseOrderAuditSchema();
     await _dbService.ensureColumn(
         'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
-    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
+    final actualPaidAt = isPaid ? paidAt : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final isarSyncQueue = <({int pid, double? cost, double? retail, double delta})>[];
     await _dbService.runExclusiveTransaction(() async {
@@ -199,6 +199,9 @@ extension PurchaseOrderCommandExtension on StockRepository {
         final bool oldWasReceived = oldStatus == 'RECEIVED' ||
             oldStatus == 'PARTIAL' ||
             oldItems.any((r) => (double.tryParse('${r['receivedQuantity']}') ?? 0) > 0);
+        if (oldWasReceived && (status == 'DRAFT' || status == 'ORDERED')) {
+          throw StateError('ไม่สามารถย้อนใบสั่งซื้อที่มีการรับสินค้าแล้วกลับเป็น $status ได้');
+        }
 
         final oldQtyByPid = <int, double>{};
         if (oldWasReceived) {
@@ -250,7 +253,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
         UPDATE purchase_order 
         SET totalAmount = :total, documentNo = :docNo, note = :note, status = :status, vatType = :vat,
             creditDays = :creditDays, dueDate = :dueDate, isPaid = :paid,
-            paidAt = :paidAt,
+            paidAt = CASE WHEN :paid = 1 THEN COALESCE(:paidAt, paidAt, NOW()) ELSE NULL END,
             $supplierUpdateClause
             $ownerTypeClause
             updatedAt = NOW()
@@ -401,6 +404,88 @@ extension PurchaseOrderCommandExtension on StockRepository {
     });
   }
 
+  /// Updates editable header metadata of an in-progress PO (such as PARTIAL)
+  /// without touching purchase_order_item rows or reverting received stock.
+  Future<void> updatePurchaseOrderHeaderMetadata({
+    required int poId,
+    int? supplierId,
+    String? documentNo,
+    String? note,
+    int? vatType,
+    int? creditDays,
+    DateTime? dueDate,
+    bool? isPaid,
+    DateTime? paidAt,
+    String? ownerType,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    await _dbService.ensurePurchaseOrderAuditSchema();
+    await _dbService.ensureColumn(
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+    final paidAtStr =
+        paidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION');
+      try {
+        final rows = await _dbService.query(
+          'SELECT id, status FROM purchase_order WHERE id = :id FOR UPDATE',
+          {'id': poId},
+        );
+        if (rows.length != 1) throw StateError('ไม่พบใบสั่งซื้อ');
+        if (rows.first['status']?.toString().toUpperCase() == 'CANCELLED') {
+          throw StateError('ไม่สามารถแก้ไขใบสั่งซื้อที่ถูกยกเลิกแล้ว');
+        }
+        final setClauses = <String>['updatedAt = NOW()'];
+        final params = <String, dynamic>{'id': poId};
+        if (supplierId != null) {
+          setClauses.add('supplierId = :supId');
+          params['supId'] = supplierId;
+        }
+        if (documentNo != null) {
+          setClauses.add('documentNo = :docNo');
+          params['docNo'] = documentNo;
+        }
+        if (note != null) {
+          setClauses.add('note = :note');
+          params['note'] = note;
+        }
+        if (vatType != null) {
+          setClauses.add('vatType = :vat');
+          params['vat'] = vatType;
+        }
+        if (creditDays != null) {
+          setClauses.add('creditDays = :creditDays');
+          params['creditDays'] = creditDays;
+        }
+        if (dueDate != null || (creditDays != null && creditDays == 0)) {
+          setClauses.add('dueDate = :dueDate');
+          params['dueDate'] = dueDate?.toIso8601String().split('T').first;
+        }
+        if (isPaid != null) {
+          setClauses.add('isPaid = :paid');
+          setClauses.add(
+              'paidAt = CASE WHEN :paid = 1 THEN COALESCE(:paidAt, paidAt, NOW()) ELSE NULL END');
+          params['paid'] = isPaid ? 1 : 0;
+          params['paidAt'] = isPaid ? paidAtStr : null;
+        }
+        if (ownerType != null) {
+          setClauses.add('owner_type = :ownerType');
+          params['ownerType'] = ownerType.toUpperCase();
+        }
+        await _dbService.execute(
+          'UPDATE purchase_order SET ${setClauses.join(', ')} WHERE id = :id',
+          params,
+        );
+        await _dbService.execute('COMMIT');
+      } catch (_) {
+        try {
+          await _dbService.execute('ROLLBACK');
+        } catch (_) {}
+        rethrow;
+      }
+    });
+  }
+
   Future<void> updatePaymentStatus(
     int poId,
     bool isPaid, {
@@ -409,31 +494,16 @@ extension PurchaseOrderCommandExtension on StockRepository {
     String? paymentBank,
     String? slipImageUrl,
     String? paymentNote,
-  }) async {
-    if (!_dbService.isConnected()) await _dbService.connect();
-    final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
-    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
-    await _dbService.execute(
-      '''UPDATE purchase_order 
-         SET isPaid = :paid, 
-             paidAt = :paidAt, 
-             paymentMethod = :method,
-             paymentBank = :bank,
-             slipImageUrl = :slip,
-             paymentNote = :note,
-             updatedAt = NOW() 
-         WHERE id = :id''',
-      {
-        'paid': isPaid ? 1 : 0,
-        'paidAt': paidAtStr,
-        'method': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
-        'bank': isPaid ? paymentBank : null,
-        'slip': isPaid ? slipImageUrl : null,
-        'note': isPaid ? paymentNote : null,
-        'id': poId,
-      },
-    );
-  }
+  }) =>
+      updateBatchPaymentStatus(
+        [poId],
+        isPaid,
+        paidAt: paidAt,
+        paymentMethod: paymentMethod,
+        paymentBank: paymentBank,
+        slipImageUrl: slipImageUrl,
+        paymentNote: paymentNote,
+      );
 
   Future<void> updateBatchPaymentStatus(
     List<int> poIds,
@@ -446,30 +516,68 @@ extension PurchaseOrderCommandExtension on StockRepository {
   }) async {
     if (poIds.isEmpty) return;
     if (!_dbService.isConnected()) await _dbService.connect();
+    await _dbService.ensurePurchaseOrderAuditSchema();
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
-    final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
-    for (final id in poIds) {
-      await _dbService.execute(
-        '''UPDATE purchase_order 
-           SET isPaid = :paid, 
-               paidAt = :paidAt, 
-               paymentMethod = :method,
-               paymentBank = :bank,
-               slipImageUrl = :slip,
-               paymentNote = :note,
-               updatedAt = NOW() 
-           WHERE id = :id''',
-        {
-          'paid': isPaid ? 1 : 0,
-          'paidAt': paidAtStr,
-          'method': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
-          'bank': isPaid ? paymentBank : null,
-          'slip': isPaid ? slipImageUrl : null,
-          'note': isPaid ? paymentNote : null,
-          'id': id,
-        },
-      );
-    }
+    final paidAtStr =
+        actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION');
+      try {
+        for (final id in poIds) {
+          final rows = await _dbService.query(
+            'SELECT id, status, totalAmount, isPaid FROM purchase_order WHERE id = :id FOR UPDATE',
+            {'id': id},
+          );
+          if (rows.isEmpty) {
+            throw StateError('ไม่พบใบสั่งซื้อ #$id');
+          }
+          final status = rows.first['status']?.toString().toUpperCase() ?? '';
+          if (status == 'CANCELLED') {
+            throw StateError('ไม่สามารถบันทึกการจ่ายเงินสำหรับใบสั่งซื้อที่ยกเลิกแล้ว (#$id)');
+          }
+          await _dbService.execute(
+            '''UPDATE purchase_order 
+               SET isPaid = :paid, 
+                   paidAt = :paidAt, 
+                   paymentMethod = :method,
+                   paymentBank = :bank,
+                   slipImageUrl = :slip,
+                   paymentNote = :note,
+                   updatedAt = NOW() 
+               WHERE id = :id''',
+            {
+              'paid': isPaid ? 1 : 0,
+              'paidAt': paidAtStr,
+              'method': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
+              'bank': isPaid ? paymentBank : null,
+              'slip': isPaid ? slipImageUrl : null,
+              'note': isPaid ? paymentNote : null,
+              'id': id,
+            },
+          );
+          await _writePurchaseOrderAudit(
+            poId: id,
+            eventType: poIds.length > 1
+                ? 'PO_BATCH_PAYMENT_UPDATED'
+                : 'PO_PAYMENT_UPDATED',
+            payload: {
+              'isPaid': isPaid,
+              'paidAt': paidAtStr,
+              'paymentMethod': isPaid ? (paymentMethod ?? 'BANK_TRANSFER') : null,
+              'paymentBank': isPaid ? paymentBank : null,
+              'paymentNote': isPaid ? paymentNote : null,
+              'batchIds': poIds,
+            },
+          );
+        }
+        await _dbService.execute('COMMIT');
+      } catch (_) {
+        try {
+          await _dbService.execute('ROLLBACK');
+        } catch (_) {}
+        rethrow;
+      }
+    });
   }
 
   Future<void> _lockMutablePurchaseOrder(int poId) async {

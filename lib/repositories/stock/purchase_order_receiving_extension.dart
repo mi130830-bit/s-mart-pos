@@ -18,8 +18,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         _validateReceivableHeader(header);
         _validateResolvedItems(items);
         final docNo = header['documentNo']?.toString() ?? '-';
-        final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
-        final isCompanyPo = poOwnerType == 'COMPANY';
+        final poOwnerType =
+            (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
         var receivedAny = false;
         for (final item in items) {
           final productId = _asInt(item['productId']);
@@ -35,105 +35,19 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             SET receivedQuantity = quantity
             WHERE id = :itemId AND poId = :poId
           ''', {'itemId': item['id'], 'poId': poId});
-          await _adjustRecursive(productId, remaining, 'PURCHASE_IN',
-              'Ref: $docNo | Cost: $cost | PO: #$poId | Entity: $poOwnerType', null,
-              maxDepth: 10, ownerType: poOwnerType);
-          if (isCompanyPo && productId > 0) {
-            try {
-              await _dbService.execute('''
-                UPDATE product
-                SET owner_type = CASE
-                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 'PERSONAL_OLD'
-                      ELSE 'COMPANY'
-                    END,
-                    company_stock_qty = CASE
-                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 0
-                      ELSE COALESCE(company_stock_qty, 0) + :qty
-                    END,
-                    company_lot_source = COALESCE(company_lot_source, 'COMPANY_PO_NEW')
-                WHERE id = :id
-              ''', {'qty': remaining, 'id': productId});
-            } catch (e) {
-              debugPrint('Non-fatal error updating company_stock_qty on full receive: $e');
-            }
-          }
-          // Audit log price/cost changes from PO into product_price_history
-          try {
-            final oldRows = await _dbService.query(
-              'SELECT costPrice, retailPrice FROM product WHERE id = :id LIMIT 1',
-              {'id': productId},
-            );
-            if (oldRows.isNotEmpty) {
-              final oldCost = double.tryParse(oldRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
-              final oldRetail = double.tryParse(oldRows.first['retailPrice']?.toString() ?? '0') ?? 0.0;
-              final newRetail = retail > 0 ? retail : oldRetail;
-              if ((cost - oldCost).abs() > 0.001 || (newRetail - oldRetail).abs() > 0.001) {
-                await _dbService.execute(
-                  '''
-                  INSERT INTO product_price_history (
-                    productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice,
-                    changeType, referenceId, note
-                  ) VALUES (
-                    :pId, :oldCost, :newCost, :oldRetail, :newRetail,
-                    'PO_STOCK_IN', :refId, :note
-                  )
-                  ''',
-                  {
-                    'pId': productId,
-                    'oldCost': oldCost,
-                    'newCost': cost,
-                    'oldRetail': oldRetail,
-                    'newRetail': newRetail,
-                    'refId': 'PO #$poId',
-                    'note': 'รับเข้าสินค้าตามใบสั่งซื้อ $docNo',
-                  },
-                );
-              }
-            }
-          } catch (e) {
-            debugPrint('Non-fatal error logging PO price history: $e');
-          }
-
-          // Calculate Weighted Average Cost (WAC)
-          double newAvgCost = cost;
-          try {
-            final prodRows = await _dbService.query(
-              'SELECT stockQuantity, costPrice, averageCostPrice FROM product WHERE id = :id LIMIT 1',
-              {'id': productId},
-            );
-            if (prodRows.isNotEmpty) {
-              final currentStock = double.tryParse(prodRows.first['stockQuantity']?.toString() ?? '0') ?? 0.0;
-              final currentCost = double.tryParse(prodRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
-              final currentAvg = double.tryParse(prodRows.first['averageCostPrice']?.toString() ?? '') ?? currentCost;
-              if (currentStock > 0 && (currentStock + remaining) > 0) {
-                newAvgCost = ((currentStock * currentAvg) + (remaining * cost)) / (currentStock + remaining);
-              } else {
-                newAvgCost = cost;
-              }
-            }
-          } catch (e) {
-            debugPrint('Error calculating weighted average cost: $e');
-          }
-
-          if (retail > 0) {
-            await _dbService.execute(
-              'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost, retailPrice = :retail WHERE id = :id',
-              {'cost': cost, 'avgCost': newAvgCost, 'retail': retail, 'id': productId},
-            );
-          } else {
-            await _dbService.execute(
-              'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost WHERE id = :id',
-              {'cost': cost, 'avgCost': newAvgCost, 'id': productId},
-            );
-          }
-          notifyQueue.add({
-            'id': productId,
-            'qty': remaining,
-            'type': 'PURCHASE_IN',
-            'note': 'PO #$poId',
-            'cost': cost,
-            'retail': retail,
-          });
+          await _applyReceivedProductStockAndPricing(
+            productId: productId,
+            qtyReceived: remaining,
+            cost: cost,
+            retail: retail,
+            docNo: docNo,
+            poId: poId,
+            poOwnerType: poOwnerType,
+            ledgerNote:
+                'Ref: $docNo | Cost: $cost | PO: #$poId | Entity: $poOwnerType',
+            notifyNote: 'PO #$poId',
+            notifyQueue: notifyQueue,
+          );
         }
         if (!receivedAny) {
           throw StateError('ไม่มีจำนวนสินค้าคงเหลือให้รับเข้า');
@@ -182,8 +96,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         }
         final seen = <int>{};
         final docNo = header['documentNo']?.toString() ?? '-';
-        final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
-        final isCompanyPo = poOwnerType == 'COMPANY';
+        final poOwnerType =
+            (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
         for (final requested in receivedItems) {
           final productId = _asInt(requested['productId']);
           final quantity = _asDouble(requested['quantity']);
@@ -207,48 +121,30 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           await _dbService.execute('''
             UPDATE purchase_order_item
             SET receivedQuantity = receivedQuantity + :qty,
-                costPrice = :cost, total = quantity * :cost
+                costPrice = :cost,
+                total = quantity * :cost,
+                retailPrice = CASE WHEN :retail > 0 THEN :retail ELSE retailPrice END
             WHERE id = :itemId AND poId = :poId
           ''', {
             'qty': quantity,
             'cost': cost,
+            'retail': retail,
             'itemId': line['id'],
             'poId': originalPoId,
           });
-          await _adjustRecursive(productId, quantity, 'PURCHASE_IN',
-              'Ref: $docNo | Cost: $cost | PO: #$originalPoId (Partial) | Entity: $poOwnerType', null,
-              maxDepth: 10, ownerType: poOwnerType);
-          if (isCompanyPo && productId > 0) {
-            try {
-              await _dbService.execute('''
-                UPDATE product
-                SET owner_type = CASE
-                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 'PERSONAL_OLD'
-                      ELSE 'COMPANY'
-                    END,
-                    company_stock_qty = CASE
-                      WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 0
-                      ELSE COALESCE(company_stock_qty, 0) + :qty
-                    END,
-                    company_lot_source = COALESCE(company_lot_source, 'COMPANY_PO_NEW')
-                WHERE id = :id
-              ''', {'qty': quantity, 'id': productId});
-            } catch (e) {
-              debugPrint('Non-fatal error updating company_stock_qty on partial receive: $e');
-            }
-          }
-          await _dbService.execute(
-            'UPDATE product SET costPrice = :cost, retailPrice = :retail WHERE id = :id',
-            {'cost': cost, 'retail': retail, 'id': productId},
+          await _applyReceivedProductStockAndPricing(
+            productId: productId,
+            qtyReceived: quantity,
+            cost: cost,
+            retail: retail,
+            docNo: docNo,
+            poId: originalPoId,
+            poOwnerType: poOwnerType,
+            ledgerNote:
+                'Ref: $docNo | Cost: $cost | PO: #$originalPoId (Partial) | Entity: $poOwnerType',
+            notifyNote: 'PO #$originalPoId (Partial)',
+            notifyQueue: notifyQueue,
           );
-          notifyQueue.add({
-            'id': productId,
-            'qty': quantity,
-            'type': 'PURCHASE_IN',
-            'note': 'PO #$originalPoId (Partial)',
-            'cost': cost,
-            'retail': retail,
-          });
         }
         final refreshedItems = await _dbService.query(
           'SELECT id, productId, quantity, receivedQuantity, costPrice, retailPrice FROM purchase_order_item WHERE poId = :id FOR UPDATE',
@@ -259,6 +155,136 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     );
     _notifyReceipt(outcome.notifications);
     return outcome.poId;
+  }
+
+  Future<void> _applyReceivedProductStockAndPricing({
+    required int productId,
+    required double qtyReceived,
+    required double cost,
+    required double retail,
+    required String docNo,
+    required int poId,
+    required String poOwnerType,
+    required String ledgerNote,
+    required String notifyNote,
+    required List<Map<String, dynamic>> notifyQueue,
+  }) async {
+    double stockBefore = 0.0;
+    double oldCost = 0.0;
+    double oldRetail = 0.0;
+    double currentAvg = 0.0;
+    bool hasProductRow = false;
+
+    if (productId > 0) {
+      final prodRows = await _dbService.query(
+        'SELECT stockQuantity, costPrice, averageCostPrice, retailPrice FROM product WHERE id = :id LIMIT 1',
+        {'id': productId},
+      );
+      if (prodRows.isNotEmpty) {
+        hasProductRow = true;
+        stockBefore = _asDouble(prodRows.first['stockQuantity']);
+        oldCost = _asDouble(prodRows.first['costPrice']);
+        oldRetail = _asDouble(prodRows.first['retailPrice']);
+        final rawAvg = double.tryParse(
+            prodRows.first['averageCostPrice']?.toString() ?? '');
+        currentAvg = (rawAvg != null && rawAvg > 0) ? rawAvg : oldCost;
+      }
+    }
+
+    await _adjustRecursive(
+      productId,
+      qtyReceived,
+      'PURCHASE_IN',
+      ledgerNote,
+      null,
+      maxDepth: 10,
+      ownerType: poOwnerType,
+    );
+
+    if (poOwnerType == 'COMPANY' && productId > 0) {
+      try {
+        // Note: _adjustRecursive already incremented company_stock_qty once.
+        await _dbService.execute('''
+          UPDATE product
+          SET owner_type = CASE
+                WHEN TRIM(name) IN ('ดิน', 'ดินถุง', 'ดีเซล', 'แก๊สโซฮอล์ 95', 'แก๊สฯ 95') THEN 'PERSONAL_OLD'
+                ELSE 'COMPANY'
+              END,
+              company_lot_source = COALESCE(company_lot_source, 'COMPANY_PO_NEW')
+          WHERE id = :id
+        ''', {'id': productId});
+      } catch (e) {
+        debugPrint('Non-fatal error updating PO owner_type metadata: $e');
+      }
+    }
+
+    if (hasProductRow) {
+      final effectiveCost = cost > 0 ? cost : oldCost;
+      final effectiveRetail = retail > 0 ? retail : oldRetail;
+      try {
+        if ((effectiveCost - oldCost).abs() > 0.001 ||
+            (effectiveRetail - oldRetail).abs() > 0.001) {
+          await _dbService.execute(
+            '''
+            INSERT INTO product_price_history (
+              productId, oldCostPrice, newCostPrice, oldRetailPrice, newRetailPrice,
+              changeType, referenceId, note
+            ) VALUES (
+              :pId, :oldCost, :newCost, :oldRetail, :newRetail,
+              'PO_STOCK_IN', :refId, :note
+            )
+            ''',
+            {
+              'pId': productId,
+              'oldCost': oldCost,
+              'newCost': effectiveCost,
+              'oldRetail': oldRetail,
+              'newRetail': effectiveRetail,
+              'refId': 'PO #$poId',
+              'note': 'รับเข้าสินค้าตามใบสั่งซื้อ $docNo',
+            },
+          );
+        }
+      } catch (e) {
+        debugPrint('Non-fatal error logging PO price history: $e');
+      }
+
+      double newAvgCost = effectiveCost;
+      if (stockBefore > 0 && (stockBefore + qtyReceived) > 0) {
+        newAvgCost = ((stockBefore * currentAvg) + (qtyReceived * effectiveCost)) /
+            (stockBefore + qtyReceived);
+      }
+
+      if (retail > 0) {
+        await _dbService.execute(
+          'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost, retailPrice = :retail WHERE id = :id',
+          {
+            'cost': effectiveCost,
+            'avgCost': newAvgCost,
+            'retail': retail,
+            'id': productId,
+          },
+        );
+      } else {
+        await _dbService.execute(
+          'UPDATE product SET costPrice = :cost, averageCostPrice = :avgCost WHERE id = :id',
+          {
+            'cost': effectiveCost,
+            'avgCost': newAvgCost,
+            'id': productId,
+          },
+        );
+      }
+    }
+
+    notifyQueue.add({
+      'id': productId,
+      'qty': qtyReceived,
+      'type': 'PURCHASE_IN',
+      'note': notifyNote,
+      'cost': cost,
+      'retail': retail,
+    });
   }
 
   Future<_ReceiptOutcome> _runReceiptOperation({
@@ -308,7 +334,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             return _ReceiptOutcome(poId: poId, notifications: const []);
           }
           final headers = await _dbService.query(
-            'SELECT id, documentNo, status, vatType FROM purchase_order WHERE id = :id FOR UPDATE',
+            'SELECT id, documentNo, status, vatType, owner_type FROM purchase_order WHERE id = :id FOR UPDATE',
             {'id': poId},
           );
           if (headers.length != 1) throw StateError('ไม่พบใบสั่งซื้อ');
@@ -583,9 +609,10 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       throw StateError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
     }
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
+      try {
       // 1. Lock and validate Header
       final headerRows = await _dbService.query('''
         SELECT id, documentNo, status, createdAt, vatType, isPaid, totalAmount, note, owner_type
@@ -984,10 +1011,13 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         );
       } catch (_) {}
     } catch (e) {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       debugPrint('Error updating received PO qty: $e');
       rethrow;
     }
+    });
   }
 
   Future<void> _writePurchaseOrderAudit({

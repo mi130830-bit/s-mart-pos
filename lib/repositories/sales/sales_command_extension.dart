@@ -373,6 +373,9 @@ extension SalesCommandExtension on SalesRepository {
       );
 
       // 8.1 คืนสต็อก (ถ้าเลือก) - Default TRUE for Void
+      final billEntity =
+          (orderRes.first['bill_entity']?.toString() ?? 'PERSONAL_OLD')
+              .toUpperCase();
       if (returnToStock) {
         final items = await _dbService.query(
             'SELECT * FROM orderitem WHERE orderId = :id', {'id': orderId});
@@ -390,6 +393,7 @@ extension SalesCommandExtension on SalesRepository {
               note: 'คืนสินค้าจากการยกเลิกบิล #$orderId',
               orderId: orderId,
               useTransaction: false, // สำคัญ: ใช้ Transaction ร่วมกัน
+              ownerType: billEntity,
             );
           }
         }
@@ -489,7 +493,7 @@ extension SalesCommandExtension on SalesRepository {
       await _dbService.execute('START TRANSACTION;');
 
       final orderRows = await _dbService.query(
-        '''SELECT status, received, grandTotal, customerId FROM `order`
+        '''SELECT status, received, grandTotal, customerId, COALESCE(bill_entity, 'PERSONAL_OLD') AS bill_entity FROM `order`
            WHERE id = :id LIMIT 1 FOR UPDATE''',
         {'id': orderId},
       );
@@ -498,6 +502,9 @@ extension SalesCommandExtension on SalesRepository {
         await _dbService.execute('COMMIT;');
         return;
       }
+      final unvoidBillEntity =
+          (orderRows.first['bill_entity']?.toString() ?? 'PERSONAL_OLD')
+              .toUpperCase();
       final received =
           double.tryParse(orderRows.first['received']?.toString() ?? '0') ?? 0;
       final grandTotal = double.tryParse(
@@ -583,12 +590,21 @@ extension SalesCommandExtension on SalesRepository {
         double qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
         if (pid > 0 && qty != 0) {
           // Ledger already includes component movements; do not recurse twice.
-          await _dbService.execute('UPDATE product SET stockQuantity = stockQuantity + :qty WHERE id = :id',
-            {'qty': -qty, 'id': pid});
+          if (unvoidBillEntity == 'COMPANY') {
+            await _dbService.execute('''
+              UPDATE product
+              SET stockQuantity = stockQuantity + :qty,
+                  company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) + :qty)
+              WHERE id = :id
+            ''', {'qty': -qty, 'id': pid});
+          } else {
+            await _dbService.execute('UPDATE product SET stockQuantity = stockQuantity + :qty WHERE id = :id',
+              {'qty': -qty, 'id': pid});
+          }
           await _dbService.execute('''INSERT INTO stockledger
-            (productId, transactionType, quantityChange, orderId, note, createdAt)
-            VALUES (:pid, 'UNVOID_OUT', :qty, :oid, :note, NOW())''',
-            {'pid': pid, 'qty': -qty, 'oid': orderId, 'note': 'กู้คืนบิล #$orderId'});
+            (productId, transactionType, quantityChange, orderId, note, owner_type, createdAt)
+            VALUES (:pid, 'UNVOID_OUT', :qty, :oid, :note, :ownerType, NOW())''',
+            {'pid': pid, 'qty': -qty, 'oid': orderId, 'note': 'กู้คืนบิล #$orderId', 'ownerType': unvoidBillEntity});
         }
       }
 

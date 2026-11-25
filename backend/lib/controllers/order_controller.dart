@@ -45,21 +45,48 @@ class OrderController {
         }
       }
 
-      final double total = double.tryParse(payload['total'].toString()) ?? 0.0;
-      final double discount =
-          double.tryParse(payload['discount'].toString()) ?? 0.0;
-      final double grandTotal =
-          double.tryParse(payload['grandTotal'].toString()) ?? 0.0;
-      final String paymentMethod = payload['paymentMethod'] ?? 'CASH';
-      final int? userId = payload['userId'];
-      final String status = payload['status'] ?? 'COMPLETED';
-      final String? note = payload['note']; // Delivery/Pickup information
-      final String? deliveryType = payload['deliveryType'] ??
+      final rawItems = payload['items'] as List? ?? [];
+      if (rawItems.isEmpty) {
+        return Response.badRequest(
+          body: jsonEncode({'error': 'Order items required'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+
+      final String paymentMethod =
+          (payload['paymentMethod']?.toString() ?? 'CASH').trim().toUpperCase();
+      final int? userId = payload['userId'] is int
+          ? payload['userId'] as int
+          : int.tryParse(payload['userId']?.toString() ?? '');
+      final String? note = payload['note']?.toString();
+      final String? deliveryType = payload['deliveryType']?.toString() ??
           (note == 'DELIVERY_REQ' ? 'delivery' : null);
-      final List items = payload['items'] ?? [];
-      // ✅ CREDIT = ยังไม่ได้รับเงิน (received = 0), CASH/PROMPTPAY = รับเต็มจำนวน
-      final bool isCredit = paymentMethod.toUpperCase() == 'CREDIT';
-      final double receivedAmount = isCredit ? 0.0 : grandTotal;
+      final String? idempotencyKey =
+          (payload['idempotencyKey'] ?? payload['clientRequestId'])
+              ?.toString()
+              .trim();
+      final bool isCredit = paymentMethod == 'CREDIT';
+      if (isCredit && customerId == null) {
+        return Response.badRequest(
+          body: jsonEncode({'error': 'Customer required for CREDIT order'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+
+      if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
+        final existing = await conn.execute(
+          'SELECT id FROM `order` WHERE idempotencyKey = :key LIMIT 1',
+          {'key': idempotencyKey},
+        );
+        if (existing.rows.isNotEmpty) {
+          final existingId =
+              int.tryParse(existing.rows.first.colAt(0)?.toString() ?? '0') ?? 0;
+          return Response.ok(
+            jsonEncode({'message': 'Order already created', 'orderId': existingId}),
+            headers: {'content-type': 'application/json'},
+          );
+        }
+      }
 
       int newOrderId = 0;
 
@@ -67,52 +94,135 @@ class OrderController {
       await conn.execute('START TRANSACTION');
 
       try {
+        double computedTotal = 0.0;
+        final List<Map<String, dynamic>> resolvedItems = [];
+        for (final rawItem in rawItems) {
+          final pid = int.tryParse(rawItem['productId']?.toString() ?? '0') ?? 0;
+          final qty = double.tryParse(rawItem['quantity']?.toString() ?? '0') ?? 0.0;
+          if (pid <= 0 || qty <= 0) {
+            throw FormatException('Invalid item productId=$pid quantity=$qty');
+          }
+          final pRes = await conn.execute(
+            "SELECT id, name, COALESCE(retailPrice, 0) AS retailPrice, COALESCE(costPrice, 0) AS costPrice, COALESCE(owner_type, 'PERSONAL_OLD') AS owner_type FROM product WHERE id = :id FOR UPDATE",
+            {'id': pid},
+          );
+          if (pRes.rows.isEmpty) {
+            throw StateError('Product #$pid not found');
+          }
+          final pRow = pRes.rows.first.assoc();
+          final dbName = pRow['name']?.toString() ?? rawItem['productName']?.toString() ?? 'สินค้า #$pid';
+          final dbRetail = double.tryParse(pRow['retailPrice']?.toString() ?? '0') ?? 0.0;
+          final dbCost = double.tryParse(pRow['costPrice']?.toString() ?? '0') ?? 0.0;
+          final ownerType = (pRow['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+          final lineDiscount = double.tryParse(rawItem['discount']?.toString() ?? '0') ?? 0.0;
+          final lineTotal = (dbRetail * qty) - (lineDiscount > 0 ? lineDiscount : 0.0);
+          computedTotal += lineTotal;
+          resolvedItems.add({
+            'productId': pid,
+            'productName': dbName,
+            'quantity': qty,
+            'price': dbRetail,
+            'costPrice': dbCost,
+            'discount': lineDiscount > 0 ? lineDiscount : 0.0,
+            'total': lineTotal,
+            'ownerType': ownerType,
+          });
+        }
+
+        final double discount =
+            (double.tryParse(payload['discount']?.toString() ?? '0') ?? 0.0)
+                .clamp(0.0, computedTotal);
+        final double grandTotal = (computedTotal - discount).clamp(0.0, double.infinity);
+        final String status = isCredit ? 'UNPAID' : 'COMPLETED';
+        final double receivedAmount = isCredit ? 0.0 : grandTotal;
+        final String orderEntity = resolvedItems.every((e) => e['ownerType'] == 'COMPANY')
+            ? 'COMPANY'
+            : 'PERSONAL_OLD';
+
         // 1. Insert Order Header
         final sqlOrder = customerId == null
             ? '''
-          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, createdAt)
-          VALUES (NULL, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, NOW())
+          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, idempotencyKey, bill_entity, createdAt)
+          VALUES (NULL, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, :idem, :entity, NOW())
         '''
             : '''
-          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, createdAt)
-          VALUES (:cid, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, NOW())
+          INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, deliveryType, note, idempotencyKey, bill_entity, createdAt)
+          VALUES (:cid, :total, :disc, :grand, :pay, :recv, :uid, :bid, :status, :dtype, :note, :idem, :entity, NOW())
         ''';
 
         final resOrder = await conn.execute(sqlOrder, {
           ...(customerId != null ? {'cid': customerId} : {}),
-          'total': total,
+          'total': computedTotal,
           'disc': discount,
           'grand': grandTotal,
           'pay': paymentMethod,
-          'recv': receivedAmount, // ✅ CREDIT = 0, CASH/PROMPTPAY = grandTotal
+          'recv': receivedAmount,
           'uid': userId,
-          'bid': 1, // Default branch
+          'bid': 1,
           'status': status,
           'dtype': deliveryType,
           'note': note,
+          'idem': (idempotencyKey != null && idempotencyKey.isNotEmpty) ? idempotencyKey : null,
+          'entity': orderEntity,
         });
 
         newOrderId = resOrder.lastInsertID.toInt();
         if (newOrderId == 0) throw Exception('Failed to get Order ID');
 
-        // 2. Insert Order Items
-        for (var item in items) {
+        // 2. Insert Order Items, deduct stock & log stockledger
+        for (final item in resolvedItems) {
+          final pid = item['productId'] as int;
+          final qty = item['quantity'] as double;
+          final ownerType = item['ownerType'] as String;
           await conn.execute(
             'INSERT INTO orderitem (orderId, productId, productName, quantity, price, costPrice, discount, total) VALUES (:oid, :pid, :pname, :qty, :price, :cost, :discount, :total)',
             {
               'oid': newOrderId,
-              'pid': item['productId'],
+              'pid': pid,
               'pname': item['productName'],
-              'qty': item['quantity'],
+              'qty': qty,
               'price': item['price'],
               'cost': item['costPrice'],
-              // ✅ Fix: Handle null discount for items
-              'discount': item['discount'] ?? 0.0,
-              // ✅ Fix: Handle null total for items (Fallback calc)
-              'total': item['total'] ?? (item['price'] * item['quantity']),
+              'discount': item['discount'],
+              'total': item['total'],
+            },
+          );
+          if (ownerType == 'COMPANY') {
+            await conn.execute(
+              'UPDATE product SET stockQuantity = stockQuantity - :qty, company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) - :qty) WHERE id = :id',
+              {'qty': qty, 'id': pid},
+            );
+          } else {
+            await conn.execute(
+              'UPDATE product SET stockQuantity = stockQuantity - :qty WHERE id = :id',
+              {'qty': qty, 'id': pid},
+            );
+          }
+          await conn.execute(
+            '''INSERT INTO stockledger (productId, transactionType, quantityChange, orderId, note, owner_type, createdAt)
+               VALUES (:pid, 'SALE', :qtyChange, :oid, :note, :ownerType, NOW())''',
+            {
+              'pid': pid,
+              'qtyChange': -qty,
+              'oid': newOrderId,
+              'note': 'Sale via S-Link Order #$newOrderId',
+              'ownerType': ownerType,
             },
           );
         }
+
+        // Record order_payment for audit & cash reconciliation consistency
+        await conn.execute(
+          '''INSERT INTO order_payment (orderId, paymentMethod, amount, createdAt)
+             VALUES (:oid, :method, :amt, NOW())''',
+          {
+            'oid': newOrderId,
+            'method': paymentMethod,
+            'amt': grandTotal,
+          },
+        );
+
+        final List items = resolvedItems;
 
         // ✅ 3. CREDIT: บันทึกหนี้ลูกค้าในตาราง debtor_transaction (ภายใน Transaction เดียวกัน)
         if (isCredit && customerId != null) {

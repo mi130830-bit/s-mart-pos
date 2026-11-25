@@ -8,7 +8,6 @@ import '../env_config.dart';
 import '../middlewares/internal_service_auth_middleware.dart';
 import '../middlewares/ip_rate_limiter.dart';
 import '../middlewares/jwt_middleware.dart';
-import '../middlewares/lan_or_staff_auth_middleware.dart';
 import '../middlewares/role_middleware.dart';
 import 'cashier_feed_controller.dart';
 
@@ -32,7 +31,8 @@ class PaymentWebhookAuth {
   }) {
     final primary = primarySecret.trim();
     final legacy = legacySecret.trim();
-    if (primary.isEmpty && legacy.isEmpty) return true;
+    // Fail-closed: reject webhook requests whenever no secret is configured.
+    if (primary.isEmpty && legacy.isEmpty) return false;
 
     var supplied = _readHeader(headers, 'x-payment-webhook-key');
     if (supplied.isEmpty) {
@@ -64,7 +64,10 @@ class PaymentController {
     final adminKeyGuard = Pipeline()
         .addMiddleware(jwtMiddleware())
         .addMiddleware(requireRoles({'admin', 'owner'}));
-    router.post('/verify-slip', lanOrStaffAuthMiddleware()(_handleVerifySlip));
+    final verifySlipGuard = Pipeline()
+        .addMiddleware(jwtMiddleware())
+        .addMiddleware(requireRoles({'admin', 'owner', 'manager', 'cashier', 'driver'}));
+    router.post('/verify-slip', verifySlipGuard.addHandler(_handleVerifySlip));
     router.post('/webhook', webhookLimiter(_handlePaymentWebhook));
     router.get('/webhook-key', adminKeyGuard.addHandler(_handleGetWebhookKey));
     return router;

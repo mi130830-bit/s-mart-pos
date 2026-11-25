@@ -179,17 +179,32 @@ extension ProductRepositoryQueries on ProductRepository {
       }
 
       if (_dbService.isConnected()) {
-        final codesStr = remainingBarcodes.map((c) => "'$c'").join(',');
-        final rows = await _dbService
-            .query("SELECT * FROM product WHERE barcode IN ($codesStr)");
-        final fromMySql = rows.map((r) => Product.fromJson(r)).toList();
-        
-        final enhanced = await _applyProductEnhancements(fromMySql);
-        
-        for (var p in enhanced) {
-          results.add(p);
-          remainingBarcodes.remove(p.barcode);
-          await _saveToIsar(p);
+        final cleanCodes = remainingBarcodes
+            .map((c) => c.trim())
+            .where((c) => c.isNotEmpty)
+            .toSet()
+            .toList();
+        if (cleanCodes.isNotEmpty) {
+          final params = <String, dynamic>{};
+          final placeholders = <String>[];
+          for (var i = 0; i < cleanCodes.length; i++) {
+            final key = 'bc$i';
+            placeholders.add(':$key');
+            params[key] = cleanCodes[i];
+          }
+          final rows = await _dbService.query(
+            'SELECT * FROM product WHERE barcode IN (${placeholders.join(',')})',
+            params,
+          );
+          final fromMySql = rows.map((r) => Product.fromJson(r)).toList();
+
+          final enhanced = await _applyProductEnhancements(fromMySql);
+
+          for (var p in enhanced) {
+            results.add(p);
+            remainingBarcodes.remove(p.barcode);
+            await _saveToIsar(p);
+          }
         }
       }
 

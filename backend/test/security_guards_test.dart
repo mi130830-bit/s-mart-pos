@@ -455,6 +455,15 @@ void main() {
         ),
         isFalse,
       );
+      expect(
+        PaymentWebhookAuth.isAuthorized(
+          headers: {'x-payment-webhook-key': ''},
+          primarySecret: '',
+          legacySecret: '',
+        ),
+        isFalse,
+        reason: 'Must fail closed when no webhook secrets are configured',
+      );
     });
   });
 

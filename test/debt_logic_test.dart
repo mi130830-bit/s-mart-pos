@@ -43,16 +43,16 @@ class MockMySQLService implements MySQLService {
     executedSqls.add(sql);
     if (params != null) queryParams.addAll(params);
 
-    if (sql.contains('SELECT quantity FROM orderitem')) {
+    if (sql.contains('FROM orderitem WHERE orderId')) {
       // For processReturn validation: Found existing item with qty 10
       return [
-        {'quantity': 10}
+        {'quantity': 10, 'conversionFactor': 1}
       ];
     }
     if (sql.contains('SELECT customerId, paymentMethod')) {
       // For processReturn: Order details
       return [
-        {'customerId': 99, 'paymentMethod': 'CREDIT'}
+        {'customerId': 99, 'paymentMethod': 'CREDIT', 'grandTotal': 500.0, 'received': 0.0, 'bill_entity': 'PERSONAL_OLD'}
       ];
     }
     if (sql.contains('`order`') && (sql.contains('id = :id') || sql.contains('id = :orderId'))) {

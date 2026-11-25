@@ -622,22 +622,37 @@ class JobController {
       final Map<String, dynamic> payload = jsonDecode(body);
 
       final String imageBase64 = payload['image']?.toString() ?? '';
-      final String jobId = payload['jobId']?.toString() ?? 'job';
+      final String rawJobId = payload['jobId']?.toString() ?? 'job';
+      final String safeJobId = rawJobId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       if (imageBase64.isEmpty) {
         return Response.badRequest(
           body: jsonEncode({'success': false, 'message': 'No image data'}),
           headers: {'content-type': 'application/json'},
         );
       }
+      if (imageBase64.length > 14000000) {
+        return Response(
+          413,
+          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
 
       final bytes = base64Decode(imageBase64);
+      if (bytes.length > 10 * 1024 * 1024) {
+        return Response(
+          413,
+          body: jsonEncode({'success': false, 'message': 'Image exceeds 10MB limit'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
 
       final proofsDir = Directory('${EnvConfig().writableDir}/bills/proofs');
       if (!proofsDir.existsSync()) {
         proofsDir.createSync(recursive: true);
       }
 
-      final fileName = 'proof_${jobId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final fileName = 'proof_${safeJobId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final file = File('${proofsDir.path}/$fileName');
       await file.writeAsBytes(bytes);
 
@@ -656,7 +671,7 @@ class JobController {
     } catch (e, st) {
       stdout.writeln('❌ $tag Error uploading image: $e\n$st');
       return Response.internalServerError(
-        body: jsonEncode({'success': false, 'message': e.toString()}),
+        body: jsonEncode({'success': false, 'message': 'Image upload failed'}),
         headers: {'content-type': 'application/json'},
       );
     }

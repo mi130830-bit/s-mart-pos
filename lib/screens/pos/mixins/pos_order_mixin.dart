@@ -87,8 +87,9 @@ extension PosOrderExtension on PosStateNotifier {
       final currentItems = List<OrderItem>.from(cart);
       final currentCust = _currentCustomer;
       final currentTotal = grandTotal;
-      final received = payments.fold(0.0, (sum, p) => sum + p.amount);
-      final currentChange = grandTotal < 0 ? 0.0 : (received - grandTotal).clamp(0.0, double.infinity);
+      final received = PaymentTotalsService.received(payments);
+      final currentChange =
+          PaymentTotalsService.change(grandTotal, received);
       final paymentMethodStr = payments.map((p) => p.method).join(',');
 
       _lastOrder = LastOrderInfo(

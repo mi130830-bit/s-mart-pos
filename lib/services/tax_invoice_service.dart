@@ -160,12 +160,41 @@ class TaxInvoiceService {
     };
   }
 
-  /// ดึงและรันเลขที่ใบกำกับภาษีถัดไป พร้อมบันทึกเล่มและลำดับลง Settings
+  /// ดึงและรันเลขที่ใบกำกับภาษีถัดไป พร้อมบันทึกเล่มและลำดับลง Settings แบบ Atomic Lock
   Future<Map<String, dynamic>> getNextInvoiceNumberAndIncrement() async {
+    await ensureTableExists();
+    if (!_db.isConnected()) await _db.connect();
+    return await _db.runExclusiveTransaction(() async {
+      await _db.execute('START TRANSACTION;');
+      try {
+        final result = await _allocateNextInvoiceNumberLocked();
+        await _db.execute('COMMIT;');
+        return result;
+      } catch (e) {
+        try {
+          await _db.execute('ROLLBACK;');
+        } catch (_) {}
+        rethrow;
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>> _allocateNextInvoiceNumberLocked() async {
     final settings = SettingsService();
-    final int currentBook = settings.getInt('tax_invoice_book_number', defaultValue: 5);
-    final int currentSeq = settings.getInt('tax_invoice_seq_number', defaultValue: 3);
-    final int maxPerBook = settings.getInt('tax_invoice_max_per_book', defaultValue: 100);
+    final settingRows = await _db.query(
+      "SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('tax_invoice_book_number', 'tax_invoice_seq_number', 'tax_invoice_max_per_book') FOR UPDATE",
+    );
+    int currentBook = settings.getInt('tax_invoice_book_number', defaultValue: 5);
+    int currentSeq = settings.getInt('tax_invoice_seq_number', defaultValue: 3);
+    int maxPerBook = settings.getInt('tax_invoice_max_per_book', defaultValue: 100);
+    for (final row in settingRows) {
+      final k = row['setting_key']?.toString();
+      final v = int.tryParse(row['setting_value']?.toString() ?? '');
+      if (v == null) continue;
+      if (k == 'tax_invoice_book_number') currentBook = v;
+      if (k == 'tax_invoice_seq_number') currentSeq = v;
+      if (k == 'tax_invoice_max_per_book') maxPerBook = v;
+    }
 
     int nextBook = currentBook;
     int nextSeq = currentSeq + 1;
@@ -174,9 +203,25 @@ class TaxInvoiceService {
       nextSeq = 1;
     }
 
+    // ตรวจสอบเลขสูงสุดจริงใน tax_invoices เพื่อกันเลขซ้ำข้ามเครื่อง
+    final maxRow = await _db.query(
+      "SELECT book_number, seq_number FROM tax_invoices WHERE status = 'COMPLETED' AND is_cancelled = 0 ORDER BY book_number DESC, seq_number DESC LIMIT 1 FOR UPDATE",
+    );
+    if (maxRow.isNotEmpty) {
+      final dbBook = int.tryParse(maxRow.first['book_number']?.toString() ?? '0') ?? 0;
+      final dbSeq = int.tryParse(maxRow.first['seq_number']?.toString() ?? '0') ?? 0;
+      if (dbBook > nextBook || (dbBook == nextBook && dbSeq >= nextSeq)) {
+        nextBook = dbBook;
+        nextSeq = dbSeq + 1;
+        if (nextSeq > maxPerBook) {
+          nextBook = dbBook + 1;
+          nextSeq = 1;
+        }
+      }
+    }
+
     final formattedNumber = '${nextBook.toString().padLeft(2, '0')}-${nextSeq.toString().padLeft(3, '0')}';
 
-    // บันทึกกลับลง MySQL system_settings ทันที
     await settings.set('tax_invoice_book_number', nextBook);
     await settings.set('tax_invoice_seq_number', nextSeq);
 
@@ -342,42 +387,56 @@ class TaxInvoiceService {
     }
   }
 
-  /// อนุมัติและรันเลขที่จริงให้บิลสถานะ PENDING
+  /// อนุมัติและรันเลขที่จริงให้บิลสถานะ PENDING แบบ Atomic Transaction
   Future<TaxInvoiceRecord?> approvePendingTaxInvoice(int taxInvoiceId) async {
     try {
       await ensureTableExists();
       if (!_db.isConnected()) await _db.connect();
-      final rows = await _db.query(
-        'SELECT * FROM tax_invoices WHERE id = :id AND status = "PENDING" LIMIT 1',
-        {'id': taxInvoiceId},
-      );
-      if (rows.isEmpty) return null;
+      return await _db.runExclusiveTransaction(() async {
+        await _db.execute('START TRANSACTION;');
+        try {
+          final rows = await _db.query(
+            'SELECT * FROM tax_invoices WHERE id = :id AND status = "PENDING" FOR UPDATE',
+            {'id': taxInvoiceId},
+          );
+          if (rows.isEmpty) {
+            await _db.execute('ROLLBACK;');
+            return null;
+          }
 
-      final nextSeqData = await getNextInvoiceNumberAndIncrement();
-      final officialInvoiceNum = nextSeqData['invoiceNumber'] as String;
-      final bookNum = nextSeqData['bookNumber'] as int;
-      final seqNum = nextSeqData['seqNumber'] as int;
+          final nextSeqData = await _allocateNextInvoiceNumberLocked();
+          final officialInvoiceNum = nextSeqData['invoiceNumber'] as String;
+          final bookNum = nextSeqData['bookNumber'] as int;
+          final seqNum = nextSeqData['seqNumber'] as int;
 
-      await _db.execute('''
-        UPDATE tax_invoices
-        SET 
-          invoice_number = :inv_num,
-          book_number = :book_num,
-          seq_number = :seq_num,
-          status = 'COMPLETED'
-        WHERE id = :id
-      ''', {
-        'inv_num': officialInvoiceNum,
-        'book_num': bookNum,
-        'seq_num': seqNum,
-        'id': taxInvoiceId,
+          await _db.execute('''
+            UPDATE tax_invoices
+            SET 
+              invoice_number = :inv_num,
+              book_number = :book_num,
+              seq_number = :seq_num,
+              status = 'COMPLETED'
+            WHERE id = :id
+          ''', {
+            'inv_num': officialInvoiceNum,
+            'book_num': bookNum,
+            'seq_num': seqNum,
+            'id': taxInvoiceId,
+          });
+
+          final updatedRows = await _db.query(
+            'SELECT * FROM tax_invoices WHERE id = :id LIMIT 1',
+            {'id': taxInvoiceId},
+          );
+          await _db.execute('COMMIT;');
+          return TaxInvoiceRecord.fromRow(updatedRows.first);
+        } catch (e) {
+          try {
+            await _db.execute('ROLLBACK;');
+          } catch (_) {}
+          rethrow;
+        }
       });
-
-      final updatedRows = await _db.query(
-        'SELECT * FROM tax_invoices WHERE id = :id LIMIT 1',
-        {'id': taxInvoiceId},
-      );
-      return TaxInvoiceRecord.fromRow(updatedRows.first);
     } catch (e) {
       debugPrint('❌ [TaxInvoiceService] approvePendingTaxInvoice error: $e');
       return null;

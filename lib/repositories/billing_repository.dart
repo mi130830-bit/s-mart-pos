@@ -57,49 +57,53 @@ class BillingRepository {
   Future<bool> createBillingNote(
       BillingNote note, List<BillingNoteItem> items) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      const sqlNote = '''
-        INSERT INTO billing_notes 
-        (customerId, documentNo, issueDate, dueDate, totalAmount, note, status, createdAt)
-        VALUES (:cid, :docNo, :issue, :due, :amt, :note, :status, NOW());
-      ''';
-
-      final res = await _dbService.execute(sqlNote, {
-        'cid': note.customerId,
-        'docNo': note.documentNo,
-        'issue': note.issueDate.toIso8601String(),
-        'due': note.dueDate.toIso8601String(),
-        'amt': note.totalAmount,
-        'note': note.note,
-        'status': note.status,
-      });
-
-      final billingId = res.lastInsertID.toInt();
-
-      if (items.isNotEmpty && billingId > 0) {
-        const sqlItem = '''
-          INSERT INTO billing_note_items (billingNoteId, orderId, amount)
-          VALUES (:bid, :oid, :amt);
+      try {
+        const sqlNote = '''
+          INSERT INTO billing_notes 
+          (customerId, documentNo, issueDate, dueDate, totalAmount, note, status, createdAt)
+          VALUES (:cid, :docNo, :issue, :due, :amt, :note, :status, NOW());
         ''';
 
-        for (final item in items) {
-          await _dbService.execute(sqlItem, {
-            'bid': billingId,
-            'oid': item.orderId,
-            'amt': item.amount,
-          });
-        }
-      }
+        final res = await _dbService.execute(sqlNote, {
+          'cid': note.customerId,
+          'docNo': note.documentNo,
+          'issue': note.issueDate.toIso8601String(),
+          'due': note.dueDate.toIso8601String(),
+          'amt': note.totalAmount,
+          'note': note.note,
+          'status': note.status,
+        });
 
-      await _dbService.execute('COMMIT;');
-      return true;
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error creating billing note: $e');
-      return false;
-    }
+        final billingId = res.lastInsertID.toInt();
+
+        if (items.isNotEmpty && billingId > 0) {
+          const sqlItem = '''
+            INSERT INTO billing_note_items (billingNoteId, orderId, amount)
+            VALUES (:bid, :oid, :amt);
+          ''';
+
+          for (final item in items) {
+            await _dbService.execute(sqlItem, {
+              'bid': billingId,
+              'oid': item.orderId,
+              'amt': item.amount,
+            });
+          }
+        }
+
+        await _dbService.execute('COMMIT;');
+        return true;
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error creating billing note: $e');
+        return false;
+      }
+    });
   }
 
   Future<List<BillingNote>> getBillingNotes({int? customerId}) async {
@@ -216,13 +220,6 @@ class BillingRepository {
           finalPaymentDate ??= DateTime.now();
           finalRemaining = 0.0;
           finalPaid = baseNote.totalAmount;
-
-          if (baseNote.id != null) {
-            await _dbService.execute(
-              "UPDATE billing_notes SET status = 'PAID', paymentDate = COALESCE(paymentDate, NOW()) WHERE id = :id",
-              {'id': baseNote.id},
-            );
-          }
         }
 
         notes.add(BillingNote(
@@ -253,224 +250,222 @@ class BillingRepository {
   Future<bool> updateStatus(
       int id, String newStatus, double totalAmount, int customerId) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    // ✅ Start Transaction
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      final currentRows = await _dbService.query(
-        'SELECT status, customerId FROM billing_notes WHERE id = :id LIMIT 1 FOR UPDATE',
-        {'id': id},
-      );
-      if (currentRows.isEmpty) {
-        throw StateError('ไม่พบใบวางบิลที่ต้องการเปลี่ยนสถานะ');
-      }
-      final currentStatus = currentRows.first['status']?.toString() ?? '';
-      final effectiveCustomerId =
-          int.tryParse(currentRows.first['customerId']?.toString() ?? '') ??
-              customerId;
-      if (currentStatus == newStatus) {
-        await _dbService.execute('COMMIT;');
-        return true;
-      }
-      if (currentStatus == 'PAID' && newStatus != 'PAID') {
-        throw StateError(
-          'ไม่สามารถเปลี่ยนใบวางบิลที่ชำระแล้วกลับเป็นสถานะอื่นได้ '
-          'เนื่องจากยังไม่มีขั้นตอนย้อนยอดรับชำระและแต้มอย่างปลอดภัย',
+      try {
+        final currentRows = await _dbService.query(
+          'SELECT status, customerId FROM billing_notes WHERE id = :id LIMIT 1 FOR UPDATE',
+          {'id': id},
         );
-      }
+        if (currentRows.isEmpty) {
+          throw StateError('ไม่พบใบวางบิลที่ต้องการเปลี่ยนสถานะ');
+        }
+        final currentStatus = currentRows.first['status']?.toString() ?? '';
+        final effectiveCustomerId =
+            int.tryParse(currentRows.first['customerId']?.toString() ?? '') ??
+                customerId;
+        if (currentStatus == newStatus) {
+          await _dbService.execute('COMMIT;');
+          return true;
+        }
+        if (currentStatus == 'PAID' && newStatus != 'PAID') {
+          throw StateError(
+            'ไม่สามารถเปลี่ยนใบวางบิลที่ชำระแล้วกลับเป็นสถานะอื่นได้ '
+            'เนื่องจากยังไม่มีขั้นตอนย้อนยอดรับชำระและแต้มอย่างปลอดภัย',
+          );
+        }
 
-      // 1. Update Status & Payment Date
-      String sql = 'UPDATE billing_notes SET status = :st WHERE id = :id';
-      if (newStatus == 'PAID') {
-        sql =
-            'UPDATE billing_notes SET status = :st, paymentDate = NOW() WHERE id = :id';
-      } else if (newStatus == 'PENDING') {
-        sql =
-            'UPDATE billing_notes SET status = :st, paymentDate = NULL WHERE id = :id';
-      }
-      await _dbService.execute(sql, {'st': newStatus, 'id': id});
+        // 1. Update Status & Payment Date
+        String sql = 'UPDATE billing_notes SET status = :st WHERE id = :id';
+        if (newStatus == 'PAID') {
+          sql =
+              'UPDATE billing_notes SET status = :st, paymentDate = NOW() WHERE id = :id';
+        } else if (newStatus == 'PENDING') {
+          sql =
+              'UPDATE billing_notes SET status = :st, paymentDate = NULL WHERE id = :id';
+        }
+        await _dbService.execute(sql, {'st': newStatus, 'id': id});
 
-      Decimal? actualPaidDecimal;
-      Decimal? newTotalDebtForNotify;
+        Decimal? actualPaidDecimal;
+        Decimal? newTotalDebtForNotify;
 
-      // 2. ✅ If PAID -> Trigger Debt Payment for actual remaining only (IN SAME TRANSACTION)
-      if (newStatus == 'PAID') {
-        final custRows = await _dbService.query(
-          'SELECT currentDebt FROM customer WHERE id = :cid FOR UPDATE',
-          {'cid': effectiveCustomerId},
-        );
-        final Decimal currentCustomerDebt = custRows.isNotEmpty
-            ? Decimal.parse(custRows.first['currentDebt']?.toString() ?? '0')
-            : Decimal.zero;
+        // 2. ✅ If PAID -> Trigger Debt Payment for actual remaining only (IN SAME TRANSACTION)
+        if (newStatus == 'PAID') {
+          final custRows = await _dbService.query(
+            'SELECT currentDebt FROM customer WHERE id = :cid FOR UPDATE',
+            {'cid': effectiveCustomerId},
+          );
+          final Decimal currentCustomerDebt = custRows.isNotEmpty
+              ? Decimal.parse(custRows.first['currentDebt']?.toString() ?? '0')
+              : Decimal.zero;
 
-        final items = await _dbService.query(
-            'SELECT orderId, amount FROM billing_note_items WHERE billingNoteId = :bid',
-            {'bid': id});
+          final items = await _dbService.query(
+              'SELECT orderId, amount FROM billing_note_items WHERE billingNoteId = :bid',
+              {'bid': id});
 
-        final Decimal epsilon = Decimal.parse('0.01');
-        final List<Map<String, dynamic>> orderTargets = [];
-        Decimal sumItemRemaining = Decimal.zero;
+          final Decimal epsilon = Decimal.parse('0.01');
+          final List<Map<String, dynamic>> orderTargets = [];
+          Decimal sumItemRemaining = Decimal.zero;
 
-        for (final item in items) {
-          final int? oid = int.tryParse(item['orderId']?.toString() ?? '');
-          final Decimal itemAmt =
-              Decimal.parse(item['amount']?.toString() ?? '0');
+          for (final item in items) {
+            final int? oid = int.tryParse(item['orderId']?.toString() ?? '');
+            final Decimal itemAmt =
+                Decimal.parse(item['amount']?.toString() ?? '0');
 
-          if (oid != null && oid > 0 && itemAmt > Decimal.zero) {
-            final oRes = await _dbService.query(
-                'SELECT grandTotal, received, status FROM `order` WHERE id = :oid FOR UPDATE',
-                {'oid': oid});
+            if (oid != null && oid > 0 && itemAmt > Decimal.zero) {
+              final oRes = await _dbService.query(
+                  'SELECT grandTotal, received, status FROM `order` WHERE id = :oid FOR UPDATE',
+                  {'oid': oid});
 
-            if (oRes.isNotEmpty) {
-              final oRow = oRes.first;
-              if (oRow['status']?.toString() == 'VOID') continue;
-              final Decimal grandTotal =
-                  Decimal.parse(oRow['grandTotal']?.toString() ?? '0');
-              final Decimal currentReceived =
-                  Decimal.parse(oRow['received']?.toString() ?? '0');
-              final Decimal orderRem = grandTotal > currentReceived
-                  ? grandTotal - currentReceived
-                  : Decimal.zero;
-              final Decimal itemRemaining =
-                  orderRem < itemAmt ? orderRem : itemAmt;
+              if (oRes.isNotEmpty) {
+                final oRow = oRes.first;
+                if (oRow['status']?.toString() == 'VOID') continue;
+                final Decimal grandTotal =
+                    Decimal.parse(oRow['grandTotal']?.toString() ?? '0');
+                final Decimal currentReceived =
+                    Decimal.parse(oRow['received']?.toString() ?? '0');
+                final Decimal orderRem = grandTotal > currentReceived
+                    ? grandTotal - currentReceived
+                    : Decimal.zero;
+                final Decimal itemRemaining =
+                    orderRem < itemAmt ? orderRem : itemAmt;
 
-              if (itemRemaining > epsilon) {
-                sumItemRemaining += itemRemaining;
-                orderTargets.add({
-                  'orderId': oid,
-                  'grandTotal': grandTotal,
-                  'currentReceived': currentReceived,
-                  'itemRemaining': itemRemaining,
-                });
+                if (itemRemaining > epsilon) {
+                  sumItemRemaining += itemRemaining;
+                  orderTargets.add({
+                    'orderId': oid,
+                    'grandTotal': grandTotal,
+                    'currentReceived': currentReceived,
+                    'itemRemaining': itemRemaining,
+                  });
+                }
               }
             }
           }
-        }
 
-        final Decimal rawPayTarget = items.isEmpty
-            ? Decimal.parse(totalAmount.toString())
-            : sumItemRemaining;
-        final Decimal clampedCustomerDebt =
-            currentCustomerDebt > Decimal.zero
-                ? currentCustomerDebt
-                : Decimal.zero;
-        final Decimal actualToPay = rawPayTarget < clampedCustomerDebt
-            ? rawPayTarget
-            : clampedCustomerDebt;
+          final Decimal rawPayTarget = items.isEmpty
+              ? Decimal.parse(totalAmount.toString())
+              : sumItemRemaining;
+          final Decimal clampedCustomerDebt =
+              currentCustomerDebt > Decimal.zero
+                  ? currentCustomerDebt
+                  : Decimal.zero;
+          final Decimal actualToPay = rawPayTarget < clampedCustomerDebt
+              ? rawPayTarget
+              : clampedCustomerDebt;
 
-        if (actualToPay > epsilon) {
-          final now = DateTime.now();
-          final datePrefix =
-              '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-          final countRes = await _dbService.query(
-            "SELECT COUNT(*) as c FROM debt_payment_receipt WHERE receiptNo LIKE 'RCP-$datePrefix-%'",
-          );
-          final seq = (int.tryParse(countRes.first['c'].toString()) ?? 0) + 1;
-          final receiptNo = 'RCP-$datePrefix-${seq.toString().padLeft(4, '0')}';
+          if (actualToPay > epsilon) {
+            final debtorRepo = DebtorRepository(dbService: _dbService);
+            final receiptNo = await debtorRepo.generateNextReceiptNoLocked();
 
-          const insertReceiptSql = '''
-            INSERT INTO debt_payment_receipt (
-              receiptNo, customerId, amountDue, cashAmount, transferAmount, 
-              changeAmount, netCash, totalPaid, paymentMethod, 
-              receivedBy, status, note, createdAt
-            ) VALUES (
-              :no, :cid, :due, 0.00, :xfer,
-              0.00, 0.00, :paid, 'TRANSFER',
-              1, 'COMPLETED', :note, NOW()
-            )
-          ''';
+            const insertReceiptSql = '''
+              INSERT INTO debt_payment_receipt (
+                receiptNo, customerId, amountDue, cashAmount, transferAmount, 
+                changeAmount, netCash, totalPaid, paymentMethod, 
+                receivedBy, status, note, createdAt
+              ) VALUES (
+                :no, :cid, :due, 0.00, :xfer,
+                0.00, 0.00, :paid, 'TRANSFER',
+                1, 'COMPLETED', :note, NOW()
+              )
+            ''';
 
-          final resReceipt = await _dbService.execute(insertReceiptSql, {
-            'no': receiptNo,
-            'cid': effectiveCustomerId,
-            'due': actualToPay.toDouble(),
-            'xfer': actualToPay.toDouble(),
-            'paid': actualToPay.toDouble(),
-            'note': 'ชำระตามใบวางบิล #$id',
-          });
-          final int receiptId = resReceipt.lastInsertID.toInt();
+            final resReceipt = await _dbService.execute(insertReceiptSql, {
+              'no': receiptNo,
+              'cid': effectiveCustomerId,
+              'due': actualToPay.toDouble(),
+              'xfer': actualToPay.toDouble(),
+              'paid': actualToPay.toDouble(),
+              'note': 'ชำระตามใบวางบิล #$id',
+            });
+            final int receiptId = resReceipt.lastInsertID.toInt();
 
-          final debtorRepo = DebtorRepository(dbService: _dbService);
-          Decimal remainingToAssign = actualToPay;
-          Decimal latestDebt = currentCustomerDebt;
+            Decimal remainingToAssign = actualToPay;
+            Decimal latestDebt = currentCustomerDebt;
 
-          for (final target in orderTargets) {
-            if (remainingToAssign <= epsilon) break;
-            final int oid = target['orderId'] as int;
-            final Decimal grandTotal = target['grandTotal'] as Decimal;
-            final Decimal currentReceived =
-                target['currentReceived'] as Decimal;
-            final Decimal itemRemaining = target['itemRemaining'] as Decimal;
+            for (final target in orderTargets) {
+              if (remainingToAssign <= epsilon) break;
+              final int oid = target['orderId'] as int;
+              final Decimal grandTotal = target['grandTotal'] as Decimal;
+              final Decimal currentReceived =
+                  target['currentReceived'] as Decimal;
+              final Decimal itemRemaining = target['itemRemaining'] as Decimal;
 
-            final Decimal payForThis = remainingToAssign >= itemRemaining
-                ? itemRemaining
-                : remainingToAssign;
-            final Decimal newReceived = currentReceived + payForThis;
+              final Decimal payForThis = remainingToAssign >= itemRemaining
+                  ? itemRemaining
+                  : remainingToAssign;
+              final Decimal newReceived = currentReceived + payForThis;
 
-            await _dbService.execute(
-                'UPDATE `order` SET received = :recv WHERE id = :oid',
-                {'recv': newReceived.toDouble(), 'oid': oid});
-
-            if ((grandTotal - newReceived).abs() <= epsilon) {
               await _dbService.execute(
-                  "UPDATE `order` SET status = 'COMPLETED', paymentMethod = 'credit' WHERE id = :oid",
-                  {'oid': oid});
-              await _loyaltyAwardService.awardClosedOrderWithinTransaction(
+                  'UPDATE `order` SET received = :recv WHERE id = :oid',
+                  {'recv': newReceived.toDouble(), 'oid': oid});
+
+              if (newReceived + epsilon >= grandTotal) {
+                await _dbService.execute(
+                    "UPDATE `order` SET status = 'COMPLETED' WHERE id = :oid",
+                    {'oid': oid});
+                await _loyaltyAwardService.awardClosedOrderWithinTransaction(
+                  orderId: oid,
+                  source: 'BILLING_NOTE',
+                );
+              }
+
+              latestDebt = await debtorRepo.transactDebt(
+                customerId: effectiveCustomerId,
+                amountChange: -payForThis,
+                transactionType: 'DEBT_PAYMENT',
+                note: 'ชำระตามใบวางบิล #$id บิล #$oid (ใบรับเงิน #$receiptNo)',
                 orderId: oid,
-                source: 'BILLING_NOTE',
+                receiptId: receiptId,
+                paymentMethod: 'TRANSFER',
+              );
+
+              remainingToAssign -= payForThis;
+            }
+
+            if (remainingToAssign > epsilon) {
+              latestDebt = await debtorRepo.transactDebt(
+                customerId: effectiveCustomerId,
+                amountChange: -remainingToAssign,
+                transactionType: 'DEBT_PAYMENT',
+                note: 'ชำระตามใบวางบิล #$id (ใบรับเงิน #$receiptNo)',
+                receiptId: receiptId,
+                paymentMethod: 'TRANSFER',
               );
             }
 
-            latestDebt = await debtorRepo.transactDebt(
-              customerId: effectiveCustomerId,
-              amountChange: -payForThis,
-              transactionType: 'DEBT_PAYMENT',
-              note: 'ชำระตามใบวางบิล #$id บิล #$oid (ใบรับเงิน #$receiptNo)',
-              orderId: oid,
-              receiptId: receiptId,
-              paymentMethod: 'TRANSFER',
-            );
-
-            remainingToAssign -= payForThis;
+            actualPaidDecimal = actualToPay;
+            newTotalDebtForNotify = latestDebt;
           }
-
-          if (remainingToAssign > epsilon) {
-            latestDebt = await debtorRepo.transactDebt(
-              customerId: effectiveCustomerId,
-              amountChange: -remainingToAssign,
-              transactionType: 'DEBT_PAYMENT',
-              note: 'ชำระตามใบวางบิล #$id (ใบรับเงิน #$receiptNo)',
-              receiptId: receiptId,
-              paymentMethod: 'TRANSFER',
-            );
-          }
-
-          actualPaidDecimal = actualToPay;
-          newTotalDebtForNotify = latestDebt;
         }
+
+        // ✅ Commit Everything Together
+        await _dbService.execute('COMMIT;');
+
+        // ✅ Trigger Line OA Notification after commit
+        if (actualPaidDecimal != null && newTotalDebtForNotify != null) {
+          await DebtorRepository(dbService: _dbService).notifyDebtPayment(
+            customerId: effectiveCustomerId,
+            amountPaid: actualPaidDecimal.toDouble(),
+            newTotalDebt: newTotalDebtForNotify,
+          );
+        }
+
+        return true;
+      } on StateError {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        rethrow;
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error updating billing note status: $e');
+        return false;
       }
-
-      // ✅ Commit Everything Together
-      await _dbService.execute('COMMIT;');
-
-      // ✅ Trigger Line OA Notification after commit
-      if (actualPaidDecimal != null && newTotalDebtForNotify != null) {
-        await DebtorRepository(dbService: _dbService).notifyDebtPayment(
-          customerId: effectiveCustomerId,
-          amountPaid: actualPaidDecimal.toDouble(),
-          newTotalDebt: newTotalDebtForNotify,
-        );
-      }
-
-      return true;
-    } on StateError {
-      await _dbService.execute('ROLLBACK;');
-      rethrow;
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error updating billing note status: $e');
-      return false;
-    }
+    });
   }
 
   /// ชำระหนี้ตามใบวางบิล (รองรับชำระบางส่วนและชำระเต็มยอดที่เหลือ)
@@ -529,78 +524,79 @@ class BillingRepository {
 
   Future<bool> deleteBillingNote(int id) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    try {
-      // ON DELETE CASCADE is set for items, so just deleting header is enough.
-      // But let's check if we need to do anything else.
-      // If status is PAID, we might want to restrict, but UI should handle that.
-      // For safety, let's allow it in repo and handle permission in UI.
-
-      await _dbService
-          .execute('DELETE FROM billing_notes WHERE id = :id', {'id': id});
-      return true;
-    } catch (e) {
-      debugPrint('Error deleting billing note: $e');
-      return false;
-    }
+    return await _dbService.runExclusiveTransaction(() async {
+      try {
+        await _dbService
+            .execute('DELETE FROM billing_notes WHERE id = :id', {'id': id});
+        return true;
+      } catch (e) {
+        debugPrint('Error deleting billing note: $e');
+        return false;
+      }
+    });
   }
 
   Future<bool> updateBillingNote(
       BillingNote note, List<BillingNoteItem> items) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
-      // 1. Update Header
-      const sqlNote = '''
-        UPDATE billing_notes 
-        SET documentNo = :docNo, 
-            issueDate = :issue, 
-            dueDate = :due, 
-            totalAmount = :amt, 
-            note = :note,
-            customerId = :cid -- Just in case customer changed? (Unlikely but valid)
-        WHERE id = :id
-      ''';
-
-      await _dbService.execute(sqlNote, {
-        'id': note.id,
-        'cid': note.customerId,
-        'docNo': note.documentNo,
-        'issue': note.issueDate.toIso8601String(),
-        'due': note.dueDate.toIso8601String(),
-        'amt': note.totalAmount,
-        'note': note.note,
-      });
-
-      // 2. Replace Items
-      // Delete old items
-      await _dbService.execute(
-          'DELETE FROM billing_note_items WHERE billingNoteId = :bid',
-          {'bid': note.id});
-
-      // Insert new items
-      if (items.isNotEmpty) {
-        const sqlItem = '''
-          INSERT INTO billing_note_items (billingNoteId, orderId, amount)
-          VALUES (:bid, :oid, :amt);
+      try {
+        // 1. Update Header
+        const sqlNote = '''
+          UPDATE billing_notes 
+          SET documentNo = :docNo, 
+              issueDate = :issue, 
+              dueDate = :due, 
+              totalAmount = :amt, 
+              note = :note,
+              customerId = :cid -- Just in case customer changed? (Unlikely but valid)
+          WHERE id = :id
         ''';
 
-        for (final item in items) {
-          await _dbService.execute(sqlItem, {
-            'bid': note.id,
-            'oid': item.orderId,
-            'amt': item.amount,
-          });
-        }
-      }
+        await _dbService.execute(sqlNote, {
+          'id': note.id,
+          'cid': note.customerId,
+          'docNo': note.documentNo,
+          'issue': note.issueDate.toIso8601String(),
+          'due': note.dueDate.toIso8601String(),
+          'amt': note.totalAmount,
+          'note': note.note,
+        });
 
-      await _dbService.execute('COMMIT;');
-      return true;
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error updating billing note: $e');
-      return false;
-    }
+        // 2. Replace Items
+        // Delete old items
+        await _dbService.execute(
+            'DELETE FROM billing_note_items WHERE billingNoteId = :bid',
+            {'bid': note.id});
+
+        // Insert new items
+        if (items.isNotEmpty) {
+          const sqlItem = '''
+            INSERT INTO billing_note_items (billingNoteId, orderId, amount)
+            VALUES (:bid, :oid, :amt);
+          ''';
+
+          for (final item in items) {
+            await _dbService.execute(sqlItem, {
+              'bid': note.id,
+              'oid': item.orderId,
+              'amt': item.amount,
+            });
+          }
+        }
+
+        await _dbService.execute('COMMIT;');
+        return true;
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error updating billing note: $e');
+        return false;
+      }
+    });
   }
 
   Future<List<Map<String, dynamic>>> getBillingNoteItems(int billingId) async {

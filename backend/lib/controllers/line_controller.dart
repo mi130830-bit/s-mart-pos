@@ -771,7 +771,8 @@ class LineController {
       // หา line_user_id และชื่อลูกค้า จาก order_id
       final res = await conn.execute(
         '''
-        SELECT c.line_user_id, c.name
+        SELECT c.line_user_id,
+               TRIM(CONCAT(COALESCE(c.firstName, ''), ' ', COALESCE(c.lastName, ''))) AS name
         FROM `order` o
         INNER JOIN customer c ON o.customerId = c.id
         WHERE o.id = :orderId
@@ -908,14 +909,14 @@ class LineController {
     try {
       final payload = await request.readAsString();
       final signature = request.headers['x-line-signature'];
-      final secret = EnvConfig().lineChannelSecret;
-      if (secret.isNotEmpty &&
+      final secret = EnvConfig().lineChannelSecret.trim();
+      if (secret.isEmpty ||
           !_webhookSignatureVerifier.verify(
             rawBody: payload,
             signature: signature,
             channelSecret: secret,
           )) {
-        stderr.writeln('❌ Invalid LINE webhook signature');
+        stderr.writeln('❌ Missing secret or invalid LINE webhook signature');
         return Response.forbidden('Invalid LINE webhook signature');
       }
       final body = jsonDecode(payload);
