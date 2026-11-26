@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
-
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
@@ -29,6 +29,7 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
   final TextEditingController _shopPhoneController = TextEditingController();
 
   String? _logoPath; // For holding the logo path
+  Uint8List? _logoBytes; // Synced Base64 fallback when local file path isn't on this PC
   bool _isLoading = true;
 
   @override
@@ -54,9 +55,34 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
       _shopAddress80mmController.text = settings.shopShortAddress;
       _shopPhoneController.text = settings.shopPhone;
       _logoPath = settings.shopLogoPath;
+      _logoBytes = _decodeLogoBytes(settings.shopLogoBase64);
 
       _isLoading = false;
     });
+  }
+
+  Uint8List? _decodeLogoBytes(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      return base64Decode(raw.trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  ImageProvider? _resolveLogoImageProvider() {
+    final path = _logoPath;
+    if (path != null && path.isNotEmpty) {
+      final file = File(path);
+      if (file.existsSync()) {
+        return FileImage(file);
+      }
+    }
+    final bytes = _logoBytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      return MemoryImage(bytes);
+    }
+    return null;
   }
 
   Future<void> _saveSettings() async {
@@ -80,6 +106,7 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
           final file = File(_logoPath!);
           if (await file.exists()) {
             final bytes = await file.readAsBytes();
+            _logoBytes = bytes;
             final base64String = base64Encode(bytes);
             await settings.set('shop_logo_base64', base64String);
           }
@@ -142,6 +169,7 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final logoProvider = _resolveLogoImageProvider();
     return Scaffold(
       appBar: AppBar(
         title: const Text('ข้อมูลร้านค้า (Shop Profile)'),
@@ -168,11 +196,10 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
                         child: CircleAvatar(
                           radius: 40,
                           backgroundColor: Colors.grey[200],
-                          backgroundImage:
-                              _logoPath != null && _logoPath!.isNotEmpty
-                                  ? FileImage(File(_logoPath!))
-                                  : null,
-                          child: _logoPath == null || _logoPath!.isEmpty
+                          backgroundImage: logoProvider,
+                          onBackgroundImageError:
+                              logoProvider != null ? (_, __) {} : null,
+                          child: logoProvider == null
                               ? const Icon(Icons.add_a_photo,
                                   size: 30, color: Colors.grey)
                               : null,
