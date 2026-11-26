@@ -347,6 +347,10 @@ class NotificationService {
 
   Future<void> sendCloseShiftNotification(ShiftSummary shift) async {
     _runSafely(() async {
+      if (!await _telegramService
+          .shouldNotify(TelegramService.keyNotifyShiftClose)) {
+        return;
+      }
       _telegramService.sendEvent('shift_close', data: {
         'shiftId': shift.id ?? '-',
         'cashier': shift.closedBy ?? 'Admin',

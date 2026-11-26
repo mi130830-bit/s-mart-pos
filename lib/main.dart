@@ -184,8 +184,14 @@ void main(List<String> args) {
           DeliveryReminderScheduler().start();
 
           // ✅ Notify App Start via n8n Hub (LXC 105)
-          TelegramService().sendEvent('app_open', data: {
-            'machine': Platform.localHostname,
+          TelegramService()
+              .shouldNotify(TelegramService.keyNotifyAppOpen)
+              .then((enabled) {
+            if (enabled) {
+              TelegramService().sendEvent('app_open', data: {
+                'machine': Platform.localHostname,
+              });
+            }
           });
 
           NetworkDiscoveryService().start();

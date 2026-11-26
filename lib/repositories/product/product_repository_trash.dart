@@ -23,11 +23,14 @@ extension ProductRepositoryTrash on ProductRepository {
           action: 'DELETE_PRODUCT',
           details: 'ลบสินค้า ID: $id (Soft Delete) สาเหตุ: $reason');
 
-      TelegramService().sendEvent('delete_product', data: {
-        'productName': productName,
-        'productId': id,
-        'reason': reason,
-      });
+      if (await TelegramService()
+          .shouldNotify(TelegramService.keyNotifyDeleteProduct)) {
+        TelegramService().sendEvent('delete_product', data: {
+          'productName': productName,
+          'productId': id,
+          'reason': reason,
+        });
+      }
 
       return true;
     } catch (e) {

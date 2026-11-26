@@ -330,7 +330,9 @@ class StockAdjustmentController
     );
 
     try {
-      if (successCount > 0) {
+      if (successCount > 0 &&
+          await TelegramService()
+              .shouldNotify(TelegramService.keyNotifyStockAdjust)) {
         TelegramService().sendEvent(
           'stock_adjust',
           data: {

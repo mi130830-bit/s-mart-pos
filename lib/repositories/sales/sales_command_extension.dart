@@ -467,11 +467,14 @@ extension SalesCommandExtension on SalesRepository {
               'ยกเลิกบิล #$orderId ยอด ${grandTotal.toStringAsFixed(2)} บาท สาเหตุ: $reason');
 
       // แจ้งเตือนผ่าน n8n Hub (LXC 105)
-      TelegramService().sendEvent('delete_bill', data: {
-        'orderId': orderId,
-        'grandTotal': grandTotal,
-        'reason': reason,
-      });
+      if (await TelegramService()
+          .shouldNotify(TelegramService.keyNotifyDeleteBill)) {
+        TelegramService().sendEvent('delete_bill', data: {
+          'orderId': orderId,
+          'grandTotal': grandTotal,
+          'reason': reason,
+        });
+      }
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
       LoggerService.error('SalesRepository', 'Error voiding order', e);
@@ -725,11 +728,14 @@ extension SalesCommandExtension on SalesRepository {
       await _dbService.execute('COMMIT;');
 
       // 5. แจ้งเตือนผ่าน n8n Hub (LXC 105)
-      TelegramService().sendEvent('edit_bill', data: {
-        'orderId': orderId,
-        'newAmount': grandTotal,
-        'reason': 'ถูกเปลี่ยนสถานะเป็นยังไม่ได้จ่าย',
-      });
+      if (await TelegramService()
+          .shouldNotify(TelegramService.keyNotifyDeleteBill)) {
+        TelegramService().sendEvent('edit_bill', data: {
+          'orderId': orderId,
+          'newAmount': grandTotal,
+          'reason': 'ถูกเปลี่ยนสถานะเป็นยังไม่ได้จ่าย',
+        });
+      }
     } catch (e) {
       await _dbService.execute('ROLLBACK;');
       LoggerService.error(

@@ -10,6 +10,7 @@ import '../db_config.dart';
 import '../env_config.dart';
 import '../middlewares/internal_service_auth_middleware.dart';
 import '../middlewares/lan_or_staff_auth_middleware.dart';
+import 'line_controller.dart';
 
 class GpsController {
   // ── SSE Broadcast ──────────────────────────────────────────────────
@@ -520,9 +521,21 @@ class GpsController {
             _activeDeliveries[rawVehicle] = _activeDeliveries[vehicle]!;
           }
 
-          // 🚀 แจ้งเตือน Telegram เฉพาะเมื่อมีการกดปล่อยรถจริงและมีเลขที่บิลถูกต้องเท่านั้น
+          // 🚀 แจ้งเตือน Telegram & LINE OA Stage 2 เมื่อมีการกดปล่อยรถจริงและมีเลขที่บิลถูกต้องเท่านั้น
           if (orderId != null && orderId > 0) {
             _notifyDeliveryDeparture(vehicle, _activeDeliveries[vehicle]!);
+            unawaited(
+              LineController()
+                  .sendStage2Notification(
+                    orderId: orderId,
+                    vehicleKey: vehicle,
+                    notifyN8n: false,
+                  )
+                  .catchError((e) {
+                    developer.log('⚠️ [GpsController] Stage 2 LINE notify error: $e');
+                    return (ok: false, statusCode: 500, message: '$e');
+                  }),
+            );
           }
         } else {
           // สถานะอื่นๆ (เช่น พักรถ, ตรวจเช็ค): อัปเดตเฉพาะสถานะงาน ไม่ส่งแจ้งเตือนออกส่งของ

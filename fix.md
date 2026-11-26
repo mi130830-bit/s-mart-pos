@@ -8862,3 +8862,13 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 - **ปรับสต๊อกติดลบ 9 รายการเป็น `0.00` และเก็บกวาดตารางสำรองเก่า `68` ตาราง (`sorborikan`)**:
   - สำรอง 9 สินค้าก่อนแก้ไว้ที่ [db_neg_stock_backup_20261126.json](file:///c:/pos_desktop/backup_archive/2026-11-26/db_neg_stock_backup_20261126.json) แล้วปรับ `stockQuantity = 0.00` พร้อมลง `stockledger` (`ADJUSTMENT`) ครบ 9 รายการ (`active_negative_stock = 0`)
   - Export โครงสร้าง + ข้อมูลทั้งหมดของตารางสำรองเก่า **68 ตาราง (`256,381` แถว)** ลงไฟล์บีบอัด [db_68_backup_tables_archive_20261126.jsonl.gz](file:///c:/pos_desktop/backup_archive/2026-11-26/db_68_backup_tables_archive_20261126.jsonl.gz) (`10.54 MB`) และตรวจอ่านครบ `68/68` ก่อน `DROP TABLE` (`remaining_backup_tables = 0`)
+- **แก้ไขระบบแจ้งเตือน `n8n` (LXC 105), สวิตช์แจ้งเตือน POS Desktop และ LINE Stage 2 (ยังไม่ได้ Deploy `LXC 101` / ยังไม่ Build ตามคำสั่ง)**:
+  - **n8n Hub (`LXC 105` — สำรองที่ `/home/node/.n8n/database.sqlite.bak_20261126_notify_fix`)**:
+    - เปลี่ยน `NOTIFY_BOT_TOKEN` ใน `pos_events_hub_01` และ `pos_health_check_01` จาก Token เก่าที่หมดอายุ (`401`) เป็น Token ปัจจุบันของ `@pos1236_bot`
+    - เพิ่ม Formatter ใน `pos_events_hub_01` ครบทุก Event ที่เคยตกหล่นเงียบ: `test_connection`, `app_open`, `delete_bill`, `edit_bill`, `delete_product`, `stock_adjust`, `shift_close` พร้อม publish & restart Container และทดสอบยิง Webhook ผ่าน (`HTTP 200`, `executionId: 5293`)
+  - **POS Desktop (`lib/`)**:
+    - เชื่อม `TelegramService().shouldNotify(...)` ครบทุกจุด (`main.dart` `app_open`, `sales_command_extension.dart` `delete_bill`/`edit_bill`, `product_repository_trash.dart` `delete_product`, `stock_adjustment_controller.dart` `stock_adjust`, และ `notification_service.dart` `sendCloseShiftNotification`) เพื่อไม่ให้ส่งซ้ำ/ฝ่าสวิตช์ที่ติ๊กปิด
+  - **Backend (`backend/lib/controllers/`) & `.env`**:
+    - เพิ่ม `LineController.sendStage2Notification` พร้อม Idempotency Guard (`_recentStage2Notified`) และเชื่อมให้ `/gps/update_job` (`gps_controller.dart`) ยิงแจ้ง LINE OA Stage 2 อัตโนมัติทันทีตอนกดปล่อยรถ (ไม่พึ่งเฉพาะ Cloud Functions)
+    - เติม `LINE_CHANNEL_SECRET` ลง `/opt/pos_backend/.env` บน `LXC 101` (สำรอง `.env.bak_20261126`) เตรียมพร้อมสำหรับรอบ Deploy ถัดไป
+  - **ตรวจสอบหลังแก้**: `backend` `dart analyze` `No issues found!` & `125/125` passed, `pos_desktop` `flutter analyze` `No issues found!`, `0` `.bak` ตกค้าง

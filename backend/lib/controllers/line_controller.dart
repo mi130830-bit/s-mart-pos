@@ -49,6 +49,212 @@ class LineController {
     return router;
   }
 
+  static final Set<int> _recentStage2Notified = {};
+
+  /// Directly sends Stage 2 (Out for Delivery Flex Card + GPS tracking link)
+  /// to the customer via LINE OA, guarded by session idempotency.
+  Future<({bool ok, int statusCode, String message})> sendStage2Notification({
+    required int orderId,
+    String vehicleKey = '',
+    bool notifyN8n = false,
+  }) async {
+    if (orderId <= 0) {
+      return (ok: false, statusCode: 400, message: 'Invalid orderId');
+    }
+    if (_recentStage2Notified.contains(orderId)) {
+      stdout.writeln(
+        '⏭️ [LineController] Order #$orderId already notified Stage 2 recently. Skipping duplicate.',
+      );
+      return (ok: true, statusCode: 200, message: 'Stage 2 Notification Sent');
+    }
+
+    final conn = await DbConfig().connection;
+
+    // หา line_user_id จาก order_id
+    final res = await conn.execute(
+      '''
+      SELECT c.line_user_id 
+      FROM `order` o
+      INNER JOIN customer c ON o.customerId = c.id
+      WHERE o.id = :orderId
+    ''',
+      {'orderId': orderId},
+    );
+
+    if (res.numOfRows == 0) {
+      stdout.writeln('⚠️  Order #$orderId not found');
+      return (ok: false, statusCode: 404, message: 'Order not found');
+    }
+
+    final lineUserId = res.rows.first.colAt(0);
+
+    if (lineUserId == null || lineUserId.isEmpty) {
+      stdout.writeln('⚠️  No line_user_id for Order #$orderId');
+      return (ok: false, statusCode: 400, message: 'Customer has no Line account');
+    }
+
+    _recentStage2Notified.add(orderId);
+    if (_recentStage2Notified.length > 500) {
+      _recentStage2Notified.clear();
+    }
+
+    final trackingToken = await CustomerTrackingController.issue(
+      orderId: orderId,
+      vehicleKey: vehicleKey,
+    );
+    final trackingUrl = trackingToken == null
+        ? null
+        : '${EnvConfig().publicUrl}/public/customer_tracking.html#$trackingToken';
+    if (trackingUrl != null) {
+      final flexCard = {
+        'type': 'bubble',
+        'size': 'mega',
+        'header': {
+          'type': 'box',
+          'layout': 'vertical',
+          'contents': [
+            {
+              'type': 'text',
+              'text': '🚚 สินค้ากำลังเดินทางจัดส่ง',
+              'weight': 'bold',
+              'size': 'lg',
+              'color': '#ffffff',
+            },
+          ],
+          'backgroundColor': '#0f766e',
+          'paddingAll': '16px',
+        },
+        'body': {
+          'type': 'box',
+          'layout': 'vertical',
+          'spacing': 'md',
+          'contents': [
+            {
+              'type': 'text',
+              'text':
+                  'สินค้าของท่านถูกปล่อยออกจากร้านแล้วครับ กำลังมุ่งหน้าไปจัดส่งให้ท่านถึงหน้างาน',
+              'wrap': true,
+              'size': 'sm',
+              'color': '#334155',
+            },
+            {
+              'type': 'box',
+              'layout': 'vertical',
+              'margin': 'md',
+              'spacing': 'xs',
+              'contents': [
+                {
+                  'type': 'box',
+                  'layout': 'baseline',
+                  'spacing': 'sm',
+                  'contents': [
+                    {
+                      'type': 'text',
+                      'text': '🔖 ออเดอร์:',
+                      'color': '#64748b',
+                      'size': 'sm',
+                      'flex': 2,
+                    },
+                    {
+                      'type': 'text',
+                      'text': '#$orderId',
+                      'weight': 'bold',
+                      'color': '#0f766e',
+                      'size': 'sm',
+                      'flex': 4,
+                    },
+                  ],
+                },
+                {
+                  'type': 'box',
+                  'layout': 'baseline',
+                  'spacing': 'sm',
+                  'contents': [
+                    {
+                      'type': 'text',
+                      'text': '📞 ติดต่อร้าน:',
+                      'color': '#64748b',
+                      'size': 'sm',
+                      'flex': 2,
+                    },
+                    {
+                      'type': 'text',
+                      'text': '085-1377402',
+                      'weight': 'bold',
+                      'color': '#334155',
+                      'size': 'sm',
+                      'flex': 4,
+                    },
+                  ],
+                },
+              ],
+            },
+            {'type': 'separator', 'margin': 'md', 'color': '#e2e8f0'},
+            {
+              'type': 'text',
+              'text': 'แตะปุ่มด้านล่างเพื่อดูตำแหน่งรถสดบนแผนที่ 📍',
+              'size': 'xs',
+              'color': '#94a3b8',
+              'wrap': true,
+            },
+          ],
+          'paddingAll': '16px',
+        },
+        'footer': {
+          'type': 'box',
+          'layout': 'vertical',
+          'spacing': 'sm',
+          'contents': [
+            {
+              'type': 'button',
+              'style': 'primary',
+              'height': 'sm',
+              'action': {
+                'type': 'uri',
+                'label': '📍 กดติดตามตำแหน่งรถบนแผนที่',
+                'uri': trackingUrl,
+              },
+              'color': '#0f766e',
+            },
+          ],
+          'paddingAll': '16px',
+          'paddingTop': '0px',
+        },
+      };
+
+      final sent = await _lineService.pushFlexMessage(
+        lineUserId,
+        '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ (กดดูตำแหน่งรถ)',
+        flexCard,
+      );
+
+      if (!sent) {
+        final fallbackMessage =
+            '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ\n'
+            '🔖 ออเดอร์: #$orderId\n'
+            '📞 โทร: 085-1377402\n\n'
+            '📍 ติดตามตำแหน่งรถได้ที่:\n$trackingUrl';
+        await _lineService.pushMessage(lineUserId, fallbackMessage);
+      }
+    } else {
+      final message =
+          '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ\n'
+          '🔖 ออเดอร์: #$orderId\n'
+          'หากมีข้อสงสัยสามารถติดต่อได้ที่เบอร์ร้าน 085-1377402 ครับ';
+      await _lineService.pushMessage(lineUserId, message);
+    }
+
+    stdout.writeln('✅ Stage 2 Line sent to $lineUserId for Order #$orderId');
+    if (notifyN8n) {
+      _notifyN8nDeparture(
+        orderId: orderId,
+        vehicleKey: vehicleKey,
+        trackingUrl: trackingUrl,
+      );
+    }
+    return (ok: true, statusCode: 200, message: 'Stage 2 Notification Sent');
+  }
+
   // POST /api/v1/line/notify-stage2/{orderId}
   // เรียกจาก Cloud Functions เมื่อกด "ปล่อยรถ"
   Future<Response> _handleNotifyStage2(Request request, String orderId) async {
@@ -67,185 +273,13 @@ class LineController {
         }
       } catch (_) {}
 
-      final conn = await DbConfig().connection;
-
-      // หา line_user_id จาก order_id
-      final res = await conn.execute(
-        '''
-        SELECT c.line_user_id 
-        FROM `order` o
-        INNER JOIN customer c ON o.customerId = c.id
-        WHERE o.id = :orderId
-      ''',
-        {'orderId': orderId},
-      );
-
-      if (res.numOfRows == 0) {
-        stdout.writeln('⚠️  Order #$orderId not found');
-        return Response.notFound('Order not found');
-      }
-
-      final lineUserId = res.rows.first.colAt(0);
-
-      if (lineUserId == null || lineUserId.isEmpty) {
-        stdout.writeln('⚠️  No line_user_id for Order #$orderId');
-        return Response(400, body: 'Customer has no Line account');
-      }
-
-      final trackingToken = await CustomerTrackingController.issue(
-        orderId: int.tryParse(orderId) ?? 0,
+      final oid = int.tryParse(orderId) ?? 0;
+      final res = await sendStage2Notification(
+        orderId: oid,
         vehicleKey: vehicleKey,
+        notifyN8n: true,
       );
-      final trackingUrl = trackingToken == null
-          ? null
-          : '${EnvConfig().publicUrl}/public/customer_tracking.html#$trackingToken';
-      if (trackingUrl != null) {
-        final flexCard = {
-          'type': 'bubble',
-          'size': 'mega',
-          'header': {
-            'type': 'box',
-            'layout': 'vertical',
-            'contents': [
-              {
-                'type': 'text',
-                'text': '🚚 สินค้ากำลังเดินทางจัดส่ง',
-                'weight': 'bold',
-                'size': 'lg',
-                'color': '#ffffff',
-              },
-            ],
-            'backgroundColor': '#0f766e',
-            'paddingAll': '16px',
-          },
-          'body': {
-            'type': 'box',
-            'layout': 'vertical',
-            'spacing': 'md',
-            'contents': [
-              {
-                'type': 'text',
-                'text':
-                    'สินค้าของท่านถูกปล่อยออกจากร้านแล้วครับ กำลังมุ่งหน้าไปจัดส่งให้ท่านถึงหน้างาน',
-                'wrap': true,
-                'size': 'sm',
-                'color': '#334155',
-              },
-              {
-                'type': 'box',
-                'layout': 'vertical',
-                'margin': 'md',
-                'spacing': 'xs',
-                'contents': [
-                  {
-                    'type': 'box',
-                    'layout': 'baseline',
-                    'spacing': 'sm',
-                    'contents': [
-                      {
-                        'type': 'text',
-                        'text': '🔖 ออเดอร์:',
-                        'color': '#64748b',
-                        'size': 'sm',
-                        'flex': 2,
-                      },
-                      {
-                        'type': 'text',
-                        'text': '#$orderId',
-                        'weight': 'bold',
-                        'color': '#0f766e',
-                        'size': 'sm',
-                        'flex': 4,
-                      },
-                    ],
-                  },
-                  {
-                    'type': 'box',
-                    'layout': 'baseline',
-                    'spacing': 'sm',
-                    'contents': [
-                      {
-                        'type': 'text',
-                        'text': '📞 ติดต่อร้าน:',
-                        'color': '#64748b',
-                        'size': 'sm',
-                        'flex': 2,
-                      },
-                      {
-                        'type': 'text',
-                        'text': '085-1377402',
-                        'weight': 'bold',
-                        'color': '#334155',
-                        'size': 'sm',
-                        'flex': 4,
-                      },
-                    ],
-                  },
-                ],
-              },
-              {'type': 'separator', 'margin': 'md', 'color': '#e2e8f0'},
-              {
-                'type': 'text',
-                'text': 'แตะปุ่มด้านล่างเพื่อดูตำแหน่งรถสดบนแผนที่ 📍',
-                'size': 'xs',
-                'color': '#94a3b8',
-                'wrap': true,
-              },
-            ],
-            'paddingAll': '16px',
-          },
-          'footer': {
-            'type': 'box',
-            'layout': 'vertical',
-            'spacing': 'sm',
-            'contents': [
-              {
-                'type': 'button',
-                'style': 'primary',
-                'height': 'sm',
-                'action': {
-                  'type': 'uri',
-                  'label': '📍 กดติดตามตำแหน่งรถบนแผนที่',
-                  'uri': trackingUrl,
-                },
-                'color': '#0f766e',
-              },
-            ],
-            'paddingAll': '16px',
-            'paddingTop': '0px',
-          },
-        };
-
-        final sent = await _lineService.pushFlexMessage(
-          lineUserId,
-          '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ (กดดูตำแหน่งรถ)',
-          flexCard,
-        );
-
-        if (!sent) {
-          // Fallback to text message if flex push failed
-          final fallbackMessage =
-              '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ\n'
-              '🔖 ออเดอร์: #$orderId\n'
-              '📞 โทร: 085-1377402\n\n'
-              '📍 ติดตามตำแหน่งรถได้ที่:\n$trackingUrl';
-          await _lineService.pushMessage(lineUserId, fallbackMessage);
-        }
-      } else {
-        final message =
-            '🚚 สินค้าของท่านกำลังเดินทางจัดส่งครับ\n'
-            '🔖 ออเดอร์: #$orderId\n'
-            'หากมีข้อสงสัยสามารถติดต่อได้ที่เบอร์ร้าน 085-1377402 ครับ';
-        await _lineService.pushMessage(lineUserId, message);
-      }
-
-      stdout.writeln('✅ Stage 2 Line sent to $lineUserId for Order #$orderId');
-      _notifyN8nDeparture(
-        orderId: int.tryParse(orderId) ?? 0,
-        vehicleKey: vehicleKey,
-        trackingUrl: trackingUrl,
-      );
-      return Response.ok('Stage 2 Notification Sent');
+      return Response(res.statusCode, body: res.message);
     } catch (e) {
       stderr.writeln('❌ Stage 2 Notification Error: $e');
       return Response.internalServerError(body: 'Failed: $e');
