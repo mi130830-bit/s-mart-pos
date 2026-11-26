@@ -8872,3 +8872,6 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
     - เพิ่ม `LineController.sendStage2Notification` พร้อม Idempotency Guard (`_recentStage2Notified`) และเชื่อมให้ `/gps/update_job` (`gps_controller.dart`) ยิงแจ้ง LINE OA Stage 2 อัตโนมัติทันทีตอนกดปล่อยรถ (ไม่พึ่งเฉพาะ Cloud Functions)
     - เติม `LINE_CHANNEL_SECRET` ลง `/opt/pos_backend/.env` บน `LXC 101` (สำรอง `.env.bak_20261126`) เตรียมพร้อมสำหรับรอบ Deploy ถัดไป
   - **ตรวจสอบหลังแก้**: `backend` `dart analyze` `No issues found!` & `125/125` passed, `pos_desktop` `flutter analyze` `No issues found!`, `0` `.bak` ตกค้าง
+- **ปรับเลขเวอร์ชันใหม่และบิลด์ไฟล์ติดตั้ง/ใช้งานชุดล่าสุด (POS Desktop v3.0.1 & S-Link v5.1.19+158)**:
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` (3.0.0 → 3.0.1), `pos_desktop.iss` (3.0.0 → 3.0.1) และ `c:\s_link\pubspec.yaml` (5.1.18+157 → 5.1.19+158)
+  - บิลด์ Windows Setup Installer `S_MartPOS_Setup_v3.0.1.exe` (29,104,884 bytes), `S_Link_v5.1.19_158.aab` (118,722,316 bytes) และ `S_Link_v5.1.19_158.apk` (130,833,753 bytes) เก็บไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\` ครบถ้วน
