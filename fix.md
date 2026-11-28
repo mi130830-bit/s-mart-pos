@@ -8893,3 +8893,4 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 - **UI & State (special_holiday_dialog.dart, special_holiday_banner.dart, ttendance_provider.dart)**:
   - เพิ่มตัวเลือก เต็มวัน, ปิดครึ่งเช้า (เปิดบ่าย 12:00–17:00), ปิดครึ่งบ่าย (เปิดเช้า 07:00–12:00) พร้อมป้ายแยกสีในรายการและแบนเนอร์หน้ารวมเวลา
 - **การตรวจสอบ (Verification)**: `flutter analyze --no-pub lib/ ...` ผ่าน **No issues found!** และ Unit Tests 3 ไฟล์ (ttendance_report_test.dart, weekly_payroll_voucher_days_test.dart, hr_payroll_rules_test.dart) ผ่านครบ **23/23** เคส
+- **Rebuild `POS Desktop v3.0.1`**: บิลด์ `S_MartPOS_Setup_v3.0.1.exe` (29,104,637 bytes) ทับด้วยเลขเวอร์ชัน `3.0.1` เดิม โดยรวมฟีเจอร์วันหยุดพิเศษแบบปิดครึ่งวันเรียบร้อยแล้ว
