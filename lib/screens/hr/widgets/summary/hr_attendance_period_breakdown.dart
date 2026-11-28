@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../models/hr/employee_profile.dart';
+import '../../../../models/hr/special_holiday.dart';
 import '../../../../repositories/hr/attendance_repository.dart';
 import '../../../../repositories/hr/employee_repository.dart';
+import '../../../../repositories/hr/special_holiday_repository.dart';
 import '../../../../services/hr/attendance_calculation_service.dart';
 import '../../../../services/hr/attendance_report_service.dart';
 import '../../../../state/hr/attendance_provider.dart';
@@ -34,7 +36,11 @@ class _EmployeePeriodRowData {
   bool get hasAnyIssue =>
       absentDays > 0 ||
       leaveDays > 0 ||
-      workedEntries.any((e) => e.workDays < 1.0 || e.isIncomplete);
+      workedEntries.any((e) {
+        final expectedWork =
+            (e.day.holiday != null && !e.day.isFullDayHoliday) ? 0.5 : 1.0;
+        return e.workDays < expectedWork || e.isIncomplete;
+      });
 }
 
 class HrAttendancePeriodBreakdown extends ConsumerStatefulWidget {
@@ -116,6 +122,11 @@ class _HrAttendancePeriodBreakdownState
         range.start,
         range.end,
       );
+      Map<String, SpecialHoliday> holidaysByDate = {};
+      try {
+        holidaysByDate = await SpecialHolidayRepository()
+            .getHolidayMapInRange(range.start, range.end);
+      } catch (_) {}
 
       final reportSvc = AttendanceReportService();
       final List<_EmployeePeriodRowData> nextRows = [];
@@ -149,21 +160,18 @@ class _HrAttendancePeriodBreakdownState
             final isFinal = day.date.year == range.end.year &&
                 day.date.month == range.end.month &&
                 day.date.day == range.end.day;
-            final raw = AttendanceCalculationService.calculateFractionalDays(
+            final workDays = AttendanceCalculationService.computeWorkDaysForLog(
               day.log!,
               isFinalDay: isFinal,
               roleType: emp.roleType,
-            );
-            final capped = AttendanceCalculationService.applyApprovedLeaveCap(
-              raw,
-              hasClockOut: day.log!.clockOut != null,
+              specialHoliday: holidaysByDate[dateKey],
               approvedLeaveDays: empLeaveMap[dateKey] ?? day.leaveDays,
             );
-            totalWork += capped;
+            totalWork += workDays;
             final incomplete = day.log!.clockOut == null && !day.today;
             workedEntries.add((
               day: day,
-              workDays: capped,
+              workDays: workDays,
               isIncomplete: incomplete,
             ));
           }

@@ -2,6 +2,7 @@ import '../../services/mysql_service.dart';
 import '../../models/hr/attendance_log.dart';
 import '../../models/hr/employee_profile.dart';
 import '../../models/hr/leave_request.dart';
+import '../../models/hr/special_holiday.dart';
 import '../../services/hr/attendance_calculation_service.dart';
 import 'special_holiday_repository.dart';
 
@@ -301,10 +302,8 @@ class AttendanceRepository {
         AND clock_in IS NOT NULL
     ''', {'start': startStr, 'end': endStr});
 
-    final holidays =
-        await SpecialHolidayRepository().getHolidaysInRange(start, end);
-    final holidayDates =
-        holidays.map((h) => h.date.toIso8601String().split('T')[0]).toSet();
+    final holidayByDate =
+        await SpecialHolidayRepository().getHolidayMapInRange(start, end);
     final leaveMapByEmp = await getApprovedLeaveDaysByDateRange(start, end);
 
     final logsByEmp = <int, List<AttendanceLog>>{};
@@ -320,7 +319,7 @@ class AttendanceRepository {
         logs: empLogs,
         end: end,
         roleType: emp.roleType,
-        holidayDates: holidayDates,
+        holidayByDate: holidayByDate,
         approvedLeaveByDate:
             leaveMapByEmp[emp.id] ?? const <String, double>{},
       );
@@ -332,24 +331,22 @@ class AttendanceRepository {
     required List<AttendanceLog> logs,
     required DateTime end,
     required String roleType,
-    required Set<String> holidayDates,
+    required Map<String, SpecialHoliday> holidayByDate,
     required Map<String, double> approvedLeaveByDate,
   }) {
     double totalDays = 0.0;
     for (final log in logs) {
       final logDateStr = log.date.toIso8601String().split('T')[0];
-      if (holidayDates.contains(logDateStr)) continue;
+      final specialHoliday = holidayByDate[logDateStr];
+      if (specialHoliday != null && specialHoliday.isFullDay) continue;
       final isFinalDay = log.date.year == end.year &&
           log.date.month == end.month &&
           log.date.day == end.day;
-      final rawDays = AttendanceCalculationService.calculateFractionalDays(
+      totalDays += AttendanceCalculationService.computeWorkDaysForLog(
         log,
         isFinalDay: isFinalDay,
         roleType: roleType,
-      );
-      totalDays += AttendanceCalculationService.applyApprovedLeaveCap(
-        rawDays,
-        hasClockOut: log.clockOut != null,
+        specialHoliday: specialHoliday,
         approvedLeaveDays: approvedLeaveByDate[logDateStr] ?? 0.0,
       );
     }
@@ -381,9 +378,9 @@ class AttendanceRepository {
     
     if (results.isEmpty) return 0.0;
 
-    // ดึงรายการวันหยุดพิเศษในช่วงเวลานั้น เพื่อข้ามออกจากการนับวันทำงาน
-    final holidays = await SpecialHolidayRepository().getHolidaysInRange(start, end);
-    final holidayDates = holidays.map((h) => h.date.toIso8601String().split('T')[0]).toSet();
+    // ดึงรายการวันหยุดพิเศษในช่วงเวลานั้น (หยุดเต็มวันข้าม 0.0, หยุดครึ่งวันคิดเวลาทำงานจริงสูงสุด 0.5)
+    final holidayByDate =
+        await SpecialHolidayRepository().getHolidayMapInRange(start, end);
 
     // ดึงวันลาที่อนุมัติแล้วในช่วงเดียวกันเพื่อกันพลาดกรณี clock_out IS NULL
     final leaveMapByEmp = await getApprovedLeaveDaysByDateRange(
@@ -397,7 +394,7 @@ class AttendanceRepository {
       logs: results.map((row) => AttendanceLog.fromJson(row)).toList(),
       end: end,
       roleType: roleType,
-      holidayDates: holidayDates,
+      holidayByDate: holidayByDate,
       approvedLeaveByDate: approvedLeaveByDate,
     );
   }

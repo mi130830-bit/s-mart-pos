@@ -3,6 +3,17 @@ import '../../models/hr/special_holiday.dart';
 
 class SpecialHolidayRepository {
   final MySQLService _db = MySQLService();
+  static bool _schemaEnsured = false;
+
+  Future<void> _ensureSchema() async {
+    if (_schemaEnsured) return;
+    await _db.ensureColumn(
+      'special_holiday',
+      'holiday_type',
+      "VARCHAR(20) NOT NULL DEFAULT 'FULL_DAY'",
+    );
+    _schemaEnsured = true;
+  }
 
   Future<void> initTable() async {
     await _db.execute('''
@@ -10,19 +21,30 @@ class SpecialHolidayRepository {
         id INT PRIMARY KEY AUTO_INCREMENT,
         date DATE UNIQUE NOT NULL,
         name VARCHAR(255) NOT NULL,
+        holiday_type VARCHAR(20) NOT NULL DEFAULT 'FULL_DAY',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     ''');
+    await _ensureSchema();
   }
 
-  Future<void> addHoliday(DateTime date, String name) async {
+  Future<void> addHoliday(
+    DateTime date,
+    String name, {
+    String holidayType = SpecialHoliday.fullDay,
+  }) async {
+    await _ensureSchema();
+    final normalizedType = SpecialHoliday.normalizeType(holidayType);
     await _db.execute('''
-      INSERT INTO special_holiday (date, name)
-      VALUES (:date, :name)
-      ON DUPLICATE KEY UPDATE name = :name
+      INSERT INTO special_holiday (date, name, holiday_type)
+      VALUES (:date, :name, :holiday_type)
+      ON DUPLICATE KEY UPDATE
+        name = :name,
+        holiday_type = :holiday_type
     ''', {
       'date': date.toIso8601String().split('T')[0],
       'name': name,
+      'holiday_type': normalizedType,
     });
   }
 
@@ -44,6 +66,7 @@ class SpecialHolidayRepository {
   }
 
   Future<List<SpecialHoliday>> getAllHolidays() async {
+    await _ensureSchema();
     final results = await _db.query('''
       SELECT * FROM special_holiday ORDER BY date DESC
     ''');
@@ -51,6 +74,7 @@ class SpecialHolidayRepository {
   }
 
   Future<List<SpecialHoliday>> getHolidaysInRange(DateTime start, DateTime end) async {
+    await _ensureSchema();
     final results = await _db.query('''
       SELECT * FROM special_holiday
       WHERE date >= :start AND date <= :end
@@ -60,5 +84,13 @@ class SpecialHolidayRepository {
       'end': end.toIso8601String().split('T')[0],
     });
     return results.map((row) => SpecialHoliday.fromJson(row)).toList();
+  }
+
+  Future<Map<String, SpecialHoliday>> getHolidayMapInRange(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final list = await getHolidaysInRange(start, end);
+    return {for (final h in list) h.dateKey: h};
   }
 }

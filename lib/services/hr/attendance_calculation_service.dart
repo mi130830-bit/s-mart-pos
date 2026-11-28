@@ -1,4 +1,5 @@
 import '../../models/hr/attendance_log.dart';
+import '../../models/hr/special_holiday.dart';
 
 class AttendanceCalculationService {
   /// เวลาเลิกงานตัดรอบปัดเป็นเต็มวัน (16:40 น. ตรงกับเครื่องสแกนนิ้วและ S-Link)
@@ -143,35 +144,9 @@ class AttendanceCalculationService {
       earlyMinutes = standardOut.difference(actualOut).inMinutes;
     }
 
-    // 3. ออกชั่วคราว (บวกทุกรอบ)
-    int tempOutMinutes = 0;
-    // รอบที่ 1
-    if (log.tempOut != null) {
-      DateTime outTime  = log.tempOut!;
-      DateTime backTime = log.backToWork ?? actualOut;
-      if (backTime.isAfter(actualOut)) backTime = actualOut;
-      if (outTime.isBefore(actualIn)) outTime = actualIn;
-      if (outTime.isBefore(backTime)) tempOutMinutes += backTime.difference(outTime).inMinutes;
-    }
-    // รอบที่ 2
-    if (log.tempOut2 != null) {
-      DateTime outTime  = log.tempOut2!;
-      DateTime backTime = log.backToWork2 ?? actualOut;
-      if (backTime.isAfter(actualOut)) backTime = actualOut;
-      if (outTime.isBefore(actualIn)) outTime = actualIn;
-      if (outTime.isBefore(backTime)) tempOutMinutes += backTime.difference(outTime).inMinutes;
-    }
-    // รอบที่ 3
-    if (log.tempOut3 != null) {
-      DateTime outTime  = log.tempOut3!;
-      DateTime backTime = log.backToWork3 ?? actualOut;
-      if (backTime.isAfter(actualOut)) backTime = actualOut;
-      if (outTime.isBefore(actualIn)) outTime = actualIn;
-      if (outTime.isBefore(backTime)) tempOutMinutes += backTime.difference(outTime).inMinutes;
-    }
-
-    // รวมเวลาที่ขาดหายไป
-    final int totalShortfall = lateMinutes + earlyMinutes + tempOutMinutes;
+    final int totalShortfall = lateMinutes +
+        earlyMinutes +
+        _calculateTempOutOverlapMinutes(log, actualIn, actualOut);
 
     // กฎปัดเศษ: ≤ 10 นาที → ปัดทิ้ง, > 10 นาที → ปัดขึ้น 1 ชั่วโมง
     int deductionHours = totalShortfall ~/ 60;
@@ -180,5 +155,127 @@ class AttendanceCalculationService {
 
     int workHours = (10 - deductionHours).clamp(0, 10);
     return normalizeDailyWorkDays(workHours / 10.0);
+  }
+
+  /// คำนวณวันทำงานสุทธิของ 1 บันทึก โดยรองรับทั้งวันปกติ, วันหยุดพิเศษเต็มวัน (0.0),
+  /// วันหยุดพิเศษครึ่งวัน (0.5 สูงสุดตามเวลาทำงานจริง), และเพดานวันลาอนุมัติ
+  static double computeWorkDaysForLog(
+    AttendanceLog log, {
+    required bool isFinalDay,
+    required String roleType,
+    SpecialHoliday? specialHoliday,
+    double approvedLeaveDays = 0.0,
+  }) {
+    if (log.clockIn == null || log.status == 'ABSENT') return 0.0;
+    if (specialHoliday != null) {
+      if (specialHoliday.isFullDay) return 0.0;
+      return _calculateHalfDayHolidayWorkDays(
+        log,
+        specialHoliday: specialHoliday,
+        isFinalDay: isFinalDay,
+        roleType: roleType,
+        approvedLeaveDays: approvedLeaveDays,
+      );
+    }
+
+    final rawDays = calculateFractionalDays(
+      log,
+      isFinalDay: isFinalDay,
+      roleType: roleType,
+    );
+    return applyApprovedLeaveCap(
+      rawDays,
+      hasClockOut: log.clockOut != null,
+      approvedLeaveDays: approvedLeaveDays,
+    );
+  }
+
+  static double _calculateHalfDayHolidayWorkDays(
+    AttendanceLog log, {
+    required SpecialHoliday specialHoliday,
+    required bool isFinalDay,
+    required String roleType,
+    required double approvedLeaveDays,
+  }) {
+    final baseIn = log.clockIn!;
+    final day = DateTime(baseIn.year, baseIn.month, baseIn.day);
+    final shift = getShiftStart(roleType);
+
+    final DateTime standardIn;
+    final DateTime standardOut;
+    if (specialHoliday.isHalfMorning) {
+      // ปิดครึ่งเช้า -> เปิดทำงานครึ่งบ่าย 12:00 - 17:00 (5 ชม. = 0.5 วัน)
+      standardIn = DateTime(day.year, day.month, day.day, 12, 0);
+      standardOut = DateTime(day.year, day.month, day.day, 17, 0);
+    } else {
+      // ปิดครึ่งบ่าย -> เปิดทำงานครึ่งเช้า 07:00/07:30 - 12:00 (5 ชม. = 0.5 วัน)
+      standardIn = DateTime(day.year, day.month, day.day, shift.hour, shift.minute);
+      standardOut = DateTime(day.year, day.month, day.day, 12, 0);
+    }
+
+    final actualIn = !baseIn.isAfter(standardIn) ? standardIn : baseIn;
+    DateTime actualOut;
+    if (isFinalDay || log.clockOut == null) {
+      actualOut = standardOut;
+    } else {
+      final rawOut = log.clockOut!;
+      final outMinutes = rawOut.hour * 60 + rawOut.minute;
+      if (specialHoliday.isHalfAfternoon &&
+          outMinutes >= halfDayFlexStartMinutes) {
+        actualOut = standardOut;
+      } else if (specialHoliday.isHalfMorning &&
+          outMinutes >= endOfDayMinutes) {
+        actualOut = standardOut;
+      } else {
+        actualOut = rawOut.isAfter(standardOut) ? standardOut : rawOut;
+      }
+    }
+
+    int shortfallMinutes = 0;
+    if (actualIn.isAfter(standardIn)) {
+      shortfallMinutes += actualIn.difference(standardIn).inMinutes;
+    }
+    if (actualOut.isBefore(standardOut)) {
+      shortfallMinutes += standardOut.difference(actualOut).inMinutes;
+    }
+    shortfallMinutes += _calculateTempOutOverlapMinutes(log, actualIn, actualOut);
+
+    int deductionHours = shortfallMinutes ~/ 60;
+    if (shortfallMinutes % 60 > 10) deductionHours += 1;
+
+    final int workHours = (5 - deductionHours).clamp(0, 5);
+    double workDays =
+        normalizeDailyWorkDays(workHours / 10.0).clamp(0.0, specialHoliday.openFraction);
+
+    if (log.clockOut == null && approvedLeaveDays > 0) {
+      final maxAllowed =
+          (specialHoliday.openFraction - approvedLeaveDays).clamp(0.0, specialHoliday.openFraction);
+      if (workDays > maxAllowed) workDays = maxAllowed;
+    }
+    return workDays;
+  }
+
+  static int _calculateTempOutOverlapMinutes(
+    AttendanceLog log,
+    DateTime actualIn,
+    DateTime actualOut,
+  ) {
+    int tempOutMinutes = 0;
+    final rounds = <(DateTime?, DateTime?)>[
+      (log.tempOut, log.backToWork),
+      (log.tempOut2, log.backToWork2),
+      (log.tempOut3, log.backToWork3),
+    ];
+    for (final (rawOut, rawBack) in rounds) {
+      if (rawOut == null) continue;
+      DateTime outTime = rawOut;
+      DateTime backTime = rawBack ?? actualOut;
+      if (backTime.isAfter(actualOut)) backTime = actualOut;
+      if (outTime.isBefore(actualIn)) outTime = actualIn;
+      if (outTime.isBefore(backTime)) {
+        tempOutMinutes += backTime.difference(outTime).inMinutes;
+      }
+    }
+    return tempOutMinutes;
   }
 }

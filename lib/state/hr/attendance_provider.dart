@@ -283,11 +283,15 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
   // Special Holiday Management
   // ---------------------------------------------------------------------------
 
-  /// เพิ่มวันหยุดพิเศษ — พนักงานรายเดือนไม่ถูกนับว่าขาดงาน
-  Future<void> addSpecialHoliday(DateTime date, String name) async {
+  /// เพิ่มวันหยุดพิเศษ (เต็มวัน หรือ ปิดครึ่งเช้า/ครึ่งบ่าย)
+  Future<void> addSpecialHoliday(
+    DateTime date,
+    String name, {
+    String holidayType = SpecialHoliday.fullDay,
+  }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      await _holidayRepo.addHoliday(date, name);
+      await _holidayRepo.addHoliday(date, name, holidayType: holidayType);
       await loadToday();
     } catch (e) {
       state = state.copyWith(error: e.toString(), isLoading: false);

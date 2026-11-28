@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
 import '../../../models/hr/attendance_log.dart';
+import '../../../models/hr/special_holiday.dart';
 import '../../../repositories/hr/attendance_repository.dart';
 import '../../../repositories/hr/employee_repository.dart';
 import '../../../repositories/hr/special_holiday_repository.dart';
@@ -30,6 +31,7 @@ double calculateVoucherWorkDaysForLogs(
   required DateTime periodEnd,
   required String roleType,
   Set<String> holidayDates = const {},
+  Map<String, SpecialHoliday> holidaysByDate = const {},
   Map<String, double> approvedLeaveDaysByDate = const {},
 }) {
   double totalDays = 0.0;
@@ -38,23 +40,21 @@ double calculateVoucherWorkDaysForLogs(
     if (log.clockIn == null || log.status == 'ABSENT') continue;
     final dateKey =
         '${log.date.year.toString().padLeft(4, '0')}-${log.date.month.toString().padLeft(2, '0')}-${log.date.day.toString().padLeft(2, '0')}';
-    if (holidayDates.contains(dateKey)) continue;
+    final specialHoliday = holidaysByDate[dateKey];
+    if (specialHoliday == null && holidayDates.contains(dateKey)) continue;
     if (!seenDates.add(dateKey)) continue;
 
     final isFinalDay = log.date.year == periodEnd.year &&
         log.date.month == periodEnd.month &&
         log.date.day == periodEnd.day;
-    final rawDay = AttendanceCalculationService.calculateFractionalDays(
+    final dayWork = AttendanceCalculationService.computeWorkDaysForLog(
       log,
       isFinalDay: isFinalDay,
       roleType: roleType,
-    );
-    final cappedDay = AttendanceCalculationService.applyApprovedLeaveCap(
-      rawDay,
-      hasClockOut: log.clockOut != null,
+      specialHoliday: specialHoliday,
       approvedLeaveDays: approvedLeaveDaysByDate[dateKey] ?? 0.0,
     );
-    totalDays += roundPayrollWorkDays(cappedDay);
+    totalDays += roundPayrollWorkDays(dayWork);
   }
   return roundPayrollWorkDays(totalDays);
 }
@@ -62,9 +62,6 @@ double calculateVoucherWorkDaysForLogs(
 String formatPayrollWorkDays(double days) {
   return NumberFormat('#,##0.##').format(days);
 }
-
-String _isoDateKey(DateTime date) =>
-    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
 /// แสดง Dialog ร่างและปรับแก้ใบสำคัญจ่าย / ทะเบียนจ่ายค่าแรงรายสัปดาห์ (เงินสด)
 /// พร้อมดึงวันทำงานจริงจากระบบลงเวลา และปุ่มดูตัวอย่าง/พิมพ์ PDF มาตรฐานบัญชีและสรรพากร
@@ -149,7 +146,7 @@ Future<List<WeeklyPayrollVoucherRow>> _loadDefaultDailyRows({
       } catch (_) {}
 
       final logsByEmployee = <int, List<AttendanceLog>>{};
-      final holidayDates = <String>{};
+      Map<String, SpecialHoliday> holidaysByDate = {};
       Map<int, Map<String, double>> approvedLeavesByEmp = {};
       try {
         final attendanceRepo = AttendanceRepository();
@@ -159,11 +156,8 @@ Future<List<WeeklyPayrollVoucherRow>> _loadDefaultDailyRows({
         }
         approvedLeavesByEmp =
             await attendanceRepo.getApprovedLeaveDaysByDateRange(start, end);
-        final holidays =
-            await SpecialHolidayRepository().getHolidaysInRange(start, end);
-        for (final h in holidays) {
-          holidayDates.add(_isoDateKey(h.date));
-        }
+        holidaysByDate =
+            await SpecialHolidayRepository().getHolidayMapInRange(start, end);
       } catch (_) {}
 
       return daily.map((e) {
@@ -172,7 +166,7 @@ Future<List<WeeklyPayrollVoucherRow>> _loadDefaultDailyRows({
           empLogs,
           periodEnd: end,
           roleType: e.roleType,
-          holidayDates: holidayDates,
+          holidaysByDate: holidaysByDate,
           approvedLeaveDaysByDate: approvedLeavesByEmp[e.id] ?? const {},
         );
         final fallbackName = (e.displayName ?? '').trim().isNotEmpty
@@ -336,9 +330,8 @@ class _WeeklyPayrollVoucherDialogState
       final logs = await attendanceRepo.getByDateRange(_periodStart, _periodEnd);
       final approvedLeavesByEmp = await attendanceRepo
           .getApprovedLeaveDaysByDateRange(_periodStart, _periodEnd);
-      final holidays = await SpecialHolidayRepository()
-          .getHolidaysInRange(_periodStart, _periodEnd);
-      final holidayDates = holidays.map((h) => _isoDateKey(h.date)).toSet();
+      final holidaysByDate = await SpecialHolidayRepository()
+          .getHolidayMapInRange(_periodStart, _periodEnd);
 
       final logsByEmployee = <int, List<AttendanceLog>>{};
       for (final log in logs) {
@@ -374,7 +367,7 @@ class _WeeklyPayrollVoucherDialogState
               logsByEmployee[empId] ?? const [],
               periodEnd: _periodEnd,
               roleType: roleType,
-              holidayDates: holidayDates,
+              holidaysByDate: holidaysByDate,
               approvedLeaveDaysByDate: approvedLeavesByEmp[empId] ?? const {},
             );
             row.days.text = formatPayrollWorkDays(workDays);

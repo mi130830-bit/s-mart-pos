@@ -8879,3 +8879,17 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - **POS Desktop (lib/screens/settings/shop_info_screen.dart)**: สำรองไฟล์ผ่าน otate_backups.ps1 แล้วเพิ่มการตรวจ `File(_logoPath!).existsSync()` ก่อนสร้าง `FileImage` พร้อมสลับไปแสดงโลโก้จาก `shop_logo_base64` (`MemoryImage`) และ `onBackgroundImageError` ป้องกัน Crash บนเครื่อง `MS` ที่ไม่มีไฟล์โลโก้ต้นฉบับในเครื่อง (lutter analyze --no-pub lib/screens/settings/shop_info_screen.dart ผ่าน No issues found!,   ไฟล์ .bak ตกค้าง)
   - **Backend Deploy (LXC 101 — /opt/pos_backend)**: สำรองชุดเดิมไว้ที่ `/opt/pos_backend/backup_20261126/` และ `bin/server_bin.bak` แล้วซิงค์ lib/, packages/smartpos_core/, pubspec.yaml, pubspec.lock รัน `dart pub get` + `dart analyze lib bin/server.dart` (No issues found!) + `dart compile exe` และรีสตาร์ท `smartpos-backend` (ctive (running), LAN /api/v1/cashier-feed/status/1 = 200, Cloudflare HTTPS storefront /api/v1/shop/products?limit=1 = 200, protected routes ภายนอก = 401)
   - **Rebuild `POS Desktop v3.0.1`**: บิลด์ `S_MartPOS_Setup_v3.0.1.exe` (29,102,939 bytes) ทับด้วยเลขเวอร์ชัน `3.0.1` เดิม โดยรวมตัวแก้ `shop_info_screen.dart` เรียบร้อยแล้ว
+
+## [2026-11-28]
+
+### 1. เพิ่มระบบวันหยุดพิเศษแบบปิดครึ่งวัน (Half-Day Special Holidays: เต็มวัน / ปิดครึ่งเช้า / ปิดครึ่งบ่าย)
+- **สร้างจุดเซฟและอัปเดตฐานข้อมูล (sorborikan.special_holiday)**:
+  - สำรองข้อมูลตาราง special_holiday ไว้ที่ [special_holiday_backup_20261128.tsv](file:///c:/pos_desktop/backup_archive/2026-11-28/special_holiday_backup_20261128.tsv) และไฟล์โค้ดทั้ง 10 ไฟล์ผ่าน otate_backups.ps1 (  .bak ตกค้าง)
+  - เพิ่มคอลัมน์ `holiday_type VARCHAR(20) NOT NULL DEFAULT 'FULL_DAY'` ในตาราง special_holiday พร้อม ensureColumn ใน [special_holiday_repository.dart](file:///c:/pos_desktop/lib/repositories/hr/special_holiday_repository.dart)
+- **โมเดล, กติกาคิดค่าแรงรายวัน และปฏิทินขาด/ลา HR**:
+  - [special_holiday.dart](file:///c:/pos_desktop/lib/models/hr/special_holiday.dart): รองรับ 3 ประเภท (FULL_DAY, HALF_MORNING ปิดครึ่งเช้า/เปิดบ่าย 12:00–17:00, HALF_AFTERNOON ปิดครึ่งบ่าย/เปิดเช้า 07:00–12:00) พร้อม openFraction ( .0 /  .5)
+  - [attendance_calculation_service.dart](file:///c:/pos_desktop/lib/services/hr/attendance_calculation_service.dart), [attendance_repository.dart](file:///c:/pos_desktop/lib/repositories/hr/attendance_repository.dart), [weekly_payroll_voucher_dialog.dart](file:///c:/pos_desktop/lib/screens/reports/dialogs/weekly_payroll_voucher_dialog.dart), [hr_attendance_period_breakdown.dart](file:///c:/pos_desktop/lib/screens/hr/widgets/summary/hr_attendance_period_breakdown.dart): รวมศูนย์ที่ AttendanceCalculationService.computeWorkDaysForLog — หยุดเต็มวันข้าม ( .0), วันปิดครึ่งวันคิดค่าแรงตามเวลาทำงานจริงช่วงที่ร้านเปิด (สูงสุด  .5 วัน แม้เป็นวันสุดท้ายของงวด)
+  - [attendance_report_service.dart](file:///c:/pos_desktop/lib/services/hr/attendance_report_service.dart): ปฏิทินและสรุปรายงาน HR นับวันขาด/หักวันลาสูงสุด  .5 วันบนวันปิดครึ่งวัน (เมื่อไม่มาทำงานในช่วงที่ร้านเปิด)
+- **UI & State (special_holiday_dialog.dart, special_holiday_banner.dart, ttendance_provider.dart)**:
+  - เพิ่มตัวเลือก เต็มวัน, ปิดครึ่งเช้า (เปิดบ่าย 12:00–17:00), ปิดครึ่งบ่าย (เปิดเช้า 07:00–12:00) พร้อมป้ายแยกสีในรายการและแบนเนอร์หน้ารวมเวลา
+- **การตรวจสอบ (Verification)**: `flutter analyze --no-pub lib/ ...` ผ่าน **No issues found!** และ Unit Tests 3 ไฟล์ (ttendance_report_test.dart, weekly_payroll_voucher_days_test.dart, hr_payroll_rules_test.dart) ผ่านครบ **23/23** เคส

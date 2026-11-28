@@ -35,6 +35,7 @@ class AttendanceReportDay {
   final List<LeaveRequest> leaves;
   final Map<String, double> leaveByType;
   final String? holiday;
+  final bool isFullDayHoliday;
   final bool eligible;
   final bool future;
   final bool today;
@@ -47,6 +48,7 @@ class AttendanceReportDay {
       required this.leaves,
       required this.leaveByType,
       this.holiday,
+      this.isFullDayHoliday = true,
       required this.eligible,
       required this.future,
       required this.today,
@@ -70,7 +72,7 @@ class AttendanceReportDay {
             today &&
             !present &&
             !hasLeave &&
-            holiday == null)
+            (holiday == null || !isFullDayHoliday))
           'ยังไม่ลงเวลา',
         if (present && log?.clockOut == null && !today) 'ลงเวลาไม่ครบ',
         if (leaves.any((l) => l.status == 'PENDING')) 'ใบลารออนุมัติ',
@@ -130,7 +132,7 @@ class AttendanceReportService {
       if (!logMap.containsKey(key) || log.clockIn != null) logMap[key] = log;
     }
     final holidayMap = {
-      for (final h in holidays) attendanceDate(h.date): h.name
+      for (final h in holidays) attendanceDate(h.date): h
     };
     final result = <AttendanceReportDay>[];
     for (var date = attendanceDate(start);
@@ -140,8 +142,21 @@ class AttendanceReportService {
               !date.isBefore(attendanceDate(employee.hireDate!))) &&
           (employee.resignDate == null ||
               !date.isAfter(attendanceDate(employee.resignDate!)));
-      final holiday = holidayMap[date] ??
-          (date.weekday == DateTime.sunday ? 'วันหยุดวันอาทิตย์' : null);
+      final specialHoliday = holidayMap[date];
+      final isSunday = date.weekday == DateTime.sunday;
+      final isFullDayHoliday = isSunday || (specialHoliday?.isFullDay ?? false);
+      final double openCapacity = isFullDayHoliday
+          ? 0.0
+          : (specialHoliday?.openFraction ?? 1.0);
+      final String? holiday = isSunday
+          ? (specialHoliday != null
+              ? '${specialHoliday.name} (วันอาทิตย์)'
+              : 'วันหยุดวันอาทิตย์')
+          : (specialHoliday != null
+              ? (specialHoliday.isFullDay
+                  ? specialHoliday.name
+                  : '${specialHoliday.name} (${specialHoliday.shortLabel})')
+              : null);
       final dayLeaves = leaves
           .where((l) =>
               l.employeeId == employee.id &&
@@ -151,8 +166,9 @@ class AttendanceReportService {
           .toList();
       final byType = <String, double>{};
       // Totals stop at today; future approved leave remains visible on the calendar.
-      if (eligible && holiday == null && !date.isAfter(today)) {
-        var remaining = 1.0;
+      // On a half-day special holiday, leave only counts up to the open half-day (0.5).
+      if (eligible && openCapacity > 0 && !date.isAfter(today)) {
+        var remaining = openCapacity;
         for (final leave in dayLeaves.where((l) => l.status == 'APPROVED')) {
           final fraction = switch (leave.leaveFormat.toUpperCase()) {
             'HALF_MORNING' ||
@@ -179,10 +195,10 @@ class AttendanceReportService {
       final log = logMap[date];
       final absent = !attendanceAbsenceExempt(employee) &&
               eligible &&
-              holiday == null &&
+              openCapacity > 0 &&
               date.isBefore(today) &&
               log?.clockIn == null
-          ? (1.0 - leaveDays).clamp(0.0, 1.0).toDouble()
+          ? (openCapacity - leaveDays).clamp(0.0, openCapacity).toDouble()
           : 0.0;
       result.add(AttendanceReportDay(
           date: date,
@@ -190,6 +206,7 @@ class AttendanceReportService {
           leaves: dayLeaves,
           leaveByType: byType,
           holiday: holiday,
+          isFullDayHoliday: isFullDayHoliday,
           eligible: eligible,
           future: date.isAfter(today),
           today: date == today,

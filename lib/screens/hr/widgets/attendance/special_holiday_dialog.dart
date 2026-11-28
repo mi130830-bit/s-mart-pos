@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../../models/hr/special_holiday.dart';
 import '../../../../state/hr/attendance_provider.dart';
 import '../../../../services/alert_service.dart';
 
@@ -15,6 +16,25 @@ class SpecialHolidayDialog extends ConsumerStatefulWidget {
 class _SpecialHolidayDialogState extends ConsumerState<SpecialHolidayDialog> {
   final _nameController = TextEditingController();
   DateTime _selectedDate = DateTime.now();
+  String _selectedType = SpecialHoliday.fullDay;
+
+  static const _typeOptions = <({String value, String label, String hint})>[
+    (
+      value: SpecialHoliday.fullDay,
+      label: 'เต็มวัน',
+      hint: 'ปิดร้านทั้งวัน',
+    ),
+    (
+      value: SpecialHoliday.halfMorning,
+      label: 'ปิดครึ่งเช้า',
+      hint: 'เปิดบ่าย 12:00–17:00',
+    ),
+    (
+      value: SpecialHoliday.halfAfternoon,
+      label: 'ปิดครึ่งบ่าย',
+      hint: 'เปิดเช้า 07:00–12:00',
+    ),
+  ];
 
   @override
   void dispose() {
@@ -39,12 +59,20 @@ class _SpecialHolidayDialogState extends ConsumerState<SpecialHolidayDialog> {
       return;
     }
     try {
-      await ref.read(attendanceProvider.notifier).addSpecialHoliday(_selectedDate, name);
+      await ref.read(attendanceProvider.notifier).addSpecialHoliday(
+            _selectedDate,
+            name,
+            holidayType: _selectedType,
+          );
       if (mounted) {
+        final typeLabel = _typeOptions
+            .firstWhere((o) => o.value == _selectedType)
+            .label;
         _nameController.clear();
+        setState(() => _selectedType = SpecialHoliday.fullDay);
         AlertService.show(
           context: context,
-          message: 'เพิ่มวันหยุดพิเศษ "$name" (${DateFormat('d MMM yyyy').format(_selectedDate)}) เรียบร้อย 🟢',
+          message: 'เพิ่มวันหยุดพิเศษ "$name" ($typeLabel - ${DateFormat('d MMM yyyy').format(_selectedDate)}) เรียบร้อย 🟢',
           type: 'success',
         );
       }
@@ -130,6 +158,31 @@ class _SpecialHolidayDialogState extends ConsumerState<SpecialHolidayDialog> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _typeOptions.map((opt) {
+                final selected = _selectedType == opt.value;
+                final isHalf = opt.value != SpecialHoliday.fullDay;
+                final activeColor = isHalf ? Colors.orange.shade700 : Colors.teal;
+                return ChoiceChip(
+                  label: Text('${opt.label} (${opt.hint})'),
+                  selected: selected,
+                  selectedColor: activeColor.withValues(alpha: 0.18),
+                  checkmarkColor: activeColor,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                    color: selected ? activeColor : Colors.black87,
+                  ),
+                  side: BorderSide(
+                    color: selected ? activeColor : Colors.grey.shade400,
+                  ),
+                  onSelected: (_) => setState(() => _selectedType = opt.value),
+                );
+              }).toList(),
+            ),
             const Divider(height: 24),
             const Text('รายการวันหยุดพิเศษ', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -146,10 +199,42 @@ class _SpecialHolidayDialogState extends ConsumerState<SpecialHolidayDialog> {
                   itemCount: holidays.length,
                   itemBuilder: (context, index) {
                     final h = holidays[index];
+                    final isHalf = h.isHalfDay;
+                    final badgeColor = isHalf ? Colors.orange.shade700 : Colors.teal;
                     return ListTile(
                       dense: true,
-                      leading: const Icon(Icons.beach_access, color: Colors.teal, size: 20),
-                      title: Text(h.name),
+                      leading: Icon(
+                        isHalf ? Icons.timelapse : Icons.beach_access,
+                        color: badgeColor,
+                        size: 20,
+                      ),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              h.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: badgeColor.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              h.typeLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: badgeColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       subtitle: Text(DateFormat('EEEE d MMMM yyyy', 'th').format(h.date)),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete_outline, color: Colors.red),
