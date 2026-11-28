@@ -189,4 +189,76 @@ void main() {
     expect(total.toString(), anyOf('1', '1.0'));
     expect(book['รายละเอียดรายวัน'].maxRows, days.length + 3);
   });
+
+  test('Half-day special holiday charges 0.5 leave/absent for open half', () {
+    final result = calculate(
+      holidays: [
+        SpecialHoliday(
+          id: 2,
+          date: DateTime(2026, 10, 2),
+          name: 'ปิดครึ่งบ่าย',
+          holidayType: SpecialHoliday.halfAfternoon,
+          createdAt: DateTime(2026),
+        ),
+        SpecialHoliday(
+          id: 3,
+          date: DateTime(2026, 10, 3),
+          name: 'ปิดครึ่งเช้า',
+          holidayType: SpecialHoliday.halfMorning,
+          createdAt: DateTime(2026),
+        ),
+        SpecialHoliday(
+          id: 4,
+          date: DateTime(2026, 10, 8),
+          name: 'ปิดครึ่งบ่ายวันนี้',
+          holidayType: SpecialHoliday.halfAfternoon,
+          createdAt: DateTime(2026),
+        ),
+      ],
+      logs: [
+        // 2026-10-03 worked afternoon shift -> not absent
+        AttendanceLog(
+          id: 10,
+          employeeId: 1,
+          date: DateTime(2026, 10, 3),
+          clockIn: DateTime(2026, 10, 3, 12, 0),
+          clockOut: DateTime(2026, 10, 3, 17, 0),
+          method: 'FINGERPRINT',
+          status: 'ON_TIME',
+        ),
+      ],
+      leaves: [
+        // Day 2: employee had FULL_DAY approved leave -> capped at 0.5 (open half)
+        leave(2),
+      ],
+    );
+
+    // Day 2 (index 1): half-day holiday + approved leave -> 0.5 leave, 0 absent
+    expect(result[1].isFullDayHoliday, isFalse);
+    expect(result[1].holiday, contains('ปิดครึ่งบ่าย'));
+    expect(result[1].leaveDays, 0.5);
+    expect(result[1].absent, 0.0);
+
+    // Day 3 (index 2): worked afternoon -> present, 0 absent
+    expect(result[2].present, isTrue);
+    expect(result[2].absent, 0.0);
+
+    // Day 6 (index 5): half-day holiday with NO clock-in and NO leave -> 0.5 absent
+    final noLeaveHalf = calculate(holidays: [
+      SpecialHoliday(
+        id: 5,
+        date: DateTime(2026, 10, 6),
+        name: 'ประชุมภายใน',
+        holidayType: SpecialHoliday.halfMorning,
+        createdAt: DateTime(2026),
+      ),
+    ]);
+    expect(noLeaveHalf[5].absent, 0.5);
+    expect(noLeaveHalf[5].leaveDays, 0.0);
+
+    // Day 8 (index 7, today = 2026-10-08): half-day holiday still expects check-in
+    expect(result[7].today, isTrue);
+    expect(result[7].isFullDayHoliday, isFalse);
+    expect(result[7].status, contains('ยังไม่ลงเวลา'));
+  });
 }
