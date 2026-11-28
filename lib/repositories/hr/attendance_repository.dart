@@ -540,6 +540,8 @@ class AttendanceRepository {
       rangeStart = DateTime(now.year, now.month, 1);
       rangeEnd = DateTime(now.year, now.month + 1, 0);
     }
+    final holidayByDate =
+        await SpecialHolidayRepository().getHolidayMapInRange(rangeStart, rangeEnd);
     final approvedLeaveMap = await getApprovedLeaveDaysByDateRange(rangeStart, rangeEnd);
     
     final Map<int, double> presentDaysMap = {};
@@ -547,10 +549,11 @@ class AttendanceRepository {
       final log = AttendanceLog.fromJson(row);
       final roleType = roleTypeMap[log.employeeId] ?? 'CASHIER';
       final logDateStr = log.date.toIso8601String().split('T')[0];
-      final rawDays = AttendanceCalculationService.calculateFractionalDays(log, roleType: roleType);
-      final days = AttendanceCalculationService.applyApprovedLeaveCap(
-        rawDays,
-        hasClockOut: log.clockOut != null,
+      final days = AttendanceCalculationService.computeWorkDaysForLog(
+        log,
+        isFinalDay: false,
+        roleType: roleType,
+        specialHoliday: holidayByDate[logDateStr],
         approvedLeaveDays: approvedLeaveMap[log.employeeId]?[logDateStr] ?? 0.0,
       );
       presentDaysMap[log.employeeId] = (presentDaysMap[log.employeeId] ?? 0.0) + days;
