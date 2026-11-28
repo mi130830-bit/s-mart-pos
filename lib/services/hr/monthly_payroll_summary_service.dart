@@ -7,14 +7,12 @@ import 'package:open_file/open_file.dart';
 import '../../models/hr/monthly_social_security_record.dart';
 import '../../repositories/hr/employee_repository.dart';
 import '../../repositories/hr/attendance_repository.dart';
-import '../../repositories/hr/leave_repository.dart';
 import '../logger_service.dart';
 import 'hr_payroll_rules.dart';
 
 class MonthlyPayrollSummaryService {
   final EmployeeRepository _employeeRepo = EmployeeRepository();
   final AttendanceRepository _attendanceRepo = AttendanceRepository();
-  final LeaveRepository _leaveRepo = LeaveRepository();
 
   /// คำนวณสรุปยอดเงินเดือนและเงินสมทบประกันสังคม ประจำเดือน (วันที่ 1 ถึงสิ้นเดือน)
   Future<List<MonthlySocialSecurityRecord>> calculateMonthlySocialSecurity(
@@ -28,19 +26,18 @@ class MonthlyPayrollSummaryService {
       startOfMonth,
       endOfMonth,
     );
+    final leaveDaysMap = await _attendanceRepo.countApprovedLeaveDaysMap(
+      startOfMonth,
+      endOfMonth,
+    );
     final List<MonthlySocialSecurityRecord> list = [];
 
     for (final emp in employees) {
       // 1. คำนวณวันทำงานจริง (นับเฉพาะวันทำงานที่มีการลงเวลาเข้างาน ไม่รวมวันหยุดพิเศษ)
       final workDays = workDaysMap[emp.id] ?? 0.0;
 
-      // 2. คำนวณวันลาที่ได้รับอนุมัติ
-      final leaves = await _leaveRepo.getApprovedInRange(
-          emp.id, startOfMonth, endOfMonth);
-      double leaveDays = 0.0;
-      for (final l in leaves) {
-        leaveDays += l.totalDays;
-      }
+      // 2. คำนวณวันลาที่ได้รับอนุมัติ (ตัดแบ่งเฉพาะวันที่อยู่ในเดือนนั้นและไม่รวมวันหยุด)
+      final double leaveDays = leaveDaysMap[emp.id] ?? 0.0;
 
       // 3. คำนวณค่าจ้างรวมทั้งเดือน (Gross Wage — พนักงานรายวันคิดเฉพาะวันที่มาทำงานจริง)
       final double grossWage = HrPayrollRules.computeBaseOrDailyGross(

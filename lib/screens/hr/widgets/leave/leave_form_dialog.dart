@@ -54,7 +54,7 @@ class _LeaveFormDialogState extends ConsumerState<LeaveFormDialog> {
       final start = DateTime(_startDate.year, _startDate.month, _startDate.day, _startTime.hour, _startTime.minute);
       final end = DateTime(_startDate.year, _startDate.month, _startDate.day, _endTime.hour, _endTime.minute);
       final diffHours = end.difference(start).inMinutes / 60.0;
-      _totalDays = double.parse((diffHours / 8.0).toStringAsFixed(2)); // Assuming 8 hours per day
+      _totalDays = double.parse((diffHours / 10.0).toStringAsFixed(2)); // ฐานวันละ 10 ชม. (07:00-17:00)
       if (_totalDays < 0) _totalDays = 0;
     }
     setState(() {});

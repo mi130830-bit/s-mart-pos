@@ -229,6 +229,8 @@ class AttendanceRepository {
     DateTime start,
     DateTime end, {
     int? employeeId,
+    Map<String, SpecialHoliday>? holidayByDate,
+    bool skipClosedDays = false,
   }) async {
     final startStr = start.toIso8601String().split('T')[0];
     final endStr = end.toIso8601String().split('T')[0];
@@ -246,40 +248,48 @@ class AttendanceRepository {
     }
 
     final rows = await _db.query(sql, params);
-    final result = <int, Map<String, double>>{};
-    final rangeStart = DateTime(start.year, start.month, start.day);
-    final rangeEnd = DateTime(end.year, end.month, end.day);
+    return AttendanceCalculationService.accumulateLeaveDaysFromRows(
+      rows,
+      start: start,
+      end: end,
+      holidayByDate: holidayByDate,
+      skipClosedDays: skipClosedDays,
+    );
+  }
 
-    for (final row in rows) {
-      final empId = int.tryParse(row['employee_id']?.toString() ?? '');
-      final sRaw = DateTime.tryParse(row['start_date']?.toString() ?? '');
-      final eRaw = DateTime.tryParse(row['end_date']?.toString() ?? '');
-      if (empId == null || sRaw == null || eRaw == null) continue;
+  /// สรุปวันลาอนุมัติจริงรายพนักงานในช่วง [start]..[end] (ตัดแบ่งช่วงวัน + ยกเว้นวันอาทิตย์/วันหยุดพิเศษ)
+  Future<Map<int, double>> countApprovedLeaveDaysMap(
+    DateTime start,
+    DateTime end, {
+    int? employeeId,
+    Map<String, SpecialHoliday>? holidayByDate,
+  }) async {
+    final effectiveHolidays = holidayByDate ??
+        await SpecialHolidayRepository().getHolidayMapInRange(start, end);
+    final perDate = await getApprovedLeaveDaysByDateRange(
+      start,
+      end,
+      employeeId: employeeId,
+      holidayByDate: effectiveHolidays,
+      skipClosedDays: true,
+    );
+    return {
+      for (final entry in perDate.entries)
+        entry.key: entry.value.values.fold(0.0, (a, b) => a + b),
+    };
+  }
 
-      final leaveStart = DateTime(sRaw.year, sRaw.month, sRaw.day);
-      final leaveEnd = DateTime(eRaw.year, eRaw.month, eRaw.day);
-      final format = row['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
-      final totalDays = double.tryParse(row['total_days']?.toString() ?? '') ?? 1.0;
-
-      final spanDays = leaveEnd.difference(leaveStart).inDays + 1;
-      final perDayFraction = AttendanceCalculationService.isHalfDayFormat(format)
-          ? 0.5
-          : (format == 'HOURLY'
-              ? (spanDays > 0 ? totalDays / spanDays : totalDays).clamp(0.0, 1.0)
-              : 1.0);
-
-      final clippedStart = leaveStart.isBefore(rangeStart) ? rangeStart : leaveStart;
-      final clippedEnd = leaveEnd.isAfter(rangeEnd) ? rangeEnd : leaveEnd;
-      final empMap = result.putIfAbsent(empId, () => <String, double>{});
-      for (var d = clippedStart;
-          !d.isAfter(clippedEnd);
-          d = DateTime(d.year, d.month, d.day + 1)) {
-        final key =
-            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-        empMap[key] = ((empMap[key] ?? 0.0) + perDayFraction).clamp(0.0, 1.0);
-      }
-    }
-    return result;
+  Future<double> countApprovedLeaveDays(
+    int employeeId,
+    DateTime start,
+    DateTime end,
+  ) async {
+    final map = await countApprovedLeaveDaysMap(
+      start,
+      end,
+      employeeId: employeeId,
+    );
+    return map[employeeId] ?? 0.0;
   }
 
   /// Batch work-days calculation across multiple employees for [start]..[end],
@@ -478,17 +488,13 @@ class AttendanceRepository {
 
   Future<List<Map<String, dynamic>>> getDashboardSummary(String filter) async {
     String dateCondition = '';
-    String leaveCondition = '';
     
     if (filter == 'DAY') {
       dateCondition = 'date = CURDATE()';
-      leaveCondition = 'DATE(start_date) <= CURDATE() AND DATE(end_date) >= CURDATE()';
     } else if (filter == 'WEEK') {
       dateCondition = 'YEARWEEK(date, 1) = YEARWEEK(CURDATE(), 1)';
-      leaveCondition = 'YEARWEEK(start_date, 1) = YEARWEEK(CURDATE(), 1)';
     } else { // MONTH
       dateCondition = 'MONTH(date) = MONTH(CURDATE()) AND YEAR(date) = YEAR(CURDATE())';
-      leaveCondition = 'MONTH(start_date) = MONTH(CURDATE()) AND YEAR(start_date) = YEAR(CURDATE())';
     }
 
     final sql = '''
@@ -505,7 +511,7 @@ class AttendanceRepository {
         (SELECT temp_out_3 FROM attendance_log WHERE employee_id = e.id AND date = CURDATE() ORDER BY clock_in DESC LIMIT 1) as today_temp_out_3,
         (SELECT back_to_work_3 FROM attendance_log WHERE employee_id = e.id AND date = CURDATE() ORDER BY clock_in DESC LIMIT 1) as today_back_to_work_3,
         0.0 as total_present,
-        (SELECT COALESCE(SUM(total_days), 0) FROM leave_request WHERE employee_id = e.id AND $leaveCondition AND status = 'APPROVED') as total_leave,
+        0.0 as total_leave,
         (SELECT COUNT(*) FROM leave_request WHERE employee_id = e.id AND DATE(start_date) <= CURDATE() AND DATE(end_date) >= CURDATE() AND status = 'APPROVED') as is_leave_today
       FROM employee_profile e
       LEFT JOIN user u ON e.user_id = u.id
@@ -525,7 +531,7 @@ class AttendanceRepository {
     final logsSql = 'SELECT * FROM attendance_log WHERE $dateCondition AND clock_in IS NOT NULL';
     final logsResult = await _db.query(logsSql);
 
-    // ดึงช่วงวันที่สำหรับคำนวณ cap วันลาที่อนุมัติแล้ว (กันพลาดกรณีมีใบลาครึ่งวันแต่ clock_out IS NULL)
+    // ดึงช่วงวันที่สำหรับคำนวณ cap วันลาที่อนุมัติแล้วและจำนวนวันลาสุทธิ (ตัดแบ่งวันข้ามงวด + วันหยุดพิเศษ)
     final now = DateTime.now();
     final DateTime rangeStart;
     final DateTime rangeEnd;
@@ -542,7 +548,12 @@ class AttendanceRepository {
     }
     final holidayByDate =
         await SpecialHolidayRepository().getHolidayMapInRange(rangeStart, rangeEnd);
-    final approvedLeaveMap = await getApprovedLeaveDaysByDateRange(rangeStart, rangeEnd);
+    final approvedLeaveMap = await getApprovedLeaveDaysByDateRange(
+      rangeStart,
+      rangeEnd,
+      holidayByDate: holidayByDate,
+      skipClosedDays: true,
+    );
     
     final Map<int, double> presentDaysMap = {};
     for (var row in logsResult) {
@@ -573,6 +584,8 @@ class AttendanceRepository {
       final empMap = Map<String, dynamic>.from(emp);
       final int eId = int.tryParse(empMap['employee_id']?.toString() ?? '0') ?? 0;
       empMap['total_present'] = presentDaysMap[eId] ?? 0.0;
+      empMap['total_leave'] =
+          approvedLeaveMap[eId]?.values.fold(0.0, (a, b) => a + b) ?? 0.0;
       empMap['temp_leave_minutes'] = tempLeaveMinutesMap[eId] ?? 0;
       return empMap;
     }).toList();

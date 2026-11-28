@@ -139,6 +139,69 @@ void main() {
     );
     expect(db.calls.last, isNot(contains('authEmpId')));
   });
+
+  test('GET /today returns today_holiday with or without attendance row', () async {
+    final withLogDb = _TodayHolidayMockDb(hasAttendanceRow: true);
+    final withLogRes = await AttendanceController(
+      connectionFactory: () async => withLogDb,
+    ).router.call(Request(
+      'GET',
+      Uri.parse('http://test/today?date=2026-11-28'),
+      context: {
+        'user': {'id': '70', 'employee_id': 7, 'role': 'DRIVER'}
+      },
+    ));
+    expect(withLogRes.statusCode, 200);
+    final withLogJson = jsonDecode(await withLogRes.readAsString()) as Map;
+    expect(withLogJson['id'], '99');
+    expect(withLogJson['today_holiday']['name'], 'ปิดร้าน');
+    expect(withLogJson['today_holiday']['holiday_type'], 'HALF_AFTERNOON');
+
+    final noLogDb = _TodayHolidayMockDb(hasAttendanceRow: false);
+    final noLogRes = await AttendanceController(
+      connectionFactory: () async => noLogDb,
+    ).router.call(Request(
+      'GET',
+      Uri.parse('http://test/today?date=2026-11-28'),
+      context: {
+        'user': {'id': '70', 'employee_id': 7, 'role': 'DRIVER'}
+      },
+    ));
+    expect(noLogRes.statusCode, 200);
+    final noLogJson = jsonDecode(await noLogRes.readAsString()) as Map;
+    expect(noLogJson['id'], isNull);
+    expect(noLogJson['today_holiday']['holiday_type'], 'HALF_AFTERNOON');
+  });
+}
+
+class _TodayHolidayMockDb {
+  _TodayHolidayMockDb({required this.hasAttendanceRow});
+  final bool hasAttendanceRow;
+
+  Future<Result> execute(String sql, [Map<String, dynamic>? params]) async {
+    if (sql.contains('FROM employee_profile') &&
+        !sql.contains('attendance_log')) {
+      return Result([Row({'id': '7'})]);
+    }
+    if (sql.contains('FROM special_holiday')) {
+      return Result([
+        Row({'name': 'ปิดร้าน', 'holiday_type': 'HALF_AFTERNOON'}),
+      ]);
+    }
+    if (sql.contains('FROM attendance_log') && hasAttendanceRow) {
+      return Result([
+        Row({
+          'id': '99',
+          'employee_user_id': '70',
+          'clock_in': '2026-11-28 07:10:00',
+          'clock_out': null,
+          'status': 'PRESENT',
+          'method': 'MOBILE_GPS',
+        }),
+      ]);
+    }
+    return Result();
+  }
 }
 
 class _EarlyLeaveMockDb {

@@ -116,7 +116,7 @@ class _PayrollDetailDialogState extends ConsumerState<PayrollDetailDialog> {
               const Text('รายได้ (Income)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green)),
               const SizedBox(height: 8),
               if (r.baseSalary > 0) _buildSummaryRow('เงินเดือนพื้นฐาน', r.baseSalary),
-              if (r.dailyWageTotal > 0) _buildSummaryRow('ค่าแรงรายวัน (${r.workDays + r.leaveDays} วัน)', r.dailyWageTotal),
+              if (r.dailyWageTotal > 0) _buildSummaryRow('ค่าแรงรายวัน (${r.workDays} วัน)', r.dailyWageTotal),
               if (r.overtimePay > 0) _buildSummaryRow('ค่าล่วงเวลา (OT)', r.overtimePay),
               if (r.bonus > 0) _buildSummaryRow('โบนัส/เบี้ยเลี้ยง', r.bonus),
               const Divider(),

@@ -126,6 +126,30 @@ class AttendanceController {
         return Response.ok(jsonEncode(null));
       }
 
+      // Check if today is a special holiday (FULL_DAY / HALF_MORNING / HALF_AFTERNOON)
+      Map<String, dynamic>? todayHoliday;
+      try {
+        final holidayResult = await conn.execute(
+          '''
+          SELECT name, holiday_type
+          FROM special_holiday
+          WHERE date = :date
+          LIMIT 1
+          ''',
+          {'date': dateStr},
+        );
+        if (holidayResult.rows.isNotEmpty) {
+          final hr = holidayResult.rows.first;
+          todayHoliday = {
+            'date': dateStr,
+            'name': hr.colByName('name')?.toString() ?? '',
+            'holiday_type':
+                (hr.colByName('holiday_type')?.toString() ?? 'FULL_DAY')
+                    .toUpperCase(),
+          };
+        }
+      } catch (_) {}
+
       final result = await conn.execute(
         '''
         SELECT a.*, e.user_id as employee_user_id
@@ -139,7 +163,13 @@ class AttendanceController {
       );
 
       if (result.rows.isEmpty) {
-        return Response.ok(jsonEncode(null));
+        if (todayHoliday == null) {
+          return Response.ok(jsonEncode(null));
+        }
+        return Response.ok(
+          jsonEncode({'id': null, 'today_holiday': todayHoliday}),
+          headers: {'content-type': 'application/json'},
+        );
       }
 
       final row = result.rows.first;
@@ -215,6 +245,7 @@ class AttendanceController {
         'method': row.colByName('method'),
         'note': row.colByName('note'),
         'today_leave': todayLeave,
+        'today_holiday': todayHoliday,
       };
 
       return Response.ok(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../state/hr/attendance_provider.dart';
+import '../../../state/hr/dashboard_attendance_provider.dart';
 import '../../../state/hr/employee_provider.dart';
 import '../../../widgets/dialogs/admin_pin_dialog.dart';
 import '../../../services/alert_service.dart';
@@ -395,6 +396,9 @@ class _HrAttendanceTabState extends ConsumerState<HrAttendanceTab> {
       context: context,
       builder: (ctx) => const SpecialHolidayDialog(),
     );
-    if (mounted) ref.read(attendanceProvider.notifier).loadToday();
+    if (mounted) {
+      await ref.read(attendanceProvider.notifier).loadToday();
+      ref.invalidate(dashboardAttendanceProvider);
+    }
   }
 }

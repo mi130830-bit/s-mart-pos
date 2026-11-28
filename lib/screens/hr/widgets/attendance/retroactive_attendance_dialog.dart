@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../../../../models/hr/attendance_log.dart';
 import '../../../../models/hr/employee_profile.dart';
 import '../../../../models/hr/leave_request.dart';
+import '../../../../models/hr/special_holiday.dart';
 import '../../../../repositories/hr/attendance_repository.dart';
+import '../../../../repositories/hr/special_holiday_repository.dart';
 import '../../../../services/hr/attendance_calculation_service.dart';
 import '../../../../state/auth_provider.dart';
 import '../../../../utils/snackbar_utils.dart';
@@ -62,6 +64,7 @@ class _RetroactiveAttendanceDialogState
   String? _leaveAdjustment; // null, 'HALF_AFTERNOON', 'HALF_MORNING', 'CANCEL_LEAVE'
   bool _hasClockOut = true;
   bool _saving = false;
+  SpecialHoliday? _specialHoliday;
 
   @override
   void initState() {
@@ -125,6 +128,23 @@ class _RetroactiveAttendanceDialogState
     _outHourCtrl = TextEditingController(text: outH.toString().padLeft(2, '0'));
     _outMinCtrl = TextEditingController(text: outM.toString().padLeft(2, '0'));
     _reasonCtrl = TextEditingController(text: defaultReason);
+    _loadSpecialHoliday();
+  }
+
+  Future<void> _loadSpecialHoliday() async {
+    try {
+      final d = DateTime(
+        widget.targetDate.year,
+        widget.targetDate.month,
+        widget.targetDate.day,
+      );
+      final map = await SpecialHolidayRepository().getHolidayMapInRange(d, d);
+      final key =
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      if (mounted && map[key] != null) {
+        setState(() => _specialHoliday = map[key]);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -208,9 +228,11 @@ class _RetroactiveAttendanceDialogState
       method: 'HR_OVERRIDE',
       status: 'ON_TIME',
     );
-    return AttendanceCalculationService.calculateFractionalDays(
+    return AttendanceCalculationService.computeWorkDaysForLog(
       tempLog,
+      isFinalDay: false,
       roleType: widget.employee.roleType,
+      specialHoliday: _specialHoliday,
     );
   }
 

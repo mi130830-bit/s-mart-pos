@@ -2,14 +2,12 @@ import '../../models/hr/employee_profile.dart';
 import '../../models/hr/payroll_record.dart';
 import '../../repositories/hr/employee_repository.dart';
 import '../../repositories/hr/attendance_repository.dart';
-import '../../repositories/hr/leave_repository.dart';
 import '../../repositories/hr/advance_repository.dart';
 import 'hr_payroll_rules.dart';
 
 class PayrollCalculationService {
   final EmployeeRepository _employeeRepo = EmployeeRepository();
   final AttendanceRepository _attendanceRepo = AttendanceRepository();
-  final LeaveRepository _leaveRepo = LeaveRepository();
   final AdvanceRepository _advanceRepo = AdvanceRepository();
 
   Future<List<PayrollRecord>> calculateAllForPeriod(
@@ -44,9 +42,13 @@ class PayrollCalculationService {
     }
 
     final Map<int, double> workDaysByEmp = {};
+    final Map<int, double> leaveDaysByEmp = {};
     if (fullPeriodEmployees.isNotEmpty) {
       workDaysByEmp.addAll(
         await _attendanceRepo.countWorkDaysMap(fullPeriodEmployees, start, end),
+      );
+      leaveDaysByEmp.addAll(
+        await _attendanceRepo.countApprovedLeaveDaysMap(start, end),
       );
     }
     if (dailyFinalDayEmployees.isNotEmpty) {
@@ -54,6 +56,13 @@ class PayrollCalculationService {
         await _attendanceRepo.countWorkDaysMap(
             dailyFinalDayEmployees, end, end),
       );
+      final dailyLeaveMap = await _attendanceRepo.countApprovedLeaveDaysMap(
+        end,
+        end,
+      );
+      for (final emp in dailyFinalDayEmployees) {
+        leaveDaysByEmp[emp.id] = dailyLeaveMap[emp.id] ?? 0.0;
+      }
     }
 
     final List<PayrollRecord> records = [];
@@ -66,6 +75,7 @@ class PayrollCalculationService {
         skipAdvanceDeduction: skipAdvanceDeduction,
         preloadedEmployee: emp,
         preloadedWorkDays: workDaysByEmp[emp.id] ?? 0.0,
+        preloadedLeaveDays: leaveDaysByEmp[emp.id] ?? 0.0,
       );
       if (record != null) {
         records.add(record);
@@ -79,7 +89,8 @@ class PayrollCalculationService {
       {bool isAllCycle = false,
       bool skipAdvanceDeduction = false,
       EmployeeProfile? preloadedEmployee,
-      double? preloadedWorkDays}) async {
+      double? preloadedWorkDays,
+      double? preloadedLeaveDays}) async {
     // 1. Get Employee Profile
     final emp = preloadedEmployee ?? await _employeeRepo.getById(employeeId);
     if (emp == null) return null;
@@ -103,15 +114,10 @@ class PayrollCalculationService {
     final int absentDays = 0;
     final int lateCount = 0;
 
-    // 4. Get Leave Days (Paid)
-    final leaves =
-        await _leaveRepo.getApprovedInRange(employeeId, calcStart, calcEnd);
-    double leaveDays = 0;
-    for (var l in leaves) {
-      // In a real system, we'd calculate intersection of leave date range and period date range
-      // For simplicity, we just add total_days.
-      leaveDays += l.totalDays;
-    }
+    // 4. Get Leave Days (clipped to [calcStart..calcEnd], excluding Sundays & holidays)
+    double leaveDays = preloadedLeaveDays ??
+        await _attendanceRepo.countApprovedLeaveDays(
+            employeeId, calcStart, calcEnd);
 
     // ✅ ป้องกันการนับวันทำงาน + วันลาเกินจำนวนวันจริงในรอบ (Auto-cap protection)
     final int maxDaysInPeriod = calcEnd.difference(calcStart).inDays + 1;

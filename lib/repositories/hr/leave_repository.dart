@@ -323,7 +323,7 @@ class LeaveRepository {
     await _db.execute('''
       UPDATE leave_request
       SET end_date = NOW(),
-          total_days = ROUND(TIMESTAMPDIFF(MINUTE, start_date, NOW()) / 60.0 / 8.0, 2)
+          total_days = ROUND(TIMESTAMPDIFF(MINUTE, start_date, NOW()) / 60.0 / 10.0, 2)
       WHERE employee_id = :emp_id
         AND leave_format = 'HOURLY'
         AND total_days = 0

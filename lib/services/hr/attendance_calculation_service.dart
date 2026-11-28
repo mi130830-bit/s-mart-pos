@@ -255,6 +255,63 @@ class AttendanceCalculationService {
     return workDays;
   }
 
+  /// สรุปวันลาอนุมัติแยกตาม (employeeId -> {yyyy-MM-dd: วันลา}) โดยตัดแบ่งเฉพาะช่วง [start]..[end]
+  /// และข้ามวันอาทิตย์ / วันหยุดพิเศษเต็มวัน รวมถึงจำกัดไม่เกิน 0.5 วันในวันหยุดพิเศษครึ่งวันเมื่อ [skipClosedDays] = true
+  static Map<int, Map<String, double>> accumulateLeaveDaysFromRows(
+    List<Map<String, dynamic>> rows, {
+    required DateTime start,
+    required DateTime end,
+    Map<String, SpecialHoliday>? holidayByDate,
+    bool skipClosedDays = false,
+  }) {
+    final result = <int, Map<String, double>>{};
+    final rangeStart = DateTime(start.year, start.month, start.day);
+    final rangeEnd = DateTime(end.year, end.month, end.day);
+
+    for (final row in rows) {
+      final empId = int.tryParse(row['employee_id']?.toString() ?? '');
+      final sRaw = DateTime.tryParse(row['start_date']?.toString() ?? '');
+      final eRaw = DateTime.tryParse(row['end_date']?.toString() ?? '');
+      if (empId == null || sRaw == null || eRaw == null) continue;
+
+      final leaveStart = DateTime(sRaw.year, sRaw.month, sRaw.day);
+      final leaveEnd = DateTime(eRaw.year, eRaw.month, eRaw.day);
+      final format = row['leave_format']?.toString().toUpperCase() ?? 'FULL_DAY';
+      final totalDays =
+          double.tryParse(row['total_days']?.toString() ?? '') ?? 1.0;
+
+      final spanDays = leaveEnd.difference(leaveStart).inDays + 1;
+      final perDayFraction = isHalfDayFormat(format)
+          ? 0.5
+          : (format == 'HOURLY'
+              ? (spanDays > 0 ? totalDays / spanDays : totalDays)
+                  .clamp(0.0, 1.0)
+              : 1.0);
+
+      final clippedStart =
+          leaveStart.isBefore(rangeStart) ? rangeStart : leaveStart;
+      final clippedEnd = leaveEnd.isAfter(rangeEnd) ? rangeEnd : leaveEnd;
+      final empMap = result.putIfAbsent(empId, () => <String, double>{});
+      for (var d = clippedStart;
+          !d.isAfter(clippedEnd);
+          d = DateTime(d.year, d.month, d.day + 1)) {
+        final key =
+            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+        double cap = 1.0;
+        if (skipClosedDays) {
+          if (d.weekday == DateTime.sunday) continue;
+          final holiday = holidayByDate?[key];
+          if (holiday != null) {
+            if (holiday.isFullDay) continue;
+            cap = holiday.openFraction;
+          }
+        }
+        empMap[key] = ((empMap[key] ?? 0.0) + perDayFraction).clamp(0.0, cap);
+      }
+    }
+    return result;
+  }
+
   static int _calculateTempOutOverlapMinutes(
     AttendanceLog log,
     DateTime actualIn,
