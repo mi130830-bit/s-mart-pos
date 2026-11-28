@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../services/employee_identity.dart';
+import '../services/leave_clockout_helper.dart';
 
 class AttendanceController {
   AttendanceController({Future<dynamic> Function()? connectionFactory})
@@ -149,6 +150,19 @@ class AttendanceController {
           };
         }
       } catch (_) {}
+
+      if (todayHoliday == null) {
+        final parsedDate = DateTime.tryParse(dateStr);
+        if (parsedDate != null &&
+            LeaveClockOutHelper.isRegularHalfDaySaturday(parsedDate)) {
+          todayHoliday = {
+            'date': dateStr,
+            'name': 'วันเสาร์ทำงานครึ่งวันเช้า',
+            'holiday_type': 'HALF_AFTERNOON',
+            'is_regular_half_day_saturday': true,
+          };
+        }
+      }
 
       final result = await conn.execute(
         '''

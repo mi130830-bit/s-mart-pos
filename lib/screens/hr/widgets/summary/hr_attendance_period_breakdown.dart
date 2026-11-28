@@ -38,7 +38,10 @@ class _EmployeePeriodRowData {
       leaveDays > 0 ||
       workedEntries.any((e) {
         final expectedWork =
-            (e.day.holiday != null && !e.day.isFullDayHoliday) ? 0.5 : 1.0;
+            AttendanceCalculationService.isRegularHalfDaySaturday(e.day.date) ||
+                    (e.day.holiday != null && !e.day.isFullDayHoliday)
+                ? 0.5
+                : 1.0;
         return e.workDays < expectedWork || e.isIncomplete;
       });
 }

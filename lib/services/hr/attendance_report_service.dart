@@ -3,6 +3,7 @@ import '../../models/hr/employee_profile.dart';
 import '../../models/hr/leave_request.dart';
 import '../../models/hr/special_holiday.dart';
 import '../mysql_service.dart';
+import 'attendance_calculation_service.dart';
 
 DateTime attendanceDate(DateTime value) =>
     DateTime(value.year, value.month, value.day);
@@ -144,7 +145,11 @@ class AttendanceReportService {
               !date.isAfter(attendanceDate(employee.resignDate!)));
       final specialHoliday = holidayMap[date];
       final isSunday = date.weekday == DateTime.sunday;
-      final isFullDayHoliday = isSunday || (specialHoliday?.isFullDay ?? false);
+      final isHalfDaySat =
+          AttendanceCalculationService.isRegularHalfDaySaturday(date);
+      final isFullDayHoliday = isSunday ||
+          (specialHoliday?.isFullDay ?? false) ||
+          (specialHoliday == null && isHalfDaySat);
       final double openCapacity = isFullDayHoliday
           ? 0.0
           : (specialHoliday?.openFraction ?? 1.0);
@@ -156,7 +161,7 @@ class AttendanceReportService {
               ? (specialHoliday.isFullDay
                   ? specialHoliday.name
                   : '${specialHoliday.name} (${specialHoliday.shortLabel})')
-              : null);
+              : (isHalfDaySat ? 'วันเสาร์ (ครึ่งเช้า • ไม่คิดขาด/ลา)' : null));
       final dayLeaves = leaves
           .where((l) =>
               l.employeeId == employee.id &&

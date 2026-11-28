@@ -7,6 +7,22 @@ class LeaveClockOutHelper {
   static const int halfDayFlexStartMinutes = 11 * 60 + 45; // 705
   static const int halfDayFlexEndMinutes = 13 * 60 + 15; // 795
 
+  /// Regular Saturday half-day morning shift policy effective date (Dec 5, 2026).
+  static final DateTime saturdayHalfDayEffectiveDate = DateTime(2026, 12, 5);
+
+  static bool isRegularHalfDaySaturday(DateTime date) {
+    final d = DateTime(date.year, date.month, date.day);
+    return !d.isBefore(saturdayHalfDayEffectiveDate) &&
+        d.weekday == DateTime.saturday;
+  }
+
+  /// End-of-day cutoff minutes: 11:45 on regular half-day Saturdays (>= 2026-12-05),
+  /// otherwise 16:40.
+  static int effectiveEndOfDayMinutesForDate(DateTime date) =>
+      isRegularHalfDaySaturday(date)
+          ? halfDayFlexStartMinutes
+          : endOfDayMinutes;
+
   static String formatSqlDateTime(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
     final m = dt.month.toString().padLeft(2, '0');
@@ -58,7 +74,7 @@ class LeaveClockOutHelper {
     }
 
     final currentMinutes = current.hour * 60 + current.minute;
-    if (currentMinutes >= endOfDayMinutes) return null;
+    if (currentMinutes >= effectiveEndOfDayMinutesForDate(current)) return null;
 
     final upperFormat = leaveFormat.toUpperCase();
     final isMidDayLeave = upperFormat == 'HOURLY' ||
@@ -141,7 +157,9 @@ class LeaveClockOutHelper {
           ((leaveFormat == 'HALF_DAY_AFTERNOON' ||
                   leaveFormat == 'HALF_AFTERNOON') &&
               createdMins >= halfDayFlexStartMinutes);
-      if (sameDay && isEarlyOrAfternoon && createdMins < endOfDayMinutes) {
+      if (sameDay &&
+          isEarlyOrAfternoon &&
+          createdMins < effectiveEndOfDayMinutesForDate(createdAt)) {
         effectiveClockOut = createdAt;
       }
     }

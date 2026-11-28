@@ -72,6 +72,12 @@ class ChatController {
       final metadata = data['metadata'] is Map
           ? Map<String, dynamic>.from(data['metadata'] as Map)
           : null;
+      final onlyClockedInToday =
+          data['only_clocked_in_today'] == true ||
+          metadata?['only_clocked_in_today'] == true;
+      final effectiveMetadata = onlyClockedInToday
+          ? <String, dynamic>{...?metadata, 'only_clocked_in_today': true}
+          : metadata;
 
       final conn = await DbConfig().connection;
       if (dryRun) {
@@ -87,7 +93,7 @@ class ChatController {
         );
       }
 
-      final metaJsonStr = metadata != null ? jsonEncode(metadata) : null;
+      final metaJsonStr = effectiveMetadata != null ? jsonEncode(effectiveMetadata) : null;
       final insertRes = await conn.execute(
         '''
         INSERT INTO chat_messages
@@ -116,7 +122,7 @@ class ChatController {
         'sender_role': senderRole,
         'message_type': messageType,
         'content': content,
-        'metadata': metadata,
+        'metadata': effectiveMetadata,
         'created_at': nowStr,
       };
 
@@ -137,6 +143,7 @@ class ChatController {
             messageType: messageType,
             content: content,
             messageId: newId,
+            onlyClockedInToday: onlyClockedInToday,
           ),
         ),
       );

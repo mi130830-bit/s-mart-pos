@@ -15,6 +15,20 @@ class ChatPushService {
         : ['CASHIER', 'REQUESTER'].contains(r);
   }
 
+  static String buildRecipientQuery({required bool onlyClockedInToday}) {
+    if (!onlyClockedInToday) {
+      return '''SELECT id, role, fcm_token FROM user
+        WHERE isActive = 1 AND id != :sender AND fcm_token IS NOT NULL AND fcm_token != '' ''';
+    }
+    return '''SELECT DISTINCT u.id, u.role, u.fcm_token
+        FROM user u
+        JOIN employee_profile e ON e.user_id = u.id
+        JOIN attendance_log a ON a.employee_id = e.id
+          AND DATE(a.date) = CURDATE()
+          AND a.clock_in IS NOT NULL
+        WHERE u.isActive = 1 AND u.id != :sender AND u.fcm_token IS NOT NULL AND u.fcm_token != '' ''';
+  }
+
   Future<void> send({
     required String channel,
     required String senderName,
@@ -22,6 +36,7 @@ class ChatPushService {
     required String messageType,
     required String content,
     required int messageId,
+    bool onlyClockedInToday = false,
   }) async {
     final endpoint = EnvConfig()['CHAT_PUSH_RELAY_URL'] ?? '';
     final secret = EnvConfig()['CHAT_PUSH_RELAY_SECRET'] ?? '';
@@ -33,8 +48,7 @@ class ChatPushService {
       // Complete DB work within the request scope; never leave an unawaited DB task.
       final conn = await DbConfig().connection;
       final rows = await conn.execute(
-        '''SELECT id, role, fcm_token FROM user
-        WHERE isActive = 1 AND id != :sender AND fcm_token IS NOT NULL AND fcm_token != '' ''',
+        buildRecipientQuery(onlyClockedInToday: onlyClockedInToday),
         {'sender': senderId},
       );
       final tokens = rows.rows

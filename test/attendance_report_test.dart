@@ -261,4 +261,69 @@ void main() {
     expect(result[7].isFullDayHoliday, isFalse);
     expect(result[7].status, contains('ยังไม่ลงเวลา'));
   });
+
+  test('Regular half-day Saturdays (>= 2026-12-05) do not count absent/leave or expect check-in', () {
+    final activeEmployee = EmployeeProfile(
+      id: 1,
+      displayName: 'Active Test',
+      roleType: 'DRIVER',
+      wageType: 'DAILY',
+      hireDate: DateTime(2026, 10, 2),
+    );
+    final days = AttendanceReportService.calculate(
+      employee: activeEmployee,
+      start: DateTime(2026, 11, 28),
+      end: DateTime(2026, 12, 5),
+      now: DateTime(2026, 12, 5),
+      holidays: [],
+      logs: [
+        AttendanceLog(
+          id: 21,
+          employeeId: 1,
+          date: DateTime(2026, 12, 5),
+          clockIn: DateTime(2026, 12, 5, 8, 15),
+          clockOut: DateTime(2026, 12, 5, 11, 50),
+          method: 'MOBILE_GPS',
+          status: 'ON_TIME',
+        ),
+      ],
+      leaves: [
+        LeaveRequest(
+          id: 99,
+          employeeId: 1,
+          leaveType: 'PERSONAL',
+          leaveFormat: 'FULL_DAY',
+          startDate: DateTime(2026, 12, 5),
+          endDate: DateTime(2026, 12, 5),
+          totalDays: 1,
+          status: 'APPROVED',
+        ),
+      ],
+    );
+
+    // 2026-11-28 (before Dec 5): regular working day if no special_holiday
+    expect(days.first.isFullDayHoliday, isFalse);
+
+    // 2026-12-05 (worked Sat): present, 0 leave charged, 0 absent
+    final decSatWorked = days.last;
+    expect(decSatWorked.present, isTrue);
+    expect(decSatWorked.leaveDays, 0.0);
+    expect(decSatWorked.absent, 0.0);
+    expect(decSatWorked.holiday, contains('ครึ่งเช้า'));
+
+    // 2026-12-05 when employee did NOT clock in: not absent, no 'ยังไม่ลงเวลา'
+    final decSatOff = AttendanceReportService.calculate(
+      employee: activeEmployee,
+      start: DateTime(2026, 12, 5),
+      end: DateTime(2026, 12, 5),
+      now: DateTime(2026, 12, 5),
+      holidays: [],
+      logs: [],
+      leaves: [],
+    ).single;
+    expect(decSatOff.present, isFalse);
+    expect(decSatOff.absent, 0.0);
+    expect(decSatOff.leaveDays, 0.0);
+    expect(decSatOff.status, isNot(contains('ยังไม่ลงเวลา')));
+  });
 }

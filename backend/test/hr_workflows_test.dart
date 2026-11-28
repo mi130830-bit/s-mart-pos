@@ -3,6 +3,7 @@ import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 import 'package:backend/controllers/hr_controller.dart';
 import 'package:backend/controllers/attendance_controller.dart';
+import 'package:backend/services/chat_push_service.dart';
 import 'package:backend/services/leave_clockout_helper.dart';
 
 class Row {
@@ -172,6 +173,59 @@ void main() {
     expect(noLogJson['id'], isNull);
     expect(noLogJson['today_holiday']['holiday_type'], 'HALF_AFTERNOON');
   });
+
+  test('Regular half-day Saturdays (>= 2026-12-05) return virtual HALF_AFTERNOON holiday & 11:45 cutoff', () async {
+    expect(
+      LeaveClockOutHelper.isRegularHalfDaySaturday(DateTime(2026, 11, 28)),
+      isFalse,
+    );
+    expect(
+      LeaveClockOutHelper.effectiveEndOfDayMinutesForDate(DateTime(2026, 11, 28)),
+      16 * 60 + 40,
+    );
+    expect(
+      LeaveClockOutHelper.isRegularHalfDaySaturday(DateTime(2026, 12, 5)),
+      isTrue,
+    );
+    expect(
+      LeaveClockOutHelper.effectiveEndOfDayMinutesForDate(DateTime(2026, 12, 5)),
+      11 * 60 + 45,
+    );
+
+    final db = _RegularSaturdayMockDb();
+    final res = await AttendanceController(
+      connectionFactory: () async => db,
+    ).router.call(Request(
+      'GET',
+      Uri.parse('http://test/today?date=2026-12-05'),
+      context: {
+        'user': {'id': '70', 'employee_id': 7, 'role': 'DRIVER'}
+      },
+    ));
+    expect(res.statusCode, 200);
+    final json = jsonDecode(await res.readAsString()) as Map;
+    expect(json['today_holiday']['holiday_type'], 'HALF_AFTERNOON');
+    expect(json['today_holiday']['is_regular_half_day_saturday'], isTrue);
+
+    expect(
+      ChatPushService.buildRecipientQuery(onlyClockedInToday: false),
+      isNot(contains('JOIN attendance_log')),
+    );
+    expect(
+      ChatPushService.buildRecipientQuery(onlyClockedInToday: true),
+      contains('JOIN attendance_log'),
+    );
+  });
+}
+
+class _RegularSaturdayMockDb {
+  Future<Result> execute(String sql, [Map<String, dynamic>? params]) async {
+    if (sql.contains('FROM employee_profile') &&
+        !sql.contains('attendance_log')) {
+      return Result([Row({'id': '7'})]);
+    }
+    return Result();
+  }
 }
 
 class _TodayHolidayMockDb {

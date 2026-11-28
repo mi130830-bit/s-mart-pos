@@ -11,6 +11,16 @@ class AttendanceCalculationService {
   static const int halfDayFlexStartMinutes = 11 * 60 + 45; // 705
   static const int halfDayFlexEndMinutes = 13 * 60 + 15; // 795
 
+  /// วันเสาร์ที่เริ่มใช้นโยบายวันเสาร์ทำงานครึ่งวันเช้า (07:00/07:30–12:00 น.)
+  static final DateTime saturdayHalfDayEffectiveDate = DateTime(2026, 12, 5);
+
+  /// ตรวจสอบว่าเป็นวันเสาร์ทำงานครึ่งวันเช้าตามนโยบายใหม่หรือไม่ (ตั้งแต่ 5 ธ.ค. 2569)
+  static bool isRegularHalfDaySaturday(DateTime date) {
+    final d = DateTime(date.year, date.month, date.day);
+    return !d.isBefore(saturdayHalfDayEffectiveDate) &&
+        d.weekday == DateTime.saturday;
+  }
+
   static bool isHalfDayFormat(String? format) {
     final upper = format?.toUpperCase() ?? '';
     return upper == 'HALF_MORNING' ||
@@ -19,11 +29,18 @@ class AttendanceCalculationService {
         upper == 'HALF_DAY_AFTERNOON';
   }
 
-  /// คำนวณรูปแบบและจำนวนวันลาจากการขอออกงานก่อนเวลา (ก่อน 16:40 น.)
+  /// คำนวณรูปแบบและจำนวนวันลาจากการขอออกงานก่อนเวลา
   static ({String leaveFormat, double totalDays}) calculateEarlyLeaveMeta(
     DateTime requestTime,
   ) {
     final minutes = requestTime.hour * 60 + requestTime.minute;
+    if (isRegularHalfDaySaturday(requestTime)) {
+      final earlyMinutes = ((12 * 60) - minutes).clamp(0, 5 * 60);
+      int deductionHours = earlyMinutes ~/ 60;
+      if (earlyMinutes % 60 > 10) deductionHours += 1;
+      deductionHours = deductionHours.clamp(1, 5);
+      return (leaveFormat: 'HOURLY', totalDays: deductionHours / 10.0);
+    }
     if (minutes >= halfDayFlexStartMinutes && minutes <= halfDayFlexEndMinutes) {
       return (leaveFormat: 'HALF_DAY_AFTERNOON', totalDays: 0.5);
     }
@@ -71,7 +88,9 @@ class AttendanceCalculationService {
   }
 
   /// ตรวจสอบว่าเข้างานสายหรือไม่ โดยเทียบกับเวลาเริ่มกะของ role นั้น
+  /// (วันเสาร์ครึ่งวันเช้าตั้งแต่ 5 ธ.ค. 2569 ไม่คิดมาสาย)
   static bool isLate(DateTime clockInTime, String roleType) {
+    if (isRegularHalfDaySaturday(clockInTime)) return false;
     final shift = getShiftStart(roleType);
     final shiftStart = DateTime(
       clockInTime.year, clockInTime.month, clockInTime.day,
@@ -158,7 +177,8 @@ class AttendanceCalculationService {
   }
 
   /// คำนวณวันทำงานสุทธิของ 1 บันทึก โดยรองรับทั้งวันปกติ, วันหยุดพิเศษเต็มวัน (0.0),
-  /// วันหยุดพิเศษครึ่งวัน (0.5 สูงสุดตามเวลาทำงานจริง), และเพดานวันลาอนุมัติ
+  /// วันหยุดพิเศษครึ่งวัน / วันเสาร์ครึ่งวันเช้าตั้งแต่ 5 ธ.ค. 2569 (0.5 สูงสุด),
+  /// และเพดานวันลาอนุมัติ
   static double computeWorkDaysForLog(
     AttendanceLog log, {
     required bool isFinalDay,
@@ -169,12 +189,27 @@ class AttendanceCalculationService {
     if (log.clockIn == null || log.status == 'ABSENT') return 0.0;
     if (specialHoliday != null) {
       if (specialHoliday.isFullDay) return 0.0;
-      return _calculateHalfDayHolidayWorkDays(
+      return _calculateHalfDayWorkDays(
         log,
-        specialHoliday: specialHoliday,
+        isHalfMorningWindow: specialHoliday.isHalfMorning,
+        isHalfAfternoonWindow: specialHoliday.isHalfAfternoon,
+        maxFraction: specialHoliday.openFraction,
         isFinalDay: isFinalDay,
         roleType: roleType,
         approvedLeaveDays: approvedLeaveDays,
+      );
+    }
+
+    if (isRegularHalfDaySaturday(log.date)) {
+      return _calculateHalfDayWorkDays(
+        log,
+        isHalfMorningWindow: false,
+        isHalfAfternoonWindow: true,
+        maxFraction: 0.5,
+        isFinalDay: isFinalDay,
+        roleType: roleType,
+        approvedLeaveDays: 0.0,
+        ignoreLate: true,
       );
     }
 
@@ -190,12 +225,15 @@ class AttendanceCalculationService {
     );
   }
 
-  static double _calculateHalfDayHolidayWorkDays(
+  static double _calculateHalfDayWorkDays(
     AttendanceLog log, {
-    required SpecialHoliday specialHoliday,
+    required bool isHalfMorningWindow,
+    required bool isHalfAfternoonWindow,
+    required double maxFraction,
     required bool isFinalDay,
     required String roleType,
     required double approvedLeaveDays,
+    bool ignoreLate = false,
   }) {
     final baseIn = log.clockIn!;
     final day = DateTime(baseIn.year, baseIn.month, baseIn.day);
@@ -203,14 +241,18 @@ class AttendanceCalculationService {
 
     final DateTime standardIn;
     final DateTime standardOut;
-    if (specialHoliday.isHalfMorning) {
+    if (isHalfMorningWindow) {
       // ปิดครึ่งเช้า -> เปิดทำงานครึ่งบ่าย 12:00 - 17:00 (5 ชม. = 0.5 วัน)
       standardIn = DateTime(day.year, day.month, day.day, 12, 0);
       standardOut = DateTime(day.year, day.month, day.day, 17, 0);
     } else {
-      // ปิดครึ่งบ่าย -> เปิดทำงานครึ่งเช้า 07:00/07:30 - 12:00 (5 ชม. = 0.5 วัน)
+      // เปิดทำงานครึ่งเช้า 07:00/07:30 - 12:00 (5 ชม. = 0.5 วัน)
       standardIn = DateTime(day.year, day.month, day.day, shift.hour, shift.minute);
       standardOut = DateTime(day.year, day.month, day.day, 12, 0);
+    }
+
+    if (ignoreLate && !baseIn.isBefore(standardOut)) {
+      return 0.0;
     }
 
     final actualIn = !baseIn.isAfter(standardIn) ? standardIn : baseIn;
@@ -220,11 +262,9 @@ class AttendanceCalculationService {
     } else {
       final rawOut = log.clockOut!;
       final outMinutes = rawOut.hour * 60 + rawOut.minute;
-      if (specialHoliday.isHalfAfternoon &&
-          outMinutes >= halfDayFlexStartMinutes) {
+      if (isHalfAfternoonWindow && outMinutes >= halfDayFlexStartMinutes) {
         actualOut = standardOut;
-      } else if (specialHoliday.isHalfMorning &&
-          outMinutes >= endOfDayMinutes) {
+      } else if (isHalfMorningWindow && outMinutes >= endOfDayMinutes) {
         actualOut = standardOut;
       } else {
         actualOut = rawOut.isAfter(standardOut) ? standardOut : rawOut;
@@ -232,7 +272,7 @@ class AttendanceCalculationService {
     }
 
     int shortfallMinutes = 0;
-    if (actualIn.isAfter(standardIn)) {
+    if (!ignoreLate && actualIn.isAfter(standardIn)) {
       shortfallMinutes += actualIn.difference(standardIn).inMinutes;
     }
     if (actualOut.isBefore(standardOut)) {
@@ -245,11 +285,11 @@ class AttendanceCalculationService {
 
     final int workHours = (5 - deductionHours).clamp(0, 5);
     double workDays =
-        normalizeDailyWorkDays(workHours / 10.0).clamp(0.0, specialHoliday.openFraction);
+        normalizeDailyWorkDays(workHours / 10.0).clamp(0.0, maxFraction);
 
     if (log.clockOut == null && approvedLeaveDays > 0) {
       final maxAllowed =
-          (specialHoliday.openFraction - approvedLeaveDays).clamp(0.0, specialHoliday.openFraction);
+          (maxFraction - approvedLeaveDays).clamp(0.0, maxFraction);
       if (workDays > maxAllowed) workDays = maxAllowed;
     }
     return workDays;
@@ -304,6 +344,9 @@ class AttendanceCalculationService {
           if (holiday != null) {
             if (holiday.isFullDay) continue;
             cap = holiday.openFraction;
+          } else if (isRegularHalfDaySaturday(d)) {
+            // วันเสาร์ครึ่งวันเช้า (ตั้งแต่ 5 ธ.ค. 2569) ไม่นับเป็นวันลา/ขาด
+            continue;
           }
         }
         empMap[key] = ((empMap[key] ?? 0.0) + perDayFraction).clamp(0.0, cap);
