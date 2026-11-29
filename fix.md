@@ -8925,3 +8925,15 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - `s_link`: `flutter analyze` ไฟล์ที่แก้/เทสผ่าน (`No issues found!`) + `flutter test --no-pub` ผ่าน **27/27**
   - `pos_desktop`: `flutter test --no-pub test/attendance_report_test.dart test/services/weekly_payroll_voucher_days_test.dart test/services/hr_payroll_rules_test.dart test/attendance_calendar_test.dart` ผ่าน **29/29**
   - บิลด์ไฟล์ติดตั้งลงใน `C:\Users\msiri\Desktop\SmartPOS_Builds\`: [S_MartPOS_Setup_v3.0.3.exe](file:///C:/Users/msiri/Desktop/SmartPOS_Builds/S_MartPOS_Setup_v3.0.3.exe) (29,102,052 bytes), [S_Link_v5.1.21_160.aab](file:///C:/Users/msiri/Desktop/SmartPOS_Builds/S_Link_v5.1.21_160.aab) (118,742,291 bytes), [S_Link_v5.1.21_160.apk](file:///C:/Users/msiri/Desktop/SmartPOS_Builds/S_Link_v5.1.21_160.apk) (130,850,141 bytes)
+
+## [2026-11-29]
+
+### 1. แก้ไขปัญหาแจ้งเตือนซ้ำคนละห้อง Telegram บน LXC 104 (`face_server.py`, `smartpos_notifier_daemon.py`, `subscribers.json`)
+- **สร้างจุดเซฟก่อนแก้ไข**: สำรองไฟล์ต้นฉบับทั้ง 3 ไฟล์บน LXC 104 ไว้ที่ `/opt/smartpos_ai/backups/2026-11-29/`
+- **แยกปลายทางห้องเดี่ยวไม่ให้ส่งซ้ำ 2 ห้องพร้อมกัน**:
+  - **LXC 104 `/opt/smartpos_ai/face_server.py`** (`smartpos-face-recognition.service`, Main PID `131201`): ปรับ `TELEGRAM_CHATS` จาก `[5637538985, -5576020223]` เป็น **`[5637538985]`** (แชทส่วนตัวพี่ติกับบอทน้องเจนนี่เท่านั้น ไม่ส่งซ้ำเข้ากลุ่ม `POS notfy`)
+  - **LXC 104 `/opt/smartpos_ai/smartpos_notifier_daemon.py`** (`smartpos-notifier.service`, Main PID `131198`):
+    - ตัดลูปยิงซ้ำ multicast ผ่าน `JENNIE_BOT_TOKEN` ใน `send_alert_multicast` ออก ให้ส่งเฉพาะห้อง **`-5576020223` (`POS notfy`)** ห้องเดียว และปรับ `check_system_errors` เป็น `send_to_channel=True` เพื่อให้ Alert Error ยังส่งเข้า `POS notfy` ตามปกติ
+    - ตัดเหตุการณ์ `DELETE_PRODUCT` ออกจาก `check_security_audit` เพื่อไม่ให้ยิงซ้ำใน `POS notfy` ชนกับฝั่ง POS Desktop → n8n (`pos_events_hub_01`)
+  - **LXC 104 `/opt/smartpos_ai/subscribers.json`**: ลบ ID เก่าที่ไม่ใช้งาน (`"123456"`, `"8752366556"`) ออก เหลือเฉพาะ **`["5637538985"]`**
+- **การตรวจสอบ**: รัน `py_compile` ผ่านทั้ง 2 ไฟล์และรีสตาร์ทเซอร์วิสบน LXC 104 (`active (running)`) เรียบร้อย
