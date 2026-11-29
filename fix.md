@@ -8978,3 +8978,15 @@ otate_backups.ps1 (  .bak ตกค้าง)
   - เพิ่ม `authenticate_slink_user()` และ `is_slink_user_active()` ใน `app/pos_connector.py` ตรวจรหัสผ่าน `bcrypt` ตรงกับตาราง `sorborikan.user` / `sorborikan_company.user`, ผูกสิทธิ์อัตโนมัติ (`ADMIN` -> `ADMIN`, `HR` -> `APPROVER`, อื่นๆ -> `STAFF`), ปิด `/docs`, `/redoc`, `/openapi.json` และบังคับต้องกด Login ที่ `/login` ก่อนเข้าทุกหน้า พร้อมยกเลิกรหัสผ่านเริ่มต้นชั่วคราวเดิม
   - อัปเกรด `bot/telegram_bot.py` เพิ่มคำสั่ง `/login ชื่อผู้ใช้ รหัสผ่าน` (ใช้บัญชี S-Link เดียวกัน และลบข้อความรหัสผ่านออกจากแชททันที), คำสั่ง `/logout`, ตรวจสถานะ `isActive` จาก S-Link แบบเรียลไทม์, และส่งการ์ดแจ้งเตือนขออนุมัติไปยัง `ADMIN`/`APPROVER` อัตโนมัติเมื่อลูกน้องกด "ส่งขออนุมัติ"
   - ทดสอบบน `LXC 108`: `unittest` ผ่าน `6/6`, ตรวจ `bcrypt` + Live S-Link user lookup (`miti` active), ยืนยันบังคับ `/login` (`303`), `/docs` ปิด (`404`), รหัสผ่านชั่วคราวเดิมถูกปฏิเสธ (`401`), ทั้ง 2 systemd services สถานะ `active`
+
+## [2026-11-30]
+
+### 1. ผูก Token และเปิดใช้งานบอท Telegram ผู้ช่วยบัญชี `@Jadkanbill_bot` บน `LXC 108`
+- **สร้างจุดเซฟก่อนแก้ไข**: สำรองไฟล์ `/opt/accounting_docs/.env` บน `LXC 108` (`192.168.1.208`) ไว้ที่ `/opt/accounting_docs/.env.bak_20261130` (สิทธิ์ `600`)
+- **ตั้งค่าและเปิดใช้งานบอทแยกเฉพาะกิจ (`accounting-docs-bot.service` & `accounting-docs-web.service`)**:
+  - ใส่ค่า `TELEGRAM_BOT_TOKEN` (`9176878636:AAG...`, บอท `Taxbot` / `@Jadkanbill_bot`) ลงใน `/opt/accounting_docs/.env` (สิทธิ์ `600`, ไม่เก็บรหัสเต็มใน Git)
+  - ตรวจสอบ `getMe` (`ok: True`, `@Jadkanbill_bot`), เคลียร์ `deleteWebhook` (`ok: True`) และตั้งเมนูคำสั่งภาษาไทยผ่าน `setMyCommands` ครบ 6 คำสั่ง (`/start`, `/login`, `/pettycash`, `/link`, `/logout`, `/help`)
+  - รีสตาร์ท `accounting-docs-web.service` และ `accounting-docs-bot.service` บน `LXC 108` เพื่อโหลด Token เข้าสู่ระบบทั้งฝั่ง Web App และ Telegram Bot
+- **การตรวจสอบหลังเปิดใช้งาน**:
+  - `systemctl is-active`: `active` ทั้ง 2 เซอร์วิส (`accounting-docs-bot.service` Main PID `5508`, เชื่อมต่อ Long Polling ไปยัง `api.telegram.org` สำเร็จ ไม่มี Error)
+  - `telegram_token_loaded: True` และตรวจสอบ `http://192.168.1.208:8090/health` จากฝั่ง LAN Windows ตอบ `{"status":"ok","service":"accounting-docs"}` ปกติ
