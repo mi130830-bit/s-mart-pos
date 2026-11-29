@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% block title %}{% if is_edit %}แก้ไขเอกสาร {{ doc.doc_no }}{% else %}สร้างเอกสาร {{ doc.doc_type }}{% endif %}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:10px;">
+    <h2 style="margin:0;">
+      {% if is_edit %}แก้ไขเอกสาร {{ doc.doc_no }}{% else %}สร้างเอกสารใหม่: {{ doc.doc_type }}{% endif %}
+    </h2>
+    <div class="flex-gap">
+      {% if not is_edit %}
+      <a href="/documents/new?doc_type=RV" class="btn btn-outline btn-sm">ใบสำคัญรับเงิน (RV)</a>
+      <a href="/documents/new?doc_type=PV" class="btn btn-outline btn-sm">ใบสำคัญจ่าย (PV)</a>
+      <a href="/documents/new?doc_type=SR" class="btn btn-outline btn-sm">บช.111 (SR)</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not is_edit %}
+  <div style="border:1px solid #cbd5e1; border-radius:6px; padding:12px; background:#f8fafc; margin-bottom:14px;">
+    <strong>ให้ AI ช่วยอ่านรูปบิล/สลิป หรือข้อความเพื่อกรอกฟอร์มอัตโนมัติ (แบบ BillEasy)</strong>
+    <div class="grid-2" style="margin-top:8px;">
+      <div>
+        <label>พิมพ์อธิบายรายการจ่าย (หรือเว้นว่างถ้าแนบรูปบิล)</label>
+        <input type="text" id="aiPrompt" placeholder="เช่น ค่าปะยางรถส่งของ 250 ร้านลุงแดง ไม่มีบิล">
+      </div>
+      <div>
+        <label>แนบรูปบิล/สลิปให้ AI อ่าน</label>
+        <input type="file" id="aiImage" accept="image/*">
+      </div>
+    </div>
+    <div style="margin-top:8px;" class="flex-gap">
+      <button type="button" class="btn btn-sm" onclick="runAiExtract()">ให้ AI อ่านและกรอกฟอร์ม</button>
+      <span id="aiStatus" style="font-size:0.88rem; color:var(--muted);"></span>
+    </div>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/documents/save" enctype="multipart/form-data">
+    <input type="hidden" name="doc_id" value="{{ doc.id or '' }}">
+    <input type="hidden" name="doc_type" id="docTypeInput" value="{{ doc.doc_type }}">
+    <input type="hidden" name="source_db" value="{{ doc.source_db or 'sorborikan_company' }}">
+    <input type="hidden" name="pos_po_id" value="{{ doc.pos_po_id or '' }}">
+    <input type="hidden" name="pos_supplier_id" id="posSupplierId" value="{{ doc.pos_supplier_id or '' }}">
+
+    <div class="grid-3">
+      <div class="form-row">
+        <label>วันที่เอกสาร</label>
+        <input type="date" name="doc_date" id="docDate" value="{{ doc.doc_date }}" required>
+      </div>
+      <div class="form-row">
+        <label>ช่องทางชำระเงิน</label>
+        <select name="payment_method" id="paymentMethod">
+          <option value="TRANSFER" {% if doc.payment_method == 'TRANSFER' %}selected{% endif %}>โอนเงินผ่านธนาคาร</option>
+          <option value="CASH" {% if doc.payment_method == 'CASH' %}selected{% endif %}>เงินสด</option>
+          <option value="PETTY_CASH" {% if doc.payment_method == 'PETTY_CASH' %}selected{% endif %}>เงินสดย่อย (วงเงิน 1,000 บ.)</option>
+          <option value="CHEQUE" {% if doc.payment_method == 'CHEQUE' %}selected{% endif %}>เช็คธนาคาร</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>อ้างอิง PO / ใบแจ้งหนี้ (ถ้ามี)</label>
+        <input type="text" name="pos_po_no" value="{{ doc.pos_po_no or '' }}" placeholder="เช่น PO-256911-001">
+      </div>
+    </div>
+
+    {% if doc.doc_type in ('PV', 'RV') and suppliers %}
+    <div class="form-row">
+      <label>เลือกดึงข้อมูลผู้ขาย/เจ้าหนี้จากฐานข้อมูล POS (ไม่บังคับ)</label>
+      <select id="supplierPicker" onchange="pickSupplier(this)">
+        <option value="">-- พิมพ์กรอกเอง หรือเลือกจากรายชื่อใน POS --</option>
+        {% for s in suppliers %}
+        <option value="{{ s.id }}"
+          data-name="{{ s.name }}"
+          data-tax="{{ s.taxId or '' }}"
+          data-addr="{{ s.address or '' }}"
+          data-phone="{{ s.phone or '' }}">
+          {{ s.name }} {% if s.taxId %}({{ s.taxId }}){% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+
+    <div class="grid-3">
+      <div class="form-row">
+        <label>{% if doc.doc_type == 'SR' %}ชื่อผู้เบิกจ่าย{% elif doc.doc_type == 'PV' %}จ่ายให้แก่ (ผู้ขาย / เจ้าหนี้){% else %}ผู้รับเงิน (ชื่อ-นามสกุลตามบัตร ปชช.){% endif %}</label>
+        <input type="text" name="counterparty_name" id="cpName" value="{{ doc.counterparty_name or '' }}" required>
+      </div>
+      <div class="form-row">
+        <label>{% if doc.doc_type == 'SR' %}ตำแหน่ง{% else %}เลขบัตรประชาชน / เลขผู้เสียภาษี (13 หลัก){% endif %}</label>
+        {% if doc.doc_type == 'SR' %}
+        <input type="text" name="counterparty_position" value="{{ doc.counterparty_position or 'พนักงาน' }}">
+        <input type="hidden" name="counterparty_id_card" id="cpIdCard" value="{{ doc.counterparty_id_card or '' }}">
+        {% else %}
+        <input type="text" name="counterparty_id_card" id="cpIdCard" value="{{ doc.counterparty_id_card or '' }}" placeholder="13 หลัก">
+        <input type="hidden" name="counterparty_position" value="">
+        {% endif %}
+      </div>
+      <div class="form-row">
+        <label>เบอร์โทรศัพท์</label>
+        <input type="text" name="counterparty_phone" id="cpPhone" value="{{ doc.counterparty_phone or '' }}">
+      </div>
+    </div>
+
+    {% if doc.doc_type in ('RV', 'PV') %}
+    <div class="form-row">
+      <label>ที่อยู่ (ตามบัตรประชาชน / ที่ตั้งร้านค้า)</label>
+      <input type="text" name="counterparty_address" id="cpAddr" value="{{ doc.counterparty_address or '' }}">
+    </div>
+    <div class="grid-3">
+      <div class="form-row">
+        <label>ธนาคาร</label>
+        <input type="text" name="bank_name" id="bankName" value="{{ doc.bank_name or '' }}" placeholder="เช่น กสิกรไทย / SCB">
+      </div>
+      <div class="form-row">
+        <label>เลขที่บัญชี</label>
+        <input type="text" name="bank_account_no" value="{{ doc.bank_account_no or '' }}">
+      </div>
+      <div class="form-row">
+        <label>เลขอ้างอิงสลิป / เช็ค</label>
+        <input type="text" name="slip_ref_no" id="slipRef" value="{{ doc.slip_ref_no or '' }}">
+      </div>
+    </div>
+    {% endif %}
+
+    <h3>รายการค่าใช้จ่าย / สินค้า</h3>
+    <table id="itemsTable">
+      <thead>
+        <tr>
+          <th style="width:14%;">วันที่รายการ</th>
+          <th>รายละเอียด</th>
+          <th style="width:20%;">{% if doc.doc_type == 'SR' %}ร้านค้า/สถานที่ที่จ่าย{% else %}หมายเหตุ/สถานที่{% endif %}</th>
+          {% if doc.doc_type == 'SR' %}
+          <th style="width:22%;">เหตุผลที่ไม่มีใบเสร็จ</th>
+          {% endif %}
+          <th style="width:14%;">จำนวนเงิน (บ.)</th>
+          {% if doc.doc_type in ('RV', 'PV') %}
+          <th style="width:12%;">หัก ณ ที่จ่าย (%)</th>
+          {% endif %}
+          <th style="width:6%;"></th>
+        </tr>
+      </thead>
+      <tbody id="itemsBody">
+        {% for it in items %}
+        <tr>
+          <td><input type="date" name="item_date" value="{{ it.item_date or doc.doc_date }}"></td>
+          <td><input type="text" name="item_description" value="{{ it.description }}" required></td>
+          <td><input type="text" name="item_location" value="{{ it.location_vendor or '' }}"></td>
+          {% if doc.doc_type == 'SR' %}
+          <td><input type="text" name="item_reason" value="{{ it.reason_no_receipt or 'ร้านค้ารายย่อยไม่มีใบเสร็จรับเงิน' }}"></td>
+          {% else %}
+          <input type="hidden" name="item_reason" value="{{ it.reason_no_receipt or '' }}">
+          {% endif %}
+          <td><input type="number" step="0.01" min="0" name="item_amount" value="{{ it.amount }}" required></td>
+          {% if doc.doc_type in ('RV', 'PV') %}
+          <td>
+            <select name="item_wht_rate">
+              <option value="0" {% if (it.wht_rate or 0)|float == 0 %}selected{% endif %}>0%</option>
+              <option value="1" {% if (it.wht_rate or 0)|float == 1 %}selected{% endif %}>1% (ขนส่ง)</option>
+              <option value="2" {% if (it.wht_rate or 0)|float == 2 %}selected{% endif %}>2% (โฆษณา)</option>
+              <option value="3" {% if (it.wht_rate or 0)|float == 3 %}selected{% endif %}>3% (จ้างทำของ/บริการ)</option>
+              <option value="5" {% if (it.wht_rate or 0)|float == 5 %}selected{% endif %}>5% (ค่าเช่า)</option>
+            </select>
+          </td>
+          {% else %}
+          <input type="hidden" name="item_wht_rate" value="0">
+          {% endif %}
+          <td><button type="button" class="btn btn-outline btn-sm" onclick="removeRow(this)">ลบ</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <button type="button" class="btn btn-outline btn-sm" onclick="addRow()" style="margin-bottom:14px;">+ เพิ่มแถวรายการ</button>
+
+    {% if doc.doc_type in ('RV', 'PV') %}
+    {% set ev = doc.evidence_flags or {} %}
+    <div class="form-row" style="border:1px solid var(--border); padding:10px; border-radius:6px;">
+      <label>หลักฐานประกอบแนบ (ติ๊กเลือกเพื่อพิมพ์ลงแบบฟอร์ม)</label>
+      <div class="flex-gap" style="margin-top:6px;">
+        {% if doc.doc_type == 'PV' %}
+        <label style="font-weight:400;"><input type="checkbox" name="ev_tax_invoice" value="1" style="width:auto;" {% if ev.get('tax_invoice') %}checked{% endif %}> ใบกำกับภาษี / ใบเสร็จรับเงิน</label>
+        <label style="font-weight:400;"><input type="checkbox" name="ev_receipt_voucher" value="1" style="width:auto;" {% if ev.get('receipt_voucher') %}checked{% endif %}> ใบสำคัญรับเงิน (RV)</label>
+        <label style="font-weight:400;"><input type="checkbox" name="ev_substitute_receipt" value="1" style="width:auto;" {% if ev.get('substitute_receipt') %}checked{% endif %}> บช.111</label>
+        {% endif %}
+        {% if doc.doc_type == 'RV' %}
+        <label style="font-weight:400;"><input type="checkbox" name="ev_id_card_copy" value="1" style="width:auto;" {% if ev.get('id_card_copy') %}checked{% endif %}> สำเนาบัตรประชาชน (เซ็นรับรองถูกต้อง)</label>
+        <label style="font-weight:400;"><input type="checkbox" name="ev_job_photo" value="1" style="width:auto;" {% if ev.get('job_photo') %}checked{% endif %}> ภาพถ่ายงาน/สินค้าประกอบ</label>
+        {% endif %}
+        <label style="font-weight:400;"><input type="checkbox" name="ev_transfer_slip" value="1" style="width:auto;" {% if ev.get('transfer_slip') %}checked{% endif %}> สลิปโอนเงิน</label>
+        <label style="font-weight:400;"><input type="checkbox" name="ev_wht_50_tawi" value="1" style="width:auto;" {% if ev.get('wht_50_tawi') %}checked{% endif %}> หนังสือรับรอง 50 ทวิ</label>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="grid-2" style="border:1px solid var(--border); padding:10px; border-radius:6px; margin-bottom:12px;">
+      <div>
+        <label>แนบรูปบิล/สลิป/เอกสารเพิ่มเติม (สำหรับพิมพ์ขึ้นหน้าใหม่ท้ายบิล)</label>
+        <input type="file" name="attachment_files" accept="image/*" multiple>
+      </div>
+      <div>
+        <label>คำอธิบายรูปแนบ</label>
+        <input type="text" name="attachment_label" value="สลิปโอนเงิน / บิลเงินสด">
+        <label style="font-weight:400; margin-top:8px;">
+          <input type="checkbox" name="include_attachments_pdf" value="1" style="width:auto;" {% if doc.include_attachments_pdf %}checked{% endif %}>
+          พิมพ์รูปหลักฐานแนบขึ้นหน้าใหม่ท้ายไฟล์ PDF
+        </label>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <label>หมายเหตุเพิ่มเติม</label>
+      <input type="text" name="note" value="{{ doc.note or '' }}">
+    </div>
+
+    <div class="flex-gap">
+      <button type="submit" class="btn">บันทึกร่างเอกสาร &amp; ให้คุณแอริคตรวจ</button>
+      <a href="/documents" class="btn btn-outline">ยกเลิก</a>
+    </div>
+  </form>
+</div>
+
+<script>
+const docType = "{{ doc.doc_type }}";
+function pickSupplier(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt.value) return;
+  document.getElementById('posSupplierId').value = opt.value;
+  document.getElementById('cpName').value = opt.dataset.name || '';
+  document.getElementById('cpIdCard').value = opt.dataset.tax || '';
+  const addr = document.getElementById('cpAddr');
+  if (addr) addr.value = opt.dataset.addr || '';
+  document.getElementById('cpPhone').value = opt.dataset.phone || '';
+}
+function addRow() {
+  const tbody = document.getElementById('itemsBody');
+  const d = document.getElementById('docDate').value;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input type="date" name="item_date" value="${d}"></td>
+    <td><input type="text" name="item_description" required></td>
+    <td><input type="text" name="item_location" value=""></td>
+    ${docType === 'SR' ? '<td><input type="text" name="item_reason" value="ไม่มีใบเสร็จรับเงิน"></td>' : '<input type="hidden" name="item_reason" value="">'}
+    <td><input type="number" step="0.01" min="0" name="item_amount" required></td>
+    ${(docType === 'RV' || docType === 'PV') ? `
+      <td><select name="item_wht_rate">
+        <option value="0">0%</option><option value="1">1%</option><option value="2">2%</option><option value="3">3%</option><option value="5">5%</option>
+      </select></td>` : '<input type="hidden" name="item_wht_rate" value="0">'}
+    <td><button type="button" class="btn btn-outline btn-sm" onclick="removeRow(this)">ลบ</button></td>`;
+  tbody.appendChild(tr);
+}
+function removeRow(btn) {
+  const tbody = document.getElementById('itemsBody');
+  if (tbody.rows.length > 1) btn.closest('tr').remove();
+}
+async function runAiExtract() {
+  const statusEl = document.getElementById('aiStatus');
+  statusEl.textContent = 'กำลังให้ AI อ่านข้อมูล...';
+  const fd = new FormData();
+  fd.append('text_prompt', document.getElementById('aiPrompt').value);
+  const f = document.getElementById('aiImage').files[0];
+  if (f) fd.append('image', f);
+  try {
+    const resp = await fetch('/documents/ai-parse', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (data.doc_date) document.getElementById('docDate').value = data.doc_date;
+    if (data.counterparty_name) document.getElementById('cpName').value = data.counterparty_name;
+    if (data.counterparty_id_card) document.getElementById('cpIdCard').value = data.counterparty_id_card;
+    const addr = document.getElementById('cpAddr');
+    if (addr && data.counterparty_address) addr.value = data.counterparty_address;
+    const bank = document.getElementById('bankName');
+    if (bank && data.bank_name) bank.value = data.bank_name;
+    const slip = document.getElementById('slipRef');
+    if (slip && data.slip_ref_no) slip.value = data.slip_ref_no;
+    if (data.payment_method) document.getElementById('paymentMethod').value = data.payment_method;
+    if (data.items && data.items.length > 0) {
+      const tbody = document.getElementById('itemsBody');
+      tbody.innerHTML = '';
+      data.items.forEach(it => {
+        addRow();
+        const row = tbody.lastElementChild;
+        row.querySelector('[name="item_description"]').value = it.description || '';
+        row.querySelector('[name="item_location"]').value = it.location_vendor || '';
+        row.querySelector('[name="item_reason"]').value = it.reason_no_receipt || '';
+        row.querySelector('[name="item_amount"]').value = it.amount || 0;
+        const whtSel = row.querySelector('select[name="item_wht_rate"]');
+        if (whtSel) whtSel.value = String(it.wht_rate || 0);
+      });
+    }
+    statusEl.textContent = 'AI สกัดข้อมูลสำเร็จ! ' + (data.eric_advice || '');
+  } catch (e) {
+    statusEl.textContent = 'เกิดข้อผิดพลาด: ' + e;
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}ดึง PO จาก POS{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:12px;">
+    <h2 style="margin:0;">ดึงใบสั่งซื้อ (PO) จากระบบ POS มาออกใบสำคัญจ่าย (PV)</h2>
+    <form method="get" class="flex-gap">
+      <select name="source_db" style="width:auto;" onchange="this.form.submit()">
+        <option value="sorborikan_company" {% if source_db == 'sorborikan_company' %}selected{% endif %}>บริษัท (sorborikan_company)</option>
+        <option value="sorborikan" {% if source_db == 'sorborikan' %}selected{% endif %}>ร้านเดิม (sorborikan)</option>
+      </select>
+    </form>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>เลขที่ PO</th>
+        <th>วันที่</th>
+        <th>ผู้ขาย (Supplier)</th>
+        <th class="text-right">ยอดเงิน</th>
+        <th>สถานะจ่าย</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for po in pos_list %}
+      <tr>
+        <td><strong>{{ po.documentNo or ('PO-' ~ po.id) }}</strong></td>
+        <td>{{ str(po.createdAt)[:10] if po.createdAt else '-' }}</td>
+        <td>{{ po.supplierName or '-' }}</td>
+        <td class="text-right"><strong>{{ po.totalAmount | money }}</strong></td>
+        <td>{% if po.isPaid %}จ่ายแล้ว ({{ po.paymentMethod }}){% else %}ค้างจ่าย{% endif %}</td>
+        <td class="text-right">
+          <a href="/documents/new?doc_type=PV&pos_po_id={{ po.id }}&source_db={{ source_db }}" class="btn btn-sm">สร้างใบสำคัญจ่าย (PV)</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center" style="color:var(--muted);">ยังไม่มีรายการ PO ในฐานข้อมูล {{ source_db }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

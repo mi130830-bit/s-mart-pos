@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}กระทบยอดรับเงิน POS{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>ใบสรุปกระทบยอดรับเงินประจำวัน/เดือน (POS เทียบ Statement &amp; ภ.พ.30)</h2>
+  <form method="get" class="grid-3" style="align-items:end;">
+    <div>
+      <label>ประเภทรอบ</label>
+      <select name="period_type">
+        <option value="DAILY" {% if period_type == 'DAILY' %}selected{% endif %}>รายวัน (Daily)</option>
+        <option value="MONTHLY" {% if period_type == 'MONTHLY' %}selected{% endif %}>รายเดือน (Monthly)</option>
+      </select>
+    </div>
+    <div>
+      <label>ฐานข้อมูล POS ที่ดึงยอด</label>
+      <select name="source_db">
+        <option value="sorborikan_company" {% if source_db == 'sorborikan_company' %}selected{% endif %}>บริษัท (sorborikan_company)</option>
+        <option value="sorborikan" {% if source_db == 'sorborikan' %}selected{% endif %}>ร้านเดิม (sorborikan)</option>
+      </select>
+    </div>
+    <div class="flex-gap">
+      <div style="flex:1;"><label>ตั้งแต่วันที่</label><input type="date" name="start_date" value="{{ start_date }}"></div>
+      <div style="flex:1;"><label>ถึงวันที่</label><input type="date" name="end_date" value="{{ end_date }}"></div>
+      <button type="submit" class="btn btn-outline">ดึงยอดจาก POS</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>1. ยอดจากฐานข้อมูล POS ({{ source_db }}) — พบ {{ stats.order_count }} บิลเสร็จสมบูรณ์</h3>
+  <form method="post" action="/reconciliation/save">
+    <input type="hidden" name="period_type" value="{{ period_type }}">
+    <input type="hidden" name="start_date" value="{{ start_date }}">
+    <input type="hidden" name="end_date" value="{{ end_date }}">
+    <input type="hidden" name="source_db" value="{{ source_db }}">
+
+    <table>
+      <thead>
+        <tr>
+          <th>ช่องทางรับเงิน</th>
+          <th class="text-right">ยอดระบบ POS (บ.)</th>
+          <th style="width:20%;">ยอดจริง Statement / นำฝาก (บ.)</th>
+          <th style="width:32%;">สาเหตุ / หมายเหตุ (กรณีมีผลต่าง)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>เงินสดหน้าร้าน + รับชำระหนี้สด</strong><br><span style="color:var(--muted); font-size:0.82rem;">ขายสด {{ stats.pos_cash_sales | money }} + รับหนี้สด {{ stats.pos_debt_cash_total | money }}</span></td>
+          <td class="text-right"><strong>{{ stats.pos_cash_total | money }}</strong></td>
+          <td><input type="number" step="0.01" name="bank_cash_deposited" value="{{ '%.2f'|format(stats.pos_cash_total) }}"></td>
+          <td><input type="text" name="cash_note" placeholder="เช่น ค้างนำฝากวันถัดไป"></td>
+        </tr>
+        <tr>
+          <td><strong>QR PromptPay บัญชีบริษัท</strong></td>
+          <td class="text-right"><strong>{{ stats.pos_qr_total | money }}</strong></td>
+          <td><input type="number" step="0.01" name="bank_qr_statement" value="{{ '%.2f'|format(stats.pos_qr_total) }}"></td>
+          <td><input type="text" name="qr_note" placeholder="เช่น ตรงกับ Statement"></td>
+        </tr>
+        <tr>
+          <td><strong>โอนบัญชี / รับชำระหนี้โอน</strong><br><span style="color:var(--muted); font-size:0.82rem;">ขายโอน {{ stats.pos_transfer_sales | money }} + รับหนี้โอน {{ stats.pos_debt_transfer_total | money }}</span></td>
+          <td class="text-right"><strong>{{ stats.pos_transfer_total | money }}</strong></td>
+          <td><input type="number" step="0.01" name="bank_transfer_statement" value="{{ '%.2f'|format(stats.pos_transfer_total) }}"></td>
+          <td><input type="text" name="transfer_note" placeholder="เช่น ตรงกับ Statement"></td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="margin:8px 0 14px; font-size:0.9rem; color:var(--muted);">
+      ยอดขายเชื่อ (ยังไม่รับชำระ): <strong>{{ stats.pos_credit_sale_total | money }} บาท</strong> | ใบกำกับภาษีเต็มรูปที่ออกในระบบ: <strong>{{ stats.full_tax_inv_count }} ใบ ({{ stats.full_tax_inv_total | money }} บ.)</strong>
+    </div>
+
+    <h3>2. กระทบยอดขาย POS เทียบรายงาน ภ.พ.30</h3>
+    <div class="grid-3">
+      <div><label>POS มูลค่าก่อน VAT</label><input type="text" value="{{ stats.pos_before_vat | money }}" readonly></div>
+      <div><label>POS VAT 7%</label><input type="text" value="{{ stats.pos_vat_amount | money }}" readonly></div>
+      <div><label>POS ยอดขายรวม</label><input type="text" value="{{ stats.pos_total_sales | money }}" readonly></div>
+      <div><label>ภ.พ.30 มูลค่าก่อน VAT</label><input type="number" step="0.01" name="pp30_before_vat" value="{{ '%.2f'|format(stats.pos_before_vat) }}"></div>
+      <div><label>ภ.พ.30 VAT 7%</label><input type="number" step="0.01" name="pp30_vat_amount" value="{{ '%.2f'|format(stats.pos_vat_amount) }}"></div>
+      <div><label>ภ.พ.30 ยอดรวม</label><input type="number" step="0.01" name="pp30_total_sales" value="{{ '%.2f'|format(stats.pos_total_sales) }}"></div>
+    </div>
+    <div class="form-row" style="margin-top:10px;">
+      <label>หมายเหตุเทียบยอด ภ.พ.30</label>
+      <input type="text" name="pp30_note" placeholder="เช่น ตรงกัน 100%">
+    </div>
+    <button type="submit" class="btn">บันทึก &amp; สร้าง PDF สรุปกระทบยอด (ขาว-ดำ)</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>ประวัติรายงานกระทบยอดที่บันทึกไว้</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>เลขที่รายงาน</th>
+        <th>ช่วงวันที่</th>
+        <th>ฐานข้อมูล</th>
+        <th class="text-right">ยอด POS</th>
+        <th class="text-right">ยอด Statement</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in history %}
+      <tr>
+        <td><strong>{{ h.report_no }}</strong></td>
+        <td>{{ h.start_date }} – {{ h.end_date }}</td>
+        <td>{{ h.source_db }}</td>
+        <td class="text-right">{{ h.pos_grand_total | money }}</td>
+        <td class="text-right">{{ (h.bank_cash_deposited + h.bank_qr_statement + h.bank_transfer_statement) | money }}</td>
+        <td class="text-right"><a href="/reconciliation/{{ h.id }}/pdf" target="_blank" class="btn btn-sm">PDF</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center" style="color:var(--muted);">ยังไม่มีประวัติ</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

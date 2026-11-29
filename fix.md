@@ -37,8 +37,11 @@ th_item), ยอดซื้อสุทธิครบ X ลดทั้งบ�
   - ปรับการคิดโปร 1 แถม 1 และของแถมเป็น **แบบ A (สไตล์ CJ/เซเว่น)**: หากลูกค้าหยิบสินค้าครบคู่ในตะกร้าแล้ว ระบบจับคู่และหักเป็นบรรทัดส่วนลดโปรโมชันอัตโนมัติโดยไม่เด้งหน้าต่างถามซ้ำ และตัดสต๊อกตามจำนวนชิ้นขายจริงทุกชิ้น 100%
   - แก้บั๊กและอุดช่องโหว่ซ้ำซ้อนที่ตรวจพบ:
     1. แก้ PromotionRepository.savePromotion() ให้บันทึกคอลัมน์ Legacy NOT NULL (conditionType, ctionType, conditionValue, ctionValue, eligibleProductIds) ป้องกัน MySQL Strict Mode Error และเช็ค hasConfig() ใน 	ry/catch ก่อนต่อฐานข้อมูล
-    2. เพิ่ม Legacy Fallback ใน Promotion.fromJson() ให้โปรเก่าในฐานข้อมูลที่ conditions/ewards เป็น NULL ทำงานได้ทันที และปรับ endDate เวลา  0:00:00 ให้มีผลถึงสิ้นวัน (23:59:59.999)
-    3. แก้บั๊ก PromotionEditController ที่เดิมบันทึกของแถมได้แค่ตัวแรก (ewardProductIds.first) ให้บันทึกได้ครบทุกตัว และเปลี่ยน late final TextEditingController เป็นฟิลด์ปกติพร้อม ef.onDispose ป้องกัน LateInitializationError
+    2. เพิ่ม Legacy Fallback ใน Promotion.fromJson() ให้โปรเก่าในฐานข้อมูลที่ conditions/
+ewards เป็น NULL ทำงานได้ทันที และปรับ endDate เวลา  0:00:00 ให้มีผลถึงสิ้นวัน (23:59:59.999)
+    3. แก้บั๊ก PromotionEditController ที่เดิมบันทึกของแถมได้แค่ตัวแรก (
+ewardProductIds.first) ให้บันทึกได้ครบทุกตัว และเปลี่ยน late final TextEditingController เป็นฟิลด์ปกติพร้อม 
+ef.onDispose ป้องกัน LateInitializationError
     4. แก้บั๊ก uy_items + discount_percent ที่เดิมคิด % จากยอดรวมทั้งบิล ให้คิดเฉพาะยอดสินค้าที่ร่วมรายการ และเพิ่มการตรวจ memberOnly กับลูกค้าปัจจุบัน (พร้อมคำนวณใหม่ทันทีเมื่อเลือก/ล้างลูกค้า)
     5. ป้องกันการคิดส่วนลดโปรโมชันซ้ำซ้อนในโหมดแก้ไขบิลค้างชำระ (_editingOrderId != null ใน pos_edit_order_mixin.dart และ pos_pricing_mixin.dart)
     6. กรณีแคชเชียร์กด ไม่รับของแถม (declinedFreeGiftPromoIds) เมื่อยังไม่มีคู่แถมครบในตะกร้า ระบบจะปลดล็อกสิทธิ์ให้โปรโมชันลำดับถัดไปทำงานแทนได้ ไม่บล็อกสิทธิ์บิลเปล่า
@@ -8876,7 +8879,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
   - อัปเดตเวอร์ชันใน `pubspec.yaml` (3.0.0 → 3.0.1), `pos_desktop.iss` (3.0.0 → 3.0.1) และ `c:\s_link\pubspec.yaml` (5.1.18+157 → 5.1.19+158)
   - บิลด์ Windows Setup Installer `S_MartPOS_Setup_v3.0.1.exe` (29,104,884 bytes), `S_Link_v5.1.19_158.aab` (118,722,316 bytes) และ `S_Link_v5.1.19_158.apk` (130,833,753 bytes) เก็บไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\` ครบถ้วน
 - **แก้บั๊กโลโก้ร้านค้าเครื่องลูกข่าย ([MS] PathNotFoundException) และ Deploy Backend (LXC 101)**:
-  - **POS Desktop (lib/screens/settings/shop_info_screen.dart)**: สำรองไฟล์ผ่าน otate_backups.ps1 แล้วเพิ่มการตรวจ `File(_logoPath!).existsSync()` ก่อนสร้าง `FileImage` พร้อมสลับไปแสดงโลโก้จาก `shop_logo_base64` (`MemoryImage`) และ `onBackgroundImageError` ป้องกัน Crash บนเครื่อง `MS` ที่ไม่มีไฟล์โลโก้ต้นฉบับในเครื่อง (lutter analyze --no-pub lib/screens/settings/shop_info_screen.dart ผ่าน No issues found!,   ไฟล์ .bak ตกค้าง)
+  - **POS Desktop (lib/screens/settings/shop_info_screen.dart)**: สำรองไฟล์ผ่าน 
+otate_backups.ps1 แล้วเพิ่มการตรวจ `File(_logoPath!).existsSync()` ก่อนสร้าง `FileImage` พร้อมสลับไปแสดงโลโก้จาก `shop_logo_base64` (`MemoryImage`) และ `onBackgroundImageError` ป้องกัน Crash บนเครื่อง `MS` ที่ไม่มีไฟล์โลโก้ต้นฉบับในเครื่อง (lutter analyze --no-pub lib/screens/settings/shop_info_screen.dart ผ่าน No issues found!,   ไฟล์ .bak ตกค้าง)
   - **Backend Deploy (LXC 101 — /opt/pos_backend)**: สำรองชุดเดิมไว้ที่ `/opt/pos_backend/backup_20261126/` และ `bin/server_bin.bak` แล้วซิงค์ lib/, packages/smartpos_core/, pubspec.yaml, pubspec.lock รัน `dart pub get` + `dart analyze lib bin/server.dart` (No issues found!) + `dart compile exe` และรีสตาร์ท `smartpos-backend` (ctive (running), LAN /api/v1/cashier-feed/status/1 = 200, Cloudflare HTTPS storefront /api/v1/shop/products?limit=1 = 200, protected routes ภายนอก = 401)
   - **Rebuild `POS Desktop v3.0.1`**: บิลด์ `S_MartPOS_Setup_v3.0.1.exe` (29,102,939 bytes) ทับด้วยเลขเวอร์ชัน `3.0.1` เดิม โดยรวมตัวแก้ `shop_info_screen.dart` เรียบร้อยแล้ว
 
@@ -8884,7 +8888,8 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
 
 ### 1. เพิ่มระบบวันหยุดพิเศษแบบปิดครึ่งวัน (Half-Day Special Holidays: เต็มวัน / ปิดครึ่งเช้า / ปิดครึ่งบ่าย)
 - **สร้างจุดเซฟและอัปเดตฐานข้อมูล (sorborikan.special_holiday)**:
-  - สำรองข้อมูลตาราง special_holiday ไว้ที่ [special_holiday_backup_20261128.tsv](file:///c:/pos_desktop/backup_archive/2026-11-28/special_holiday_backup_20261128.tsv) และไฟล์โค้ดทั้ง 10 ไฟล์ผ่าน otate_backups.ps1 (  .bak ตกค้าง)
+  - สำรองข้อมูลตาราง special_holiday ไว้ที่ [special_holiday_backup_20261128.tsv](file:///c:/pos_desktop/backup_archive/2026-11-28/special_holiday_backup_20261128.tsv) และไฟล์โค้ดทั้ง 10 ไฟล์ผ่าน 
+otate_backups.ps1 (  .bak ตกค้าง)
   - เพิ่มคอลัมน์ `holiday_type VARCHAR(20) NOT NULL DEFAULT 'FULL_DAY'` ในตาราง special_holiday พร้อม ensureColumn ใน [special_holiday_repository.dart](file:///c:/pos_desktop/lib/repositories/hr/special_holiday_repository.dart)
 - **โมเดล, กติกาคิดค่าแรงรายวัน และปฏิทินขาด/ลา HR**:
   - [special_holiday.dart](file:///c:/pos_desktop/lib/models/hr/special_holiday.dart): รองรับ 3 ประเภท (FULL_DAY, HALF_MORNING ปิดครึ่งเช้า/เปิดบ่าย 12:00–17:00, HALF_AFTERNOON ปิดครึ่งบ่าย/เปิดเช้า 07:00–12:00) พร้อม openFraction ( .0 /  .5)
@@ -8937,3 +8942,34 @@ eportItemCostSql() ใน sales_analytics_extension.dart**:
     - ตัดเหตุการณ์ `DELETE_PRODUCT` ออกจาก `check_security_audit` เพื่อไม่ให้ยิงซ้ำใน `POS notfy` ชนกับฝั่ง POS Desktop → n8n (`pos_events_hub_01`)
   - **LXC 104 `/opt/smartpos_ai/subscribers.json`**: ลบ ID เก่าที่ไม่ใช้งาน (`"123456"`, `"8752366556"`) ออก เหลือเฉพาะ **`["5637538985"]`**
 - **การตรวจสอบ**: รัน `py_compile` ผ่านทั้ง 2 ไฟล์และรีสตาร์ทเซอร์วิสบน LXC 104 (`active (running)`) เรียบร้อย
+
+### 2. ลบรายชื่อเข้างาน ประวัติลงเวลา และลายนิ้วมือทดสอบของกรรมการ (`ติ` id=22, `กิ๊ก` id=23) ออกจากระบบ HR (`sorborikan`, `sorborikan_company`)
+- **สร้างจุดเซฟก่อนแก้ไข**: สำรองข้อมูลเดิมครบทั้ง 2 ฐานข้อมูลไว้ที่ `c:\pos_desktop\backup_archive\2026-11-29\hr_cleanup_ti_kik_20261129.json`
+- **การล้างข้อมูลแบบ Single Atomic Transaction บน MySQL (`192.168.1.201:3306`)**:
+  - **`sorborikan`**: ลบ `attendance_log` (`52` แถว), `leave_request` (`2` แถวทดสอบสถานะ REJECTED), `employee_fingerprint` (`3` แถว slot 1-3), และ `employee_profile` (`id=22, 23`)
+  - **`sorborikan_company`**: ลบ `employee_profile` (`id=22, 23`) ออกครบทั้ง 2 ฐานข้อมูล
+  - **คงบัญชีผู้ใช้ (`user`) ไว้ 100%**: ไม่แตะต้อง `id=10` (`miti`, ADMIN) และ `id=11` (`oraphan`, HR) เพื่อให้เข้าใช้งาน POS Desktop และ S-Link ได้ตามปกติ
+- **การลบข้อมูล `ลุงอู๊ด` (ผู้เสียชีวิต — `employee_id=17`, `user_id=14`) เพิ่มเติม**:
+  - **สร้างจุดเซฟก่อนแก้ไข**: สำรองข้อมูลจากทั้ง 2 ฐานข้อมูลไว้ที่ `c:\pos_desktop\backup_archive\2026-11-29\hr_cleanup_ood_20261129.json`
+  - **`sorborikan`**: ลบ `attendance_log` (`7` แถว), `leave_request` (`2` แถว), และ `employee_profile` (`id=17`) พร้อมปิดการใช้งานบัญชี `user` (`id=14`, `somkid` -> `isActive=0`) โดยตรวจสอบก่อนแล้วว่าไม่มี `payroll_record`, `advance_payment` หรือบิลขายที่อ้างอิง
+  - **`sorborikan_company`**: ลบ `employee_profile` (`id=17`) และปิดการใช้งานบัญชี `user` (`id=14` -> `isActive=0`)
+- **การตรวจสอบ**: Query ยืนยันหลัง Commit ทั้ง 2 ฐานข้อมูล พบ `att_22_23=0`, `fp_22_23=0`, `leave_22_23=0`, `att_17=0`, `leave_17=0`, คงเหลือ `employee_profile` เฉพาะลูกจ้างปฏิบัติการ **`7` แถว** (`1 เอ็ม, 3 เต้ย, 4 แรม, 5 เบน, 6 เตี้ย, 7 ทูล, 16 โก่ย`), บัญชี `user` (`14: somkid`) `isActive=0`, และบัญชี `user` (`10, 11`) Active ครบถ้วน
+
+- **ลบแถวบัญชี `user` (`id=14`, `somkid` / `ลุงอู๊ด`) ถาวรตามคำสั่งผู้บริหาร**:
+  - สำรองข้อมูลก่อนลบไว้ที่ `c:\pos_desktop\backup_archive\2026-11-29\user_14_somkid_backup.sql` และตรวจตารางอ้างอิงทั้งหมด (`order`, `activity_log`, `purchase_order`, `debtor_transaction`, `stock_claims`, `user_permission`) พบ `0` แถว
+  - ลบแถว `id=14` (`username='somkid'`) จากทั้ง `sorborikan.user` และ `sorborikan_company.user` ภายใน Single Atomic Transaction และตรวจยืนยันเหลือ `0` แถวทั้ง 2 ฐานข้อมูล
+
+### 3. พัฒนาและติดตั้งระบบ Web App เอกสารจ่าย-รับ & AI ผู้ช่วยบัญชีแยกเฉพาะกิจบน `LXC 108` (`accounting_docs_app/`)
+- **โครงสร้างแยกคอนเทนเนอร์ไม่กระทบ POS / S-Link / เจ็นนี่หน้าร้าน**:
+  - สร้างคอนเทนเนอร์ใหม่ **`LXC 108` (`accounting-docs`, `192.168.1.208:8090`)** บน Proxmox VE (`Ubuntu 24.04`, 2 Cores, 2GB RAM, 20GB SSD)
+  - สร้างฐานข้อมูลเฉพาะ **`sorborikan_docs`** บน MySQL `LXC 100` (`192.168.1.201:3306`) พร้อมบัญชี `docs_app` ที่มีสิทธิ์ `ALL PRIVILEGES` เฉพาะบน `sorborikan_docs` และสิทธิ์ **`SELECT` (Read-Only)** บน `sorborikan` และ `sorborikan_company` เพื่อดึงข้อมูลจริงจาก POS (ข้อมูลกิจการ, ซัพพลายเออร์ 75 ราย, ใบสั่งซื้อ PO, พนักงาน, ยอดขาย/รับชำระหนี้แยกช่องทาง และใบกำกับภาษี) โดยไม่เสี่ยงแก้ไขฐานข้อมูลหน้าร้าน
+- **ฟีเจอร์และสถาปัตยกรรม (`c:\pos_desktop\accounting_docs_app\`)**:
+  - **ตัวสร้าง PDF ขาว-ดำล้วน 5 แบบ + แนบรูปหลักฐานขึ้นหน้าใหม่ (`app/pdf_generator.py`, `app/thai_baht.py`)**: ใช้ WeasyPrint + ฟอนต์ Sarabun ครบทั้ง (1) ใบสำคัญรับเงิน (`RV`), (2) ใบสรุปเบิกชดเชยเงินสดย่อย (`PC` — วงเงิน `1,000 บาท/รอบ`, เพดาน `1,000 บาท/ครั้ง`), (3) ใบรับรองแทนใบเสร็จรับเงิน (`บช.111` / `SR` อ้างอิงเลขที่รอบเบิกเงินสดย่อย + สถานที่จ่าย + โหมดฉบับจริงเมื่ออนุมัติ), (4) ใบสำคัญจ่าย (`PV` หัวเอกสารถูกต้อง + บัญชีที่จ่าย + ช่องติ๊กหลักฐานแนบ 5 ช่อง), (5) ใบสรุปกระทบยอดรับเงินประจำวัน/เดือน (`REC` เทียบ POS กับ Statement ธนาคารและ `ภ.พ.30`) พร้อมตัวเลือกพิมพ์รูปหลักฐานแนบขึ้นหน้าใหม่ท้ายเอกสารอัตโนมัติ (หน้าละ 2 รูป ขาว-ดำคมชัด)
+  - **ระบบตรวจเช็คบัญชีและภาษีอัตโนมัติโดย "คุณแอริค" (`app/eric_auditor.py`)**: ตรวจเลขบัตร ปชช. 13 หลัก (Mod-11 Checksum), ที่อยู่ผู้รับเงิน, เตือนหัก ณ ที่จ่าย `ภ.ง.ด.3` สำหรับค่าบริการ >= 1,000 บ., คุมเพดานเงินสดย่อย 1,000 บ., ตรวจหลักฐานแนบใบสำคัญจ่าย และตรวจผลต่างการกระทบยอด
+  - **Web App จัดการเอกสาร (`app/main.py`, `app/templates/*.html`, `accounting-docs-web.service`)**: รองรับระบบ Login/สิทธิ์ (`ADMIN`, `APPROVER`, `ACCOUNTANT`, `STAFF`), ดึง PO จาก POS มาสร้างใบสำคัญจ่ายในคลิกเดียว, จัดการรอบเบิกชดเชยเงินสดย่อย, AI อ่านรูปบิล/ข้อความบนหน้าเว็บ, เพิ่มรายชื่อพนักงานและสร้างรหัสจับคู่ Telegram (`/link`) ได้ภายหลังเมื่อได้บัตร ปชช. ครบ
+  - **AI Telegram Bot แยกเฉพาะกิจ (`bot/telegram_bot.py`, `app/ai_extractor.py`, `accounting-docs-bot.service`)**: แยกจากน้องเจนนี่บน LXC 104 — รับรูปบิล/สลิป/ข้อความ -> สกัดด้วย Gemini Vision -> ให้คุณแอริคตรวจ -> ส่งปุ่มออกไฟล์ PDF ขาว-ดำ / ส่งอนุมัติ / อนุมัติเลยในแชท (พร้อมทำงานทันทีเมื่อใส่ `TELEGRAM_BOT_TOKEN` ใน `/opt/accounting_docs/.env`)
+- **การตรวจสอบและทดสอบ**:
+  - `unittest tests/test_core.py`: ผ่านครบ **`6/6`** เคส (Thai Baht text, Thai ID Checksum, Eric Auditor RV/SR/PV/Reconciliation)
+  - Live POS Connector บน `LXC 108`: ดึง `shop_info` (`บริษัท ส.บริการ ท่าข้าม จำกัด`, Tax ID `0675569002388`), `supplier` (`75` ราย), `employee_profile` (`7` คน) และยอด POS เดือน พ.ย. 2569 (`1,350` บิล) สำเร็จ
+  - WeasyPrint PDF + Page-Break Attachment Verification: ทดสอบสร้างครบทั้ง 5 ฟอร์ม (`RV`, `PV`, `SR`, `PC` ได้ `2` หน้า = ฟอร์ม 1 หน้า + รูปแนบขึ้นหน้าใหม่ 1 หน้า, `REC` ได้ `1` หน้า) พร้อมตรวจภาพ PDF จริงด้วยสายตาแล้ว (ขาว-ดำคมชัด ช่องติ๊กและเส้นลายเซ็นเรียงเรียบร้อย)
+  - HTTP Smoke Test บน `LXC 108` (`192.168.1.208:8090`): `/health` ผ่านทั้งในคอนเทนเนอร์และผ่าน LAN จากเครื่อง Windows, ทุกหน้า Web App ทั้ง 9 เส้นทางตอบ `200 OK`, ทั้ง 2 systemd services สถานะ `active (running)`

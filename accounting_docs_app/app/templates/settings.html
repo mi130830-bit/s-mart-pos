@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}ตั้งค่า &amp; รายชื่อพนักงาน{% endblock %}
+{% block content %}
+{% if msg %}
+<div class="alert alert-ok">{{ msg }}</div>
+{% endif %}
+
+<div class="card">
+  <h2>นโยบายเงินสดย่อย &amp; ค่าเริ่มต้นเอกสาร</h2>
+  <form method="post" action="/settings/policy" class="grid-3">
+    <div>
+      <label>วงเงินสดย่อยต่อรอบ (บาท)</label>
+      <input type="number" step="0.01" name="petty_cash_limit" value="{{ cfg.get('petty_cash_limit', '1000.00') }}">
+    </div>
+    <div>
+      <label>เพดานจ่ายสูงสุดต่อครั้ง (บาท)</label>
+      <input type="number" step="0.01" name="petty_cash_max_per_tx" value="{{ cfg.get('petty_cash_max_per_tx', '1000.00') }}">
+    </div>
+    <div>
+      <label>ชื่อผู้รักษาเงินสดย่อย (เว้นว่างรอได้บัตร ปชช.)</label>
+      <input type="text" name="petty_cash_custodian_name" value="{{ cfg.get('petty_cash_custodian_name', '') }}">
+    </div>
+    <div>
+      <label>ชื่อผู้อนุมัติเริ่มต้นบนเอกสาร PDF</label>
+      <input type="text" name="default_approver_name" value="{{ cfg.get('default_approver_name', '') }}">
+    </div>
+    <div>
+      <label>ฐานข้อมูล POS หลัก</label>
+      <select name="default_source_db">
+        <option value="sorborikan_company" {% if cfg.get('default_source_db') == 'sorborikan_company' %}selected{% endif %}>sorborikan_company</option>
+        <option value="sorborikan" {% if cfg.get('default_source_db') == 'sorborikan' %}selected{% endif %}>sorborikan</option>
+      </select>
+    </div>
+    <div style="display:flex; align-items:flex-end;">
+      <button type="submit" class="btn">บันทึกการตั้งค่า</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>ผู้ใช้งานระบบ &amp; การจับคู่ Telegram Bot ({% if telegram_ready %}บอทพร้อมทำงาน{% else %}รอใส่ TELEGRAM_BOT_TOKEN{% endif %})</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Username</th>
+        <th>ชื่อ-นามสกุล</th>
+        <th>ตำแหน่ง</th>
+        <th>เลขบัตร ปชช.</th>
+        <th>สิทธิ์</th>
+        <th>Telegram</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td><strong>{{ u.username }}</strong></td>
+        <td>{{ u.display_name }}</td>
+        <td>{{ u.position or '-' }}</td>
+        <td>{{ u.id_card or '-' }}</td>
+        <td>{{ u.role }}</td>
+        <td>
+          {% if u.telegram_user_id %}
+            เชื่อมแล้ว ({{ u.telegram_user_id }})
+          {% elif u.telegram_pair_code %}
+            รหัสจับคู่: <strong>{{ u.telegram_pair_code }}</strong>
+          {% else %}
+            ยังไม่เชื่อม
+          {% endif %}
+        </td>
+        <td class="text-right">
+          <form method="post" action="/settings/users/{{ u.id }}/pair-code" style="display:inline;">
+            <button type="submit" class="btn btn-outline btn-sm">สร้างรหัส /link</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>เพิ่ม / อัปเดตพนักงาน (เพิ่มเมื่อได้บัตรประชาชนครบแล้ว หรือดึงจาก POS)</h3>
+  {% if pos_employees %}
+  <div class="form-row">
+    <label>ดึงชื่อตั้งต้นจากพนักงานใน POS (employee_profile)</label>
+    <select onchange="fillFromPos(this)">
+      <option value="">-- เลือกพนักงานจาก POS --</option>
+      {% for emp in pos_employees %}
+      <option value="{{ emp.employee_id }}"
+        data-user="{{ emp.username or ('emp' ~ emp.employee_id) }}"
+        data-name="{{ emp.display_name }}"
+        data-pos="{{ emp.position or '' }}"
+        data-idcard="{{ emp.id_card or '' }}"
+        data-phone="{{ emp.phone or '' }}">
+        {{ emp.display_name }} ({{ emp.position or emp.role_type }})
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <form method="post" action="/settings/users/add" class="grid-3">
+    <input type="hidden" name="pos_employee_id" id="uPosId" value="">
+    <div><label>Username</label><input type="text" name="username" id="uUser" required></div>
+    <div><label>รหัสผ่านเข้าเว็บ</label><input type="password" name="password" value="123456" required></div>
+    <div><label>ชื่อ-นามสกุลจริง</label><input type="text" name="display_name" id="uName" required></div>
+    <div><label>ตำแหน่ง</label><input type="text" name="position" id="uPos"></div>
+    <div><label>เลขบัตรประชาชน 13 หลัก</label><input type="text" name="id_card" id="uIdCard"></div>
+    <div><label>เบอร์โทร</label><input type="text" name="phone" id="uPhone"></div>
+    <div><label>ที่อยู่</label><input type="text" name="address"></div>
+    <div>
+      <label>สิทธิ์</label>
+      <select name="role">
+        <option value="STAFF">STAFF (ส่งบิล/ขอเบิก)</option>
+        <option value="ACCOUNTANT">ACCOUNTANT (ตรวจเอกสาร/กระทบยอด)</option>
+        <option value="APPROVER">APPROVER (อนุมัติเอกสาร)</option>
+        <option value="ADMIN">ADMIN (ผู้ดูแลทั้งหมด)</option>
+      </select>
+    </div>
+    <div style="display:flex; align-items:flex-end;">
+      <button type="submit" class="btn">บันทึกพนักงาน</button>
+    </div>
+  </form>
+</div>
+<script>
+function fillFromPos(sel) {
+  const o = sel.options[sel.selectedIndex];
+  if (!o.value) return;
+  document.getElementById('uPosId').value = o.value;
+  document.getElementById('uUser').value = o.dataset.user || '';
+  document.getElementById('uName').value = o.dataset.name || '';
+  document.getElementById('uPos').value = o.dataset.pos || '';
+  document.getElementById('uIdCard').value = o.dataset.idcard || '';
+  document.getElementById('uPhone').value = o.dataset.phone || '';
+}
+</script>
+{% endblock %}

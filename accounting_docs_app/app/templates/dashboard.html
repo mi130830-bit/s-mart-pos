@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}ภาพรวม{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between;">
+    <div>
+      <h2 style="margin-bottom:4px;">{{ shop.name }}</h2>
+      <div style="color:var(--muted); font-size:0.9rem;">เลขประจำตัวผู้เสียภาษี {{ shop.tax_id }} | เชื่อมต่อข้อมูล POS แบบ Read-Only พร้อมใช้งาน</div>
+    </div>
+    <div class="flex-gap">
+      <a href="/documents/new?doc_type=RV" class="btn">+ ใบสำคัญรับเงิน (RV)</a>
+      <a href="/documents/new?doc_type=PV" class="btn">+ ใบสำคัญจ่าย (PV)</a>
+      <a href="/documents/new?doc_type=SR" class="btn">+ บช.111 (SR)</a>
+    </div>
+  </div>
+</div>
+
+<div class="grid-3">
+  <div class="stat-box">
+    <div class="stat-label">วงเงินสดย่อยคงเหลือ (รอบนี้)</div>
+    <div class="stat-val">{{ pc.remaining | money }} / {{ pc.limit | money }} ฿</div>
+    <div style="font-size:0.85rem; color:var(--muted); margin-top:4px;">จ่ายออกรอชดเชย {{ pc.spent | money }} ฿ ({{ pc.open_count }} ใบ)</div>
+  </div>
+  <div class="stat-box">
+    <div class="stat-label">เพดานจ่ายเงินสดย่อยต่อครั้ง</div>
+    <div class="stat-val">{{ pc.max_per_tx | money }} ฿</div>
+    <div style="font-size:0.85rem; color:var(--muted); margin-top:4px;">เกินกว่านี้ให้ออกใบสำคัญรับเงิน (RV)</div>
+  </div>
+  <div class="stat-box">
+    <div class="stat-label">สถานะบอท Telegram ผู้ช่วยบัญชี</div>
+    <div class="stat-val" style="font-size:1.15rem;">
+      {% if telegram_ready %}พร้อมรับรูปบิล/สลิป{% else %}รอใส่ Bot Token ใน .env{% endif %}
+    </div>
+    <div style="font-size:0.85rem; color:var(--muted); margin-top:4px;"><a href="/settings">ตั้งค่ารหัสจับคู่พนักงาน</a></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:10px;">
+    <h3 style="margin:0;">เอกสารล่าสุด</h3>
+    <a href="/documents" class="btn btn-outline btn-sm">ดูทั้งหมด</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>เลขที่</th>
+        <th>ประเภท</th>
+        <th>วันที่</th>
+        <th>คู่สัญญา / ผู้เบิก</th>
+        <th class="text-right">ยอดสุทธิ</th>
+        <th>สถานะ</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in recent_docs %}
+      <tr>
+        <td><strong>{{ d.doc_no }}</strong></td>
+        <td>{{ d.doc_type }}</td>
+        <td>{{ d.doc_date }}</td>
+        <td>{{ d.counterparty_name or '-' }}</td>
+        <td class="text-right"><strong>{{ d.net_amount | money }}</strong></td>
+        <td>
+          {% if d.status == 'APPROVED' %}<span class="badge b-approved">อนุมัติแล้ว</span>
+          {% elif d.status == 'PENDING_APPROVAL' %}<span class="badge b-pending">รออนุมัติ</span>
+          {% elif d.status == 'VOID' %}<span class="badge b-void">ยกเลิก</span>
+          {% else %}<span class="badge b-draft">ฉบับร่าง</span>{% endif %}
+        </td>
+        <td class="text-right">
+          <a href="/documents/{{ d.id }}" class="btn btn-outline btn-sm">เปิดดู</a>
+          <a href="/documents/{{ d.id }}/pdf" target="_blank" class="btn btn-sm">PDF</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="text-center" style="color:var(--muted);">ยังไม่มีเอกสารในระบบ — กดสร้างใหม่ด้านบน หรือส่งรูปบิลเข้าบอท Telegram</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:10px;">
+    <h3 style="margin:0;">สรุปกระทบยอดรับเงินล่าสุด (POS เทียบ Statement / ภ.พ.30)</h3>
+    <a href="/reconciliation" class="btn btn-outline btn-sm">+ สร้างใบกระทบยอดใหม่</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>เลขที่รายงาน</th>
+        <th>ช่วงวันที่</th>
+        <th>ฐานข้อมูล</th>
+        <th class="text-right">ยอดรับ POS</th>
+        <th class="text-right">ยอด Statement</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in recent_recs %}
+      <tr>
+        <td><strong>{{ r.report_no }}</strong></td>
+        <td>{{ r.start_date }} – {{ r.end_date }}</td>
+        <td>{{ r.source_db }}</td>
+        <td class="text-right">{{ r.pos_grand_total | money }}</td>
+        <td class="text-right">{{ (r.bank_cash_deposited + r.bank_qr_statement + r.bank_transfer_statement) | money }}</td>
+        <td class="text-right"><a href="/reconciliation/{{ r.id }}/pdf" target="_blank" class="btn btn-sm">PDF</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center" style="color:var(--muted);">ยังไม่มีรายงานกระทบยอด</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.doc_no }}{% endblock %}
+{% block content %}
+{% if error %}
+<div class="alert alert-err">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between;">
+    <div>
+      <h2 style="margin-bottom:4px;">{{ doc.doc_no }} ({{ doc.doc_type }})</h2>
+      <div style="color:var(--muted); font-size:0.9rem;">
+        วันที่เอกสาร: {{ doc.doc_date }} |
+        สถานะ:
+        {% if doc.status == 'APPROVED' %}<span class="badge b-approved">อนุมัติแล้ว (ฉบับจริง)</span>
+        {% elif doc.status == 'PENDING_APPROVAL' %}<span class="badge b-pending">รออนุมัติ</span>
+        {% elif doc.status == 'VOID' %}<span class="badge b-void">ยกเลิก</span>
+        {% else %}<span class="badge b-draft">ฉบับร่าง</span>{% endif %}
+        {% if doc.petty_cash_batch_no %} | อ้างอิงรอบเบิกเงินสดย่อย: <strong>{{ doc.petty_cash_batch_no }}</strong>{% endif %}
+      </div>
+    </div>
+    <div class="flex-gap">
+      <a href="/documents/{{ doc.id }}/pdf" target="_blank" class="btn">เปิด / พิมพ์ PDF (ขาว-ดำ)</a>
+      {% if doc.status != 'VOID' %}
+      <a href="/documents/{{ doc.id }}/edit" class="btn btn-outline">แก้ไข</a>
+      {% endif %}
+      {% if doc.status == 'DRAFT' %}
+      <form method="post" action="/documents/{{ doc.id }}/submit" style="display:inline;">
+        <button type="submit" class="btn btn-outline">ส่งขออนุมัติ</button>
+      </form>
+      {% endif %}
+      {% if doc.status in ('DRAFT', 'PENDING_APPROVAL') and user.role in ('ADMIN', 'APPROVER') %}
+      <form method="post" action="/documents/{{ doc.id }}/approve" style="display:inline;">
+        <button type="submit" class="btn btn-ok" {% if not audit.can_approve %}title="กรุณาแก้จุด Error ของคุณแอริคก่อน"{% endif %}>อนุมัติเอกสาร</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- ผลตรวจของคุณแอริค -->
+<div class="card">
+  <h3>ผลการตรวจสอบบัญชีและภาษี (คุณแอริค)</h3>
+  {% for f in audit.findings %}
+    {% if f.level == 'ERROR' %}
+      <div class="alert alert-err"><strong>[ต้องแก้ไขก่อนอนุมัติ]</strong> {{ f.message }}</div>
+    {% elif f.level == 'WARNING' %}
+      <div class="alert alert-warn"><strong>[ข้อแนะนำทางภาษี]</strong> {{ f.message }}</div>
+    {% else %}
+      <div class="alert alert-ok"><strong>[ผ่านการตรวจสอบ]</strong> {{ f.message }}</div>
+    {% endif %}
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="grid-3" style="margin-bottom:12px;">
+    <div><strong>คู่สัญญา / ผู้เบิก:</strong><br>{{ doc.counterparty_name or '-' }}</div>
+    <div><strong>เลขบัตร ปชช. / เลขภาษี:</strong><br>{{ doc.counterparty_id_card or '-' }}</div>
+    <div><strong>ช่องทางจ่าย / เลขอ้างอิงสลิป:</strong><br>{{ doc.payment_method }} {% if doc.slip_ref_no %}({{ doc.slip_ref_no }}){% endif %}</div>
+  </div>
+  {% if doc.counterparty_address %}
+  <div style="margin-bottom:10px;"><strong>ที่อยู่:</strong> {{ doc.counterparty_address }}</div>
+  {% endif %}
+  <table>
+    <thead>
+      <tr>
+        <th>ลำดับ</th>
+        <th>วันที่</th>
+        <th>รายละเอียด</th>
+        <th>สถานที่/ร้านค้า</th>
+        <th>เหตุผล/หมายเหตุ</th>
+        <th class="text-right">ยอดเงิน</th>
+        <th class="text-right">หัก ณ ที่จ่าย</th>
+        <th class="text-right">สุทธิ</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td class="text-center">{{ it.line_no }}</td>
+        <td>{{ it.item_date }}</td>
+        <td>{{ it.description }}</td>
+        <td>{{ it.location_vendor or '-' }}</td>
+        <td>{{ it.reason_no_receipt or it.note or '-' }}</td>
+        <td class="text-right">{{ it.amount | money }}</td>
+        <td class="text-right">{{ it.wht_amount | money }} ({{ it.wht_rate }}%)</td>
+        <td class="text-right"><strong>{{ it.net_amount | money }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div style="text-align:right; font-size:1.1rem; margin-top:8px;">
+    รวม: {{ doc.gross_amount | money }} บ. | หัก ณ ที่จ่าย: {{ doc.wht_total | money }} บ. | <strong>ยอดสุทธิ: {{ doc.net_amount | money }} บาท</strong>
+  </div>
+</div>
+
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:10px;">
+    <h3 style="margin:0;">ไฟล์หลักฐานแนบ ({{ attachments|length }} ไฟล์)</h3>
+    <form method="post" action="/documents/{{ doc.id }}/toggle-attachments-mode">
+      <button type="submit" class="btn btn-outline btn-sm">
+        {% if doc.include_attachments_pdf %}☑ กำลังพิมพ์รูปแนบท้าย PDF (ขึ้นหน้าใหม่) — กดเพื่อปิด{% else %}☐ ปิดการพิมพ์รูปแนบท้าย PDF — กดเพื่อเปิด{% endif %}
+      </button>
+    </form>
+  </div>
+
+  {% for att in attachments %}
+  <div class="flex-gap" style="justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+    <div>
+      <strong>#{{ loop.index }} {{ att.attachment_label }}</strong>
+      <span style="color:var(--muted); font-size:0.86rem;">({{ att.original_filename }})</span>
+    </div>
+    <form method="post" action="/documents/{{ doc.id }}/attachments/{{ att.id }}/toggle-pdf">
+      <button type="submit" class="btn btn-outline btn-sm">
+        {% if att.include_in_pdf %}รวมใน PDF{% else %}ไม่รวมใน PDF{% endif %}
+      </button>
+    </form>
+  </div>
+  {% else %}
+  <p style="color:var(--muted);">ยังไม่มีไฟล์แนบ</p>
+  {% endfor %}
+
+  <form method="post" action="/documents/{{ doc.id }}/attachments" enctype="multipart/form-data" class="flex-gap" style="margin-top:12px;">
+    <input type="text" name="label" value="สลิปโอนเงิน" style="width:200px;" placeholder="ชื่อหลักฐาน">
+    <input type="file" name="file" accept="image/*" required style="width:260px;">
+    <button type="submit" class="btn btn-sm">+ อัปโหลดหลักฐานแนบ</button>
+  </form>
+</div>
+
+{% if doc.status != 'VOID' and user.role in ('ADMIN', 'APPROVER') %}
+<div class="card">
+  <form method="post" action="/documents/{{ doc.id }}/void" class="flex-gap" onsubmit="return confirm('ยืนยันยกเลิกเอกสารนี้?');">
+    <input type="text" name="reason" placeholder="เหตุผลในการยกเลิกเอกสาร" style="width:320px;" required>
+    <button type="submit" class="btn btn-danger btn-sm">ยกเลิกเอกสาร (VOID)</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}เอกสารทั้งหมด{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="flex-gap" style="justify-content:space-between; margin-bottom:12px;">
+    <h2 style="margin:0;">รายการเอกสารทั้งหมด</h2>
+    <div class="flex-gap">
+      <a href="/documents/new?doc_type=RV" class="btn btn-sm">+ ใบสำคัญรับเงิน (RV)</a>
+      <a href="/documents/new?doc_type=PV" class="btn btn-sm">+ ใบสำคัญจ่าย (PV)</a>
+      <a href="/documents/new?doc_type=SR" class="btn btn-sm">+ บช.111 (SR)</a>
+    </div>
+  </div>
+  <form method="get" class="flex-gap" style="margin-bottom:12px;">
+    <select name="doc_type" style="width:auto;">
+      <option value="">ทุกประเภท</option>
+      <option value="RV" {% if filter_type == 'RV' %}selected{% endif %}>RV - ใบสำคัญรับเงิน</option>
+      <option value="PV" {% if filter_type == 'PV' %}selected{% endif %}>PV - ใบสำคัญจ่าย</option>
+      <option value="SR" {% if filter_type == 'SR' %}selected{% endif %}>SR - บช.111</option>
+      <option value="PC" {% if filter_type == 'PC' %}selected{% endif %}>PC - เบิกชดเชยเงินสดย่อย</option>
+    </select>
+    <select name="status" style="width:auto;">
+      <option value="">ทุกสถานะ</option>
+      <option value="DRAFT" {% if filter_status == 'DRAFT' %}selected{% endif %}>ฉบับร่าง</option>
+      <option value="PENDING_APPROVAL" {% if filter_status == 'PENDING_APPROVAL' %}selected{% endif %}>รออนุมัติ</option>
+      <option value="APPROVED" {% if filter_status == 'APPROVED' %}selected{% endif %}>อนุมัติแล้ว</option>
+      <option value="VOID" {% if filter_status == 'VOID' %}selected{% endif %}>ยกเลิก</option>
+    </select>
+    <button type="submit" class="btn btn-outline btn-sm">กรอง</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>เลขที่</th>
+        <th>ประเภท</th>
+        <th>วันที่</th>
+        <th>ผู้รับเงิน / เจ้าหนี้ / ผู้เบิก</th>
+        <th>ไฟล์แนบ</th>
+        <th class="text-right">ยอดสุทธิ</th>
+        <th>สถานะ</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in docs %}
+      <tr>
+        <td><strong>{{ d.doc_no }}</strong></td>
+        <td>{{ d.doc_type }}</td>
+        <td>{{ d.doc_date }}</td>
+        <td>{{ d.counterparty_name or '-' }}</td>
+        <td>{{ d.att_count }} ไฟล์</td>
+        <td class="text-right"><strong>{{ d.net_amount | money }}</strong></td>
+        <td>
+          {% if d.status == 'APPROVED' %}<span class="badge b-approved">อนุมัติแล้ว</span>
+          {% elif d.status == 'PENDING_APPROVAL' %}<span class="badge b-pending">รออนุมัติ</span>
+          {% elif d.status == 'VOID' %}<span class="badge b-void">ยกเลิก</span>
+          {% else %}<span class="badge b-draft">ฉบับร่าง</span>{% endif %}
+        </td>
+        <td class="text-right">
+          <a href="/documents/{{ d.id }}" class="btn btn-outline btn-sm">ดู/ตรวจ</a>
+          <a href="/documents/{{ d.id }}/pdf" target="_blank" class="btn btn-sm">PDF</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="text-center" style="color:var(--muted);">ไม่พบเอกสารตามเงื่อนไข</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
