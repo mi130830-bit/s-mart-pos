@@ -9,8 +9,118 @@ import json
 from datetime import date
 from typing import Any
 
+import bcrypt
+
 from .config import settings
 from .db import get_pos_conn
+
+
+def _map_slink_role(slink_role: str | None) -> str:
+    r = (slink_role or "").upper().strip()
+    if r == "ADMIN":
+        return "ADMIN"
+    if r == "HR":
+        return "APPROVER"
+    return "STAFF"
+
+
+def _verify_bcrypt(password: str, db_hash: str) -> bool:
+    if not db_hash:
+        return False
+    raw = db_hash.strip()
+    if raw.startswith(("$2a$", "$2b$", "$2y$")):
+        # Python bcrypt accepts $2b$ and $2a$; normalize $2y$ -> $2b$
+        if raw.startswith("$2y$"):
+            raw = "$2b$" + raw[4:]
+        try:
+            return bcrypt.checkpw(password.encode("utf-8"), raw.encode("utf-8"))
+        except Exception:
+            return False
+    return False
+
+
+def authenticate_slink_user(username: str, password: str) -> tuple[str, dict[str, Any] | None]:
+    """Authenticate username/password directly against S-Link/POS user table (bcrypt).
+
+    Checks sorborikan.user first, then sorborikan_company.user.
+    Returns (status, user_info) where status is 'OK' | 'DISABLED' | 'WRONG_PASSWORD' | 'NOT_FOUND'.
+    """
+    uname = (username or "").strip()
+    if not uname:
+        return "NOT_FOUND", None
+
+    found_row: dict[str, Any] | None = None
+    found_db: str | None = None
+    for db_name in (settings.pos_shop_db, settings.pos_company_db):
+        conn = get_pos_conn(db_name)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, username, passwordHash, displayName, role, isActive FROM `user` WHERE username=%s LIMIT 1",
+                    (uname,),
+                )
+                row = cur.fetchone()
+                if row:
+                    found_row = row
+                    found_db = db_name
+                    break
+        finally:
+            conn.close()
+
+    if not found_row or not found_db:
+        return "NOT_FOUND", None
+    if int(found_row.get("isActive") or 0) != 1:
+        return "DISABLED", None
+    if not _verify_bcrypt(password or "", found_row.get("passwordHash") or ""):
+        return "WRONG_PASSWORD", None
+
+    emp: dict[str, Any] = {}
+    conn = get_pos_conn(found_db)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, display_name, position, id_card, phone, role_type
+                FROM employee_profile
+                WHERE user_id = %s AND is_active = 1
+                LIMIT 1
+                """,
+                (found_row["id"],),
+            )
+            emp = cur.fetchone() or {}
+    finally:
+        conn.close()
+
+    return "OK", {
+        "pos_user_id": int(found_row["id"]),
+        "username": found_row["username"],
+        "display_name": emp.get("display_name") or found_row.get("displayName") or found_row["username"],
+        "slink_role": found_row.get("role") or "CASHIER",
+        "mapped_docs_role": _map_slink_role(found_row.get("role")),
+        "pos_employee_id": int(emp["id"]) if emp.get("id") else None,
+        "position": emp.get("position") or found_row.get("role") or "",
+        "id_card": emp.get("id_card") or "",
+        "phone": emp.get("phone") or "",
+    }
+
+
+def is_slink_user_active(username: str) -> bool:
+    """Return False if a S-Link user exists in POS DB and has been deactivated (isActive=0)."""
+    uname = (username or "").strip()
+    if not uname:
+        return False
+    for db_name in (settings.pos_shop_db, settings.pos_company_db):
+        conn = get_pos_conn(db_name)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT isActive FROM `user` WHERE username=%s LIMIT 1", (uname,))
+                row = cur.fetchone()
+                if row is not None:
+                    return int(row.get("isActive") or 0) == 1
+        finally:
+            conn.close()
+    # Non-S-Link local account (e.g. external accountant) -> rely on docs_users.is_active
+    return True
 
 
 def get_shop_info(db_name: str | None = None) -> dict[str, str]:

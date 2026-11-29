@@ -2,11 +2,14 @@
 
 Completely separated from Store Jenny (LXC 104).
 Supports:
-- /start, /help, /link <code> (pair staff Telegram account)
+- /start, /help
+- /login <slink_username> <slink_password> (log in using existing S-Link credentials; password message is deleted immediately)
+- /link <code> (pair staff Telegram account using 6-digit code from Web App)
+- /logout (unlink Telegram session)
 - /pettycash (check current 1,000 THB petty cash fund remaining)
 - Photo/Image (bill, slip, receipt) + caption -> AI Vision extraction -> Draft Voucher + Eric Audit
 - Text message (e.g. "ค่าปะยางรถส่งของ 250 ร้านลุงแดง ไม่มีบิล") -> Draft Voucher + Eric Audit
-- Inline buttons: Print/Send B&W PDF (with page-break attachments), Submit for Approval, or Approve (for ADMIN/APPROVER)
+- Inline buttons: Print/Send B&W PDF (with page-break attachments), Submit for Approval (auto-notifies ADMIN/APPROVER), or Approve
 """
 from __future__ import annotations
 
@@ -31,13 +34,15 @@ from app.db import (
     create_or_update_document,
     docs_cursor,
     get_all_settings,
+    get_approver_telegram_ids,
     get_document_bundle,
     get_petty_cash_status,
     init_schema,
+    sync_slink_user_to_docs,
 )
 from app.eric_auditor import audit_document
 from app.pdf_generator import render_document_pdf
-from app.pos_connector import get_shop_info
+from app.pos_connector import authenticate_slink_user, get_shop_info, is_slink_user_active
 
 DOC_TYPE_LABELS = {
     "RV": "ใบสำคัญรับเงิน (RV)",
@@ -53,7 +58,12 @@ def _get_authorized_user(telegram_user_id: int) -> dict[str, Any] | None:
             "SELECT * FROM docs_users WHERE telegram_user_id = %s AND is_active = 1 LIMIT 1",
             (telegram_user_id,),
         )
-        return cur.fetchone()
+        user = cur.fetchone()
+    if not user:
+        return None
+    if user.get("password_hash") == "slink_managed" and not is_slink_user_active(user["username"]):
+        return None
+    return user
 
 
 def _format_draft_summary(doc: dict[str, Any], items: list[dict[str, Any]], audit_res: Any, ai_advice: str = "") -> str:
@@ -64,6 +74,8 @@ def _format_draft_summary(doc: dict[str, Any], items: list[dict[str, Any]], audi
         f"เลขที่: <code>{doc.get('doc_no')}</code> | สถานะ: <b>{doc.get('status')}</b>",
         f"วันที่: {str(doc.get('doc_date'))[:10]}",
     ]
+    if doc.get("created_by_name"):
+        lines.append(f"ผู้ส่งเรื่อง: {doc['created_by_name']}")
     if doc.get("counterparty_name"):
         lines.append(f"คู่สัญญา/ผู้รับเงิน: {doc['counterparty_name']}")
     if doc.get("counterparty_id_card"):
@@ -108,6 +120,18 @@ def _build_markup(doc_id: int, user_role: str, status: str) -> types.InlineKeybo
     return kb
 
 
+def _login_prompt_text(telegram_user_id: int) -> str:
+    return (
+        "🔐 <b>กรุณาเข้าสู่ระบบด้วยบัญชี S-Link ก่อนใช้งานครับ</b>\n\n"
+        "<b>วิธีที่ 1 (ใช้รหัส S-Link ของตัวเอง):</b>\n"
+        "พิมพ์: <code>/login ชื่อผู้ใช้ รหัสผ่าน</code>\n"
+        "<i>(บอทจะลบข้อความที่มีรหัสผ่านออกจากแชทให้ทันทีเพื่อความปลอดภัย)</i>\n\n"
+        "<b>วิธีที่ 2 (ใช้รหัสจับคู่ 6 หลักจากหัวหน้า):</b>\n"
+        "พิมพ์: <code>/link รหัส6หลัก</code>\n"
+        f"(Telegram ID ของคุณ: <code>{telegram_user_id}</code>)"
+    )
+
+
 def run_bot() -> None:
     if not settings.telegram_bot_token.strip():
         print("TELEGRAM_BOT_TOKEN is empty. Bot is standing by until token is configured in .env.")
@@ -121,14 +145,7 @@ def run_bot() -> None:
     def handle_start(msg: types.Message) -> None:
         user = _get_authorized_user(msg.from_user.id)
         if not user:
-            bot.reply_to(
-                msg,
-                "สวัสดีครับ บอทผู้ช่วยบัญชี <b>บจก. ส.บริการ ท่าข้าม</b> ครับ\n\n"
-                "บัญชี Telegram ของคุณยังไม่ได้ผูกสิทธิ์กับระบบ\n"
-                f"• Telegram ID ของคุณ: <code>{msg.from_user.id}</code>\n"
-                "• ขอรับ <b>รหัสจับคู่ 6 หลัก</b> จากหน้าเว็บตั้งค่าผู้ใช้งาน แล้วพิมพ์:\n"
-                "<code>/link รหัส6หลัก</code>",
-            )
+            bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
             return
         bot.reply_to(
             msg,
@@ -138,8 +155,61 @@ def run_bot() -> None:
             "• <i>\"จ่ายค่าเชื่อมกระบะรถ 3,000 นายสมชาย\"</i>\n\n"
             "คำสั่งเพิ่มเติม:\n"
             "• /pettycash — ดูยอดวงเงินสดย่อยคงเหลือ (1,000 บ.)\n"
+            "• /logout — ออกจากระบบบัญชีนี้\n"
             f"• เปิดหน้าเว็บจัดการเอกสาร: {settings.public_base_url}",
         )
+
+    @bot.message_handler(commands=["login"])
+    def handle_login(msg: types.Message) -> None:
+        # Delete the message containing the password immediately for security
+        try:
+            bot.delete_message(msg.chat.id, msg.message_id)
+        except Exception:
+            pass
+
+        parts = (msg.text or "").strip().split(maxsplit=2)
+        if len(parts) < 3:
+            bot.send_message(
+                msg.chat.id,
+                "กรุณาพิมพ์: <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> (ใช้บัญชีเดียวกับ S-Link ครับ)",
+            )
+            return
+
+        uname = parts[1].strip()
+        pwd = parts[2].strip()
+        status, slink_info = authenticate_slink_user(uname, pwd)
+        if status == "DISABLED":
+            bot.send_message(msg.chat.id, "❌ บัญชี S-Link นี้ถูกปิดใช้งานแล้วครับ")
+            return
+        if status != "OK" or not slink_info:
+            bot.send_message(msg.chat.id, "❌ ชื่อผู้ใช้หรือรหัสผ่าน S-Link ไม่ถูกต้อง กรุณาลองใหม่ครับ")
+            return
+
+        docs_user = sync_slink_user_to_docs(slink_info)
+        with docs_cursor(commit=True) as cur:
+            # Clear previous binding if this Telegram account was linked to another user
+            cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='' WHERE telegram_user_id=%s", (msg.from_user.id,))
+            cur.execute(
+                """
+                UPDATE docs_users
+                SET telegram_user_id=%s, telegram_username=%s, telegram_pair_code=NULL
+                WHERE id=%s
+                """,
+                (msg.from_user.id, msg.from_user.username or "", docs_user["id"]),
+            )
+
+        bot.send_message(
+            msg.chat.id,
+            f"✅ เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับคุณ <b>{docs_user['display_name']}</b> ({docs_user['role']})\n"
+            "<i>(บอทลบข้อความรหัสผ่านของคุณเรียบร้อยแล้ว)</i>\n\n"
+            "ตอนนี้สามารถส่งรูปบิล/สลิป หรือพิมพ์รายการจ่ายเข้ามาในแชทนี้ได้เลยครับ",
+        )
+
+    @bot.message_handler(commands=["logout"])
+    def handle_logout(msg: types.Message) -> None:
+        with docs_cursor(commit=True) as cur:
+            cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='' WHERE telegram_user_id=%s", (msg.from_user.id,))
+        bot.reply_to(msg, "👋 ออกจากระบบเรียบร้อยแล้ว หากต้องการใช้งานใหม่พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> ครับ")
 
     @bot.message_handler(commands=["link"])
     def handle_link(msg: types.Message) -> None:
@@ -157,6 +227,7 @@ def run_bot() -> None:
             if not target:
                 bot.reply_to(msg, "❌ ไม่พบรหัสจับคู่นี้ หรือรหัสหมดอายุแล้วครับ")
                 return
+            cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='' WHERE telegram_user_id=%s", (msg.from_user.id,))
             cur.execute(
                 """
                 UPDATE docs_users
@@ -177,14 +248,14 @@ def run_bot() -> None:
     def handle_pettycash(msg: types.Message) -> None:
         user = _get_authorized_user(msg.from_user.id)
         if not user:
-            bot.reply_to(msg, "กรุณาผูกบัญชีก่อนใช้งานด้วยคำสั่ง /link")
+            bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
             return
         pc = get_petty_cash_status()
         bot.reply_to(
             msg,
             "💵 <b>สถานะกล่องเงินสดย่อย (รอบปัจจุบัน)</b>\n"
             f"• วงเงินตั้งต้น: <b>{pc['limit']:,.2f}</b> บาท (สูงสุดต่อครั้ง {pc['max_per_tx']:,.2f} บ.)\n"
-            f"• เบิกจ่ายแล้ว (รอบัตร/รอชดเชย): <b>{pc['spent']:,.2f}</b> บาท ({pc['open_count']} ใบ)\n"
+            f"• เบิกจ่ายแล้ว (รอชดเชย): <b>{pc['spent']:,.2f}</b> บาท ({pc['open_count']} ใบ)\n"
             f"• คงเหลือในกล่อง: <b>{pc['remaining']:,.2f}</b> บาท\n"
             f"• จัดการเบิกชดเชยที่: {settings.public_base_url}/petty-cash",
         )
@@ -193,10 +264,7 @@ def run_bot() -> None:
     def handle_expense_input(msg: types.Message) -> None:
         user = _get_authorized_user(msg.from_user.id)
         if not user:
-            bot.reply_to(
-                msg,
-                f"บัญชี Telegram (<code>{msg.from_user.id}</code>) ยังไม่ผูกสิทธิ์ครับ พิมพ์ <code>/link รหัส6หลัก</code> ก่อนนะครับ",
-            )
+            bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
             return
 
         caption_or_text = (msg.caption or msg.text or "").strip()
@@ -304,7 +372,7 @@ def run_bot() -> None:
     def handle_callback(call: types.CallbackQuery) -> None:
         user = _get_authorized_user(call.from_user.id)
         if not user:
-            bot.answer_callback_query(call.id, "บัญชีนี้ไม่มีสิทธิ์ใช้งาน", show_alert=True)
+            bot.answer_callback_query(call.id, "กรุณา /login ด้วยบัญชี S-Link ก่อนใช้งาน", show_alert=True)
             return
 
         action, _, raw_id = (call.data or "").partition(":")
@@ -330,16 +398,29 @@ def run_bot() -> None:
         elif action == "submit":
             with docs_cursor(commit=True) as cur:
                 cur.execute("UPDATE accounting_documents SET status='PENDING_APPROVAL' WHERE id=%s AND status='DRAFT'", (doc_id,))
-            bot.answer_callback_query(call.id, "ส่งขออนุมัติแล้ว")
+            bot.answer_callback_query(call.id, "ส่งขออนุมัติแล้ว ระบบกำลังแจ้งหัวหน้าครับ")
             doc, items, atts = get_document_bundle(doc_id)
             pc_status = get_petty_cash_status()
             audit_res = audit_document(doc, items, atts, petty_cash_limit=pc_status["limit"], petty_cash_max_per_tx=pc_status["max_per_tx"], petty_cash_remaining=pc_status["remaining"])
+            summary = _format_draft_summary(doc, items, audit_res)
             bot.edit_message_text(
-                _format_draft_summary(doc, items, audit_res),
+                summary,
                 chat_id=call.message.chat.id,
                 message_id=call.message.message_id,
                 reply_markup=_build_markup(doc_id, user["role"], doc["status"]),
             )
+            # Notify linked ADMIN/APPROVER accounts automatically
+            for approver_tg_id in get_approver_telegram_ids():
+                if approver_tg_id == call.from_user.id:
+                    continue
+                try:
+                    bot.send_message(
+                        approver_tg_id,
+                        f"🔔 <b>มีรายการขออนุมัติใหม่จาก {user['display_name']}</b>\n\n{summary}",
+                        reply_markup=_build_markup(doc_id, "APPROVER", doc["status"]),
+                    )
+                except Exception:
+                    pass
         elif action == "approve":
             if user["role"] not in ("ADMIN", "APPROVER"):
                 bot.answer_callback_query(call.id, "เฉพาะผู้มีสิทธิ์อนุมัติเท่านั้น", show_alert=True)
@@ -358,6 +439,15 @@ def run_bot() -> None:
                 message_id=call.message.message_id,
                 reply_markup=_build_markup(doc_id, user["role"], doc["status"]),
             )
+            # Notify original submitter if different from approver
+            if doc.get("telegram_chat_id") and int(doc["telegram_chat_id"]) != call.from_user.id:
+                try:
+                    bot.send_message(
+                        int(doc["telegram_chat_id"]),
+                        f"✅ เอกสาร <code>{doc['doc_no']}</code> ({float(doc['net_amount']):,.2f} บ.) ได้รับการอนุมัติโดย <b>{user['display_name']}</b> เรียบร้อยแล้วครับ",
+                    )
+                except Exception:
+                    pass
 
     print("Standalone Accounting Telegram Bot started.")
     bot.infinity_polling(timeout=30, long_polling_timeout=30)

@@ -39,6 +39,9 @@
 
 <div class="card">
   <h3>ผู้ใช้งานระบบ &amp; การจับคู่ Telegram Bot ({% if telegram_ready %}บอทพร้อมทำงาน{% else %}รอใส่ TELEGRAM_BOT_TOKEN{% endif %})</h3>
+  <p style="color:var(--muted); font-size:0.9rem; margin-top:0;">
+    พนักงานที่มีบัญชี <strong>S-Link</strong> สามารถเข้าสู่ระบบเว็บนี้ได้เลย และใน Telegram พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> (บอทจะลบรหัสผ่านออกจากแชทอัตโนมัติ) หรือใช้ปุ่มสร้างรหัส <code>/link</code> ด้านล่างก็ได้ครับ
+  </p>
   <table>
     <thead>
       <tr>
@@ -72,6 +75,11 @@
           <form method="post" action="/settings/users/{{ u.id }}/pair-code" style="display:inline;">
             <button type="submit" class="btn btn-outline btn-sm">สร้างรหัส /link</button>
           </form>
+          {% if u.telegram_user_id %}
+          <form method="post" action="/settings/users/{{ u.id }}/unlink-telegram" style="display:inline;">
+            <button type="submit" class="btn btn-danger btn-sm">ปลด Telegram</button>
+          </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

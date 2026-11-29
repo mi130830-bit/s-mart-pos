@@ -34,21 +34,29 @@ from .db import (
     init_schema,
     log_audit,
     next_reconciliation_no,
+    sync_slink_user_to_docs,
     update_settings,
     void_document,
 )
 from .eric_auditor import audit_document, audit_reconciliation
 from .pdf_generator import render_document_pdf, render_reconciliation_pdf
 from .pos_connector import (
+    authenticate_slink_user,
     fetch_pos_reconciliation_stats,
     get_pos_purchase_order,
     get_shop_info,
+    is_slink_user_active,
     list_pos_employees,
     list_pos_purchase_orders,
     list_pos_suppliers,
 )
 
-app = FastAPI(title="ระบบจ่าย-รับ & เอกสารบัญชี ส.บริการ ท่าข้าม")
+app = FastAPI(
+    title="ระบบจ่าย-รับ & เอกสารบัญชี ส.บริการ ท่าข้าม",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
 
 
@@ -64,7 +72,12 @@ def _current_user(request: Request) -> dict[str, Any] | None:
         return None
     with docs_cursor() as cur:
         cur.execute("SELECT * FROM docs_users WHERE id=%s AND is_active=1 LIMIT 1", (uid,))
-        return cur.fetchone()
+        user = cur.fetchone()
+    if not user:
+        return None
+    if user.get("password_hash") == "slink_managed" and not is_slink_user_active(user["username"]):
+        return None
+    return user
 
 
 def require_user(request: Request) -> dict[str, Any]:
@@ -95,11 +108,38 @@ def login_page(request: Request) -> HTMLResponse:
 
 @app.post("/login")
 def login_submit(request: Request, username: str = Form(...), password: str = Form(...)) -> Response:
-    with docs_cursor() as cur:
-        cur.execute("SELECT * FROM docs_users WHERE username=%s AND is_active=1 LIMIT 1", (username.strip(),))
-        user = cur.fetchone()
-    if not user or not verify_password(password, user["password_hash"]):
-        return templates.TemplateResponse("login.html", {"request": request, "error": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"}, status_code=401)
+    uname = username.strip()
+    slink_status, slink_info = authenticate_slink_user(uname, password)
+    user: dict[str, Any] | None = None
+
+    if slink_status == "OK" and slink_info:
+        user = sync_slink_user_to_docs(slink_info)
+    elif slink_status == "DISABLED":
+        return templates.TemplateResponse(
+            "login.html",
+            {"request": request, "error": "บัญชี S-Link นี้ถูกปิดใช้งานแล้ว"},
+            status_code=403,
+        )
+    elif slink_status == "WRONG_PASSWORD":
+        return templates.TemplateResponse(
+            "login.html",
+            {"request": request, "error": "ชื่อผู้ใช้หรือรหัสผ่าน S-Link ไม่ถูกต้อง"},
+            status_code=401,
+        )
+    else:
+        # Local non-S-Link account fallback (e.g. external accountant added manually)
+        with docs_cursor() as cur:
+            cur.execute("SELECT * FROM docs_users WHERE username=%s AND is_active=1 LIMIT 1", (uname,))
+            cand = cur.fetchone()
+        if cand and cand.get("password_hash") != "slink_managed" and verify_password(password, cand["password_hash"]):
+            user = cand
+
+    if not user:
+        return templates.TemplateResponse(
+            "login.html",
+            {"request": request, "error": "ชื่อผู้ใช้หรือรหัสผ่าน S-Link ไม่ถูกต้อง"},
+            status_code=401,
+        )
 
     token = create_session_token(user["id"], user["role"])
     resp = RedirectResponse("/", status_code=303)
@@ -774,3 +814,12 @@ def settings_gen_pair_code(target_uid: int, user: dict[str, Any] = Depends(requi
         return RedirectResponse("/settings?msg=" + urllib.parse.quote("ไม่มีสิทธิ์สร้างรหัสจับคู่"), status_code=303)
     code = generate_pair_code_for_user(target_uid)
     return RedirectResponse("/settings?msg=" + urllib.parse.quote(f"รหัสจับคู่ Telegram ใหม่: {code} (พิมพ์ /link {code} ในแชทบอท)"), status_code=303)
+
+
+@app.post("/settings/users/{target_uid}/unlink-telegram")
+def settings_unlink_telegram(target_uid: int, user: dict[str, Any] = Depends(require_user)) -> RedirectResponse:
+    if user["role"] != "ADMIN" and user["id"] != target_uid:
+        return RedirectResponse("/settings?msg=" + urllib.parse.quote("ไม่มีสิทธิ์ปลดการเชื่อม Telegram"), status_code=303)
+    with docs_cursor(commit=True) as cur:
+        cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='', telegram_pair_code=NULL WHERE id=%s", (target_uid,))
+    return RedirectResponse("/settings?msg=" + urllib.parse.quote("ปลดการเชื่อม Telegram เรียบร้อย"), status_code=303)

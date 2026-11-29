@@ -238,15 +238,76 @@ def init_schema() -> None:
                 (k, v),
             )
 
-        cur.execute("SELECT COUNT(*) AS cnt FROM docs_users")
-        if (cur.fetchone() or {}).get("cnt", 0) == 0:
+        # Ensure any legacy seeded 'admin' placeholder password cannot bypass S-Link bcrypt auth
+        cur.execute(
+            "UPDATE docs_users SET password_hash = 'slink_managed' WHERE username = 'admin' AND password_hash LIKE 'pbkdf2_sha256$%'"
+        )
+
+
+def sync_slink_user_to_docs(slink_info: dict[str, Any]) -> dict[str, Any]:
+    """Upsert a verified S-Link user into docs_users while preserving custom role/ID/Telegram binding."""
+    with docs_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM docs_users WHERE username = %s LIMIT 1", (slink_info["username"],))
+        existing = cur.fetchone()
+        if existing:
             cur.execute(
                 """
-                INSERT INTO docs_users (username, password_hash, display_name, position, role, telegram_pair_code)
-                VALUES (%s, %s, %s, %s, 'ADMIN', %s)
+                UPDATE docs_users
+                SET password_hash = 'slink_managed',
+                    display_name = IF(display_name = '' OR display_name = 'ผู้ดูแลระบบ / กรรมการ', %s, display_name),
+                    position = IF(position = '', %s, position),
+                    id_card = IF(id_card = '', %s, id_card),
+                    phone = IF(phone = '', %s, phone),
+                    pos_employee_id = COALESCE(pos_employee_id, %s),
+                    is_active = 1
+                WHERE id = %s
                 """,
-                ("admin", hash_password("sorborikan2569"), "ผู้ดูแลระบบ / กรรมการ", "กรรมการผู้จัดการ", "889900"),
+                (
+                    slink_info["display_name"],
+                    slink_info.get("position") or "",
+                    slink_info.get("id_card") or "",
+                    slink_info.get("phone") or "",
+                    slink_info.get("pos_employee_id"),
+                    existing["id"],
+                ),
             )
+            cur.execute("SELECT * FROM docs_users WHERE id = %s", (existing["id"],))
+            return cur.fetchone()
+
+        cur.execute(
+            """
+            INSERT INTO docs_users (
+                username, password_hash, display_name, position, id_card, phone,
+                role, pos_employee_id, is_active
+            ) VALUES (%s, 'slink_managed', %s, %s, %s, %s, %s, %s, 1)
+            """,
+            (
+                slink_info["username"],
+                slink_info["display_name"],
+                slink_info.get("position") or "",
+                slink_info.get("id_card") or "",
+                slink_info.get("phone") or "",
+                slink_info.get("mapped_docs_role") or "STAFF",
+                slink_info.get("pos_employee_id"),
+            ),
+        )
+        new_id = cur.lastrowid
+        cur.execute("SELECT * FROM docs_users WHERE id = %s", (new_id,))
+        return cur.fetchone()
+
+
+def get_approver_telegram_ids() -> list[int]:
+    """Return all linked Telegram user IDs of active ADMIN/APPROVER users."""
+    with docs_cursor() as cur:
+        cur.execute(
+            """
+            SELECT telegram_user_id FROM docs_users
+            WHERE is_active = 1
+              AND role IN ('ADMIN', 'APPROVER')
+              AND telegram_user_id IS NOT NULL
+            """
+        )
+        return [int(r["telegram_user_id"]) for r in cur.fetchall()]
 
 
 def get_all_settings() -> dict[str, str]:
