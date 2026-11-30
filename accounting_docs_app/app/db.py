@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -231,12 +232,29 @@ def init_schema() -> None:
             "petty_cash_custodian_name": "",
             "default_approver_name": "",
             "default_source_db": settings.pos_company_db,
+            "admin_hub_chat_id": "",
+            "admin_hub_title": "",
         }
         for k, v in defaults.items():
             cur.execute(
                 "INSERT IGNORE INTO app_settings (setting_key, setting_value) VALUES (%s, %s)",
                 (k, v),
             )
+
+        # MySQL 8.0-safe column check for Admin Hub Group message references
+        for col_name in ("hub_chat_id", "hub_message_id"):
+            cur.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'accounting_documents'
+                  AND COLUMN_NAME = %s
+                """,
+                (col_name,),
+            )
+            if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
+                cur.execute(f"ALTER TABLE accounting_documents ADD COLUMN {col_name} BIGINT NULL")
 
         # Ensure any legacy seeded 'admin' placeholder password cannot bypass S-Link bcrypt auth
         cur.execute(
@@ -308,6 +326,33 @@ def get_approver_telegram_ids() -> list[int]:
             """
         )
         return [int(r["telegram_user_id"]) for r in cur.fetchall()]
+
+
+def get_admin_hub_chat() -> tuple[int | None, str]:
+    """Return configured Telegram Admin Hub Group (chat_id, title), supporting negative IDs."""
+    cfg = get_all_settings()
+    raw_id = (cfg.get("admin_hub_chat_id") or "").strip()
+    title = (cfg.get("admin_hub_title") or "").strip()
+    if re.match(r"^-?\d+$", raw_id):
+        return int(raw_id), title
+    return None, title
+
+
+def set_admin_hub_chat(chat_id: int | None, title: str = "") -> None:
+    """Bind or unbind the Telegram Admin Hub Group in app_settings."""
+    if chat_id is None:
+        update_settings({"admin_hub_chat_id": "", "admin_hub_title": ""})
+    else:
+        update_settings({"admin_hub_chat_id": str(chat_id), "admin_hub_title": (title or "").strip()})
+
+
+def save_hub_message_ref(doc_id: int, hub_chat_id: int, hub_message_id: int) -> None:
+    """Record the Telegram message reference posted in the Admin Hub Group."""
+    with docs_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE accounting_documents SET hub_chat_id=%s, hub_message_id=%s WHERE id=%s",
+            (hub_chat_id, hub_message_id, doc_id),
+        )
 
 
 def get_all_settings() -> dict[str, str]:

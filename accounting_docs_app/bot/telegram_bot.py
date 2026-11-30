@@ -1,15 +1,13 @@
 """Standalone Accounting AI Telegram Bot (Dedicated for Receipts/Vouchers/Petty Cash).
 
 Completely separated from Store Jenny (LXC 104).
-Supports:
-- /start, /help
-- /login <slink_username> <slink_password> (log in using existing S-Link credentials; password message is deleted immediately)
-- /link <code> (pair staff Telegram account using 6-digit code from Web App)
-- /logout (unlink Telegram session)
-- /pettycash (check current 1,000 THB petty cash fund remaining)
-- Photo/Image (bill, slip, receipt) + caption -> AI Vision extraction -> Draft Voucher + Eric Audit
-- Text message (e.g. "ค่าปะยางรถส่งของ 250 ร้านลุงแดง ไม่มีบิล") -> Draft Voucher + Eric Audit
-- Inline buttons: Print/Send B&W PDF (with page-break attachments), Submit for Approval (auto-notifies ADMIN/APPROVER), or Approve
+Workflow:
+- Staff submit bills/slips/text in 1-on-1 private chat with @Jadkanbill_bot.
+- Admin binds a dedicated Admin Hub Group via /setgroup inside that group.
+- When staff clicks "ส่งขออนุมัติ", the bot forwards original bill photo(s) + Eric's audit summary
+  + Approve button to the Admin Hub Group (NO draft PDF yet).
+- When ADMIN/APPROVER clicks "อนุมัติเลย", the bot marks APPROVED, generates the official B&W PDF
+  (with page-break attachments), sends the PDF to the Admin Hub Group, and notifies the staff member.
 """
 from __future__ import annotations
 
@@ -33,11 +31,14 @@ from app.db import (
     approve_document,
     create_or_update_document,
     docs_cursor,
+    get_admin_hub_chat,
     get_all_settings,
     get_approver_telegram_ids,
     get_document_bundle,
     get_petty_cash_status,
     init_schema,
+    save_hub_message_ref,
+    set_admin_hub_chat,
     sync_slink_user_to_docs,
 )
 from app.eric_auditor import audit_document
@@ -66,7 +67,12 @@ def _get_authorized_user(telegram_user_id: int) -> dict[str, Any] | None:
     return user
 
 
-def _format_draft_summary(doc: dict[str, Any], items: list[dict[str, Any]], audit_res: Any, ai_advice: str = "") -> str:
+def _format_draft_summary(
+    doc: dict[str, Any],
+    items: list[dict[str, Any]],
+    audit_res: Any,
+    ai_advice: str = "",
+) -> str:
     doc_type = doc.get("doc_type", "SR")
     label = DOC_TYPE_LABELS.get(doc_type, doc_type)
     lines = [
@@ -76,6 +82,8 @@ def _format_draft_summary(doc: dict[str, Any], items: list[dict[str, Any]], audi
     ]
     if doc.get("created_by_name"):
         lines.append(f"ผู้ส่งเรื่อง: {doc['created_by_name']}")
+    if doc.get("approved_by_name") and doc.get("status") == "APPROVED":
+        lines.append(f"ผู้อนุมัติ: {doc['approved_by_name']}")
     if doc.get("counterparty_name"):
         lines.append(f"คู่สัญญา/ผู้รับเงิน: {doc['counterparty_name']}")
     if doc.get("counterparty_id_card"):
@@ -103,21 +111,122 @@ def _format_draft_summary(doc: dict[str, Any], items: list[dict[str, Any]], audi
 
 
 def _build_markup(doc_id: int, user_role: str, status: str) -> types.InlineKeyboardMarkup:
+    """Build inline buttons. PDF button is ONLY shown after APPROVED."""
     kb = types.InlineKeyboardMarkup(row_width=2)
-    buttons = [
-        types.InlineKeyboardButton("📄 ส่งไฟล์ PDF (ขาว-ดำ)", callback_data=f"pdf:{doc_id}"),
-        types.InlineKeyboardButton("🌐 เปิดแก้ไขในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}/edit"),
-    ]
-    kb.add(*buttons)
-    if status in ("DRAFT", "PENDING_APPROVAL"):
-        action_btns = []
-        if status == "DRAFT":
-            action_btns.append(types.InlineKeyboardButton("📨 ส่งขออนุมัติ", callback_data=f"submit:{doc_id}"))
-        if user_role in ("ADMIN", "APPROVER"):
-            action_btns.append(types.InlineKeyboardButton("✅ อนุมัติเลย", callback_data=f"approve:{doc_id}"))
-        if action_btns:
-            kb.add(*action_btns)
+    is_approver = user_role in ("ADMIN", "APPROVER")
+
+    if status == "DRAFT":
+        row1 = [types.InlineKeyboardButton("📨 ส่งขออนุมัติ", callback_data=f"submit:{doc_id}")]
+        if is_approver:
+            row1.append(types.InlineKeyboardButton("✅ อนุมัติเลย", callback_data=f"approve:{doc_id}"))
+        kb.add(*row1)
+        kb.add(types.InlineKeyboardButton("🌐 เปิดแก้ไขในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}/edit"))
+    elif status == "PENDING_APPROVAL":
+        if is_approver:
+            kb.add(
+                types.InlineKeyboardButton("✅ อนุมัติเลย", callback_data=f"approve:{doc_id}"),
+                types.InlineKeyboardButton("🌐 เปิดแก้ไขในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}/edit"),
+            )
+        else:
+            kb.add(types.InlineKeyboardButton("🌐 เปิดดูในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}"))
+    elif status == "APPROVED":
+        kb.add(
+            types.InlineKeyboardButton("📄 ส่งไฟล์ PDF อีกครั้ง", callback_data=f"pdf:{doc_id}"),
+            types.InlineKeyboardButton("🌐 เปิดดูในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}"),
+        )
+    else:
+        kb.add(types.InlineKeyboardButton("🌐 เปิดดูในเว็บ", url=f"{settings.public_base_url}/documents/{doc_id}"))
     return kb
+
+
+def _edit_card_message(
+    bot: telebot.TeleBot,
+    msg: types.Message,
+    new_html: str,
+    reply_markup: types.InlineKeyboardMarkup,
+) -> None:
+    """Safely edit either a photo caption card or a plain text card."""
+    try:
+        if msg.content_type == "photo":
+            bot.edit_message_caption(
+                caption=new_html[:950],
+                chat_id=msg.chat.id,
+                message_id=msg.message_id,
+                reply_markup=reply_markup,
+            )
+        else:
+            bot.edit_message_text(
+                new_html,
+                chat_id=msg.chat.id,
+                message_id=msg.message_id,
+                reply_markup=reply_markup,
+            )
+    except Exception:
+        pass
+
+
+def _post_to_admin_hub(
+    bot: telebot.TeleBot,
+    doc: dict[str, Any],
+    atts: list[dict[str, Any]],
+    summary_html: str,
+    header_html: str,
+    *,
+    exclude_chat_id: int | None = None,
+) -> int | None:
+    """Post bill photo(s) + summary card to the configured Admin Hub Group (or fallback to approver DMs)."""
+    hub_chat_id, _ = get_admin_hub_chat()
+    if hub_chat_id is not None:
+        targets = [hub_chat_id]
+    else:
+        targets = [uid for uid in get_approver_telegram_ids() if uid != exclude_chat_id]
+
+    valid_atts = [a for a in atts if a.get("file_path") and os.path.exists(a["file_path"])]
+    full_text = f"{header_html}\n\n{summary_html}"
+    markup = _build_markup(doc["id"], "APPROVER", doc["status"])
+    hub_msg_id: int | None = None
+
+    for target_chat_id in targets:
+        try:
+            sent_msg: types.Message
+            if valid_atts:
+                first_path = valid_atts[0]["file_path"]
+                if len(full_text) <= 850:
+                    with open(first_path, "rb") as pf:
+                        sent_msg = bot.send_photo(
+                            target_chat_id,
+                            pf,
+                            caption=full_text,
+                            reply_markup=markup,
+                        )
+                else:
+                    with open(first_path, "rb") as pf:
+                        bot.send_photo(
+                            target_chat_id,
+                            pf,
+                            caption=f"🧾 รูปหลักฐานประกอบ <code>{doc['doc_no']}</code>",
+                        )
+                    sent_msg = bot.send_message(target_chat_id, full_text, reply_markup=markup)
+                # Send any additional attached images
+                for extra_idx, extra_att in enumerate(valid_atts[1:], start=2):
+                    try:
+                        with open(extra_att["file_path"], "rb") as epf:
+                            bot.send_photo(
+                                target_chat_id,
+                                epf,
+                                caption=f"🧾 รูปหลักฐานเพิ่มเติม #{extra_idx} (<code>{doc['doc_no']}</code>)",
+                            )
+                    except Exception:
+                        pass
+            else:
+                sent_msg = bot.send_message(target_chat_id, full_text, reply_markup=markup)
+
+            if hub_chat_id is not None and target_chat_id == hub_chat_id:
+                hub_msg_id = sent_msg.message_id
+                save_hub_message_ref(doc["id"], hub_chat_id, sent_msg.message_id)
+        except Exception:
+            pass
+    return hub_msg_id
 
 
 def _login_prompt_text(telegram_user_id: int) -> str:
@@ -134,7 +243,7 @@ def _login_prompt_text(telegram_user_id: int) -> str:
 
 def run_bot() -> None:
     if not settings.telegram_bot_token.strip():
-        print("TELEGRAM_BOT_TOKEN is empty. Bot is standing by until token is configured in .env.")
+        print("TELEGRAM_BOT_TOKEN is empty. Bot is standing by until token is configured in .env.", flush=True)
         while True:
             time.sleep(60)
 
@@ -143,6 +252,22 @@ def run_bot() -> None:
 
     @bot.message_handler(commands=["start", "help"])
     def handle_start(msg: types.Message) -> None:
+        if msg.chat.type != "private":
+            hub_id, hub_title = get_admin_hub_chat()
+            if hub_id == msg.chat.id:
+                bot.reply_to(
+                    msg,
+                    f"✅ ห้องนี้ (<b>{hub_title or msg.chat.title}</b>) ผูกเป็นห้องรวมบิลคนดูแลเรียบร้อยแล้วครับ\n"
+                    "พนักงานส่งบิลผ่านแชทส่วนตัว @Jadkanbill_bot แล้วกด 'ส่งขออนุมัติ' บอทจะส่งมารวมที่นี่ให้อัตโนมัติ",
+                )
+            else:
+                bot.reply_to(
+                    msg,
+                    "หากต้องการตั้งห้องนี้เป็น <b>ห้องรวมบิลสำหรับคนดูแล</b> ให้ผู้ดูแล (ADMIN) พิมพ์คำสั่ง <code>/setgroup</code> ในห้องนี้ครับ\n"
+                    "<i>(ต้องล็อกอินในแชทส่วนตัวกับ @Jadkanbill_bot ก่อนนะครับ)</i>",
+                )
+            return
+
         user = _get_authorized_user(msg.from_user.id)
         if not user:
             bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
@@ -167,6 +292,13 @@ def run_bot() -> None:
         except Exception:
             pass
 
+        if msg.chat.type != "private":
+            bot.send_message(
+                msg.chat.id,
+                "⚠️ เพื่อความปลอดภัย กรุณาพิมพ์ <code>/login</code> ในแชทส่วนตัวกับ @Jadkanbill_bot เท่านั้น ห้ามพิมพ์รหัสผ่านในกลุ่มครับ",
+            )
+            return
+
         parts = (msg.text or "").strip().split(maxsplit=2)
         if len(parts) < 3:
             bot.send_message(
@@ -187,7 +319,6 @@ def run_bot() -> None:
 
         docs_user = sync_slink_user_to_docs(slink_info)
         with docs_cursor(commit=True) as cur:
-            # Clear previous binding if this Telegram account was linked to another user
             cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='' WHERE telegram_user_id=%s", (msg.from_user.id,))
             cur.execute(
                 """
@@ -209,10 +340,13 @@ def run_bot() -> None:
     def handle_logout(msg: types.Message) -> None:
         with docs_cursor(commit=True) as cur:
             cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='' WHERE telegram_user_id=%s", (msg.from_user.id,))
-        bot.reply_to(msg, "👋 ออกจากระบบเรียบร้อยแล้ว หากต้องการใช้งานใหม่พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> ครับ")
+        bot.reply_to(msg, "👋 ออกจากระบบเรียบร้อยแล้ว หากต้องการใช้งานใหม่พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> ในแชทส่วนตัวครับ")
 
     @bot.message_handler(commands=["link"])
     def handle_link(msg: types.Message) -> None:
+        if msg.chat.type != "private":
+            bot.reply_to(msg, "กรุณาพิมพ์คำสั่ง <code>/link</code> ในแชทส่วนตัวกับ @Jadkanbill_bot ครับ")
+            return
         parts = (msg.text or "").strip().split()
         if len(parts) < 2:
             bot.reply_to(msg, "กรุณาพิมพ์รหัสจับคู่ เช่น <code>/link 123456</code>")
@@ -244,11 +378,53 @@ def run_bot() -> None:
             "ตอนนี้สามารถส่งรูปบิลหรือพิมพ์รายการจ่ายเข้ามาในแชทนี้ได้เลยครับ",
         )
 
+    @bot.message_handler(commands=["setgroup"])
+    def handle_setgroup(msg: types.Message) -> None:
+        if msg.chat.type == "private":
+            bot.reply_to(
+                msg,
+                "คำสั่ง <code>/setgroup</code> ต้องไปพิมพ์ใน <b>ห้องกลุ่ม Telegram</b> ที่สร้างไว้สำหรับคนดูแลครับ\n"
+                "(สร้างกลุ่ม -> ดึง @Jadkanbill_bot เข้ากลุ่ม -> พิมพ์ /setgroup ในกลุ่มนั้น)",
+            )
+            return
+
+        user = _get_authorized_user(msg.from_user.id)
+        if not user:
+            bot.reply_to(
+                msg,
+                "กรุณาทักแชทส่วนตัวกับ @Jadkanbill_bot พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> เพื่อยืนยันตัวตนก่อนพิมพ์ <code>/setgroup</code> ในกลุ่มครับ",
+            )
+            return
+        if user["role"] != "ADMIN":
+            bot.reply_to(msg, "❌ เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่ผูกห้องกลุ่มคนดูแลได้ครับ")
+            return
+
+        title = msg.chat.title or "ห้องรวมบิลคนดูแล"
+        set_admin_hub_chat(msg.chat.id, title)
+        bot.reply_to(
+            msg,
+            f"✅ ตั้งค่าห้อง <b>「{title}」</b> เป็นห้องรวมบิลสำหรับคนดูแลเรียบร้อยแล้วครับ!\n\n"
+            "• พนักงานส่งบิลในแชทส่วนตัว @Jadkanbill_bot แล้วกด <b>📨 ส่งขออนุมัติ</b> -> บอทจะส่งรูปบิล + ผลตรวจคุณแอริคเข้าห้องนี้\n"
+            "• พี่ติหรือคุณกิ๊กกด <b>✅ อนุมัติเลย</b> ในห้องนี้ -> บอทจะสร้างไฟล์ <b>PDF ขาว-ดำฉบับจริง</b> ส่งลงห้องนี้ทันทีครับ",
+        )
+
+    @bot.message_handler(commands=["unsetgroup"])
+    def handle_unsetgroup(msg: types.Message) -> None:
+        user = _get_authorized_user(msg.from_user.id)
+        if not user or user["role"] != "ADMIN":
+            bot.reply_to(msg, "❌ เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่ยกเลิกห้องกลุ่มคนดูแลได้ครับ")
+            return
+        set_admin_hub_chat(None)
+        bot.reply_to(msg, "✅ ยกเลิกการผูกห้องกลุ่มคนดูแลเรียบร้อยแล้วครับ")
+
     @bot.message_handler(commands=["pettycash"])
     def handle_pettycash(msg: types.Message) -> None:
         user = _get_authorized_user(msg.from_user.id)
         if not user:
-            bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
+            if msg.chat.type == "private":
+                bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
+            else:
+                bot.reply_to(msg, "กรุณาล็อกอินในแชทส่วนตัวกับ @Jadkanbill_bot ก่อนใช้งานครับ")
             return
         pc = get_petty_cash_status()
         bot.reply_to(
@@ -262,6 +438,10 @@ def run_bot() -> None:
 
     @bot.message_handler(content_types=["photo", "document", "text"])
     def handle_expense_input(msg: types.Message) -> None:
+        # Ignore ordinary chat messages/photos inside group chats so admins can discuss freely
+        if msg.chat.type != "private":
+            return
+
         user = _get_authorized_user(msg.from_user.id)
         if not user:
             bot.reply_to(msg, _login_prompt_text(msg.from_user.id))
@@ -372,7 +552,7 @@ def run_bot() -> None:
     def handle_callback(call: types.CallbackQuery) -> None:
         user = _get_authorized_user(call.from_user.id)
         if not user:
-            bot.answer_callback_query(call.id, "กรุณา /login ด้วยบัญชี S-Link ก่อนใช้งาน", show_alert=True)
+            bot.answer_callback_query(call.id, "กรุณา /login ด้วยบัญชี S-Link ในแชทส่วนตัวก่อนใช้งาน", show_alert=True)
             return
 
         action, _, raw_id = (call.data or "").partition(":")
@@ -386,70 +566,154 @@ def run_bot() -> None:
             return
 
         if action == "pdf":
-            bot.answer_callback_query(call.id, "กำลังสร้างไฟล์ PDF ขาว-ดำ...")
+            if doc.get("status") != "APPROVED":
+                bot.answer_callback_query(
+                    call.id,
+                    "สร้าง PDF ได้เฉพาะเอกสารที่อนุมัติแล้วเท่านั้นครับ",
+                    show_alert=True,
+                )
+                return
+            bot.answer_callback_query(call.id, "กำลังสร้างไฟล์ PDF ขาว-ดำฉบับจริง...")
             cfg = get_all_settings()
             shop = get_shop_info(doc.get("source_db"))
             pdf_bytes = render_document_pdf(doc, items, atts, shop, cfg)
             bot.send_document(
                 call.message.chat.id,
                 (f"{doc['doc_no']}.pdf", pdf_bytes),
-                caption=f"📄 {doc['doc_no']} ({doc['status']})",
+                caption=f"📄 {doc['doc_no']} (อนุมัติแล้ว — ฉบับจริง)",
             )
         elif action == "submit":
+            if doc.get("status") != "DRAFT":
+                bot.answer_callback_query(call.id, f"เอกสารนี้อยู่ในสถานะ {doc.get('status')} แล้ว")
+                return
             with docs_cursor(commit=True) as cur:
                 cur.execute("UPDATE accounting_documents SET status='PENDING_APPROVAL' WHERE id=%s AND status='DRAFT'", (doc_id,))
-            bot.answer_callback_query(call.id, "ส่งขออนุมัติแล้ว ระบบกำลังแจ้งหัวหน้าครับ")
+            bot.answer_callback_query(call.id, "📨 ส่งเข้าห้องคนดูแลเรียบร้อยครับ")
             doc, items, atts = get_document_bundle(doc_id)
             pc_status = get_petty_cash_status()
-            audit_res = audit_document(doc, items, atts, petty_cash_limit=pc_status["limit"], petty_cash_max_per_tx=pc_status["max_per_tx"], petty_cash_remaining=pc_status["remaining"])
-            summary = _format_draft_summary(doc, items, audit_res)
-            bot.edit_message_text(
-                summary,
-                chat_id=call.message.chat.id,
-                message_id=call.message.message_id,
-                reply_markup=_build_markup(doc_id, user["role"], doc["status"]),
+            audit_res = audit_document(
+                doc,
+                items,
+                atts,
+                petty_cash_limit=pc_status["limit"],
+                petty_cash_max_per_tx=pc_status["max_per_tx"],
+                petty_cash_remaining=pc_status["remaining"],
             )
-            # Notify linked ADMIN/APPROVER accounts automatically
-            for approver_tg_id in get_approver_telegram_ids():
-                if approver_tg_id == call.from_user.id:
-                    continue
-                try:
-                    bot.send_message(
-                        approver_tg_id,
-                        f"🔔 <b>มีรายการขออนุมัติใหม่จาก {user['display_name']}</b>\n\n{summary}",
-                        reply_markup=_build_markup(doc_id, "APPROVER", doc["status"]),
-                    )
-                except Exception:
-                    pass
+            summary = _format_draft_summary(doc, items, audit_res)
+            _edit_card_message(
+                bot,
+                call.message,
+                f"⏳ <b>ส่งเข้าห้องคนดูแลเพื่อรออนุมัติแล้ว</b>\n\n{summary}",
+                _build_markup(doc_id, user["role"], doc["status"]),
+            )
+            _post_to_admin_hub(
+                bot,
+                doc,
+                atts,
+                summary,
+                f"🔔 <b>รายการขออนุมัติใหม่จาก {user['display_name']}</b>",
+                exclude_chat_id=call.message.chat.id,
+            )
         elif action == "approve":
             if user["role"] not in ("ADMIN", "APPROVER"):
-                bot.answer_callback_query(call.id, "เฉพาะผู้มีสิทธิ์อนุมัติเท่านั้น", show_alert=True)
+                bot.answer_callback_query(call.id, "เฉพาะผู้มีสิทธิ์อนุมัติ (ADMIN/APPROVER) เท่านั้น", show_alert=True)
+                return
+            if doc.get("status") == "APPROVED":
+                bot.answer_callback_query(call.id, "เอกสารนี้ได้รับการอนุมัติไปแล้วครับ")
                 return
             pc_status = get_petty_cash_status()
-            audit_res = audit_document(doc, items, atts, petty_cash_limit=pc_status["limit"], petty_cash_max_per_tx=pc_status["max_per_tx"], petty_cash_remaining=pc_status["remaining"])
+            audit_res = audit_document(
+                doc,
+                items,
+                atts,
+                petty_cash_limit=pc_status["limit"],
+                petty_cash_max_per_tx=pc_status["max_per_tx"],
+                petty_cash_remaining=pc_status["remaining"],
+            )
             if not audit_res.can_approve:
                 bot.answer_callback_query(call.id, "ติดเงื่อนไขคุณแอริค: " + audit_res.errors[0].message, show_alert=True)
                 return
+
             approve_document(doc_id, user["id"], user["display_name"])
-            bot.answer_callback_query(call.id, "✅ อนุมัติเอกสารเรียบร้อย")
+            bot.answer_callback_query(call.id, "✅ อนุมัติแล้ว กำลังสร้างไฟล์ PDF ฉบับจริง...")
+
             doc, items, atts = get_document_bundle(doc_id)
-            bot.edit_message_text(
-                _format_draft_summary(doc, items, audit_res),
-                chat_id=call.message.chat.id,
-                message_id=call.message.message_id,
-                reply_markup=_build_markup(doc_id, user["role"], doc["status"]),
+            summary = _format_draft_summary(doc, items, audit_res)
+            approved_header = f"✅ <b>อนุมัติเรียบร้อยโดย {user['display_name']}</b>"
+            _edit_card_message(
+                bot,
+                call.message,
+                f"{approved_header}\n\n{summary}",
+                _build_markup(doc_id, user["role"], doc["status"]),
             )
-            # Notify original submitter if different from approver
-            if doc.get("telegram_chat_id") and int(doc["telegram_chat_id"]) != call.from_user.id:
+
+            # Generate official B&W PDF (with page-break attachments) upon approval
+            cfg = get_all_settings()
+            shop = get_shop_info(doc.get("source_db"))
+            pdf_bytes = render_document_pdf(doc, items, atts, shop, cfg)
+            pdf_filename = f"{doc['doc_no']}.pdf"
+            pdf_caption = f"✅ <b>{doc['doc_no']}</b> (อนุมัติโดย {user['display_name']}) — ฿{float(doc.get('net_amount') or 0):,.2f}"
+
+            hub_chat_id, _ = get_admin_hub_chat()
+            if hub_chat_id is not None:
+                if call.message.chat.id == hub_chat_id:
+                    bot.send_document(
+                        hub_chat_id,
+                        (pdf_filename, pdf_bytes),
+                        caption=pdf_caption,
+                        reply_to_message_id=call.message.message_id,
+                    )
+                else:
+                    # Approved from ADMIN/APPROVER private chat: send PDF here AND archive into Admin Hub Group
+                    bot.send_document(
+                        call.message.chat.id,
+                        (pdf_filename, pdf_bytes),
+                        caption=pdf_caption,
+                    )
+                    try:
+                        reply_id = doc.get("hub_message_id") if doc.get("hub_chat_id") == hub_chat_id else None
+                        if reply_id:
+                            bot.send_document(
+                                hub_chat_id,
+                                (pdf_filename, pdf_bytes),
+                                caption=pdf_caption,
+                                reply_to_message_id=int(reply_id),
+                            )
+                        else:
+                            hub_msg_id = _post_to_admin_hub(
+                                bot,
+                                doc,
+                                atts,
+                                summary,
+                                approved_header,
+                            )
+                            bot.send_document(
+                                hub_chat_id,
+                                (pdf_filename, pdf_bytes),
+                                caption=pdf_caption,
+                                reply_to_message_id=hub_msg_id,
+                            )
+                    except Exception:
+                        pass
+            else:
+                bot.send_document(
+                    call.message.chat.id,
+                    (pdf_filename, pdf_bytes),
+                    caption=pdf_caption,
+                )
+
+            # Notify original staff submitter in private chat
+            submitter_chat_id = doc.get("telegram_chat_id")
+            if submitter_chat_id and int(submitter_chat_id) not in (call.message.chat.id, call.from_user.id):
                 try:
                     bot.send_message(
-                        int(doc["telegram_chat_id"]),
-                        f"✅ เอกสาร <code>{doc['doc_no']}</code> ({float(doc['net_amount']):,.2f} บ.) ได้รับการอนุมัติโดย <b>{user['display_name']}</b> เรียบร้อยแล้วครับ",
+                        int(submitter_chat_id),
+                        f"✅ เอกสาร <code>{doc['doc_no']}</code> ({float(doc.get('net_amount') or 0):,.2f} บ.) ได้รับการอนุมัติโดย <b>{user['display_name']}</b> เรียบร้อยแล้วครับ",
                     )
                 except Exception:
                     pass
 
-    print("Standalone Accounting Telegram Bot started.")
+    print("Standalone Accounting Telegram Bot started.", flush=True)
     bot.infinity_polling(timeout=30, long_polling_timeout=30)
 
 

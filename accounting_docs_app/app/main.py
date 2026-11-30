@@ -34,6 +34,7 @@ from .db import (
     init_schema,
     log_audit,
     next_reconciliation_no,
+    set_admin_hub_chat,
     sync_slink_user_to_docs,
     update_settings,
     void_document,
@@ -823,3 +824,11 @@ def settings_unlink_telegram(target_uid: int, user: dict[str, Any] = Depends(req
     with docs_cursor(commit=True) as cur:
         cur.execute("UPDATE docs_users SET telegram_user_id=NULL, telegram_username='', telegram_pair_code=NULL WHERE id=%s", (target_uid,))
     return RedirectResponse("/settings?msg=" + urllib.parse.quote("ปลดการเชื่อม Telegram เรียบร้อย"), status_code=303)
+
+
+@app.post("/settings/unbind-hub-group")
+def settings_unbind_hub_group(user: dict[str, Any] = Depends(require_user)) -> RedirectResponse:
+    if user["role"] != "ADMIN":
+        return RedirectResponse("/settings?msg=" + urllib.parse.quote("เฉพาะผู้ดูแลระบบเท่านั้น"), status_code=303)
+    set_admin_hub_chat(None)
+    return RedirectResponse("/settings?msg=" + urllib.parse.quote("ยกเลิกการผูกห้องกลุ่มรวมบิลคนดูแลเรียบร้อย"), status_code=303)

@@ -8990,3 +8990,12 @@ otate_backups.ps1 (  .bak ตกค้าง)
 - **การตรวจสอบหลังเปิดใช้งาน**:
   - `systemctl is-active`: `active` ทั้ง 2 เซอร์วิส (`accounting-docs-bot.service` Main PID `5508`, เชื่อมต่อ Long Polling ไปยัง `api.telegram.org` สำเร็จ ไม่มี Error)
   - `telegram_token_loaded: True` และตรวจสอบ `http://192.168.1.208:8090/health` จากฝั่ง LAN Windows ตอบ `{"status":"ok","service":"accounting-docs"}` ปกติ
+- **ต่อยอดระบบห้องรวมบิลคนดูแล (`/setgroup`) และสร้าง PDF ขาว-ดำเฉพาะหลังอนุมัติ**:
+  - สำรองไฟล์ก่อนแก้ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-30\accounting_docs_pre_hub_group\`
+  - **`app/db.py`**: เพิ่ม `admin_hub_chat_id`, `admin_hub_title` ใน `app_settings`, เพิ่มคอลัมน์ `hub_chat_id` และ `hub_message_id` ใน `accounting_documents` (เช็คผ่าน `information_schema.COLUMNS` รองรับ MySQL 8.0) พร้อมฟังก์ชัน `get_admin_hub_chat()` (รองรับเลข Chat ID ติดลบของกลุ่ม Telegram), `set_admin_hub_chat()` และ `save_hub_message_ref()`
+  - **`app/main.py` & `app/templates/settings.html`**: แสดงสถานะห้องกลุ่มคนดูแลและปุ่มปลดห้องกลุ่ม (`POST /settings/unbind-hub-group` เฉพาะ `ADMIN`) ในหน้าตั้งค่า
+  - **`bot/telegram_bot.py`**:
+    - พนักงานส่งบิลในแชทส่วนตัว 1-ต่อ-1 กับ `@Jadkanbill_bot` เหมือนเดิม (บล็อกและลบข้อความ `/login` ในกลุ่มทันทีเพื่อความปลอดภัย และละเว้นข้อความคุยงานในกลุ่มไม่ให้ AI นำไปสร้างบิล)
+    - เพิ่มคำสั่ง `/setgroup` และ `/unsetgroup` (เฉพาะ `ADMIN`) สำหรับผูกห้องกลุ่มคนดูแล + อัปเดต `setMyCommands` เพิ่ม `/setgroup`
+    - ปรับ Flow ให้สร้าง/ส่ง PDF ขาว-ดำ **เฉพาะเมื่อกดอนุมัติแล้ว (`APPROVED`) เท่านั้น**: ตอนลูกน้องกด `📨 ส่งขออนุมัติ` บอทจะส่งรูปบิลต้นฉบับ + สรุปผลตรวจคุณแอริค + ปุ่ม `✅ อนุมัติเลย` เข้าห้องคนดูแล (ยังไม่สร้าง PDF) และเมื่อพี่ติ/คุณกิ๊กกดอนุมัติ บอทจะอัปเดตการ์ดและสร้างไฟล์ PDF ขาว-ดำฉบับจริง (พร้อมรูปแนบท้ายบิลหน้าใหม่) ส่งลงห้องคนดูแลทันทีพร้อมแจ้งกลับหาลูกน้อง
+  - **การตรวจสอบหลัง Deploy บน `LXC 108`**: `unittest` ผ่าน `6/6`, MySQL 8.0 column migration ผ่าน, ทดสอบ `set_admin_hub_chat(-1001234567890)` + reset ผ่าน, ทดสอบปุ่ม PDF ไม่แสดงใน `DRAFT`/`PENDING_APPROVAL` และแสดงเฉพาะ `APPROVED` ผ่าน, `Standalone Accounting Telegram Bot started.`, `http://192.168.1.208:8090/health` ตอบ `ok` และทั้ง 2 เซอร์วิสสถานะ `active`

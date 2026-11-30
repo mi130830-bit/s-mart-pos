@@ -38,6 +38,31 @@
 </div>
 
 <div class="card">
+  <h3>ห้องกลุ่ม Telegram รวมบิลสำหรับคนดูแล (Admin Hub Group)</h3>
+  {% if cfg.get('admin_hub_chat_id') %}
+  <div class="flex-gap" style="justify-content:space-between; align-items:center;">
+    <div>
+      สถานะ: <span class="badge b-approved">ผูกห้องเรียบร้อย</span>
+      <strong>{{ cfg.get('admin_hub_title') or 'ห้องรวมบิลคนดูแล' }}</strong>
+      <span style="color:var(--muted); font-size:0.88rem;">(Chat ID: <code>{{ cfg.get('admin_hub_chat_id') }}</code>)</span>
+      <div style="color:var(--muted); font-size:0.88rem; margin-top:4px;">
+        เมื่อพนักงานกด <strong>ส่งขออนุมัติ</strong> บอทจะส่งรูปบิลและสรุปคุณแอริคเข้าห้องนี้ และเมื่อกดอนุมัติบอทจะสร้าง PDF ขาว-ดำฉบับจริงส่งลงห้องนี้ทันที
+      </div>
+    </div>
+    {% if user.role == 'ADMIN' %}
+    <form method="post" action="/settings/unbind-hub-group" onsubmit="return confirm('ยืนยันปลดการผูกห้องกลุ่มคนดูแล?');">
+      <button type="submit" class="btn btn-danger btn-sm">ปลดห้องกลุ่ม</button>
+    </form>
+    {% endif %}
+  </div>
+  {% else %}
+  <p style="color:var(--muted); margin:0; font-size:0.92rem;">
+    ยังไม่ได้ผูกห้องกลุ่มคนดูแล — วิธีตั้งค่า: (1) ล็อกอินในแชทส่วนตัวกับ <strong>@Jadkanbill_bot</strong> ด้วยสิทธิ์ ADMIN ก่อน (2) สร้างกลุ่ม Telegram ดึงคนดูแลและบอทเข้ากลุ่ม (3) พิมพ์คำสั่ง <code>/setgroup</code> ในห้องกลุ่มนั้น
+  </p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h3>ผู้ใช้งานระบบ &amp; การจับคู่ Telegram Bot ({% if telegram_ready %}บอทพร้อมทำงาน{% else %}รอใส่ TELEGRAM_BOT_TOKEN{% endif %})</h3>
   <p style="color:var(--muted); font-size:0.9rem; margin-top:0;">
     พนักงานที่มีบัญชี <strong>S-Link</strong> สามารถเข้าสู่ระบบเว็บนี้ได้เลย และใน Telegram พิมพ์ <code>/login ชื่อผู้ใช้ รหัสผ่าน</code> (บอทจะลบรหัสผ่านออกจากแชทอัตโนมัติ) หรือใช้ปุ่มสร้างรหัส <code>/link</code> ด้านล่างก็ได้ครับ
