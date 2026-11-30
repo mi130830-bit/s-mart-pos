@@ -9030,6 +9030,9 @@ otate_backups.ps1 (  .bak ตกค้าง)
 - **การตรวจสอบหลังแก้ไข**:
   - ตรวจ SQL บน `LXC 100`: คอลัมน์ default ทั้ง 4 ตารางเป็น `PERSONAL_OLD`, ยอดคงเหลือฝั่ง `COMPANY` ใน `order`, `product`, `purchase_order`, `stockledger` เท่ากับ `0` ทั้งหมด
   - `flutter analyze` บนไฟล์ที่แก้ไขทั้ง 4 ไฟล์: `No issues found!`
+- **บิลด์ตัวติดตั้ง POS Desktop (เลขเวอร์ชันเดิม `3.0.3` ตามคำสั่งผู้ใช้)**:
+  - สำรองตัวติดตั้งเดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\S_MartPOS_Setup_v3.0.3_prev.exe`
+  - บิลด์ `flutter build windows --release` + คอมไพล์ Inno Setup (`pos_desktop.iss`) สำเร็จ -> `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.3.exe` (`29,103,371` bytes)
 
 ### 2. แก้ไขหน้าแชททีม 3 ห้องในแอป S-Link (`TeamChatScreen`) ให้เปิดและเลื่อนอยู่ที่ข้อความล่าสุดด้านล่างสุดเสมอ
 - **สร้างจุดเซฟก่อนแก้ไข**:
@@ -9043,3 +9046,6 @@ otate_backups.ps1 (  .bak ตกค้าง)
   - เพิ่มชุดทดสอบ `c:\s_link\test\chat\team_chat_scroll_test.dart` ทดสอบการเปิดหน้าแชท, การเลื่อนขึ้นแล้วสลับครบทั้ง 3 ห้อง (`แชทรวม` -> `แชทหลังบ้าน` -> `แชทหน้าบ้าน`), และการโหลดข้อความแบบ Async
   - `flutter analyze lib/features/chat/screens/team_chat_screen.dart test/chat/team_chat_scroll_test.dart`: `No issues found!`
   - `flutter test test/chat/`: ผ่านครบ `7/7` เคส
+- **บิลด์ไฟล์ `.aab` เวอร์ชันใหม่ (`5.1.22+161` ตามคำสั่งผู้ใช้)**:
+  - สำรอง `c:\s_link\pubspec.yaml` เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\s_link_pubspec.yaml` และอัปเลขเวอร์ชันจาก `5.1.21+160` เป็น `5.1.22+161`
+  - บิลด์ `flutter build appbundle --release` สำเร็จ -> `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.22_161.aab` (`118,767,967` bytes)
