@@ -19,7 +19,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         _validateResolvedItems(items);
         final docNo = header['documentNo']?.toString() ?? '-';
         final poOwnerType =
-            (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+            (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
         var receivedAny = false;
         for (final item in items) {
           final productId = _asInt(item['productId']);
@@ -97,7 +97,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         final seen = <int>{};
         final docNo = header['documentNo']?.toString() ?? '-';
         final poOwnerType =
-            (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+            (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
         for (final requested in receivedItems) {
           final productId = _asInt(requested['productId']);
           final quantity = _asDouble(requested['quantity']);
@@ -662,7 +662,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       };
 
       final docNo = documentNo ?? header['documentNo']?.toString() ?? '#$poId';
-      final poOwnerType = (header['owner_type']?.toString() ?? 'COMPANY').toUpperCase();
+      final poOwnerType = (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
       final reasonSuffix = cleanReason.isNotEmpty ? ' | เหตุผล: $cleanReason' : '';
       final editTagPrefix = isSameDay ? 'แก้ไข PO' : 'แก้ไข PO ย้อนหลัง (Admin)';
 

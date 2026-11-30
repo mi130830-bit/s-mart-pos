@@ -14,7 +14,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     DateTime? dueDate,
     bool isPaid = false,
     DateTime? paidAt,
-    String ownerType = 'COMPANY',
+    String ownerType = 'PERSONAL_OLD',
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
@@ -23,7 +23,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
     await _dbService.ensureColumn(
-        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final payloadHash = canonicalPayloadHash({
@@ -171,7 +171,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
     await _dbService.ensureColumn(
-        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final actualPaidAt = isPaid ? paidAt : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final isarSyncQueue = <({int pid, double? cost, double? retail, double delta})>[];
@@ -421,7 +421,7 @@ extension PurchaseOrderCommandExtension on StockRepository {
     if (!_dbService.isConnected()) await _dbService.connect();
     await _dbService.ensurePurchaseOrderAuditSchema();
     await _dbService.ensureColumn(
-        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final paidAtStr =
         paidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     await _dbService.runExclusiveTransaction(() async {

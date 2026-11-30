@@ -8999,3 +8999,47 @@ otate_backups.ps1 (  .bak ตกค้าง)
     - เพิ่มคำสั่ง `/setgroup` และ `/unsetgroup` (เฉพาะ `ADMIN`) สำหรับผูกห้องกลุ่มคนดูแล + อัปเดต `setMyCommands` เพิ่ม `/setgroup`
     - ปรับ Flow ให้สร้าง/ส่ง PDF ขาว-ดำ **เฉพาะเมื่อกดอนุมัติแล้ว (`APPROVED`) เท่านั้น**: ตอนลูกน้องกด `📨 ส่งขออนุมัติ` บอทจะส่งรูปบิลต้นฉบับ + สรุปผลตรวจคุณแอริค + ปุ่ม `✅ อนุมัติเลย` เข้าห้องคนดูแล (ยังไม่สร้าง PDF) และเมื่อพี่ติ/คุณกิ๊กกดอนุมัติ บอทจะอัปเดตการ์ดและสร้างไฟล์ PDF ขาว-ดำฉบับจริง (พร้อมรูปแนบท้ายบิลหน้าใหม่) ส่งลงห้องคนดูแลทันทีพร้อมแจ้งกลับหาลูกน้อง
   - **การตรวจสอบหลัง Deploy บน `LXC 108`**: `unittest` ผ่าน `6/6`, MySQL 8.0 column migration ผ่าน, ทดสอบ `set_admin_hub_chat(-1001234567890)` + reset ผ่าน, ทดสอบปุ่ม PDF ไม่แสดงใน `DRAFT`/`PENDING_APPROVAL` และแสดงเฉพาะ `APPROVED` ผ่าน, `Standalone Accounting Telegram Bot started.`, `http://192.168.1.208:8090/health` ตอบ `ok` และทั้ง 2 เซอร์วิสสถานะ `active`
+
+### 2. สร้างหน้าเว็บชั่วคราวสำหรับส่งสำนักงานบัญชีตรวจเช็กเอกสารและเขียนโน้ตตอบกลับ (`LXC 101` / Backend)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรอง `C:\pos_desktop\backend\bin\server.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-11-30\backend_bin_server.dart.bak` และสำรอง `/opt/pos_backend/bin/server.dart` + `/opt/pos_backend/bin/server_bin` บน `LXC 101` ไว้ที่ `/opt/pos_backups/20261130_acct_review/`
+- **เพิ่มหน้าเว็บตรวจสอบเอกสารและ Endpoint รับโน้ตตอบกลับชั่วคราว (`backend/bin/server.dart`, `backend/public/acct_sbk_9f4e2a7c8b1d/`)**:
+  - `backend/public/acct_sbk_9f4e2a7c8b1d/index.html`: หน้าเว็บภาษาคนปกติแบบเลื่อนดูจบในหน้าเดียว รวมสรุปชุดที่ 1 (ระบุส่งเอกสารขอ ภ.พ.20 และได้ ภ.พ.01 แล้ว พร้อมตารางร่างสัญญา 5 ฉบับ), ชุดที่ 2 (เอกสารรายเดือน + ตัวอย่างเอกสาร 5 แบบ PDF และตัวอย่างหัวตารางภาษีซื้อ-ขายข้อมูลสมมติ), ชุดที่ 3 (คำถาม 5 ข้อฝากตรวจเช็ก), และช่องโน้ตด้านล่างสำหรับให้สำนักงานบัญชีเขียนตอบกลับ (แสดงผลแบบป้องกัน XSS ด้วย `textContent`)
+  - `backend/public/acct_sbk_9f4e2a7c8b1d/sample_contracts.html`: ตัวอย่างแบบร่างสัญญาทั้ง 5 ฉบับ (ซ่อนเลขบัตรประชาชนและเลขบัญชีส่วนตัว)
+  - `backend/public/acct_sbk_9f4e2a7c8b1d/sample_vouchers.pdf`: สำเนาตัวอย่างเอกสารเบิกจ่าย-รับรอง-กระทบยอด 5 แบบ (ข้อมูลสมมติ)
+  - `backend/bin/server.dart`: เพิ่ม Route ชั่วคราว `GET/POST /acct-note/acct_sbk_9f4e2a7c8b1d` (จำกัดขนาด 16 KB) บันทึกลง `$writableDir/acct_notes_acct_sbk_9f4e2a7c8b1d.json` เพื่อลบออกได้ทันทีหลังสำนักงานบัญชีตรวจเสร็จ
+- **การตรวจสอบหลัง Deploy บน `LXC 101`**:
+  - `dart analyze bin/server.dart`: `No issues found!`
+  - คอมไพล์ `server_bin_new` และสลับใช้งานบน `LXC 101`: `smartpos-backend` สถานะ `active`, `http://127.0.0.1:8080/health` ตอบ `{"status": "ok"}`
+  - ทดสอบผ่าน HTTPS สาธารณะ (`https://api.namecheap.work`): `index`, `sample_contracts.html`, `sample_vouchers.pdf` ตอบ HTTP `200`, `GET/POST /acct-note/acct_sbk_9f4e2a7c8b1d` บันทึกและอ่านกลับได้จริง (และลบข้อมูล Smoke Test ออกเรียบร้อยแล้ว)
+
+## [2026-12-01]
+
+### 1. ย้ายข้อมูลบิลขาย สต็อก และค่าเริ่มต้นในฐานข้อมูล `sorborikan` กลับเป็นฝั่งร้านเดิม (`PERSONAL_OLD`) ทั้งหมด
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองข้อมูล SQL ฝั่ง `COMPANY` จากฐานข้อมูล `sorborikan` (`LXC 100`) ไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\` (`orders_company_backup.sql`, `products_company_flags_backup.sql`, `po_company_backup.sql`, `stockledger_company_backup.sql`)
+  - สำรองไฟล์โค้ดต้นฉบับ 4 ไฟล์ของ POS Desktop ไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\`
+- **ปรับโครงสร้างค่าเริ่มต้นและย้ายข้อมูลบน MySQL (`sorborikan` เท่านั้น ไม่แตะต้อง `sorborikan_company`)**:
+  - เปลี่ยน `DEFAULT` ของคอลัมน์ `` `order`.bill_entity ``, `purchase_order.owner_type` และ `stockledger.owner_type` จาก `'COMPANY'` เป็น `'PERSONAL_OLD'` (ป้องกันเครื่องแคชเชียร์เวอร์ชันเก่าที่ไม่ได้ส่งฟิลด์ `bill_entity` ถูก MySQL เติมเป็น `COMPANY` อัตโนมัติ)
+  - รัน Transaction ย้ายข้อมูลเดิมกลับเป็น `'PERSONAL_OLD'`: `` `order` `` จำนวน `226` บิล, `product` จำนวน `11` รายการ (รีเซ็ต `company_stock_qty = 0`, `company_lot_source = NULL` โดยคงสต็อกรวมเดิม), `purchase_order` จำนวน `1` ใบ, `stockledger` จำนวน `42,310` แถว และตั้งค่า `system_settings.company_transition_mode_v2 = 'RESET_ALL_PERSONAL_OLD'`
+- **ปรับค่าเริ่มต้นฝั่งโค้ด POS Desktop (`c:\pos_desktop`)**:
+  - `lib/services/database_initializer.dart`: เปลี่ยน schema default ของ `` `order`.bill_entity ``, `purchase_order.owner_type`, `stockledger.owner_type` เป็น `'PERSONAL_OLD'`
+  - `lib/repositories/purchase_repository.dart`: เปลี่ยนค่าเริ่มต้นพารามิเตอร์ `ownerType` และ lazy migration default เป็น `'PERSONAL_OLD'`
+  - `lib/repositories/stock/purchase_order_command_extension.dart`: เปลี่ยนค่าเริ่มต้น `ownerType` และ lazy migration default ทั้ง 3 จุดเป็น `'PERSONAL_OLD'`
+  - `lib/repositories/stock/purchase_order_receiving_extension.dart`: เปลี่ยนค่า fallback เมื่อ `header['owner_type']` เป็น null จาก `'COMPANY'` เป็น `'PERSONAL_OLD'` ทั้ง 3 จุด
+- **การตรวจสอบหลังแก้ไข**:
+  - ตรวจ SQL บน `LXC 100`: คอลัมน์ default ทั้ง 4 ตารางเป็น `PERSONAL_OLD`, ยอดคงเหลือฝั่ง `COMPANY` ใน `order`, `product`, `purchase_order`, `stockledger` เท่ากับ `0` ทั้งหมด
+  - `flutter analyze` บนไฟล์ที่แก้ไขทั้ง 4 ไฟล์: `No issues found!`
+
+### 2. แก้ไขหน้าแชททีม 3 ห้องในแอป S-Link (`TeamChatScreen`) ให้เปิดและเลื่อนอยู่ที่ข้อความล่าสุดด้านล่างสุดเสมอ
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรอง `c:\s_link\lib\features\chat\screens\team_chat_screen.dart` ไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\team_chat_screen.dart`
+- **สาเหตุและแนวทางแก้ไข (`c:\s_link\lib\features\chat\screens\team_chat_screen.dart`)**:
+  - เดิมใช้ `ListView.builder` ปกติและเรียก `_scrollToBottom()` ก่อนที่ `loadMessages()` จะโหลดเสร็จ พร้อมเงื่อนไข `offset >= maxScrollExtent - 150` ทำให้เมื่อเปิดเข้าห้องหรือสลับห้องระหว่าง 3 ห้อง (`general` แชทรวม, `logistics` แชทหลังบ้าน, `storefront` แชทหน้าบ้าน) หน้าจอค้างอยู่ที่ข้อความเก่าสุดด้านบน (`offset = 0.0`)
+  - เปลี่ยน `ListView.builder` เป็น `reverse: true` พร้อม `key: ValueKey('chat_list_${chat.activeChannel}')` และ `ScrollController(keepScrollOffset: false)` โดยแมปดัชนีย้อนกลับ `chronologicalIndex = msgs.length - 1 - index` เพื่อคงลำดับข้อความและ `ChatDateDivider` เหนือข้อความแรกของแต่ละวันเหมือนเดิมทุกประการ แต่ยึดจุดเริ่มต้น (`offset = 0.0`) ไว้ที่ข้อความล่าสุดด้านล่างสุดเสมอ
+  - ปรับ `_scrollToBottom({bool instant = false})` ให้เลื่อนไปที่ `0.0`, อัปเดตการสลับห้อง (`_switchChannel`), ปุ่มรีเฟรช (`loadMessages(refresh: true)`), และการตรวจจับเมื่อเปิดหน้า/สลับห้อง/โหลดชุดแรกเสร็จให้ snap ลงล่างสุดทันที ส่วนข้อความใหม่ที่เข้ามาขณะอยู่ใกล้ด้านล่าง (`offset <= 150`) ให้เลื่อนตามอย่างนุ่มนวลโดยไม่กระชากหากผู้ใช้กำลังเลื่อนขึ้นอ่านประวัติ
+  - แคช `ChatProvider` ใน `didChangeDependencies()` และเรียก `setChatOpen(false)` ผ่าน post-frame callback ใน `dispose()` เพื่อความปลอดภัยของ widget lifecycle
+- **การตรวจสอบหลังแก้ไข**:
+  - เพิ่มชุดทดสอบ `c:\s_link\test\chat\team_chat_scroll_test.dart` ทดสอบการเปิดหน้าแชท, การเลื่อนขึ้นแล้วสลับครบทั้ง 3 ห้อง (`แชทรวม` -> `แชทหลังบ้าน` -> `แชทหน้าบ้าน`), และการโหลดข้อความแบบ Async
+  - `flutter analyze lib/features/chat/screens/team_chat_screen.dart test/chat/team_chat_scroll_test.dart`: `No issues found!`
+  - `flutter test test/chat/`: ผ่านครบ `7/7` เคส

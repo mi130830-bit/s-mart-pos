@@ -18,7 +18,7 @@ class PurchaseRepository {
     String? note,
     // ✅ [TAX-PHASE1] เลขที่ใบกำกับภาษีของผู้ขาย บังคับโดย ม.87(2)
     String? supplierInvoiceNo,
-    String ownerType = 'COMPANY',
+    String ownerType = 'PERSONAL_OLD',
     required List<Map<String, dynamic>> items,
   }) async {
     if (idempotencyKey.trim().isEmpty || idempotencyKey.length > 64) {
@@ -30,7 +30,7 @@ class PurchaseRepository {
     await _db.ensureColumn(
         'purchase_order', 'supplierInvoiceNo', 'VARCHAR(100) DEFAULT NULL COMMENT "เลขที่ใบกำกับภาษีจากผู้ขาย ม.87(2)"');
     await _db.ensureColumn(
-        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final payloadHash = canonicalPayloadHash({
       'supplierId': supplierId,
       'branchId': branchId,

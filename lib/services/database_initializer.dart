@@ -131,14 +131,14 @@ class DatabaseInitializer {
       // ✅ [TAX DUAL-ENTITY 2027] เพิ่มคอลัมน์แยกนิติบุคคล (COMPANY vs PERSONAL_OLD) ใน order, purchase_order, stockledger
       await _safeInit('Dual Entity Tax Schema (COMPANY vs PERSONAL_OLD)', () async {
         await _ensureColumn(
-            '`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+            '`order`', 'bill_entity', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
         await _ensureColumn(
             '`order`', 'cash_bill_no', 'VARCHAR(50) NULL');
         await _ensureIndex('`order`', 'idx_order_bill_entity', 'bill_entity');
         await _ensureColumn(
-            'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+            'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
         await _ensureColumn(
-            'stockledger', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'COMPANY'");
+            'stockledger', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
         await _seedCompanyBeginningInventoryFlags();
       });
 
