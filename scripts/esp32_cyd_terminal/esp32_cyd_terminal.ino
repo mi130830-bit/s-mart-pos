@@ -89,7 +89,7 @@ const int WIFI_PER_PAGE = 5;
 
 // --- Power Management & Backlight Dimming ---
 unsigned long lastActivityTime = 0;
-const unsigned long DIM_TIMEOUT = 60000; // 1 นาที (60 วินาที)
+const unsigned long DIM_TIMEOUT = 20000; // 20 วินาทีหลังทำรายการ/ไม่มีการใช้งาน -> เข้าหน้าพักจอนาฬิกาขยับ
 bool isScreenDimmed = false;
 
 // --- Audio Feedback Helper (LEDC PWM → SC8002B Amplifier on GPIO 26) ---
@@ -109,7 +109,7 @@ void beepTap()     { playBeep(2200, 30); }
 void beepSuccess() { playBeep(1800, 80); delay(60); playBeep(2800, 120); }
 void beepAlert()   { playBeep(1200, 80); } // เสียงสั้น ไม่บล็อก loop
 
-int ssX = 20, ssY = 40, ssDx = 9, ssDy = 7, ssPrevX = -1, ssPrevY = -1;
+int ssX = 20, ssY = 40, ssDx = 9, ssDy = 7, ssPrevX = -1, ssPrevY = -1, ssPrevW = 0, ssPrevH = 0;
 unsigned long lastSsTick = 0;
 
 void renderMonitorScreen();
@@ -137,18 +137,19 @@ void wakeScreen() {
 }
 
 void tickScreensaver() {
-  if (ssPrevX >= 0) tft.fillRect(ssPrevX, ssPrevY, 114, 28, TFT_BLACK);
+  if (ssPrevX >= 0) tft.fillRect(ssPrevX, ssPrevY, ssPrevW, ssPrevH, TFT_BLACK);
+  struct tm ti;
+  char buf[10] = "--:--";
+  if (getLocalTime(&ti, 5)) sprintf(buf, "%02d:%02d", ti.tm_hour, ti.tm_min);
+  int bw = tft.textWidth(buf, 6) + 4, bh = tft.fontHeight(6);
+  int maxX = max(2, SCR_W - bw - 2), maxY = max(2, SCR_H - bh - 2);
   ssX += ssDx; ssY += ssDy;
-  int maxX = SCR_W - 116, maxY = SCR_H - 30;
   if (ssX <= 2 || ssX >= maxX) { ssDx = -ssDx; ssX = constrain(ssX, 2, maxX); }
   if (ssY <= 2 || ssY >= maxY) { ssDy = -ssDy; ssY = constrain(ssY, 2, maxY); }
-  struct tm ti;
-  char buf[12] = "--:--:--";
-  if (getLocalTime(&ti, 5)) sprintf(buf, "%02d:%02d:%02d", ti.tm_hour, ti.tm_min, ti.tm_sec);
   tft.setTextColor(0x05FF, TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
-  tft.drawString(buf, ssX, ssY, 4);
-  ssPrevX = ssX; ssPrevY = ssY;
+  tft.drawString(buf, ssX, ssY, 6);
+  ssPrevX = ssX; ssPrevY = ssY; ssPrevW = bw; ssPrevH = bh;
 }
 
 // --- POS Data & Idle Transition Tracking ---
@@ -160,7 +161,7 @@ String paymentType   = "NONE";
 String customerName  = "-";
 String serverQrPayload = "";
 unsigned long orderCompletedTime = 0;
-const unsigned long ORDER_COMPLETED_TIMEOUT = 60000; // 1 นาที (60 วินาที) โชว์ยอดบิลที่ชำระสำเร็จก่อนสลับไปหน้าพักจอ
+const unsigned long ORDER_COMPLETED_TIMEOUT = 20000; // 20 วินาทีหลังทำรายการเสร็จ -> เข้าหน้าพักจอนาฬิกาขยับ
 bool isOrderCompleted = false;
 bool completedDismissed = false;
 String lastCompletedUpdatedAt = "";
@@ -509,22 +510,6 @@ int hitNavbar(int tx, int ty) {
 
 // ===== 1. Monitor Screen =====
 void renderMonitorScreen() {
-  // ตรวจสอบเงื่อนไขตัดเข้าหน้า Idle Dashboard:
-  // 1. ตะกร้าว่าง (total <= 0 และไม่มี QR) และไม่ได้อยู่ในช่วงโชว์เงินทอน 1 นาที (60 วินาที)
-  // 2. บิลก่อนหน้าปิดสำเร็จไปแล้วเกิน 1 นาที (60 วินาที) (completedDismissed == true)
-  bool orderExpired = (isOrderCompleted && (millis() - orderCompletedTime > ORDER_COMPLETED_TIMEOUT));
-  bool isCartEmpty  = (totalAmount <= 0.001 && serverQrPayload.length() == 0);
-
-  if (completedDismissed || (isCartEmpty && !isOrderCompleted) || orderExpired) {
-    totalAmount = 0.0;
-    paymentType = "NONE";
-    serverQrPayload = "";
-    isOrderCompleted = false;
-    completedDismissed = true;
-    renderIdleDashboard();
-    return;
-  }
-
   tft.fillRect(0, NAV_H, SCR_W, SCR_H-NAV_H, 0x0841);
   drawTopNavbar();
 
@@ -688,166 +673,6 @@ void renderMonitorScreen() {
         tft.setTextColor(TFT_RED); tft.setTextDatum(MC_DATUM);
         tft.drawString(lastError, 120, 302, 1);
       }
-    }
-  }
-}
-
-// ===== Idle Dashboard (Clock + Weather + Rain Forecast + Gold XAU/USD) =====
-void renderIdleDashboard() {
-  tft.fillRect(0, NAV_H, SCR_W, SCR_H - NAV_H, 0x0841);
-  drawTopNavbar();
-
-  struct tm timeinfo;
-  char timeStr[16] = "--:--:--";
-  char dateStr[64] = "S.Mart Tha Kham";
-  if (getLocalTime(&timeinfo)) {
-    sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-    sprintf(dateStr, "%02d/%02d/%04d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
-  }
-
-  if (isLandscape) {
-    // ─── Landscape 320x240 (2x2 Grid) ──────────────────────────────────────
-    // Card 1: Clock & Date (X=4..158, W=154, H=94, Y=38)
-    tft.fillRoundRect(4, 38, 154, 94, 6, 0x10A2);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-    tft.drawString("NTP Clock", 12, 48, 1);
-    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MR_DATUM);
-    tft.drawString(dateStr, 150, 48, 1);
-    tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
-    tft.drawString(timeStr, 81, 78, 6);
-    tft.setTextColor(0xBDF7);
-    tft.drawString("S.Mart Tha Kham", 81, 116, 2);
-
-    // Card 2: Weather ท่าข้าม (X=4..158, W=154, H=96, Y=138)
-    tft.fillRoundRect(4, 138, 154, 96, 6, 0x18C3);
-    tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Weather " + weatherLoc, 12, 148, 2);
-    tft.setTextColor(0x07E0); tft.setTextDatum(MC_DATUM);
-    tft.drawString(String(weatherTemp, 1) + " C", 52, 180, 4);
-    tft.setTextColor(TFT_WHITE);
-    tft.drawString(weatherEmoji, 120, 180, 4);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-    tft.drawString("ความชื้น " + String(weatherHumidity) + "%", 12, 214, 2);
-
-    // Card 3: XAU/USD Gold Spot (X=162..316, W=154, H=94, Y=38)
-    tft.fillRoundRect(162, 38, 154, 94, 6, 0x2124);
-    tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
-    tft.drawString("XAU/USD Gold", 170, 48, 2);
-    tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
-    tft.drawString("LIVE", 308, 48, 2);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_YELLOW);
-    if (goldPrice > 0) {
-      tft.drawString("$" + String(goldPrice, 2), 239, 78, 4);
-    } else {
-      tft.drawString("Connecting...", 239, 78, 4);
-    }
-    tft.setTextColor(0xBDF7);
-    tft.drawString("Forex Spot Gold", 239, 116, 2);
-
-    // Card 4: Rain Forecast (ฝน) (X=162..316, W=154, H=96, Y=138)
-    tft.fillRoundRect(162, 138, 154, 96, 6, 0x0B6D);
-    tft.setTextColor(0x5DFF); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Rain Forecast", 170, 148, 2);
-    tft.setTextDatum(MR_DATUM);
-    if (weatherRainProb >= 70) {
-      tft.setTextColor(TFT_RED); tft.drawString("High", 308, 148, 2);
-    } else if (weatherRainProb >= 40) {
-      tft.setTextColor(TFT_YELLOW); tft.drawString("Med", 308, 148, 2);
-    } else {
-      tft.setTextColor(TFT_GREEN); tft.drawString("Low", 308, 148, 2);
-    }
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(weatherRainProb >= 50 ? TFT_YELLOW : 0x07FF);
-    tft.drawString("Rain: " + String(weatherRainProb) + "%", 239, 180, 4);
-    tft.setTextColor(0xBDF7);
-    String rStatus = (weatherRainProb == 0) ? "No Rain Expected" :
-                     (weatherRainProb >= 70) ? "High Rain Risk" :
-                     (weatherRainProb >= 40) ? "Scattered Rain" : "Low Chance Rain";
-    tft.drawString(rStatus, 239, 214, 2);
-  }
-  else {
-    // ─── Portrait 240x320 (4 Vertical Cards ซ้อนแถว) ─────────────────────────
-    // Card 1: Clock & Date (Y=38, H=64, W=228, X=6)
-    tft.fillRoundRect(6, 38, 228, 64, 6, 0x10A2);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(ML_DATUM);
-    tft.drawString("TIME", 14, 48, 1);
-    tft.setTextDatum(MR_DATUM);
-    tft.drawString("S.Mart Tha Kham", 226, 48, 1);
-    tft.setTextColor(0x07FF); tft.setTextDatum(ML_DATUM);
-    tft.drawString(timeStr, 14, 74, 4);
-    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(MR_DATUM);
-    tft.drawString(dateStr, 226, 74, 2);
-
-    // Card 2: Weather สภาพอากาศทั่วไป (Y=106, H=64, W=228, X=6)
-    tft.fillRoundRect(6, 106, 228, 64, 6, 0x18C3);
-    // แถวบน: หัวข้อ Weather + สถานะ
-    tft.setTextColor(TFT_CYAN); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Weather " + weatherLoc, 14, 118, 2);
-    tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
-    tft.drawString("Current", 226, 118, 2);
-    // แถวล่าง: อุณหภูมิ (ซ้าย) | ความชื้น (ขวา) — แยก Y ชัดเจน ไม่ชนกัน
-    tft.fillRect(8, 132, 224, 34, 0x18C3); // ล้างพื้นที่แถวล่างก่อนวาด
-    tft.setTextColor(0x07E0); tft.setTextDatum(ML_DATUM);
-    tft.drawString(String(weatherTemp, 1) + " C", 14, 152, 4);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    tft.drawString(String(weatherHumidity) + "% RH", 226, 152, 2);
-
-    // Card 3: Rain Forecast พยากรณ์ฝน (Y=174, H=64, W=228, X=6)
-    tft.fillRoundRect(6, 174, 228, 64, 6, 0x0B6D);
-    // แถวบน: หัวข้อ + ระดับความเสี่ยง
-    tft.setTextColor(0x5DFF); tft.setTextDatum(ML_DATUM);
-    tft.drawString("Rain Forecast", 14, 186, 2);
-    tft.setTextDatum(MR_DATUM);
-    if (weatherRainProb >= 70) {
-      tft.setTextColor(TFT_RED); tft.drawString("High Risk", 226, 186, 2);
-    } else if (weatherRainProb >= 40) {
-      tft.setTextColor(TFT_YELLOW); tft.drawString("Moderate", 226, 186, 2);
-    } else {
-      tft.setTextColor(TFT_GREEN); tft.drawString("Low Chance", 226, 186, 2);
-    }
-    // แถวล่าง: % โอกาสฝน (ซ้าย) | คำอธิบาย (ขวา) — แยก Y ชัดเจน
-    tft.fillRect(8, 200, 224, 34, 0x0B6D); // ล้างพื้นที่แถวล่างก่อนวาด
-    tft.setTextColor(weatherRainProb >= 50 ? TFT_YELLOW : 0x07FF); tft.setTextDatum(ML_DATUM);
-    tft.drawString(String(weatherRainProb) + "%", 14, 218, 4);
-    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    String pRainText = (weatherRainProb == 0) ? "No Rain" :
-                       (weatherRainProb >= 70) ? "Likely Rain" :
-                       (weatherRainProb >= 40) ? "Scattered" : "Low Chance";
-    tft.drawString(pRainText, 226, 218, 2);
-
-
-    // Card 4: Gold Spot XAU/USD (Y=242, H=68, W=228, X=6)
-    tft.fillRoundRect(6, 242, 228, 68, 6, 0x2124);
-    tft.setTextColor(0xFD20); tft.setTextDatum(ML_DATUM);
-    tft.drawString("XAU/USD Gold Spot", 14, 254, 2);
-    tft.setTextColor(TFT_GREEN); tft.setTextDatum(MR_DATUM);
-    tft.drawString("LIVE", 226, 254, 2);
-    tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
-    if (goldPrice > 0) {
-      tft.drawString("$" + String(goldPrice, 2), 14, 286, 4);
-    } else {
-      tft.drawString("Connecting...", 14, 286, 4);
-    }
-    tft.setTextColor(0xBDF7); tft.setTextDatum(MR_DATUM);
-    tft.drawString("Forex Gold", 226, 286, 2);
-  }
-}
-
-// ─── อัปเดตเฉพาะตัวเลขวินาทีของนาฬิกา NTP ทุกๆ 1 วินาที ไม่ต้องวาดใหม่ทั้งจอ ────
-void updateIdleClockDisplay() {
-  struct tm timeinfo;
-  if (getLocalTime(&timeinfo)) {
-    char timeStr[16];
-    sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-    if (isLandscape) {
-      tft.fillRect(6, 62, 150, 36, 0x10A2);
-      tft.setTextColor(0x07FF); tft.setTextDatum(MC_DATUM);
-      tft.drawString(timeStr, 81, 78, 6);
-    } else {
-      tft.fillRect(10, 58, 120, 32, 0x10A2);
-      tft.setTextColor(0x07FF); tft.setTextDatum(ML_DATUM);
-      tft.drawString(timeStr, 14, 74, 4);
     }
   }
 }
@@ -1776,7 +1601,7 @@ void fetchCashierStatus() {
     String newErr = "HTTP " + String(code);
     if (newErr != lastError) {
       lastError = newErr;
-      if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
+      if ((currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) && !isScreenDimmed) {
         renderMonitorScreen();
       }
     }
@@ -1914,7 +1739,6 @@ void setup() {
 
   if (WiFi.status() == WL_CONNECTED) {
     configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
-    fetchTickerData();
   }
 
   lastActivityTime = millis();
@@ -2079,41 +1903,18 @@ void loop() {
     }
   }
 
-  // ตรวจสอบการนับเวลาหมดอายุของบิลที่สำเร็จแล้ว (1 นาที / 60 วินาที) เพื่อสลับเข้าสู่ Idle Dashboard
+  // ครบ 20 วิหลังทำรายการเสร็จ -> ล้างยอดและเข้าหน้าพักจอหรี่ไฟนาฬิกาขยับทันที
   if (isOrderCompleted && (millis() - orderCompletedTime > ORDER_COMPLETED_TIMEOUT)) {
     if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
-      totalAmount = 0.0;
-      paymentType = "NONE";
-      serverQrPayload = "";
+      totalAmount = 0.0; receivedAmount = 0.0; changeAmount = 0.0; itemCount = 0;
+      customerName = "-"; paymentType = "NONE"; serverQrPayload = "";
       isOrderCompleted = false;
       completedDismissed = true;
-      renderMonitorScreen();
+      if (!isScreenDimmed && (millis() - lastActivityTime <= DIM_TIMEOUT)) renderMonitorScreen();
     }
   }
 
-  // 🕒 อัปเดตนาฬิกา NTP และ Ticker เมื่ออยู่ในหน้า Idle Dashboard (ไม่มีบิลค้าง)
-  bool inIdle = ((currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) &&
-                 ((totalAmount <= 0.001 && serverQrPayload.length() == 0) || completedDismissed) &&
-                 !isOrderCompleted &&
-                 !isScreenDimmed);
-  if (inIdle) {
-    static unsigned long lastClockTick = 0;
-
-    // อัปเดต Ticker (weather/gold) ทุก 15 วิ → วาดใหม่ทั้งหน้า Idle
-    if (millis() - lastTickerPollTime > TICKER_INTERVAL) {
-      lastTickerPollTime = millis();
-      lastClockTick = millis(); // reset clock tick เพื่อป้องกัน double-draw ทันทีหลัง full redraw
-      fetchTickerData();
-      renderIdleDashboard();
-    }
-    // อัปเดตนาฬิกา ทุก 1 วิ — เฉพาะตอนไม่ได้ทำ full redraw
-    else if (millis() - lastClockTick > 1000) {
-      lastClockTick = millis();
-      updateIdleClockDisplay();
-    }
-  }
-
-  // 🛡️ Screensaver หรี่ไฟ ~12% + นาฬิกาขยับเด้งทุก 1 วิ (หลังว่าง 1 นาที)
+  // 🛡️ Screensaver หรี่ไฟ ~12% + นาฬิกา Font 6 ขยับเด้งทุก 1 วิ (หลังทำรายการเสร็จ/ว่าง 20 วิ)
   if (!isScreenDimmed && totalAmount <= 0.001 && serverQrPayload.length() == 0 &&
       !isOrderCompleted && (millis() - lastActivityTime > DIM_TIMEOUT) &&
       (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2)) {
