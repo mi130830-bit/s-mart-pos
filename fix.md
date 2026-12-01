@@ -9076,8 +9076,12 @@ otate_backups.ps1 (  .bak ตกค้าง)
   - สำรองไฟล์เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\esp32_cyd_v2.ino`
   - เพิ่ม `StaticJsonDocument<128> filter` ใน `fetchPosStatus()` ป้องกัน JSON Buffer Overflow (`NoMemory`) เมื่อ `/api/v1/cashier-feed/status/<station>` มีข้อมูล `signatureBase64` ขนาด ~8 KB และปรับเงื่อนไขเด้งเข้าหน้าเซ็นชื่อเป็น `!lastSigReqState || currentMode != MODE_SIGNATURE` พร้อมเสียงแจ้งเตือน `beepAlert()` (GPIO 26)
   - เพิ่มตัวกันส่งลายเซ็นว่าง (`sigPixelCount < 12`), แสดงสถานะ `SIGNATURE SAVED!` + `beepSuccess()` เมื่อส่งสำเร็จ, คงรูปลายเซ็นบนจอ (`redrawSignatureFromBitmap()`) เมื่อ Wi-Fi สะดุดเพื่อให้กดยืนยันซ้ำได้โดยไม่ต้องเซ็นใหม่
-  - เพิ่ม `WiFi.setAutoReconnect(true)` + ลูปต่อ Wi-Fi อัตโนมัติทุก 15 วินาที และรองรับแตะการ์ด Station มุมขวาล่างเพื่อสลับ `M1 (Cashier)` ↔ `M2 (Office)` บันทึกลง NVS Flash (`Preferences`) ถาวร (ค่าเริ่มต้น `M1`)
-  - คอมไพล์ผ่าน `arduino-cli` (`esp32:esp32:esp32` core `3.3.11`): `1,113,195` bytes (84% Flash) / `55,772` bytes (17% RAM) และแฟลชลงพอร์ต `COM3` (MAC `a4:f0:0f:5b:c5:a4`) สำเร็จ (`Hash of data verified`, `Hard resetting via RTS pin`)
+  - เพิ่ม `WiFi.setAutoReconnect(true)` + ลูปต่อ Wi-Fi อัตโนมัติทุก 15 วินาที และ **ล็อกตายตัว `ACTIVE_STATION = 1` (`Station: M1 (Cashier)` — `DESKTOP-8Q6MGQE`)** ตัดโซนแตะสลับ M1/M2 ออกป้องกันลูกค้าหรือแคชเชียร์เผลอแตะเปลี่ยนสถานี
+  - คอมไพล์ผ่าน `arduino-cli` (`esp32:esp32:esp32` core `3.3.11`): `1,112,079` bytes (84% Flash) / `55,748` bytes (17% RAM) และแฟลชลงพอร์ต `COM3` (MAC `a4:f0:0f:5b:c5:a4`) สำเร็จ (`Hash of data verified`, `Hard resetting via RTS pin`)
+- **อัปเกรดเฟิร์มแวร์ ESP32 CYD เวอร์ชั่นเต็ม (`scripts/esp32_cyd_terminal/esp32_cyd_terminal.ino` & `scripts/esp32_cyd_terminal.ino`)**:
+  - สำรองไฟล์เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\esp32_cyd_terminal.ino`
+  - เพิ่ม `StaticJsonDocument<256> filter` ใน `fetchCashierStatus()` ข้าม `signatureBase64` (~8 KB) ป้องกันอาการ `"JSON err"` (`NoMemory`) ระหว่างดึงสถานะ และเพิ่มตัวกันส่งลายเซ็นว่าง (`sigPixelCount < 12` เตือน `PLEASE SIGN FIRST!`) แทนการส่งข้อความหลอก `"SIGNED_CONFIRMED"`
+  - คอมไพล์ทดสอบผ่าน `arduino-cli` (`esp32:esp32:esp32`): `1,140,571` bytes (87% Flash) / `53,876` bytes (16% RAM) พร้อมแฟลชทันทีเมื่อต่อบอร์ดตัวเวอร์ชั่นเต็ม
 - **บิลด์ไฟล์ติดตั้งใหม่ด้วยเลขเวอร์ชันปัจจุบันทั้งคู่ (ตามคำสั่งผู้ใช้ — รวมฟีเจอร์เซ็นชื่อครบชุด)**:
   - สำรองไฟล์บิลด์เมื่อเช้าไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\S_Link_v5.1.22_161_morning.aab` และ `S_MartPOS_Setup_v3.0.3_morning.exe`
   - **S-Link `.aab` (`v5.1.22+161`)**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.22_161.aab` (`118,817,749` bytes, บิลด์ `12:36 น.`)

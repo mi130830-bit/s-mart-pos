@@ -1636,8 +1636,21 @@ void fetchCashierStatus() {
     lastError="";
     String body=http.getString();
 
+    // Filter out 8KB signatureBase64 so doc(1024) never fails with JSON NoMemory
+    StaticJsonDocument<256> filter;
+    filter["total"] = true;
+    filter["received"] = true;
+    filter["change"] = true;
+    filter["paymentType"] = true;
+    filter["customerName"] = true;
+    filter["qrPayload"] = true;
+    filter["signatureRequired"] = true;
+    filter["itemCount"] = true;
+    filter["status"] = true;
+    filter["updatedAt"] = true;
+
     DynamicJsonDocument doc(1024);
-    DeserializationError err=deserializeJson(doc, body);
+    DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
     if (err) { lastError="JSON err"; http.end(); return; }
 
     float nTotal=doc["total"]|0.0f;
@@ -1740,6 +1753,17 @@ void fetchCashierStatus() {
 }
 
 void sendSignatureToPOS() {
+  if (sigPixelCount < 12) {
+    beepAlert();
+    tft.fillRect(16, SCR_H/2 - 20, SCR_W - 32, 40, 0xA800);
+    tft.drawRect(16, SCR_H/2 - 20, SCR_W - 32, 40, TFT_YELLOW);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("PLEASE SIGN FIRST!", SCR_W/2, SCR_H/2, 2);
+    delay(650);
+    renderSignaturePad();
+    return;
+  }
   if (WiFi.status()!=WL_CONNECTED) return;
 
   tft.fillRect(16, SCR_H/2 - 20, SCR_W - 32, 40, TFT_BLACK);
@@ -1748,7 +1772,7 @@ void sendSignatureToPOS() {
   tft.setTextColor(TFT_YELLOW);
   tft.drawString("Sending Signature...", SCR_W/2, SCR_H/2, 2);
 
-  String sigB64 = (sigPixelCount > 10) ? buildBmpBase64() : "SIGNED_CONFIRMED";
+  String sigB64 = buildBmpBase64();
 
   HTTPClient http;
   http.begin(String(BACKEND_HOST)+"/api/v1/cashier-feed/signature");

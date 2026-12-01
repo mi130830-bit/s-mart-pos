@@ -16,7 +16,6 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include <Preferences.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include "qrcode.h"
@@ -26,7 +25,7 @@ const char* WIFI_SSID     = "Kankanda_2.4G";
 const char* WIFI_PASSWORD = "0318066064";
 const char* BACKEND_HOST  = "http://192.168.1.202:8080";
 const String STORE_PROMPTPAY = "0622388730";
-int activeStation = 1; // Default M1 (Cashier), persisted via Preferences (tap station card to toggle M1/M2)
+const int ACTIVE_STATION  = 1; // Hard-locked M1 (Cashier - DESKTOP-8Q6MGQE)
 
 // --- Hardware Pins (CYD 2.8" HW-458) ---
 #define XPT2046_MOSI  32
@@ -50,7 +49,6 @@ const int SCR_H = 240;
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);
 TFT_eSPI tft = TFT_eSPI();
-Preferences prefs;
 
 // --- Terminal Modes ---
 enum TerminalMode {
@@ -337,25 +335,22 @@ void renderStandbyScreen() {
   tft.setTextColor(0x07FF);
   tft.drawString("(TAP TO SPECIFY)", 230, 86, 1);
 
-  // ── Right Side: Bottom Status Card (Station M1/M2 info — Tap to toggle) ──
+  // ── Right Side: Bottom Status Card (Hard-locked M1 Cashier info) ──
   tft.fillRoundRect(148, 122, 164, 110, 6, 0x18C3);
   tft.drawRoundRect(148, 122, 164, 110, 6, 0x39E7);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_CYAN);
-  String stationLabel = (activeStation == 1) ? "Station: M1 (Cashier)" : "Station: M2 (Office)";
-  tft.drawString(stationLabel, 156, 140, 2);
+  tft.drawString("Station: M1 (Cashier)", 156, 142, 2);
 
   tft.setTextColor(TFT_GREEN);
-  tft.drawString("Status: Standby", 156, 162, 2);
+  tft.drawString("Status: Standby", 156, 166, 2);
 
   uint16_t wCol = (WiFi.status() == WL_CONNECTED) ? TFT_GREEN : TFT_RED;
-  tft.fillCircle(302, 140, 4, wCol);
+  tft.fillCircle(302, 142, 4, wCol);
 
   tft.setTextColor(0xBDF7);
-  tft.drawString("IP: " + wifiIp, 156, 184, 1);
-  tft.drawString("WiFi: " + String(WIFI_SSID), 156, 200, 1);
-  tft.setTextColor(TFT_YELLOW);
-  tft.drawString("[Tap card: Switch M1/M2]", 156, 218, 1);
+  tft.drawString("IP: " + wifiIp, 156, 192, 1);
+  tft.drawString("WiFi: " + String(WIFI_SSID), 156, 212, 1);
 }
 
 // ==============================================================================
@@ -646,14 +641,14 @@ void sendSignatureToPOS() {
 
   DynamicJsonDocument doc(10240);
   doc["signature"] = b64;
-  doc["machineId"] = activeStation;
+  doc["machineId"] = ACTIVE_STATION;
   doc["customerName"] = customerName;
   String reqBody;
   serializeJson(doc, reqBody);
 
   int code = http.POST(reqBody);
   http.end();
-  Serial.printf("[SIGN] M%d -> HTTP %d (pixels=%d)\n", activeStation, code, sigPixelCount);
+  Serial.printf("[SIGN] M%d -> HTTP %d (pixels=%d)\n", ACTIVE_STATION, code, sigPixelCount);
 
   if (code >= 200 && code < 300) {
     beepSuccess();
@@ -687,7 +682,7 @@ void fetchPosStatus() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   HTTPClient http;
-  String url = String(BACKEND_HOST) + "/api/v1/cashier-feed/status/" + String(activeStation);
+  String url = String(BACKEND_HOST) + "/api/v1/cashier-feed/status/" + String(ACTIVE_STATION);
   http.begin(url);
   http.setTimeout(1500);
   int code = http.GET();
@@ -742,12 +737,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
 
-  // Load persisted station (default M1 Cashier)
-  prefs.begin("cyd_v2", false);
-  activeStation = prefs.getInt("station", 1);
-  if (activeStation != 1 && activeStation != 2) activeStation = 1;
-
-  Serial.printf("\n[POS-CYD v2] Starting Companion Terminal (Landscape M%d)...\n", activeStation);
+  Serial.printf("\n[POS-CYD v2] Starting Companion Terminal (Dedicated M%d Cashier)...\n", ACTIVE_STATION);
 
   // Backlight setup
   setBacklight(true);
@@ -765,8 +755,7 @@ void setup() {
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
   tft.drawString("S.Mart POS Companion", SCR_W / 2, SCR_H / 2 - 25, 4);
   tft.setTextColor(TFT_YELLOW);
-  String splashStation = (activeStation == 1) ? "Station: M1 (Cashier)" : "Station: M2 (Office)";
-  tft.drawString(splashStation, SCR_W / 2, SCR_H / 2 + 5, 2);
+  tft.drawString("Station: M1 (Cashier)", SCR_W / 2, SCR_H / 2 + 5, 2);
   tft.setTextColor(TFT_CYAN);
   tft.drawString("Connecting Wi-Fi...", SCR_W / 2, SCR_H / 2 + 30, 2);
 
@@ -815,15 +804,6 @@ void loop() {
         quickAmount = 0.0;
         renderQrInputScreen();
         delay(200);
-      } else if (tx >= 148 && ty >= 122) {
-        // แตะการ์ด Station ด้านล่างขวา -> สลับ M1 <-> M2 และบันทึกลง NVS Flash
-        activeStation = (activeStation == 1) ? 2 : 1;
-        prefs.putInt("station", activeStation);
-        lastSigReqState = false;
-        beepTap();
-        Serial.printf("[STATION] Switched to M%d\n", activeStation);
-        renderStandbyScreen();
-        delay(300);
       }
     }
     // ── Mode 2: QR INPUT ──
