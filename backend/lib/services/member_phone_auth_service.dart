@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:mysql_client_plus/exception.dart';
 import '../db_config.dart';
 import 'membership_service.dart';
 import 'member_session_service.dart';
@@ -147,7 +148,34 @@ class MemberPhoneAuthService {
     final phone = MembershipSecurity.normalizeThaiPhone(
       '${data['phone'] ?? ''}',
     );
-    final name = MembershipSecurity.validateMemberName('${data['name'] ?? ''}');
+    final cleanPhoneOwner = MembershipSecurity.cleanOptionalText(
+      '${data['phoneOwnerName'] ?? ''}',
+      255,
+    );
+    final cleanLegalName = MembershipSecurity.cleanOptionalText(
+      '${data['legalFullName'] ?? ''}',
+      255,
+    );
+    final fallbackName = '${data['name'] ?? ''}'.trim();
+    final name = MembershipSecurity.validateMemberName(
+      cleanLegalName ?? (fallbackName.isNotEmpty ? fallbackName : (cleanPhoneOwner ?? '')),
+    );
+    final nationalId = MembershipSecurity.validateOptionalThaiNationalId(
+      data['nationalId']?.toString(),
+    );
+    final cleanAddress =
+        MembershipSecurity.cleanOptionalText('${data['address'] ?? ''}', 2000) ??
+        '';
+    final cleanShippingAddress =
+        MembershipSecurity.cleanOptionalText(
+          '${data['shippingAddress'] ?? ''}',
+          2000,
+        ) ??
+        cleanAddress;
+    final pdpa = MembershipSecurity.parsePdpaConsent(
+      data['pdpaAccepted'],
+      data['pdpaVersion'],
+    );
     final uuid = MembershipSecurity.validateStrictRequestUuid(
       '${data['requestUuid'] ?? ''}',
     );
@@ -202,6 +230,19 @@ class MemberPhoneAuthService {
           'เบอร์นี้ลงทะเบียนแล้ว กรุณาเข้าสู่ระบบ',
         );
       }
+      if (nationalId != null) {
+        final dupNid = await conn.execute(
+          '''SELECT id FROM customer WHERE nationalId = :nid LIMIT 1 FOR UPDATE''',
+          {'nid': nationalId},
+        );
+        if (dupNid.rows.isNotEmpty) {
+          throw const MembershipException(
+            409,
+            'NATIONAL_ID_EXISTS',
+            'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาเข้าสู่ระบบหรือติดต่อร้าน',
+          );
+        }
+      }
       final random = Random.secure();
       final code =
           'SM-${List.generate(
@@ -210,18 +251,24 @@ class MemberPhoneAuthService {
           ).join().toUpperCase()}';
       final inserted = await conn.execute(
         '''INSERT INTO customer
-        (memberCode, firstName, lastName, phone, address, tierId, pin_code, createdAt, updatedAt, isDeleted)
-        VALUES (:code, :name, '', :phone, :address, 1, :pin, NOW(), NOW(), 0)''',
+        (memberCode, firstName, lastName, phone, phone_owner_name, legal_full_name,
+         nationalId, address, shippingAddress, pdpa_accepted_at, pdpa_version,
+         tierId, pin_code, createdAt, updatedAt, isDeleted)
+        VALUES (:code, :name, '', :phone, :phoneOwnerName, :legalFullName,
+                :nationalId, :address, :shippingAddress,
+                IF(:pdpaAccepted = 1, NOW(), NULL), :pdpaVersion,
+                1, :pin, NOW(), NOW(), 0)''',
         {
           'code': code,
           'name': name,
           'phone': phone,
-          'address':
-              MembershipSecurity.cleanOptionalText(
-                '${data['address'] ?? ''}',
-                2000,
-              ) ??
-              '',
+          'phoneOwnerName': cleanPhoneOwner,
+          'legalFullName': cleanLegalName,
+          'nationalId': nationalId,
+          'address': cleanAddress,
+          'shippingAddress': cleanShippingAddress,
+          'pdpaAccepted': pdpa.accepted ? 1 : 0,
+          'pdpaVersion': pdpa.version,
           'pin': hashed,
         },
       );
@@ -241,6 +288,16 @@ class MemberPhoneAuthService {
       final result = await _result(conn, id, linked: linked);
       await conn.execute('COMMIT');
       return result;
+    } on MySQLServerException catch (e) {
+      await conn.execute('ROLLBACK');
+      if (e.errorCode == 1062 && e.message.contains('nationalId')) {
+        throw const MembershipException(
+          409,
+          'NATIONAL_ID_EXISTS',
+          'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาเข้าสู่ระบบหรือติดต่อร้าน',
+        );
+      }
+      rethrow;
     } catch (_) {
       await conn.execute('ROLLBACK');
       rethrow;

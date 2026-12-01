@@ -28,6 +28,8 @@ class TaxInvoicePdf {
     bool isCopy = false,
     bool isCreditSale = false,
     String? invoiceNumberOverride,
+    DateTime? issuedAt,
+    Uint8List? signatureBytes,
   }) async {
     final font = await PdfHelper.getFontRegular();
     final fontBold = await PdfHelper.getFontBold();
@@ -64,9 +66,9 @@ class TaxInvoicePdf {
     final int totalPages =
         items.isEmpty ? 1 : (items.length / itemsPerPage).ceil();
 
-    final now = DateTime.now();
-    final dateStr = DateFormat('dd/MM/yyyy').format(now);
-    final timeStr = DateFormat('HH:mm').format(now);
+    final effectiveDate = issuedAt ?? DateTime.now();
+    final dateStr = DateFormat('dd/MM/yyyy').format(effectiveDate);
+    final timeStr = DateFormat('HH:mm').format(effectiveDate);
     final invoiceNumber = invoiceNumberOverride ?? 'INV-${orderId.toString().padLeft(6, '0')}';
 
     for (int i = 0; i < totalPages; i++) {
@@ -169,6 +171,7 @@ class TaxInvoicePdf {
                   isA4: isA4,
                   isLastPage: isLastPage,
                   isCreditSale: isCreditSale,
+                  signatureBytes: signatureBytes,
                 ),
               ],
             );
@@ -529,6 +532,7 @@ class TaxInvoicePdf {
     required bool isA4,
     required bool isLastPage,
     bool isCreditSale = false,
+    Uint8List? signatureBytes,
   }) {
     return pw.Column(
       children: [
@@ -615,21 +619,31 @@ class TaxInvoicePdf {
           ],
         ),
 
-        pw.SizedBox(height: isA4 ? 12 : 6),
+        pw.SizedBox(height: isA4 ? 26 : 14),
 
         // ช่องลายมือชื่อ
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
           children: [
-            _buildSignatureBox('ผู้รับสินค้า / บริการ', '(..................................................)', font, fontBold, fontSize),
             _buildSignatureBox(
-                isCreditSale
-                    ? 'ผู้ส่งสินค้า / ผู้มีอำนาจลงนาม'
-                    : 'ผู้รับเงิน / ผู้มีอำนาจลงนาม',
-                '(..................................................)',
-                font,
-                fontBold,
-                fontSize),
+              'ผู้รับสินค้า / บริการ',
+              '(..................................................)',
+              font,
+              fontBold,
+              fontSize,
+              signatureBytes: signatureBytes,
+              isA4: isA4,
+            ),
+            _buildSignatureBox(
+              isCreditSale
+                  ? 'ผู้ส่งสินค้า / ผู้มีอำนาจลงนาม'
+                  : 'ผู้รับเงิน / ผู้มีอำนาจลงนาม',
+              '(..................................................)',
+              font,
+              fontBold,
+              fontSize,
+              isA4: isA4,
+            ),
           ],
         ),
       ],
@@ -667,13 +681,35 @@ class TaxInvoicePdf {
     String underline,
     pw.Font font,
     pw.Font fontBold,
-    double fontSize,
-  ) {
+    double fontSize, {
+    Uint8List? signatureBytes,
+    bool isA4 = true,
+  }) {
+    final double sigHeight = isA4 ? 32.0 : 24.0;
     return pw.Column(
       children: [
-        pw.SizedBox(height: 18),
-        pw.Text(underline,
-            style: pw.TextStyle(font: font, fontSize: fontSize - 1)),
+        pw.Stack(
+          alignment: pw.Alignment.bottomCenter,
+          children: [
+            pw.SizedBox(height: sigHeight + 6),
+            pw.Text(underline,
+                style: pw.TextStyle(font: font, fontSize: fontSize - 1)),
+            if (signatureBytes != null && signatureBytes.isNotEmpty)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 4),
+                child: pw.Container(
+                  height: sigHeight,
+                  width: fontSize * 12.0,
+                  alignment: pw.Alignment.bottomCenter,
+                  child: pw.Image(
+                    pw.MemoryImage(
+                        PdfHelper.alignSignatureToBottom(signatureBytes)),
+                    fit: pw.BoxFit.contain,
+                  ),
+                ),
+              ),
+          ],
+        ),
         pw.SizedBox(height: 3),
         pw.Text(role,
             style: pw.TextStyle(font: fontBold, fontSize: fontSize)),

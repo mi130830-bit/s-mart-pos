@@ -9049,3 +9049,75 @@ otate_backups.ps1 (  .bak ตกค้าง)
 - **บิลด์ไฟล์ `.aab` เวอร์ชันใหม่ (`5.1.22+161` ตามคำสั่งผู้ใช้)**:
   - สำรอง `c:\s_link\pubspec.yaml` เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\s_link_pubspec.yaml` และอัปเลขเวอร์ชันจาก `5.1.21+160` เป็น `5.1.22+161`
   - บิลด์ `flutter build appbundle --release` สำเร็จ -> `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.22_161.aab` (`118,767,967` bytes)
+
+### 3. อัปเกรดระบบลายเซ็นลูกค้า (ESP32 + S-Link), ใบส่งของ/ใบกำกับภาษีฝั่งลูกหนี้ และเพิ่ม `sample_contracts.pdf`
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์ฝั่ง POS Desktop & Backend (15 ไฟล์) ไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\phase1_signatures_tax_invoice\`
+  - สำรองไฟล์ฝั่ง S-Link Mobile (6 ไฟล์) ไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\slink_signature\`
+  - สำรอง `job_controller.dart` บน `LXC 101` ไว้ที่ `/opt/pos_backups/20261130_acct_review/job_controller.dart.bak`
+- **ลิงก์เอกสารสำนักงานบัญชี (`backend/public/acct_sbk_9f4e2a7c8b1d/`)**:
+  - สร้างและอัปโหลด `sample_contracts.pdf` ด้วย Edge Headless พร้อมปุ่มเปิด/ดาวน์โหลดบนหน้า `index.html` และ `sample_contracts.html` (`200 OK` ผ่าน `https://api.namecheap.work`)
+- **ระบบเก็บลายเซ็นถาวร & อัปเกรดการพิมพ์ POS Desktop (`c:\pos_desktop\lib`)**:
+  - `lib/services/order_signature_service.dart`: เพิ่มตาราง `order_signatures` (รองรับ Dual-DB) เพื่อเก็บลายเซ็นลูกค้าจากทั้ง `ESP32` และ `S-Link` ผูกกับ `orderId` ถาวร พร้อมตัวช่วย `isOrderCreditSale()` ตรวจสอบบิลเงินเชื่อ
+  - `lib/services/pdf/pdf_helper.dart` & `delivery_note_pdf.dart`: ย้าย `_alignSignatureToBottom` มารวมที่ `PdfHelper.alignSignatureToBottom()` เพื่อใช้งานร่วมกัน
+  - `lib/services/pdf/tax_invoice_pdf.dart`, `tax_invoice_handler.dart`, `delivery_note_handler.dart`, `receipt_service.dart`: เพิ่มพารามิเตอร์ `issuedAt` (ใช้วันที่ออกบิลจริงแทน `DateTime.now()`), เพิ่มช่องรูปลายเซ็น `signatureBytes` ในช่อง `ผู้รับสินค้า / บริการ` พร้อมขยายระยะห่างลงมาจากกรอบสรุปยอด (`26pt` บน A4 / `14pt` บน A5) และดึงลายเซ็นที่บันทึกไว้อัตโนมัติตอนสร้าง PDF
+  - `lib/screens/pos/payment_modal.dart` & `payment_modal_controller.dart`: ปรับ ESP32 ให้ขอเซ็นชื่อเฉพาะเมื่อเลือกลงบัญชี **และไม่ได้เลือกส่งของ** (`deliveryType != DeliveryType.delivery`), แก้ลำดับให้ดึงลายเซ็นจาก ESP32 บันทึกเข้า `order_signatures` ก่อนเรียก `clearSignature()`, และส่ง `signatureBytes` + `issuedAt` ให้ทั้งใบส่งของ ใบกำกับภาษี และ LINE
+  - `lib/screens/customers/debtor_list_screen.dart`, `debtor_list_controller.dart`, `customer_debtor_order_detail_dialog.dart`, `reprint_dialog.dart`, `dashboard_reprint_dialog.dart`, `pending_tax_invoices_dialog.dart`: เพิ่มเมนูออก/พิมพ์ `ใบส่งของ / ใบกำกับภาษี (A4/A5)` ในหน้าลูกหนี้ (พร้อมเตือนเมื่อบิลส่งของอยู่คนละเดือนภาษีและเช็กข้อมูล 13 หลัก/ที่อยู่) และแก้ไขหน้า Reprint + คำขอรออนุมัติให้คงหัวบิล `ใบส่งของ / ใบกำกับภาษี` พร้อมวันที่ออกบิลจริง
+- **Backend & S-Link Mobile (`backend/lib/controllers/job_controller.dart`, `c:\s_link\lib`)**:
+  - `backend/lib/controllers/job_controller.dart`: รองรับ `customerSignatureBase64` และ `signerName` ใน `POST /jobs/complete` บันทึกลง `order_signatures` (`source = 'SLINK'`) และ Deploy ขึ้น `LXC 101` (`smartpos-backend` สถานะ `active`, `/health` ตอบ `{"status":"ok"}`)
+  - `c:\s_link\lib/features/jobs/screens/customer_signature_screen.dart` & `complete_job_form.dart`: สร้างหน้าจอเซ็นชื่อลูกค้า Pure Flutter (ไม่ต้องพึ่งแพ็กเกจเพิ่ม) และบังคับเข้าหน้าเซ็นชื่อก่อนปิดงานเมื่อเลือกชำระแบบลงบัญชี (`PaymentAction.credit`)
+  - `c:\s_link\lib/core/database/local_db_service.dart` (v8), `sync_service.dart`, `job_provider.dart`, `job_provider_actions_part.dart`: รองรับการแนบลายเซ็นลูกค้าทั้งแบบออนไลน์และคิวออฟไลน์ (`sync_queue.customerSignatureBase64`)
+- **การตรวจสอบและทดสอบ**:
+  - `dart analyze` (POS Desktop 15 ไฟล์ที่แก้ไข): `No issues found!`
+  - `dart analyze` (Backend `server.dart`, `job_controller.dart`): `No issues found!`
+  - `flutter analyze` (S-Link 6 ไฟล์ที่แก้ไข): `No issues found!`
+  - `flutter test test/pdf_verification_test.dart`: ผ่านครบ `6/6` เคส (และลบไฟล์ PDF ชั่วคราวหลังทดสอบแล้ว)
+- **อัปเกรดเฟิร์มแวร์ ESP32 CYD 2.8" แนวนอน (`scripts/esp32_cyd_v2/esp32_cyd_v2.ino`) และแฟลชลงบอร์ด `COM3`**:
+  - สำรองไฟล์เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\esp32_cyd_v2.ino`
+  - เพิ่ม `StaticJsonDocument<128> filter` ใน `fetchPosStatus()` ป้องกัน JSON Buffer Overflow (`NoMemory`) เมื่อ `/api/v1/cashier-feed/status/<station>` มีข้อมูล `signatureBase64` ขนาด ~8 KB และปรับเงื่อนไขเด้งเข้าหน้าเซ็นชื่อเป็น `!lastSigReqState || currentMode != MODE_SIGNATURE` พร้อมเสียงแจ้งเตือน `beepAlert()` (GPIO 26)
+  - เพิ่มตัวกันส่งลายเซ็นว่าง (`sigPixelCount < 12`), แสดงสถานะ `SIGNATURE SAVED!` + `beepSuccess()` เมื่อส่งสำเร็จ, คงรูปลายเซ็นบนจอ (`redrawSignatureFromBitmap()`) เมื่อ Wi-Fi สะดุดเพื่อให้กดยืนยันซ้ำได้โดยไม่ต้องเซ็นใหม่
+  - เพิ่ม `WiFi.setAutoReconnect(true)` + ลูปต่อ Wi-Fi อัตโนมัติทุก 15 วินาที และรองรับแตะการ์ด Station มุมขวาล่างเพื่อสลับ `M1 (Cashier)` ↔ `M2 (Office)` บันทึกลง NVS Flash (`Preferences`) ถาวร (ค่าเริ่มต้น `M1`)
+  - คอมไพล์ผ่าน `arduino-cli` (`esp32:esp32:esp32` core `3.3.11`): `1,113,195` bytes (84% Flash) / `55,772` bytes (17% RAM) และแฟลชลงพอร์ต `COM3` (MAC `a4:f0:0f:5b:c5:a4`) สำเร็จ (`Hash of data verified`, `Hard resetting via RTS pin`)
+- **บิลด์ไฟล์ติดตั้งใหม่ด้วยเลขเวอร์ชันปัจจุบันทั้งคู่ (ตามคำสั่งผู้ใช้ — รวมฟีเจอร์เซ็นชื่อครบชุด)**:
+  - สำรองไฟล์บิลด์เมื่อเช้าไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\S_Link_v5.1.22_161_morning.aab` และ `S_MartPOS_Setup_v3.0.3_morning.exe`
+  - **S-Link `.aab` (`v5.1.22+161`)**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.22_161.aab` (`118,817,749` bytes, บิลด์ `12:36 น.`)
+  - **POS Desktop Setup `.exe` (`v3.0.3`)**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.3.exe` (`29,113,427` bytes, บิลด์ `12:40 น.`)
+
+### 4. อัปเกรดระบบสมัครสมาชิกครั้งแรก (ชื่อ-สกุล, ชื่อที่เบอร์พ่วง, เลขบัตร ปชช. แบบข้ามได้, ที่อยู่) และสร้างหน้าเว็บ PDPA กลาง
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์โค้ดและหน้าเว็บต้นฉบับไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\member_signup_pdpa\` และบน `LXC 101` ที่ `/opt/pos_backups/20261201_member_pdpa/`
+- **ฐานข้อมูลและการตรวจสอบความปลอดภัยหลังบ้าน (`c:\pos_desktop\backend`)**:
+  - `lib/services/database_migration_service.dart`: เพิ่ม Migration `20261201_013_customer_pdpa_tax_profile` เพิ่มคอลัมน์ `phone_owner_name`, `legal_full_name`, `pdpa_accepted_at`, `pdpa_version` บนตาราง `customer` (พร้อมซิงค์ทั้งฐานข้อมูล `sorborikan` และ `sorborikan_company` บน `192.168.1.201`)
+  - `lib/services/membership_security.dart`: เพิ่ม `validateOptionalThaiNationalId()` (อนุญาตค่าว่างเพื่อข้ามได้; หากกรอกต้องครบ 13 หลักและผ่าน Mod-11 Checksum), `maskNationalId()` (`1-XXXX-XXXXX-XX-3`) และ `parsePdpaConsent()`
+  - `lib/services/member_phone_auth_service.dart` & `lib/services/membership_pairing_ops.dart` & `lib/controllers/membership_controller.dart` & `lib/controllers/reward_controller.dart`: รองรับการส่ง `phoneOwnerName`, `legalFullName`, `nationalId` (`NULL` เมื่อข้าม เพื่อไม่ชน `UNIQUE KEY`), `address`, `shippingAddress`, `pdpaAccepted`, `pdpaVersion` และตรวจจับเลขบัตรซ้ำ (`409 NATIONAL_ID_EXISTS`)
+  - `lib/services/member_tier_service.dart`: ส่งกลับ `phoneOwnerName`, `legalFullName`, `hasNationalId`, `nationalIdMasked`, `hasTaxProfile`, `pdpaAccepted`, `pdpaAcceptedAt`, `pdpaVersion` (ไม่เปิดเผยเลข 13 หลักเต็มผ่าน API)
+  - `lib/controllers/shop_controller.dart` & `lib/controllers/shop_member_order_handlers.dart`: เพิ่ม Route `PUT/POST /api/v1/shop-member/profile` ให้สมาชิกที่ล็อกอินแล้วมาเติมหรือแก้ไขชื่อ-นามสกุลจริง, ชื่อที่เบอร์พ่วง, เลขบัตรประชาชน, และที่อยู่สำหรับออกเอกสารหัก ณ ที่จ่าย (50 ทวิ) ได้ภายหลัง
+- **หน้าเว็บ PDPA กลางและหน้าสมัครสมาชิกออนไลน์ (`public/pdpa.html`, `public/shop/shop-member.js`, `public/shop/index.html`)**:
+  - สร้างหน้าแจ้งเตือนนโยบายคุ้มครองข้อมูลส่วนบุคคลกลางที่ `public/pdpa.html` (เข้าถึงได้ที่ `/public/pdpa.html`) อธิบายวัตถุประสงค์การเก็บข้อมูลสำหรับสมาชิก จัดส่ง และการหักภาษี ณ ที่จ่าย / 50 ทวิ
+  - ปรับ `promptNewMemberRegister`, `linkPhoneViaLineAndSetupPin`, `renderMemberProfileView`, เพิ่ม `promptEditMemberTaxProfile` และแจ้งเตือนก่อนแลกของรางวัลที่ไม่ใช่คูปองส่วนลดใน `public/shop/shop-member.js` (พร้อมอัปเดตเวอร์ชันใน `shop/index.html` เป็น `?v=20261201-pdpa1`)
+- **การตรวจสอบและ Deploy**:
+  - `dart analyze lib test`: `No issues found!`
+  - `dart test` (7 ไฟล์ทดสอบระบบสมาชิก/ความปลอดภัย): ผ่านครบทั้ง `62` เคส (`All tests passed!`)
+  - คอมไพล์ขึ้น `/opt/pos_backend/bin/server_bin` บน `LXC 101` (`smartpos-backend` สถานะ `active`), ตรวจหน้า `/public/pdpa.html` และ `/shop/` (HTTP `200`), และทดสอบ Validation `POST /api/v1/shop/register` ผ่าน HTTPS ได้ `400 INVALID_NATIONAL_ID` และ `400 PDPA_REQUIRED` ถูกต้องตามกำหนด
+
+### 5. ปรับหน้าเว็บและชุดสัญญาตรวจเช็กส่งสำนักงานบัญชีเป็นเอกสารขาว-ดำมาตรฐานพร้อมชุดสัญญาฉบับเต็ม 5 ฉบับ
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์ชุดเดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\acct_bw_style\` และบน `LXC 101` ที่ `/opt/pos_backups/20261201_acct_bw_style/`
+- **ปรับรูปแบบเอกสารขาว-ดำมาตรฐานและเนื้อหาจริง (`backend/public/acct_sbk_9f4e2a7c8b1d/`)**:
+  - `index.html`: ตัดกล่องไฮไลต์สี แถบหัวสีเข้ม ป้ายกลม และปุ่มสีทั้งหมดออก เหลือเฉพาะเอกสารขาว-ดำแบบพิมพ์มาตรฐาน, อัปเดตสถานะข้อ 1 (`หนังสือยินยอมให้ใช้สถานที่ตั้งบริษัท 0 บาท`) ว่า **ดำเนินการและส่งพร้อมชุดจดทะเบียนเรียบร้อยแล้ว**, เพิ่มพารามิเตอร์ `?v=20261201real` ในลิงก์ไฟล์ PDF/HTML เพื่อข้ามแคช Cloudflare และคงระบบรับ-ส่งโน้ต `/acct-note/acct_sbk_9f4e2a7c8b1d` ไว้ครบถ้วน
+  - `sample_contracts.html` & `sample_contracts.pdf` (`192,097` ไบต์, 10 หน้า): เปลี่ยนจากหัวข้อย่อเป็น **ชุดสัญญาและรายงานการประชุมฉบับเต็มพร้อมใช้งานจริง 5 ฉบับ** (สัญญาเช่ารถบรรทุก 3 คัน, สัญญากู้ยืมเงินทดรองจ่ายจากผู้ถือหุ้น 0%, สัญญาแต่งตั้งที่ปรึกษาอาวุโสและกรรมการบริหาร, รายงานการประชุมวิสามัญผู้ถือหุ้น ครั้งที่ 1/2569 และสัญญาจ้างแรงงานพนักงานประจำ) ตัดหมายเหตุคำแนะนำทางภาษีภายในออกให้เป็นภาษาสัญญามาตรฐานราชการ/นิติกรรม พร้อมสำเนาเก็บในโฟลเดอร์ `TaxPlaning\08_ระบบแฟ้มบัญชีและเอกสารส่งสำนักงานบัญชี\04_แฟ้มสัญญาและมติที่ประชุม_Contracts\ชุดสัญญาฉบับเต็มพร้อมใช้งานจริง_5ฉบับ.pdf`
+- **การตรวจสอบและ Deploy**:
+  - Deploy ขึ้น `/opt/pos_backend/public/acct_sbk_9f4e2a7c8b1d/` บน `LXC 101` ตรวจ `index.html`, `sample_contracts.html?v=20261201real`, `sample_contracts.pdf?v=20261201real`, `sample_vouchers.pdf?v=20261201real` และ `/acct-note/acct_sbk_9f4e2a7c8b1d` ตอบกลับ `HTTP 200` ครบทุกรายการ และตรวจไม่พบโค้ดสีไฮไลต์ค้างใน HTML (`ColorMatchesCount: 0`)
+  - **อัปเดตต่อยอด (ภาษาทางการ + แก้ไขรายละเอียดสัญญา 4 จุด + แนบแบบฟอร์มจ่ายค่าจ้างพนักงาน):**
+    - สำรองไฟล์ก่อนแก้ไขไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\acct_formal_payroll\` และ `/opt/pos_backups/20261201_acct_formal_payroll/`
+    - ปรับ `sample_contracts.html` & `sample_contracts.pdf` (`193,672` ไบต์, 10 หน้า): แก้ผู้ลงนามฝั่งผู้เช่าในสัญญาเช่ารถ 3 คันและรายงานการประชุมวาระที่ 3 ให้ตรงหนังสือรับรอง DBD ข้อ 3 โดยอ้างอิงความยินยอมตาม ป.พ.พ. ม.805 (นายมิติลงนาม+ประทับตราบริษัท และคุณอรพรรณ-คุณณภัทรลงนามเป็นพยาน), ตัดคำว่า `"ทดรองจ่าย"` ออกเป็น `สัญญากู้ยืมเงินจากผู้ถือหุ้น`, คงตำแหน่ง `ที่ปรึกษาอาวุโส` และปรับชื่อตำแหน่งกรรมการเป็น `กรรมการบริหาร` (ตัดชื่อฝ่ายพ่วงท้าย), และตัดตำแหน่ง `แม่บ้าน` ออกจากสัญญาจ้างแรงงานโดยรวมงานดูแลความสะอาดพื้นที่ร้าน-สำนักงานเข้าข้อ 2.1
+    - สร้างไฟล์ตัวอย่างการจ่ายค่าจ้างแรงงานขาว-ดำใหม่ `sample_payroll.html` & `sample_payroll.pdf` (`133,374` ไบต์, 2 หน้า A4 แนวนอน: ใบสำคัญจ่ายค่าจ้างรายสัปดาห์ 12 คอลัมน์ และทะเบียนสรุปเงินเดือน-ประกันสังคม สปส.1-10-ภ.ง.ด.1 ประจำเดือน) พร้อมสำเนาไว้ในโฟลเดอร์ `TaxPlaning\08_ระบบแฟ้มบัญชีและเอกสารส่งสำนักงานบัญชี\`
+    - ปรับถ้อยคำใน `index.html` ทั้งหน้าเป็นภาษาทางการระดับบริษัทจำกัด เพิ่มประเด็นสอบถามข้อ 2 เรื่องการตรวจทานขั้นตอนและเอกสารจ่ายค่าจ้างแรงงานรายสัปดาห์/สรุปเงินเดือน-ประกันสังคม พร้อมลิงก์ `?v=20261201formal` และทดสอบ Live HTTPS ตอบ `HTTP 200` ครบทุกไฟล์ (`ColorMatchesCount: 0`)
+- **อัปเดตเพิ่มเติม (11:48 น.) — ตัดข้อ 3.2 เวลาทำงานและวันหยุดตายตัวออกจากสัญญาจ้างแรงงาน:**
+  - แก้ไข `C:\pos_desktop\backend\public\acct_sbk_9f4e2a7c8b1d\sample_contracts.html` ตัดข้อ `3.2` (ตารางเวลา 07.30–17.00 น., เสาร์ครึ่งวัน, วันอาทิตย์ และวันหยุด 13 วัน) ออกตามสภาพการจ้างงานรายวันจริงของร้าน เปลี่ยนหัวข้อ 3 เป็น `สถานที่ปฏิบัติงาน และการบันทึกเวลาทำงาน` (เหลือ `3.1` และ `3.2` ลงเวลาตามวันที่มาปฏิบัติงานจริง) และปรับ `4.1` ขึ้นต้นด้วยอัตรา `วันละ ... บาท (หรือเดือนละ ... บาท)`
+  - อัปเดตลิงก์เอกสารเป็น `?v=20261201v2` และปรับคำว่า `พนักงานประจำ` ใน `index.html` ให้สอดคล้องกับลูกจ้างรายวัน/รายเดือน พร้อมสร้างไฟล์ `sample_contracts.pdf` ใหม่ (`192,669` ไบต์) อัปเดตสำเนาใน `TaxPlaning` สำรองไฟล์เดิมที่ `c:\pos_desktop\backup_archive\2026-12-01\acct_remove_clause32\` และ `/opt/pos_backups/20261201_acct_remove_clause32/` แล้ว Deploy ขึ้น `LXC 101` ตรวจรับผล Live HTTPS `HTTP 200` ครบถ้วน
+- **อัปเดตเพิ่มเติม (12:28 น.) — ปรับแบบฟอร์มจ่ายค่าจ้างเป็นรายบุคคล 1 คนต่อ 1 แผ่น/เดือน (แบ่งงวดรายสัปดาห์ 5 งวด + สรุปสิ้นเดือนในใบเดียว):**
+  - ปรับปรุง `C:\pos_desktop\backend\public\acct_sbk_9f4e2a7c8b1d\sample_payroll.html` และสร้าง `sample_payroll.pdf` ใหม่ (`150,201` ไบต์, 2 หน้า A4 แนวนอน ขาวดำล้วน):
+    - หน้า 1 เปลี่ยนจากตารางรวมหลายชื่อ เป็น **`ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์)`** (`WP-2570-01-EMP001`, แยก 1 คนต่อ 1 แผ่น เพื่อรักษาความลับค่าแรงและข้อมูลส่วนบุคคล PDPA) มีตารางเซ็นรับเงินสัปดาห์ที่ 1–5 และสรุปยอดรวมทั้งเดือน+ประกันสังคม 5% (`26` วัน / Gross `11,200.00` / สปส. `560.00` / สุทธิ `10,640.00` บาท) กระทบยอดตรงกับ `EMP-001` ในหน้า 2 ทุกบาทโดยไม่ต้องออกสลิปแยกซ้ำ
+    - หน้า 2 ระบุชัดเจนว่าเป็น **เอกสารสรุปภายในสำหรับนำส่งสำนักงานบัญชีเท่านั้น (ไม่เปิดเผยแก่พนักงานรายอื่น)** และอัปเดตหมายเหตุการกระทบยอดให้สอดคล้องกัน
+  - ปรับข้อ `4.2` ของสัญญาจ้างแรงงานใน `sample_contracts.html` (`sample_contracts.pdf` `192,687` ไบต์) และอัปเดตตาราง + คำถามข้อ 2 + ลิงก์ `?v=20261201v3` บน `index.html` พร้อมอัปเดตสำเนาในโฟลเดอร์ `TaxPlaning` สำรองไฟล์เดิมที่ `c:\pos_desktop\backup_archive\2026-12-01\acct_individual_payroll\` และ `/opt/pos_backups/20261201_acct_individual_payroll/` แล้ว Deploy ขึ้น `LXC 101` ตรวจรับผล Live HTTPS `HTTP 200` และ `ColorMatches: 0` ครบทุกไฟล์

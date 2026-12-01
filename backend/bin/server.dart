@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -130,8 +131,75 @@ void main(List<String> args) async {
     PaintController().router.call,
   );
 
+  // TEMP: Accounting Office Review Note (remove after review)
+  const acctReviewToken = 'acct_sbk_9f4e2a7c8b1d';
+  final acctNotesFile = File('$writableDir/acct_notes_$acctReviewToken.json');
+
+  List<Map<String, dynamic>> readAcctNotes() {
+    if (!acctNotesFile.existsSync()) return [];
+    try {
+      final raw = acctNotesFile.readAsStringSync();
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<Response> handleGetAcctNotes(Request req) async {
+    return Response.ok(
+      jsonEncode({'notes': readAcctNotes()}),
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    );
+  }
+
+  Future<Response> handlePostAcctNotes(Request req) async {
+    try {
+      final raw = await req.readAsString();
+      if (raw.length > 16384) {
+        return Response(413, body: jsonEncode({'error': 'ข้อความยาวเกินกำหนด'}));
+      }
+      final body = jsonDecode(raw);
+      if (body is! Map) {
+        return Response(400, body: jsonEncode({'error': 'รูปแบบข้อมูลไม่ถูกต้อง'}));
+      }
+      String clean(String key) => (body[key]?.toString() ?? '').trim();
+      final author = clean('author').isEmpty ? 'สำนักงานบัญชี' : clean('author');
+      final note = clean('note');
+      final answers = <String, String>{};
+      for (final k in ['q1', 'q2', 'q3', 'q4', 'q5']) {
+        final v = clean(k);
+        if (v.isNotEmpty) answers[k] = v;
+      }
+      if (note.isEmpty && answers.isEmpty) {
+        return Response(400, body: jsonEncode({'error': 'กรุณากรอกคำตอบหรือโน้ตก่อนบันทึก'}));
+      }
+      final entry = {
+        'id': DateTime.now().millisecondsSinceEpoch.toString(),
+        'author': author,
+        'answers': answers,
+        'note': note,
+        'createdAt': DateTime.now().toIso8601String(),
+      };
+      final notes = readAcctNotes()..insert(0, entry);
+      acctNotesFile.writeAsStringSync(jsonEncode(notes));
+      return Response.ok(
+        jsonEncode({'ok': true, 'notes': notes}),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    } catch (_) {
+      return Response(400, body: jsonEncode({'error': 'บันทึกไม่สำเร็จ'}));
+    }
+  }
+
   // Main Router
   final router = Router()
+    ..get('/acct-note/$acctReviewToken', handleGetAcctNotes)
+    ..post('/acct-note/$acctReviewToken', handlePostAcctNotes)
     ..mount(
       '/api/v1',
       Pipeline()

@@ -16,6 +16,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include "qrcode.h"
@@ -25,7 +26,7 @@ const char* WIFI_SSID     = "Kankanda_2.4G";
 const char* WIFI_PASSWORD = "0318066064";
 const char* BACKEND_HOST  = "http://192.168.1.202:8080";
 const String STORE_PROMPTPAY = "0622388730";
-const int ACTIVE_STATION  = 1; // Dedicated M1 (Cashier)
+int activeStation = 1; // Default M1 (Cashier), persisted via Preferences (tap station card to toggle M1/M2)
 
 // --- Hardware Pins (CYD 2.8" HW-458) ---
 #define XPT2046_MOSI  32
@@ -33,6 +34,8 @@ const int ACTIVE_STATION  = 1; // Dedicated M1 (Cashier)
 #define XPT2046_CLK   25
 #define XPT2046_CS    33
 #define TFT_BL_PIN    21
+#define BUZZER_PIN    26
+#define AUDIO_PWM_RES  8
 
 // --- Display & Touch Config (Landscape 320x240) ---
 const int SCR_W = 320;
@@ -47,6 +50,7 @@ const int SCR_H = 240;
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);
 TFT_eSPI tft = TFT_eSPI();
+Preferences prefs;
 
 // --- Terminal Modes ---
 enum TerminalMode {
@@ -72,7 +76,9 @@ String customerName = "-";
 bool lastSigReqState = false;
 unsigned long signStartTime = 0;
 unsigned long lastPollTime = 0;
+unsigned long lastWifiRetryTime = 0;
 const unsigned long POLL_INTERVAL = 2000;
+const unsigned long WIFI_RETRY_INTERVAL = 15000;
 
 // --- 1-bit Monochrome BMP Buffer for Landscape (320x150) ---
 #define SIG_BMP_W 320
@@ -95,6 +101,8 @@ void renderStandbyScreen();
 void renderQrInputScreen();
 void renderQrShowScreen();
 void renderSignaturePad();
+void renderSignatureFrame();
+void redrawSignatureFromBitmap();
 void fetchPosStatus();
 void sendSignatureToPOS();
 void drawQrCode(String payload, int x0, int y0, int scale);
@@ -102,6 +110,20 @@ String generatePromptPayPayload(String target, float amount);
 bool readTouch(int &sx, int &sy);
 void setBacklight(bool on);
 void wakeScreen();
+
+// ===== Audio Feedback Helper (LEDC PWM -> SC8002B on GPIO 26) =====
+void playBeep(int freq, int durationMs) {
+  ledcAttach(BUZZER_PIN, freq, AUDIO_PWM_RES);
+  ledcWrite(BUZZER_PIN, 128);
+  delay(durationMs);
+  ledcWrite(BUZZER_PIN, 0);
+  ledcDetach(BUZZER_PIN);
+  pinMode(BUZZER_PIN, OUTPUT);
+  digitalWrite(BUZZER_PIN, LOW);
+}
+void beepTap()     { playBeep(2200, 25); }
+void beepAlert()   { playBeep(1200, 70); }
+void beepSuccess() { playBeep(1800, 70); delay(45); playBeep(2600, 100); }
 
 // ===== Power / Backlight Control =====
 void setBacklight(bool on) {
@@ -315,22 +337,25 @@ void renderStandbyScreen() {
   tft.setTextColor(0x07FF);
   tft.drawString("(TAP TO SPECIFY)", 230, 86, 1);
 
-  // ── Right Side: Bottom Status Card (Station M1 info) ──
+  // ── Right Side: Bottom Status Card (Station M1/M2 info — Tap to toggle) ──
   tft.fillRoundRect(148, 122, 164, 110, 6, 0x18C3);
   tft.drawRoundRect(148, 122, 164, 110, 6, 0x39E7);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_CYAN);
-  tft.drawString("Station: M" + String(ACTIVE_STATION) + " (Cashier)", 156, 142, 2);
+  String stationLabel = (activeStation == 1) ? "Station: M1 (Cashier)" : "Station: M2 (Office)";
+  tft.drawString(stationLabel, 156, 140, 2);
 
   tft.setTextColor(TFT_GREEN);
-  tft.drawString("Status: Standby", 156, 166, 2);
+  tft.drawString("Status: Standby", 156, 162, 2);
 
   uint16_t wCol = (WiFi.status() == WL_CONNECTED) ? TFT_GREEN : TFT_RED;
-  tft.fillCircle(302, 142, 4, wCol);
+  tft.fillCircle(302, 140, 4, wCol);
 
   tft.setTextColor(0xBDF7);
-  tft.drawString("IP: " + wifiIp, 156, 192, 1);
-  tft.drawString("WiFi: " + String(WIFI_SSID), 156, 212, 1);
+  tft.drawString("IP: " + wifiIp, 156, 184, 1);
+  tft.drawString("WiFi: " + String(WIFI_SSID), 156, 200, 1);
+  tft.setTextColor(TFT_YELLOW);
+  tft.drawString("[Tap card: Switch M1/M2]", 156, 218, 1);
 }
 
 // ==============================================================================
@@ -522,12 +547,9 @@ void renderQrShowScreen() {
 }
 
 // ==============================================================================
-// 4. Screen: SIGNATURE PAD (Landscape 320x240 — Auto-Popup for M2 Bills)
+// 4. Screen: SIGNATURE PAD (Landscape 320x240 — Auto-Popup for Credit Bills)
 // ==============================================================================
-void renderSignaturePad() {
-  clearSignatureBitmap();
-  signStartTime = millis();
-
+void renderSignatureFrame() {
   tft.fillScreen(TFT_WHITE);
 
   // Top header bar (Blue banner)
@@ -557,8 +579,52 @@ void renderSignaturePad() {
   tft.drawString("CONFIRM (ตกลง)", 238, 215, 2);
 }
 
+void renderSignaturePad() {
+  clearSignatureBitmap();
+  signStartTime = millis();
+  renderSignatureFrame();
+}
+
+void redrawSignatureFromBitmap() {
+  renderSignatureFrame();
+  for (int by = 0; by < SIG_BMP_H; by++) {
+    int row = (SIG_BMP_H - 1) - by;
+    int sy = map(by, 0, SIG_BMP_H - 1, 38, 191);
+    for (int bx = 0; bx < SIG_BMP_W; bx++) {
+      int byteIdx = row * SIG_ROW_BYTES + (bx / 8);
+      if (sigBitmap[byteIdx] & (0x80 >> (bx % 8))) {
+        tft.drawPixel(bx, sy, TFT_BLACK);
+      }
+    }
+  }
+  signStartTime = millis();
+}
+
 void sendSignatureToPOS() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  // Guard: do not submit a blank white BMP if customer has not signed yet
+  if (sigPixelCount < 12) {
+    beepAlert();
+    tft.fillRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, 0xA800);
+    tft.drawRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, TFT_YELLOW);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("PLEASE SIGN FIRST!", SCR_W / 2, SCR_H / 2, 2);
+    delay(650);
+    renderSignaturePad();
+    return;
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    beepAlert();
+    tft.fillRect(20, SCR_H / 2 - 25, SCR_W - 40, 50, 0xA800);
+    tft.drawRect(20, SCR_H / 2 - 25, SCR_W - 40, 50, TFT_YELLOW);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("WIFI OFFLINE - TAP CONFIRM", SCR_W / 2, SCR_H / 2, 2);
+    delay(850);
+    redrawSignatureFromBitmap();
+    return;
+  }
 
   tft.fillRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, TFT_BLACK);
   tft.drawRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, TFT_YELLOW);
@@ -568,9 +634,8 @@ void sendSignatureToPOS() {
 
   String b64 = buildBmpBase64();
   if (b64.length() == 0) {
-    lastSigReqState = false;
-    currentMode = MODE_STANDBY;
-    renderStandbyScreen();
+    beepAlert();
+    redrawSignatureFromBitmap();
     return;
   }
 
@@ -581,18 +646,38 @@ void sendSignatureToPOS() {
 
   DynamicJsonDocument doc(10240);
   doc["signature"] = b64;
-  doc["machineId"] = ACTIVE_STATION;
+  doc["machineId"] = activeStation;
   doc["customerName"] = customerName;
   String reqBody;
   serializeJson(doc, reqBody);
 
   int code = http.POST(reqBody);
   http.end();
+  Serial.printf("[SIGN] M%d -> HTTP %d (pixels=%d)\n", activeStation, code, sigPixelCount);
 
-  lastSigReqState = false; // Reset trigger state
-  clearSignatureBitmap();
-  currentMode = MODE_STANDBY;
-  renderStandbyScreen();
+  if (code >= 200 && code < 300) {
+    beepSuccess();
+    tft.fillRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, 0x0460);
+    tft.drawRect(30, SCR_H / 2 - 25, SCR_W - 60, 50, TFT_WHITE);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("SIGNATURE SAVED!", SCR_W / 2, SCR_H / 2, 2);
+    delay(450);
+
+    lastSigReqState = false;
+    clearSignatureBitmap();
+    currentMode = MODE_STANDBY;
+    renderStandbyScreen();
+  } else {
+    beepAlert();
+    tft.fillRect(16, SCR_H / 2 - 25, SCR_W - 32, 50, 0xA800);
+    tft.drawRect(16, SCR_H / 2 - 25, SCR_W - 32, 50, TFT_YELLOW);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString("SEND FAILED - TAP CONFIRM", SCR_W / 2, SCR_H / 2, 2);
+    delay(900);
+    redrawSignatureFromBitmap();
+  }
 }
 
 // ==============================================================================
@@ -602,15 +687,23 @@ void fetchPosStatus() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   HTTPClient http;
-  String url = String(BACKEND_HOST) + "/api/v1/cashier-feed/status/" + String(ACTIVE_STATION);
+  String url = String(BACKEND_HOST) + "/api/v1/cashier-feed/status/" + String(activeStation);
   http.begin(url);
   http.setTimeout(1500);
   int code = http.GET();
 
   if (code == 200) {
     String body = http.getString();
+
+    // Filter only needed fields so 8KB signatureBase64 in status payload never overflows doc(512)
+    StaticJsonDocument<128> filter;
+    filter["status"] = true;
+    filter["signatureRequired"] = true;
+    filter["total"] = true;
+    filter["customerName"] = true;
+
     DynamicJsonDocument doc(512);
-    DeserializationError err = deserializeJson(doc, body);
+    DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
     if (!err) {
       String nStatus = doc["status"] | "";
       bool sigReq = (doc["signatureRequired"] | false) || (nStatus == "SIGNING_REQUIRED");
@@ -619,8 +712,9 @@ void fetchPosStatus() {
 
       // 🚨 Auto-popup Signature Pad
       if (sigReq) {
-        if (!lastSigReqState && currentMode != MODE_SIGNATURE) {
+        if (!lastSigReqState || currentMode != MODE_SIGNATURE) {
           wakeScreen();
+          beepAlert();
           lastSigReqState = true;
           totalAmount = nTotal;
           customerName = nCust;
@@ -647,7 +741,13 @@ void fetchPosStatus() {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[POS-CYD v2] Starting Companion Terminal (Landscape M2)...");
+
+  // Load persisted station (default M1 Cashier)
+  prefs.begin("cyd_v2", false);
+  activeStation = prefs.getInt("station", 1);
+  if (activeStation != 1 && activeStation != 2) activeStation = 1;
+
+  Serial.printf("\n[POS-CYD v2] Starting Companion Terminal (Landscape M%d)...\n", activeStation);
 
   // Backlight setup
   setBacklight(true);
@@ -665,11 +765,14 @@ void setup() {
   tft.setTextColor(TFT_WHITE); tft.setTextDatum(MC_DATUM);
   tft.drawString("S.Mart POS Companion", SCR_W / 2, SCR_H / 2 - 25, 4);
   tft.setTextColor(TFT_YELLOW);
-  tft.drawString("Station: M1 (Cashier)", SCR_W / 2, SCR_H / 2 + 5, 2);
+  String splashStation = (activeStation == 1) ? "Station: M1 (Cashier)" : "Station: M2 (Office)";
+  tft.drawString(splashStation, SCR_W / 2, SCR_H / 2 + 5, 2);
   tft.setTextColor(TFT_CYAN);
   tft.drawString("Connecting Wi-Fi...", SCR_W / 2, SCR_H / 2 + 30, 2);
 
   WiFi.mode(WIFI_STA);
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   int retries = 0;
   while (WiFi.status() != WL_CONNECTED && retries < 25) {
@@ -687,6 +790,7 @@ void setup() {
   }
 
   lastActivityTime = millis();
+  lastWifiRetryTime = millis();
   renderStandbyScreen();
 }
 
@@ -705,11 +809,21 @@ void loop() {
     if (currentMode == MODE_STANDBY) {
       // แตะที่ปุ่ม [ SET AMOUNT ] (X: 148..314, Y: 8..116)
       if (tx >= 148 && ty <= 118) {
+        beepTap();
         currentMode = MODE_QR_INPUT;
         quickAmountStr = "";
         quickAmount = 0.0;
         renderQrInputScreen();
         delay(200);
+      } else if (tx >= 148 && ty >= 122) {
+        // แตะการ์ด Station ด้านล่างขวา -> สลับ M1 <-> M2 และบันทึกลง NVS Flash
+        activeStation = (activeStation == 1) ? 2 : 1;
+        prefs.putInt("station", activeStation);
+        lastSigReqState = false;
+        beepTap();
+        Serial.printf("[STATION] Switched to M%d\n", activeStation);
+        renderStandbyScreen();
+        delay(300);
       }
     }
     // ── Mode 2: QR INPUT ──
@@ -778,7 +892,27 @@ void loop() {
   // Periodic Backend Polling (for Signature Pad Auto-Popup)
   if (millis() - lastPollTime > POLL_INTERVAL) {
     lastPollTime = millis();
-    fetchPosStatus();
+    if (WiFi.status() == WL_CONNECTED) {
+      String newIp = WiFi.localIP().toString();
+      if (wifiIp != newIp) {
+        wifiIp = newIp;
+        if (currentMode == MODE_STANDBY && !isScreenOff) {
+          renderStandbyScreen();
+        }
+      }
+      fetchPosStatus();
+    } else if (millis() - lastWifiRetryTime > WIFI_RETRY_INTERVAL) {
+      lastWifiRetryTime = millis();
+      if (wifiIp != "Offline") {
+        wifiIp = "Offline";
+        if (currentMode == MODE_STANDBY && !isScreenOff) {
+          renderStandbyScreen();
+        }
+      }
+      Serial.println("[WiFi] Disconnected — retrying...");
+      WiFi.disconnect();
+      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    }
   }
 
   // 🛡️ Auto Screen-Off Power Saver (2 นาที เมื่อไม่มีการสัมผัส)

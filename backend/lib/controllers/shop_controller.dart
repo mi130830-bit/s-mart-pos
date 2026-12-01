@@ -87,6 +87,8 @@ class ShopController {
     router.get('/orders', (Request r) => _getMemberOrders(r));
     router.put('/address', (Request r) => _updateMemberAddress(r));
     router.post('/address', (Request r) => _updateMemberAddress(r));
+    router.put('/profile', (Request r) => _updateMemberProfile(r));
+    router.post('/profile', (Request r) => _updateMemberProfile(r));
     return router;
   }
 

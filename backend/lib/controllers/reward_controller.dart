@@ -185,6 +185,13 @@ class RewardController {
         identity: identity,
         phone: data['phone']?.toString() ?? '',
         name: data['name']?.toString() ?? '',
+        address: data['address']?.toString() ?? '',
+        shippingAddress: data['shippingAddress']?.toString() ?? '',
+        nationalId: data['nationalId']?.toString(),
+        phoneOwnerName: data['phoneOwnerName']?.toString(),
+        legalFullName: data['legalFullName']?.toString(),
+        pdpaAccepted: data['pdpaAccepted'] as bool?,
+        pdpaVersion: data['pdpaVersion']?.toString(),
         requestUuid: requestUuid == null || requestUuid.isEmpty
             ? MembershipSecurity.newRequestUuid()
             : requestUuid,

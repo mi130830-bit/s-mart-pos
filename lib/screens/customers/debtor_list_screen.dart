@@ -85,6 +85,39 @@ class _DebtorListScreenContentState extends ConsumerState<_DebtorListScreenConte
             SimpleDialogOption(
               onPressed: () {
                 Navigator.pop(context);
+                controller.executePrint(context, orderId, 'TAX_INVOICE_A4');
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8.0),
+                child: Row(
+                  children: [
+                    Icon(Icons.receipt, color: Colors.indigo),
+                    SizedBox(width: 12),
+                    Text('ใบส่งของ / ใบกำกับภาษี (A4)', style: TextStyle(fontSize: 16)),
+                  ],
+                ),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(context);
+                controller.executePrint(context, orderId, 'TAX_INVOICE_A5');
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8.0),
+                child: Row(
+                  children: [
+                    Icon(Icons.receipt, color: Colors.teal),
+                    SizedBox(width: 12),
+                    Text('ใบส่งของ / ใบกำกับภาษี (A5)', style: TextStyle(fontSize: 16)),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(context);
                 controller.executePrint(context, orderId, 'SAVE_RECEIPT_PDF');
               },
               child: const Padding(

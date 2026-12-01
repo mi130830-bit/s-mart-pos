@@ -213,4 +213,64 @@ void main() {
     );
     expect(response.statusCode, 403);
   });
+
+  group('Optional Thai national ID & PDPA helpers', () {
+    test('allows blank/null national ID so user can skip at signup', () {
+      expect(MembershipSecurity.validateOptionalThaiNationalId(null), isNull);
+      expect(MembershipSecurity.validateOptionalThaiNationalId(''), isNull);
+      expect(MembershipSecurity.validateOptionalThaiNationalId('   '), isNull);
+    });
+
+    test('validates 13-digit Mod-11 Thai national ID and formats cleanly', () {
+      expect(
+        MembershipSecurity.validateOptionalThaiNationalId('1-1007-00000-00-1'),
+        '1100700000001',
+      );
+      expect(
+        () => MembershipSecurity.validateOptionalThaiNationalId('1100700000002'),
+        throwsA(
+          isA<MembershipException>().having(
+            (e) => e.code,
+            'code',
+            'INVALID_NATIONAL_ID',
+          ),
+        ),
+      );
+      expect(
+        () => MembershipSecurity.validateOptionalThaiNationalId('12345'),
+        throwsA(
+          isA<MembershipException>().having(
+            (e) => e.code,
+            'code',
+            'INVALID_NATIONAL_ID',
+          ),
+        ),
+      );
+    });
+
+    test('masks national ID so full 13 digits never leak', () {
+      expect(
+        MembershipSecurity.maskNationalId('1100700000001'),
+        '1-XXXX-XXXXX-XX-1',
+      );
+      expect(MembershipSecurity.maskNationalId(''), isNull);
+    });
+
+    test('parses PDPA consent backward-compatibly and rejects explicit false', () {
+      final legacyOmitted = MembershipSecurity.parsePdpaConsent(null, null);
+      expect(legacyOmitted.accepted, isFalse);
+      expect(legacyOmitted.version, isNull);
+
+      final consented = MembershipSecurity.parsePdpaConsent(true, null);
+      expect(consented.accepted, isTrue);
+      expect(consented.version, MembershipSecurity.currentPdpaVersion);
+
+      expect(
+        () => MembershipSecurity.parsePdpaConsent(false, null),
+        throwsA(
+          isA<MembershipException>().having((e) => e.code, 'code', 'PDPA_REQUIRED'),
+        ),
+      );
+    });
+  });
 }

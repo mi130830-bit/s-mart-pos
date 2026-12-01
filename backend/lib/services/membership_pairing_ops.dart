@@ -8,6 +8,11 @@ extension MembershipPairingOps on MembershipService {
     required String requestUuid,
     String address = '',
     String shippingAddress = '',
+    String? nationalId,
+    String? phoneOwnerName,
+    String? legalFullName,
+    bool? pdpaAccepted,
+    String? pdpaVersion,
   }) async {
     final normalizedPhone = MembershipSecurity.normalizeThaiPhone(phone);
     final requestId = MembershipSecurity.validateRequestUuid(requestUuid);
@@ -15,6 +20,18 @@ extension MembershipPairingOps on MembershipService {
     final cleanShippingAddress =
         MembershipSecurity.cleanOptionalText(shippingAddress, 2000) ??
         cleanAddress;
+    final cleanNationalId = MembershipSecurity.validateOptionalThaiNationalId(
+      nationalId,
+    );
+    final cleanPhoneOwner = MembershipSecurity.cleanOptionalText(
+      phoneOwnerName ?? '',
+      255,
+    );
+    final cleanLegalName = MembershipSecurity.cleanOptionalText(
+      legalFullName ?? '',
+      255,
+    );
+    final pdpa = MembershipSecurity.parsePdpaConsent(pdpaAccepted, pdpaVersion);
     final conn = await DbConfig().connection;
     await conn.execute('START TRANSACTION');
     try {
@@ -167,13 +184,31 @@ extension MembershipPairingOps on MembershipService {
               actorId: identity.subject,
               requestUuid: requestId,
             );
+            if (cleanNationalId != null) {
+              final dupNid = await conn.execute(
+                'SELECT id FROM customer WHERE nationalId = :nid AND id != :customer LIMIT 1 FOR UPDATE',
+                {'nid': cleanNationalId, 'customer': candidate},
+              );
+              if (dupNid.rows.isNotEmpty) {
+                throw const MembershipException(
+                  409,
+                  'NATIONAL_ID_EXISTS',
+                  'เลขบัตรประชาชนนี้ผูกกับสมาชิกอื่นแล้ว กรุณาติดต่อร้าน',
+                );
+              }
+            }
             await conn.execute(
               '''UPDATE customer
                  SET line_user_id = :subject,
                      line_display_name = :lineName,
                      line_picture_url = :picture,
                      address = COALESCE(:address, address),
-                     shippingAddress = COALESCE(:shippingAddress, shippingAddress)
+                     shippingAddress = COALESCE(:shippingAddress, shippingAddress),
+                     phone_owner_name = COALESCE(:phoneOwnerName, phone_owner_name),
+                     legal_full_name = COALESCE(:legalFullName, legal_full_name),
+                     nationalId = COALESCE(NULLIF(nationalId, ''), :nationalId),
+                     pdpa_accepted_at = IF(:pdpaAccepted = 1, NOW(), pdpa_accepted_at),
+                     pdpa_version = IF(:pdpaAccepted = 1, :pdpaVersion, pdpa_version)
                  WHERE id = :customer''',
               {
                 'subject': identity.subject,
@@ -181,6 +216,11 @@ extension MembershipPairingOps on MembershipService {
                 'picture': identity.pictureUrl,
                 'address': cleanAddress,
                 'shippingAddress': cleanShippingAddress,
+                'phoneOwnerName': cleanPhoneOwner,
+                'legalFullName': cleanLegalName,
+                'nationalId': cleanNationalId,
+                'pdpaAccepted': pdpa.accepted ? 1 : 0,
+                'pdpaVersion': pdpa.version,
                 'customer': candidate,
               },
             );
@@ -234,22 +274,51 @@ extension MembershipPairingOps on MembershipService {
         });
       }
 
+      if (cleanNationalId != null) {
+        final dupNid = await conn.execute(
+          'SELECT id FROM customer WHERE nationalId = :nid LIMIT 1 FOR UPDATE',
+          {'nid': cleanNationalId},
+        );
+        if (dupNid.rows.isNotEmpty) {
+          throw const MembershipException(
+            409,
+            'NATIONAL_ID_EXISTS',
+            'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาติดต่อร้าน',
+          );
+        }
+      }
+
       final memberCode = _memberCode();
+      final effectiveDisplayName =
+          cleanLegalName ??
+          (name.trim().isNotEmpty
+              ? name.trim()
+              : (cleanPhoneOwner ?? 'ลูกค้าใหม่'));
       final insert = await conn.execute(
         '''INSERT INTO customer
-           (memberCode, firstName, phone, line_user_id, line_display_name,
-            line_picture_url, address, shippingAddress, currentPoints, isDeleted)
-           VALUES (:code, :name, :phone, :subject, :lineName, :picture,
-                   :address, :shippingAddress, 0, 0)''',
+           (memberCode, firstName, phone, phone_owner_name, legal_full_name,
+            nationalId, line_user_id, line_display_name, line_picture_url,
+            address, shippingAddress, pdpa_accepted_at, pdpa_version,
+            currentPoints, isDeleted)
+           VALUES (:code, :name, :phone, :phoneOwnerName, :legalFullName,
+                   :nationalId, :subject, :lineName, :picture,
+                   :address, :shippingAddress,
+                   IF(:pdpaAccepted = 1, NOW(), NULL), :pdpaVersion,
+                   0, 0)''',
         {
           'code': memberCode,
-          'name': name.trim().isEmpty ? 'ลูกค้าใหม่' : name.trim(),
+          'name': effectiveDisplayName,
           'phone': normalizedPhone,
+          'phoneOwnerName': cleanPhoneOwner,
+          'legalFullName': cleanLegalName,
+          'nationalId': cleanNationalId,
           'subject': identity.subject,
           'lineName': identity.displayName,
           'picture': identity.pictureUrl,
           'address': cleanAddress,
           'shippingAddress': cleanShippingAddress,
+          'pdpaAccepted': pdpa.accepted ? 1 : 0,
+          'pdpaVersion': pdpa.version,
         },
       );
       final customerId = insert.lastInsertID.toInt();
@@ -286,6 +355,16 @@ extension MembershipPairingOps on MembershipService {
         'requestUuid': requestId,
         'existing': false,
       });
+    } on MySQLServerException catch (e) {
+      await conn.execute('ROLLBACK');
+      if (e.errorCode == 1062 && e.message.contains('nationalId')) {
+        throw const MembershipException(
+          409,
+          'NATIONAL_ID_EXISTS',
+          'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาติดต่อร้าน',
+        );
+      }
+      rethrow;
     } catch (_) {
       await conn.execute('ROLLBACK');
       rethrow;
@@ -375,6 +454,16 @@ extension MembershipPairingOps on MembershipService {
         'pairingToken': secret.token,
         'expiresInSeconds': 300,
       });
+    } on MySQLServerException catch (e) {
+      await conn.execute('ROLLBACK');
+      if (e.errorCode == 1062 && e.message.contains('nationalId')) {
+        throw const MembershipException(
+          409,
+          'NATIONAL_ID_EXISTS',
+          'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาติดต่อร้าน',
+        );
+      }
+      rethrow;
     } catch (_) {
       await conn.execute('ROLLBACK');
       rethrow;
@@ -533,6 +622,16 @@ extension MembershipPairingOps on MembershipService {
         'customerId': customerId,
         'requestUuid': requestId,
       });
+    } on MySQLServerException catch (e) {
+      await conn.execute('ROLLBACK');
+      if (e.errorCode == 1062 && e.message.contains('nationalId')) {
+        throw const MembershipException(
+          409,
+          'NATIONAL_ID_EXISTS',
+          'เลขบัตรประชาชนนี้ลงทะเบียนในระบบแล้ว กรุณาติดต่อร้าน',
+        );
+      }
+      rethrow;
     } catch (_) {
       await conn.execute('ROLLBACK');
       rethrow;

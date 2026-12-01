@@ -1,8 +1,28 @@
 const LIFF_ID = "2009815377-VjmykeWs";
+const PDPA_NOTICE_URL = "/public/pdpa.html";
+const PDPA_POLICY_VERSION = "2026-12-01";
 const MEMBER_PROFILE_STORAGE_KEY = "smartpos_shop_member_profile";
 const MEMBER_TOKEN_STORAGE_KEY = "smartpos_shop_liff_token";
 const PHONE_SESSION_KEY = "smartpos_shop_member_token";
 const LOGGED_OUT_KEY = "smartpos_shop_logged_out";
+
+function validateOptionalThaiNationalIdClient(rawInput) {
+    const raw = String(rawInput || "").trim();
+    if (!raw) return { valid: true, value: null };
+    const cleaned = raw.replace(/[\s\-]/g, "");
+    if (!/^\d{13}$/.test(cleaned)) {
+        return { valid: false, message: "เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลักครับ (หรือเว้นว่างเพื่อข้าม)" };
+    }
+    let sum = 0;
+    for (let i = 0; i < 12; i++) {
+        sum += Number(cleaned[i]) * (13 - i);
+    }
+    const checkDigit = (11 - (sum % 11)) % 10;
+    if (checkDigit !== Number(cleaned[12])) {
+        return { valid: false, message: "เลขบัตรประชาชน 13 หลักไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง (หรือเว้นว่างเพื่อข้าม)" };
+    }
+    return { valid: true, value: cleaned };
+}
 
 function secureMemberUuid() {
     if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -48,11 +68,18 @@ function loadSavedMemberSession() {
 }
 function saveMemberSession(memberData) {
     if (!memberData || typeof memberData !== "object") return;
-    // เก็บเฉพาะข้อมูลสรุปที่ไม่ละเอียดอ่อนใน localStorage (ไม่เก็บเบอร์โทร/ที่อยู่/พิกัด)
+    // เก็บเฉพาะข้อมูลสรุปที่ไม่ละเอียดอ่อนใน localStorage (ไม่เก็บเบอร์โทร/ที่อยู่/พิกัด/เลขบัตรเต็ม)
     const minimalProfile = {
         id: memberData.id ?? null,
         memberCode: memberData.memberCode || "",
         name: memberData.name || "",
+        phoneOwnerName: memberData.phoneOwnerName || "",
+        legalFullName: memberData.legalFullName || "",
+        hasNationalId: Boolean(memberData.hasNationalId),
+        nationalIdMasked: memberData.nationalIdMasked || null,
+        hasTaxProfile: Boolean(memberData.hasTaxProfile),
+        pdpaAccepted: Boolean(memberData.pdpaAccepted),
+        pdpaVersion: memberData.pdpaVersion || null,
         memberTier: memberData.memberTier || "ลูกค้าทั่วไป",
         loyaltyLevel: memberData.loyaltyLevel || "CUSTOMER",
         points: Number(memberData.points || 0),
@@ -425,57 +452,139 @@ function promptPhoneLogin(initialPhone = "") {
     });
 }
 
-async function linkPhoneViaLineAndSetupPin(phoneNumber) {
+function linkPhoneViaLineAndSetupPin(phoneNumber) {
     if (!liffIdToken) {
         loginWithLine();
         return;
     }
-    try {
-        Swal.fire({
-            title: "กำลังเชื่อมโยงเบอร์กับบัญชี LINE...",
-            allowOutsideClick: false,
-            didOpen: () => Swal.showLoading()
-        });
-        const res = await fetch(`/api/v1/membership-member/signup`, {
-            method: "POST",
-            headers: liffBearerHeaders(true, true),
-            body: JSON.stringify({
-                phone: phoneNumber,
-                name: currentUser.lineDisplayName || "สมาชิก",
-                requestUuid: pendingMemberRequest("line-link", { phone: phoneNumber })
-            })
-        });
-        const json = await res.json();
-        if (res.status === 202 && json.success) {
-            finishMemberRequest("line-link");
-            Swal.fire({
-                title: "ส่งคำขอเชื่อมโยงแล้ว",
-                text: json.message || "เบอร์นี้มีการใช้งานอยู่ พนักงานจะตรวจสอบและอนุมัติให้ครับ",
-                icon: "info",
-                confirmButtonColor: "#059669"
-            });
-            return;
-        }
-        if (res.ok && json.success) {
-            finishMemberRequest("line-link");
-            const loaded = await fetchCustomerProfile();
-            await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
-            if (loaded) {
-                Swal.fire({
-                    title: "🎉 เชื่อมโยง LINE สำเร็จ!",
-                    text: `ยินดีต้อนรับ ${currentUser.name || ''} ระบบกำลังเปิดหน้าตั้งรหัส PIN สำหรับใช้งานบนเว็บครับ`,
-                    icon: "success",
-                    timer: 1600,
-                    showConfirmButton: false
-                });
+    const prefillPhoneOwner = currentUser.lineDisplayName || "";
+    Swal.fire({
+        title: "🟢 ผูกเบอร์ / สมัครสมาชิกผ่าน LINE",
+        width: "min(94vw, 480px)",
+        html: `
+            <div style="text-align:left;font-size:13px;padding:4px 0;">
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">📱 เบอร์โทรศัพท์ *</label>
+                <input id="swalLineRegPhone" class="swal2-input" type="tel" style="margin:0 0 10px;width:100%;font-size:14px;" value="${escapeHtml(phoneNumber || '')}" placeholder="เช่น 0812345678">
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🏷️ ชื่อ (ที่เบอร์พ่วงอยู่) *</label>
+                <input id="swalLineRegPhoneOwner" class="swal2-input" type="text" style="margin:0 0 10px;width:100%;font-size:14px;" value="${escapeHtml(prefillPhoneOwner)}" placeholder="เช่น ช่างสมชาย / ชื่อเจ้าของเบอร์">
+
+                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin:8px 0 10px;">
+                    <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:8px;">
+                        🎁 ข้อมูลสำหรับแลกรางวัล &amp; หัก ณ ที่จ่าย (ข้ามได้ เติมภายหลังได้)
+                    </div>
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">👤 ชื่อ - นามสกุลจริง (ตามบัตรประชาชน)</label>
+                    <input id="swalLineRegLegalName" class="swal2-input" type="text" style="margin:0 0 8px;width:100%;font-size:13.5px;" placeholder="เว้นว่างได้ · ใช้สำหรับออกเอกสาร 50 ทวิ">
+
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">🪪 เลขบัตรประชาชน 13 หลัก (ข้ามได้)</label>
+                    <input id="swalLineRegNationalId" class="swal2-input" type="text" maxlength="17" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:13.5px;" placeholder="เช่น 1-2345-67890-12-3 หรือเว้นว่างเพื่อข้าม">
+
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">🏠 ที่อยู่ตามบัตร / ที่อยู่จัดส่ง (ข้ามได้)</label>
+                    <textarea id="swalLineRegAddress" class="swal2-textarea" style="margin:0;width:100%;height:62px;font-size:13px;" placeholder="บ้านเลขที่ หมู่ ซอย ตำบล อำเภอ จังหวัด (เว้นว่างเพื่อข้ามได้)"></textarea>
+                </div>
+
+                <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-top:8px;">
+                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;color:#334155;line-height:1.45;">
+                        <input id="swalLineRegPdpa" type="checkbox" style="margin-top:3px;width:16px;height:16px;accent-color:#059669;flex-shrink:0;">
+                        <span>ข้าพเจ้าได้อ่านและยอมรับ <a href="${PDPA_NOTICE_URL}" target="_blank" rel="noopener noreferrer" style="color:#059669;font-weight:700;text-decoration:underline;">นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ↗</a> เพื่อการสะสมแต้ม จัดส่งสินค้า และหักภาษี ณ ที่จ่ายเมื่อแลกรางวัล</span>
+                    </label>
+                </div>
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: "✅ ยืนยันผูกเบอร์ / สมัครสมาชิก",
+        cancelButtonText: "ยกเลิก",
+        confirmButtonColor: "#06c755",
+        preConfirm: () => {
+            const phone = document.getElementById("swalLineRegPhone")?.value?.trim() || "";
+            const phoneOwnerName = document.getElementById("swalLineRegPhoneOwner")?.value?.trim() || "";
+            const legalFullName = document.getElementById("swalLineRegLegalName")?.value?.trim() || "";
+            const nidRaw = document.getElementById("swalLineRegNationalId")?.value?.trim() || "";
+            const address = document.getElementById("swalLineRegAddress")?.value?.trim() || "";
+            const pdpaAccepted = Boolean(document.getElementById("swalLineRegPdpa")?.checked);
+
+            if (!phone || phone.length < 9) {
+                Swal.showValidationMessage("กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง (9-10 หลัก) ครับ");
+                return false;
             }
-        } else {
-            Swal.fire("ไม่สามารถเชื่อมโยงได้", json.error || json.message || "กรุณาติดต่อพนักงานหน้าร้านครับ", "warning");
+            if (!phoneOwnerName && !legalFullName) {
+                Swal.showValidationMessage("กรุณาระบุชื่อ (ที่เบอร์พ่วงอยู่) หรือชื่อ-นามสกุลครับ");
+                return false;
+            }
+            const nidCheck = validateOptionalThaiNationalIdClient(nidRaw);
+            if (!nidCheck.valid) {
+                Swal.showValidationMessage(nidCheck.message);
+                return false;
+            }
+            if (!pdpaAccepted) {
+                Swal.showValidationMessage("กรุณายอมรับนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนดำเนินการครับ");
+                return false;
+            }
+            return {
+                phone,
+                phoneOwnerName,
+                legalFullName,
+                name: legalFullName || phoneOwnerName,
+                nationalId: nidCheck.value,
+                address,
+                shippingAddress: address,
+                pdpaAccepted: true,
+                pdpaVersion: PDPA_POLICY_VERSION,
+            };
         }
-    } catch (e) {
-        console.error("LINE link error:", e);
-        Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้", "error");
-    }
+    }).then(async (result) => {
+        if (!result.isConfirmed || !result.value) return;
+        const payload = result.value;
+        try {
+            Swal.fire({
+                title: "กำลังเชื่อมโยงเบอร์กับบัญชี LINE...",
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+            const res = await fetch(`/api/v1/membership-member/signup`, {
+                method: "POST",
+                headers: liffBearerHeaders(true, true),
+                body: JSON.stringify({
+                    ...payload,
+                    requestUuid: pendingMemberRequest("line-link", {
+                        phone: payload.phone,
+                        name: payload.name,
+                        hasNid: Boolean(payload.nationalId)
+                    })
+                })
+            });
+            const json = await res.json();
+            if (res.status === 202 && json.success) {
+                finishMemberRequest("line-link");
+                Swal.fire({
+                    title: "ส่งคำขอเชื่อมโยงแล้ว",
+                    text: json.message || "เบอร์นี้มีการใช้งานอยู่ พนักงานจะตรวจสอบและอนุมัติให้ครับ",
+                    icon: "info",
+                    confirmButtonColor: "#059669"
+                });
+                return;
+            }
+            if (res.ok && json.success) {
+                finishMemberRequest("line-link");
+                const loaded = await fetchCustomerProfile();
+                await Promise.allSettled([refreshMemberCatalog(), fetchMyCoupons({ silent: true })]);
+                if (loaded) {
+                    Swal.fire({
+                        title: "🎉 เชื่อมโยง LINE สำเร็จ!",
+                        text: `ยินดีต้อนรับ ${currentUser.name || ''} ระบบกำลังเปิดหน้าตั้งรหัส PIN สำหรับใช้งานบนเว็บครับ`,
+                        icon: "success",
+                        timer: 1600,
+                        showConfirmButton: false
+                    });
+                }
+            } else {
+                Swal.fire("ไม่สามารถเชื่อมโยงได้", json.error || json.message || "กรุณาติดต่อพนักงานหน้าร้านครับ", "warning");
+            }
+        } catch (e) {
+            console.error("LINE link error:", e);
+            Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้", "error");
+        }
+    });
 }
 
 async function performPhoneLogin(phoneNumber, pin) {
@@ -601,24 +710,45 @@ function promptNewMemberRegister(initialPhone = "") {
         console.log("User is already logged in, ignoring registration prompt.");
         return;
     }
-    const prefillName = currentUser.lineDisplayName || "";
+    const prefillPhoneOwner = currentUser.lineDisplayName || "";
     Swal.fire({
         title: "📝 สมัครสมาชิกใหม่",
+        width: "min(94vw, 480px)",
         html: `
             <div style="text-align:left;font-size:13px;padding:4px 0;">
-                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">👤 ชื่อ - นามสกุล *</label>
-                <input id="swalRegName" class="swal2-input" type="text" style="margin:0 0 12px;width:100%;font-size:14px;" placeholder="เช่น ช่างสมชาย ใจดี" value="${escapeHtml(prefillName)}" autofocus>
-                
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">📱 เบอร์โทรศัพท์ *</label>
-                <input id="swalRegPhone" class="swal2-input" type="tel" style="margin:0 0 12px;width:100%;font-size:14px;" placeholder="เช่น 0812345678" value="${escapeHtml(initialPhone)}">
-                
+                <input id="swalRegPhone" class="swal2-input" type="tel" style="margin:0 0 10px;width:100%;font-size:14px;" placeholder="เช่น 0812345678" value="${escapeHtml(initialPhone)}" autofocus>
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🏷️ ชื่อ (ที่เบอร์พ่วงอยู่) *</label>
+                <input id="swalRegPhoneOwner" class="swal2-input" type="text" style="margin:0 0 10px;width:100%;font-size:14px;" placeholder="เช่น ช่างสมชาย / ชื่อเจ้าของเบอร์" value="${escapeHtml(prefillPhoneOwner)}">
+
                 <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🔒 กำหนดรหัส PIN (ตัวเลข 4-6 หลัก) *</label>
-                <input id="swalRegPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:14px;letter-spacing:2px;" placeholder="ระบุตัวเลข 4-6 หลัก เช่น 123456">
-                
-                <div style="background:#f0fdf4;border:1px solid #d1fae5;border-radius:8px;padding:8px 10px;margin-top:6px;">
-                    <small style="color:#047857;display:block;font-size:11px;line-height:1.4;">
-                        🎁 สมัครสมาชิกเพื่อสะสมแต้มทุกการสั่งซื้อ ดูราคาสินค้า และรับสิทธิประโยชน์ราคาส่ง
-                    </small>
+                <input id="swalRegPin" class="swal2-input" type="password" maxlength="6" inputmode="numeric" style="margin:0 0 10px;width:100%;font-size:14px;letter-spacing:2px;" placeholder="ระบุตัวเลข 4-6 หลัก เช่น 123456">
+
+                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin:8px 0 10px;">
+                    <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:8px;">
+                        🎁 ข้อมูลเพิ่มเติมสำหรับแลกของรางวัล / หัก ณ ที่จ่าย (ข้ามได้ เติมภายหลังได้)
+                    </div>
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">👤 ชื่อ - นามสกุลจริง (ตามบัตรประชาชน)</label>
+                    <input id="swalRegLegalName" class="swal2-input" type="text" style="margin:0 0 8px;width:100%;font-size:13.5px;" placeholder="ระบุชื่อ-นามสกุลจริง (หรือเว้นว่างเพื่อข้าม)">
+
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">🪪 เลขบัตรประชาชน 13 หลัก (ข้ามได้)</label>
+                    <input id="swalRegNationalId" class="swal2-input" type="text" maxlength="17" inputmode="numeric" style="margin:0 0 8px;width:100%;font-size:13.5px;" placeholder="เช่น 1-2345-67890-12-3 (หรือเว้นว่างเพื่อข้าม)">
+
+                    <label style="font-weight:700;color:#475569;display:block;margin-bottom:4px;font-size:12px;">🏠 ที่อยู่ (ข้ามได้)</label>
+                    <textarea id="swalRegAddress" class="swal2-textarea" style="margin:0 0 6px;width:100%;height:64px;font-size:13px;" placeholder="บ้านเลขที่ หมู่ ซอย ตำบล อำเภอ จังหวัด (เว้นว่างเพื่อข้าม)"></textarea>
+
+                    <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:#64748b;cursor:pointer;">
+                        <input id="swalRegSameShipping" type="checkbox" checked style="width:15px;height:15px;accent-color:#059669;">
+                        <span>ใช้ที่อยู่นี้เป็นที่อยู่จัดส่งหน้างานด้วย</span>
+                    </label>
+                </div>
+
+                <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-top:8px;">
+                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;color:#334155;line-height:1.45;">
+                        <input id="swalRegPdpa" type="checkbox" style="margin-top:3px;width:16px;height:16px;accent-color:#059669;flex-shrink:0;">
+                        <span>ข้าพเจ้าได้อ่านและยอมรับ <a href="${PDPA_NOTICE_URL}" target="_blank" rel="noopener noreferrer" style="color:#059669;font-weight:700;text-decoration:underline;">นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ↗</a> เพื่อการสะสมแต้ม จัดส่งสินค้า และหักภาษี ณ ที่จ่ายเมื่อแลกรางวัล</span>
+                    </label>
                 </div>
             </div>
         `,
@@ -627,31 +757,66 @@ function promptNewMemberRegister(initialPhone = "") {
         cancelButtonText: "ยกเลิก",
         confirmButtonColor: "#059669",
         preConfirm: () => {
-            const name = document.getElementById("swalRegName")?.value?.trim() || "";
             const phone = document.getElementById("swalRegPhone")?.value?.trim() || "";
+            const phoneOwnerName = document.getElementById("swalRegPhoneOwner")?.value?.trim() || "";
             const pin = document.getElementById("swalRegPin")?.value?.trim() || "";
-            if (!name) {
-                Swal.showValidationMessage("กรุณาระบุชื่อ-นามสกุลครับ");
-                return false;
-            }
+            const legalFullName = document.getElementById("swalRegLegalName")?.value?.trim() || "";
+            const nidRaw = document.getElementById("swalRegNationalId")?.value?.trim() || "";
+            const address = document.getElementById("swalRegAddress")?.value?.trim() || "";
+            const sameShipping = Boolean(document.getElementById("swalRegSameShipping")?.checked);
+            const pdpaAccepted = Boolean(document.getElementById("swalRegPdpa")?.checked);
+
             if (!phone || phone.length < 9) {
                 Swal.showValidationMessage("กรุณาระบุเบอร์โทรศัพท์ให้ถูกต้อง (9-10 หลัก) ครับ");
+                return false;
+            }
+            if (!phoneOwnerName && !legalFullName) {
+                Swal.showValidationMessage("กรุณาระบุชื่อ (ที่เบอร์พ่วงอยู่) หรือชื่อ-นามสกุลครับ");
                 return false;
             }
             if (!pin || pin.length < 4 || pin.length > 6 || !/^\d{4,6}$/.test(pin)) {
                 Swal.showValidationMessage("กรุณากำหนดรหัส PIN เป็นตัวเลข 4 ถึง 6 หลักครับ");
                 return false;
             }
-            return { name, phone, pin };
+            const nidCheck = validateOptionalThaiNationalIdClient(nidRaw);
+            if (!nidCheck.valid) {
+                Swal.showValidationMessage(nidCheck.message);
+                return false;
+            }
+            if (!pdpaAccepted) {
+                Swal.showValidationMessage("กรุณาติ๊กยอมรับนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนสมัครสมาชิกครับ");
+                return false;
+            }
+            return {
+                name: legalFullName || phoneOwnerName,
+                phone,
+                pin,
+                phoneOwnerName,
+                legalFullName,
+                nationalId: nidCheck.value,
+                address,
+                shippingAddress: sameShipping ? address : "",
+                pdpaAccepted: true,
+                pdpaVersion: PDPA_POLICY_VERSION,
+            };
         }
     }).then(async (result) => {
         if (result.isConfirmed && result.value) {
-            await performNewMemberRegister(result.value.name, result.value.phone, result.value.pin);
+            await performNewMemberRegister(result.value);
         }
     });
 }
 
-async function performNewMemberRegister(name, phone, pin) {
+async function performNewMemberRegister(regData, legacyPhone, legacyPin) {
+    const payload = (typeof regData === "object" && regData !== null)
+        ? regData
+        : {
+            name: regData,
+            phone: legacyPhone,
+            pin: legacyPin,
+            pdpaAccepted: true,
+            pdpaVersion: PDPA_POLICY_VERSION,
+        };
     try {
         Swal.fire({
             title: "กำลังลงทะเบียนสมาชิก...",
@@ -663,10 +828,20 @@ async function performNewMemberRegister(name, phone, pin) {
             method: "POST",
             headers: liffBearerHeaders(true, true),
             body: JSON.stringify({
-                requestUuid: pendingMemberRequest("signup", {name, phone}),
-                name: name,
-                phone: phone,
-                pin: pin,
+                requestUuid: pendingMemberRequest("signup", {
+                    name: payload.name,
+                    phone: payload.phone
+                }),
+                name: payload.name,
+                phone: payload.phone,
+                pin: payload.pin,
+                phoneOwnerName: payload.phoneOwnerName || "",
+                legalFullName: payload.legalFullName || "",
+                nationalId: payload.nationalId || null,
+                address: payload.address || "",
+                shippingAddress: payload.shippingAddress || "",
+                pdpaAccepted: payload.pdpaAccepted !== false,
+                pdpaVersion: payload.pdpaVersion || PDPA_POLICY_VERSION,
                 lineUserId: currentUser.lineUserId,
                 lineDisplayName: currentUser.lineDisplayName,
                 linePictureUrl: currentUser.linePictureUrl
@@ -1109,15 +1284,34 @@ async function redeemReward(rewardId) {
         return;
     }
 
+    const needsWhtReminder =
+        reward.reward_type !== "DISCOUNT_COUPON" &&
+        (!currentMember?.hasNationalId || !currentUser.address);
+
     Swal.fire({
         title: "ยืนยันการแลกรางวัล?",
-        html: `คุณต้องการใช้ <strong style="color:#059669;">💎 ${reward.point_price} แต้ม</strong><br>เพื่อแลกรับ <strong>"${escapeHtml(reward.name)}"</strong> ใช่หรือไม่`,
+        html: `
+            คุณต้องการใช้ <strong style="color:#059669;">💎 ${reward.point_price} แต้ม</strong><br>
+            เพื่อแลกรับ <strong>"${escapeHtml(reward.name)}"</strong> ใช่หรือไม่
+            ${needsWhtReminder ? `
+                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-top:12px;text-align:left;font-size:12px;color:#92400e;line-height:1.5;">
+                    ⚠️ <strong>ข้อมูลภาษีสำหรับรับรางวัลยังไม่ครบ:</strong> ของรางวัลอาจต้องออกเอกสาร <strong>หักภาษี ณ ที่จ่าย (50 ทวิ)</strong> แนะนำให้เติมชื่อ-นามสกุล เลขบัตรประชาชน และที่อยู่ก่อนครับ
+                </div>
+            ` : ''}
+        `,
         icon: "question",
         showCancelButton: true,
+        showDenyButton: needsWhtReminder,
         confirmButtonText: "✅ ยืนยันแลกแต้ม",
+        denyButtonText: "📝 เติมข้อมูลบัตร ปชช./ที่อยู่ก่อน",
         cancelButtonText: "ยกเลิก",
-        confirmButtonColor: "#059669"
+        confirmButtonColor: "#059669",
+        denyButtonColor: "#d97706"
     }).then(async (result) => {
+        if (result.isDenied) {
+            promptEditMemberTaxProfile();
+            return;
+        }
         if (result.isConfirmed) {
             try {
                 Swal.fire({ title: "กำลังดำเนินการ...", allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -1442,6 +1636,27 @@ function renderMemberProfileView() {
             </div>
         </div>
 
+        <!-- Member Tax / Reward Profile Card -->
+        <div class="member-card-panel" style="background:#fff;border:1px solid ${currentMember?.hasTaxProfile ? '#a7f3d0' : '#fde68a'};border-radius:18px;padding:16px;margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <h4 style="margin:0;font-size:15px;font-weight:800;color:#0f172a;">🪪 ข้อมูลสมาชิก &amp; ภาษีแลกรางวัล (50 ทวิ)</h4>
+                <button type="button" onclick="promptEditMemberTaxProfile()" style="background:${currentMember?.hasTaxProfile ? '#f0fdf4' : '#fffbeb'};border:1px solid ${currentMember?.hasTaxProfile ? '#059669' : '#d97706'};color:${currentMember?.hasTaxProfile ? '#047857' : '#b45309'};padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;">
+                    ✏️ ${currentMember?.hasTaxProfile ? 'แก้ไขข้อมูล' : 'เติมข้อมูลรับรางวัล'}
+                </button>
+            </div>
+            <p style="font-size:13px;color:#334155;margin:0 0 6px;line-height:1.65;">
+                <strong>ชื่อที่เบอร์พ่วงอยู่:</strong> ${escapeHtml(currentMember?.phoneOwnerName || currentUser.lineDisplayName || 'ยังไม่ได้ระบุ')}<br>
+                <strong>ชื่อ - นามสกุลจริง (ตามบัตร):</strong> ${escapeHtml(currentMember?.legalFullName || currentUser.name || 'ยังไม่ได้ระบุ')}<br>
+                <strong>เลขบัตรประชาชน:</strong> ${currentMember?.hasNationalId
+                    ? `<span style="color:#059669;font-weight:700;">✅ ${escapeHtml(currentMember.nationalIdMasked || 'บันทึกแล้ว')}</span>`
+                    : `<span style="color:#d97706;font-weight:700;">⚠️ ยังไม่ได้กรอก (เติมภายหลังได้ก่อนแลกรางวัล)</span>`}<br>
+                <strong>ที่อยู่ตามบัตร:</strong> ${escapeHtml(currentUser.address || 'ยังไม่ได้ระบุ')}<br>
+                <strong>ความยินยอม PDPA:</strong> ${currentMember?.pdpaAccepted
+                    ? `<span style="color:#059669;font-weight:700;">✅ ยอมรับแล้ว</span> · <a href="${PDPA_NOTICE_URL}" target="_blank" rel="noopener noreferrer" style="color:#059669;font-size:12px;text-decoration:underline;">อ่านนโยบาย PDPA ↗</a>`
+                    : `<span style="color:#d97706;font-weight:700;">รอการยืนยัน</span> · <a href="${PDPA_NOTICE_URL}" target="_blank" rel="noopener noreferrer" style="color:#059669;font-size:12px;text-decoration:underline;">อ่านนโยบาย PDPA ↗</a>`}
+            </p>
+        </div>
+
         <!-- Saved Delivery Address Card -->
         <div class="member-card-panel" style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:16px;margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -1582,6 +1797,99 @@ function promptChangePin() {
                 console.error("Change PIN error:", e);
                 Swal.fire("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ในขณะนี้", "error");
             }
+        }
+    });
+}
+
+function promptEditMemberTaxProfile() {
+    const defaultPhoneOwner = currentMember?.phoneOwnerName || currentUser.lineDisplayName || "";
+    const defaultLegalName = currentMember?.legalFullName || currentUser.name || "";
+    const defaultAddress = currentUser.address || "";
+    const hasNid = Boolean(currentMember?.hasNationalId);
+    const nidPlaceholder = hasNid
+        ? `กรอกไว้แล้ว (${currentMember?.nationalIdMasked || '••••'}) — เว้นว่างหากไม่เปลี่ยน`
+        : "เลขบัตร 13 หลัก (หรือเว้นว่างไว้ก่อน)";
+    const pdpaAlready = Boolean(currentMember?.pdpaAccepted);
+
+    Swal.fire({
+        title: "🪪 ข้อมูลสมาชิก & ภาษีหัก ณ ที่จ่าย",
+        width: "min(94vw, 480px)",
+        html: `
+            <div style="text-align:left;font-size:13px;padding:4px 0;">
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🏷️ ชื่อ (ที่เบอร์พ่วงอยู่)</label>
+                <input id="swalTaxPhoneOwner" class="swal2-input" style="margin:0 0 10px;width:100%;font-size:14px;" value="${escapeHtml(defaultPhoneOwner)}" placeholder="เช่น ช่างสมชาย / ชื่อเจ้าของเบอร์">
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">👤 ชื่อ - นามสกุลจริง (ตามบัตรประชาชน)</label>
+                <input id="swalTaxLegalName" class="swal2-input" style="margin:0 0 10px;width:100%;font-size:14px;" value="${escapeHtml(defaultLegalName)}" placeholder="ระบุชื่อ-นามสกุลจริงสำหรับเอกสาร 50 ทวิ">
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🪪 เลขบัตรประชาชน 13 หลัก ${hasNid ? '(เปลี่ยนเฉพาะเมื่อกรอกใหม่)' : '(ข้ามได้)'}</label>
+                <input id="swalTaxNationalId" class="swal2-input" type="text" maxlength="17" inputmode="numeric" style="margin:0 0 10px;width:100%;font-size:14px;" placeholder="${escapeHtml(nidPlaceholder)}">
+
+                <label style="font-weight:700;color:#334155;display:block;margin-bottom:4px;">🏠 ที่อยู่ (ตามบัตร / ออกหนังสือรับรอง)</label>
+                <textarea id="swalTaxAddress" class="swal2-textarea" style="margin:0 0 10px;width:100%;height:74px;font-size:13.5px;" placeholder="บ้านเลขที่ หมู่ ซอย ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์">${escapeHtml(defaultAddress)}</textarea>
+
+                <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;">
+                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;color:#334155;line-height:1.45;">
+                        <input id="swalTaxPdpa" type="checkbox" ${pdpaAlready ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:#059669;flex-shrink:0;">
+                        <span>ข้าพเจ้ายอมรับ <a href="${PDPA_NOTICE_URL}" target="_blank" rel="noopener noreferrer" style="color:#059669;font-weight:700;text-decoration:underline;">นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ↗</a></span>
+                    </label>
+                </div>
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: "💾 บันทึกข้อมูล",
+        cancelButtonText: "ยกเลิก",
+        confirmButtonColor: "#059669",
+        preConfirm: () => {
+            const phoneOwnerName = document.getElementById("swalTaxPhoneOwner")?.value?.trim() || "";
+            const legalFullName = document.getElementById("swalTaxLegalName")?.value?.trim() || "";
+            const nidRaw = document.getElementById("swalTaxNationalId")?.value?.trim() || "";
+            const address = document.getElementById("swalTaxAddress")?.value?.trim() || "";
+            const pdpaAccepted = Boolean(document.getElementById("swalTaxPdpa")?.checked);
+
+            if (!phoneOwnerName && !legalFullName) {
+                Swal.showValidationMessage("กรุณาระบุอย่างน้อยชื่อที่เบอร์พ่วงอยู่หรือชื่อ-นามสกุลจริงครับ");
+                return false;
+            }
+            const nidCheck = validateOptionalThaiNationalIdClient(nidRaw);
+            if (!nidCheck.valid) {
+                Swal.showValidationMessage(nidCheck.message);
+                return false;
+            }
+            if (!pdpaAccepted) {
+                Swal.showValidationMessage("กรุณายอมรับนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนบันทึกครับ");
+                return false;
+            }
+            const body = {
+                phoneOwnerName,
+                legalFullName,
+                address,
+                pdpaAccepted: true,
+                pdpaVersion: PDPA_POLICY_VERSION,
+            };
+            if (nidCheck.value) {
+                body.nationalId = nidCheck.value;
+            }
+            return body;
+        }
+    }).then(async (result) => {
+        if (!result.isConfirmed || !result.value) return;
+        Swal.fire({ title: "กำลังบันทึกข้อมูล...", allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        try {
+            const res = await fetch(`/api/v1/shop-member/profile`, {
+                method: "POST",
+                headers: liffBearerHeaders(true),
+                body: JSON.stringify(result.value)
+            });
+            const json = await res.json();
+            if (!res.ok || json.status !== "success" || !json.customer) {
+                throw new Error(json.message || json.error || "เซิร์ฟเวอร์ไม่รับข้อมูล");
+            }
+            acceptMemberResult(json);
+            renderMemberProfileView();
+            Swal.fire("บันทึกสำเร็จ", "อัปเดตข้อมูลสมาชิกและภาษีเรียบร้อยแล้ว", "success");
+        } catch (error) {
+            Swal.fire("บันทึกไม่สำเร็จ", error.message || "กรุณาลองใหม่", "error");
         }
     });
 }

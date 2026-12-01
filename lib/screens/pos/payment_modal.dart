@@ -446,6 +446,7 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                       if (!proceed || !mounted) return;
                     }
                     sessionNotifier.setDeliveryType(val);
+                    updateDisplayToCustomer(posState);
                   },
                   onShouldPrintChanged: (val) =>
                       sessionNotifier.setShouldPrint(val ?? true),

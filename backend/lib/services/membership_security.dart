@@ -26,6 +26,7 @@ class PairingSecret {
 }
 
 class MembershipSecurity {
+  static const String currentPdpaVersion = '2026-12-01';
   static final RegExp _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
@@ -96,6 +97,61 @@ class MembershipSecurity {
       );
     }
     return value;
+  }
+
+  static String? validateOptionalThaiNationalId(String? input) {
+    final raw = (input ?? '').trim();
+    if (raw.isEmpty) return null;
+    final cleaned = raw.replaceAll(RegExp(r'[\s\-]'), '');
+    if (!RegExp(r'^[0-9]{13}$').hasMatch(cleaned)) {
+      throw const MembershipException(
+        400,
+        'INVALID_NATIONAL_ID',
+        'เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก',
+      );
+    }
+    var sum = 0;
+    for (var i = 0; i < 12; i++) {
+      sum += int.parse(cleaned[i]) * (13 - i);
+    }
+    final checkDigit = (11 - (sum % 11)) % 10;
+    if (checkDigit != int.parse(cleaned[12])) {
+      throw const MembershipException(
+        400,
+        'INVALID_NATIONAL_ID',
+        'เลขบัตรประชาชน 13 หลักไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง',
+      );
+    }
+    return cleaned;
+  }
+
+  static String? maskNationalId(String? nationalId) {
+    final cleaned = (nationalId ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleaned.isEmpty) return null;
+    if (cleaned.length != 13) return '•-••••-•••••-••-•';
+    return '${cleaned[0]}-XXXX-XXXXX-XX-${cleaned[12]}';
+  }
+
+  static ({bool accepted, String? version}) parsePdpaConsent(
+    dynamic acceptedRaw,
+    dynamic versionRaw,
+  ) {
+    if (acceptedRaw == false || acceptedRaw == 'false' || acceptedRaw == 0 || acceptedRaw == '0') {
+      throw const MembershipException(
+        400,
+        'PDPA_REQUIRED',
+        'กรุณายอมรับนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนดำเนินการ',
+      );
+    }
+    final accepted =
+        acceptedRaw == true ||
+        acceptedRaw == 'true' ||
+        acceptedRaw == 1 ||
+        acceptedRaw == '1';
+    final cleanVersion = accepted
+        ? (cleanOptionalText('${versionRaw ?? ''}', 32) ?? currentPdpaVersion)
+        : null;
+    return (accepted: accepted, version: cleanVersion);
   }
 
   static String maskPhone(String? phone) {

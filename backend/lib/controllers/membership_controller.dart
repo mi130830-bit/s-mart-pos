@@ -45,6 +45,11 @@ class MembershipController {
         name: body['name']?.toString() ?? '',
         address: body['address']?.toString() ?? '',
         shippingAddress: body['shippingAddress']?.toString() ?? '',
+        nationalId: body['nationalId']?.toString(),
+        phoneOwnerName: body['phoneOwnerName']?.toString(),
+        legalFullName: body['legalFullName']?.toString(),
+        pdpaAccepted: body['pdpaAccepted'] as bool?,
+        pdpaVersion: body['pdpaVersion']?.toString(),
         requestUuid: body['requestUuid']?.toString() ?? '',
       );
       return _result(result);

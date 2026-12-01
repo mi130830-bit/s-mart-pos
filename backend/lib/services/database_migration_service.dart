@@ -18,6 +18,8 @@ class DatabaseMigrationService {
       '20260825_008_loyalty_program_reset_audit';
   static const claimableCouponVersion = '20260829_010_claimable_coupon';
   static const customerPinCodeVersion = '20260829_011_customer_pin_code';
+  static const customerPdpaTaxProfileVersion =
+      '20261201_013_customer_pdpa_tax_profile';
 
   Future<void> run() async {
     final conn = await DbConfig().connection;
@@ -65,6 +67,11 @@ class DatabaseMigrationService {
       conn,
       '20261009_012_member_sessions_point_usage',
       () => _memberSessions(conn),
+    );
+    await _apply(
+      conn,
+      customerPdpaTaxProfileVersion,
+      () => _customerPdpaTaxProfile(conn),
     );
   }
 
@@ -644,5 +651,32 @@ class DatabaseMigrationService {
         'ALTER TABLE customer ADD COLUMN pin_code VARCHAR(255) NULL COMMENT "รหัส PIN 4-6 หลักสำหรับล็อกอินด้วยเบอร์โทร"',
       );
     }
+  }
+
+  Future<void> _customerPdpaTaxProfile(dynamic conn) async {
+    await _ensureColumn(
+      conn,
+      'customer',
+      'phone_owner_name',
+      'VARCHAR(255) NULL COMMENT "ชื่อเจ้าของเบอร์ / ชื่อที่เบอร์พ่วงอยู่"',
+    );
+    await _ensureColumn(
+      conn,
+      'customer',
+      'legal_full_name',
+      'VARCHAR(255) NULL COMMENT "ชื่อ-นามสกุลจริงตามบัตรประชาชน (สำหรับ 50 ทวิ / หัก ณ ที่จ่าย)"',
+    );
+    await _ensureColumn(
+      conn,
+      'customer',
+      'pdpa_accepted_at',
+      'DATETIME NULL COMMENT "วันเวลาที่ยอมรับนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)"',
+    );
+    await _ensureColumn(
+      conn,
+      'customer',
+      'pdpa_version',
+      'VARCHAR(32) NULL COMMENT "เวอร์ชันนโยบาย PDPA ที่ยอมรับ"',
+    );
   }
 }

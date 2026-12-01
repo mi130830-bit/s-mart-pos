@@ -11,6 +11,7 @@ import '../core/print_core_service.dart';
 import '../utils/print_settings_helper.dart';
 import '../utils/print_data_helper.dart';
 
+import '../../order_signature_service.dart';
 import '../../pdf/delivery_note_pdf.dart';
 
 class DeliveryNoteHandler {
@@ -86,6 +87,10 @@ class DeliveryNoteHandler {
         : pageFormat;
 
     final cleanRemark = PrintDataHelper.sanitizeRemark(remark);
+    final Uint8List? effectiveSignature = signatureBytes ??
+        (orderId > 0
+            ? await OrderSignatureService().getOrderSignature(orderId)
+            : null);
 
     return DeliveryNotePdf.generate(
       orderId: orderId,
@@ -99,7 +104,7 @@ class DeliveryNoteHandler {
       remark: cleanRemark,
       pageFormat: finalPageFormat,
       shopLogoBytes: shopLogoBytes,
-      signatureBytes: signatureBytes,
+      signatureBytes: effectiveSignature,
     );
   }
 

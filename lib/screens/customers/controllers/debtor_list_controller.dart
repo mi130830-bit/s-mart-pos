@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pdf/pdf.dart';
 
 import '../../../../models/outstanding_bill.dart';
 import '../../../../repositories/debtor_repository.dart';
 import '../../../../repositories/sales_repository.dart';
 import '../../../../repositories/customer_repository.dart';
 import '../../../../services/printing/receipt_service.dart';
+import '../../../../services/printing/handlers/tax_invoice_handler.dart';
 import '../../../../services/notification_service.dart';
 import '../../../../models/customer.dart';
 import '../../../../models/order_item.dart';
@@ -307,6 +309,22 @@ class DebtorListController extends AutoDisposeNotifier<DebtorListState> {
           discount: discount,
           isPreview: true,
           remark: orderNote,
+        );
+      } else if (type == 'TAX_INVOICE_A4' || type == 'TAX_INVOICE_A5') {
+        await TaxInvoiceHandler.issueOrPrintOrderTaxInvoice(
+          context,
+          orderId: orderId,
+          items: items,
+          orderData: orderData,
+          customer: customer,
+          pageFormat: type == 'TAX_INVOICE_A5'
+              ? const PdfPageFormat(
+                  148 * PdfPageFormat.mm,
+                  210 * PdfPageFormat.mm,
+                  marginAll: 0,
+                )
+              : PdfPageFormat.a4,
+          forceCreditHeader: true,
         );
       }
     } catch (e) {

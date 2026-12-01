@@ -6,6 +6,8 @@ import '../../../models/order_item.dart';
 import '../../../repositories/customer_repository.dart';
 import '../../../repositories/sales_repository.dart';
 import '../../../services/printing/receipt_service.dart';
+import '../../../services/printing/handlers/tax_invoice_handler.dart';
+import '../../../services/order_signature_service.dart';
 import '../../../services/tax_invoice_service.dart';
 
 /// Dialog เลือกประเภทเอกสารแล้วพิมพ์ซ้ำ
@@ -256,26 +258,8 @@ class DashboardReprintDialog {
       isCopy = docChoice == 'COPY';
     }
 
-    Customer effectiveCustomer = customer;
-    if (taxInv != null) {
-      effectiveCustomer = customer.copyWith(
-        firstName: taxInv.customerName.isNotEmpty
-            ? taxInv.customerName
-            : customer.firstName,
-        taxId: (customer.taxId?.trim().isNotEmpty == true)
-            ? customer.taxId
-            : taxInv.customerTaxId,
-        address: (customer.address?.trim().isNotEmpty == true)
-            ? customer.address
-            : taxInv.customerAddress,
-        branch: taxInv.customerBranch.isNotEmpty
-            ? taxInv.customerBranch
-            : customer.branch,
-        phone: (customer.phone?.trim().isNotEmpty == true)
-            ? customer.phone
-            : taxInv.customerPhone,
-      );
-    }
+    Customer effectiveCustomer =
+        TaxInvoiceHandler.mergeCustomerWithTaxInvoice(customer, taxInv);
 
     final PdfPageFormat pageFormat = choice == 'TAX_INVOICE_A5'
         ? const PdfPageFormat(
@@ -284,6 +268,13 @@ class DashboardReprintDialog {
             marginAll: 0,
           )
         : PdfPageFormat.a4;
+
+    final bool isCredit = await OrderSignatureService().isOrderCreditSale(
+      orderId,
+      orderRow: order,
+    );
+    final DateTime? issuedAt = taxInv?.createdAt ??
+        DateTime.tryParse(order['createdAt']?.toString() ?? '');
 
     await ReceiptService().printTaxInvoice(
       orderId: orderId,
@@ -297,7 +288,9 @@ class DashboardReprintDialog {
       isPreview: choice == 'PREVIEW_TAX_INVOICE',
       remark: orderNote,
       isCopy: isCopy,
+      isCreditSale: isCredit,
       invoiceNumberOverride: invoiceNum,
+      issuedAt: issuedAt,
     );
   }
 

@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>บันทึกนำส่งเอกสารและขอรับคำปรึกษาด้านบัญชีและภาษีอากร — บริษัท ส.บริการ ท่าข้าม จำกัด</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Sarabun", "TH Sarabun New", "Tahoma", sans-serif;
+      background: #ffffff;
+      color: #000000;
+      font-size: 16px;
+      line-height: 1.65;
+      padding: 28px 20px 56px;
+    }
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .doc-header {
+      margin-bottom: 16px;
+    }
+    .doc-header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      color: #000000;
+    }
+    .doc-header p {
+      margin: 3px 0;
+      color: #000000;
+    }
+    .toolbar {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 6px 14px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      background: #ffffff;
+      color: #000000;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 400;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn:hover {
+      text-decoration: underline;
+    }
+    .btn-submit {
+      font-weight: 700;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #000000;
+      margin: 18px 0;
+    }
+    .section {
+      margin-bottom: 28px;
+    }
+    h2 {
+      font-size: 18px;
+      font-weight: 700;
+      color: #000000;
+      margin: 0 0 10px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #000000;
+    }
+    h3 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #000000;
+      margin: 16px 0 8px;
+    }
+    p {
+      margin: 6px 0 10px;
+    }
+    a {
+      color: #000000;
+      text-decoration: underline;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 10px 0 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+      background: #ffffff;
+      color: #000000;
+    }
+    th, td {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      text-align: left;
+      vertical-align: top;
+      background: #ffffff;
+      color: #000000;
+    }
+    th {
+      font-weight: 700;
+    }
+    .file-links {
+      margin: 10px 0;
+      padding-left: 20px;
+    }
+    .file-links li {
+      margin: 5px 0;
+    }
+    details {
+      margin-top: 10px;
+      padding: 6px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #000000;
+    }
+    .q-item {
+      margin-bottom: 16px;
+    }
+    .q-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .q-desc {
+      margin-bottom: 6px;
+    }
+    label {
+      display: block;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #000000;
+    }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      font-family: inherit;
+      font-size: 15px;
+      background: #ffffff;
+      color: #000000;
+    }
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+    }
+    .note-list {
+      margin-top: 12px;
+    }
+    .note-card {
+      border-top: 1px solid #000000;
+      padding: 10px 0;
+    }
+    .note-meta {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+    .note-author {
+      font-weight: 700;
+    }
+    .note-ans {
+      margin: 3px 0;
+      font-size: 15px;
+    }
+    .note-body {
+      white-space: pre-wrap;
+      font-size: 15px;
+      margin-top: 6px;
+    }
+    .status-msg {
+      margin-top: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: #000000;
+    }
+    .muted {
+      font-size: 14px;
+      color: #000000;
+    }
+    @media print {
+      body { padding: 0; }
+      .toolbar, #noteForm button { display: none; }
+      table { page-break-inside: auto; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="doc-header">
+      <h1>บันทึกนำส่งเอกสารและขอรับคำปรึกษาด้านบัญชีและภาษีอากร</h1>
+      <p><strong>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</strong> เลขประจำตัวผู้เสียภาษีอากร 0675569002388</p>
+      <p><strong>เรียน</strong> สำนักงานบัญชีผู้รับทำบัญชี</p>
+      <p><strong>เรื่อง</strong> ขอความอนุเคราะห์ตรวจทานร่างสัญญา รูปแบบเอกสารการจ่ายค่าจ้างแรงงาน เอกสารบัญชีรายเดือน และแนวปฏิบัติทางภาษีอากร</p>
+      <div class="toolbar">
+        <button class="btn" type="button" onclick="window.print()">พิมพ์ / บันทึกเป็นไฟล์ PDF</button>
+        <a class="btn" href="#note-section">ไปยังช่องบันทึกความเห็นด้านล่าง</a>
+      </div>
+    </header>
+
+    <hr>
+
+    <!-- ส่วนที่ 1 -->
+    <section class="section">
+      <h2>1. สถานะเอกสารตั้งต้น และชุดร่างสัญญาฉบับเต็มเพื่อการตรวจทาน</h2>
+
+      <p><strong>สถานะปัจจุบัน:</strong> บริษัทฯ ได้จัดส่งเอกสารจดทะเบียนจัดตั้งบริษัท ชุดคำขอจดทะเบียนภาษีมูลค่าเพิ่ม (ภ.พ.20) และหนังสือยินยอมให้ใช้สถานที่ประกอบกิจการ (ไม่มีค่าเช่า 0.00 บาท) ให้แก่สำนักงานบัญชีเรียบร้อยแล้ว และได้รับแบบ ภ.พ.01 มาเรียบร้อยแล้ว</p>
+      <p>สำหรับนิติกรรมสัญญาภายในและรายงานการประชุมที่จะใช้ลงนามจริง บริษัทฯ ได้จัดเตรียมร่างเอกสารฉบับเต็มจำนวน 5 ฉบับ เพื่อขอความอนุเคราะห์สำนักงานบัญชีตรวจทานถ้อยคำและความถูกต้องตามประมวลรัษฎากรก่อนการลงนาม ดังรายการต่อไปนี้</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 30%;">รายการเอกสาร / สัญญา</th>
+              <th style="width: 45%;">สาระสำคัญและสถานะการดำเนินการ</th>
+              <th style="width: 25%;">เอกสารประกอบที่บริษัทฯ จัดเก็บไว้</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. หนังสือยินยอมให้ใช้สถานที่ประกอบกิจการ</strong><br>(ดำเนินการแล้วเสร็จ)</td>
+              <td>เจ้าของกรรมสิทธิ์ที่ดินและอาคารยินยอมให้บริษัทฯ ใช้เป็นที่ตั้งสำนักงานใหญ่และคลังสินค้า โดยไม่คิดค่าเช่า (0.00 บาท) <strong>จัดทำและยื่นประกอบการจดทะเบียนเรียบร้อยแล้ว</strong></td>
+              <td>สำเนาโฉนดที่ดิน และสำเนาบัตรประจำตัวประชาชนเจ้าของกรรมสิทธิ์</td>
+            </tr>
+            <tr>
+              <td><strong>2. สัญญาเช่ายานพาหนะเชิงพาณิชย์ (3 คัน)</strong></td>
+              <td>รถบรรทุก 6 ล้อ (81-2812), รถบรรทุก 6 ล้อ (81-3250) และรถบรรทุก 10 ล้อติดเครน (82-0686) อัตราคันละ 5,000.00 บาท รวม 15,000.00 บาท/เดือน หักภาษี ณ ที่จ่ายร้อยละ 5 (ภ.ง.ด.3) โดยได้รับความยินยอมจากที่ประชุมผู้ถือหุ้นตาม ป.พ.พ. มาตรา 805</td>
+              <td>สำเนาเล่มทะเบียนยานพาหนะทั้ง 3 คัน และสำเนาบัตรประจำตัวประชาชนผู้ให้เช่า</td>
+            </tr>
+            <tr>
+              <td><strong>3. สัญญากู้ยืมเงินจากผู้ถือหุ้น</strong></td>
+              <td>การกู้ยืมเงินเพื่อใช้เป็นเงินทุนหมุนเวียนในการดำเนินกิจการของบริษัทฯ อัตราดอกเบี้ยร้อยละ 0 ต่อปี ทยอยชำระคืนเงินต้นเมื่อบริษัทฯ มีสภาพคล่อง</td>
+              <td>หลักฐานการโอนเงินเข้า-ออกบัญชีเงินฝากธนาคารของบริษัทฯ</td>
+            </tr>
+            <tr>
+              <td><strong>4. สัญญาแต่งตั้งที่ปรึกษาอาวุโสและกำหนดค่าตอบแทนกรรมการบริหาร</strong></td>
+              <td>กำหนดขอบเขตหน้าที่ระดับนโยบายและกำกับตรวจสอบ (มิใช่ลูกจ้างประจำ) ของที่ปรึกษาอาวุโส 2 ท่าน และกรรมการบริหาร 2 ท่าน พร้อมอัตราค่าตอบแทนรายเดือนตามมติผู้ถือหุ้น หักภาษี ณ ที่จ่ายตามแบบ ภ.ง.ด.1</td>
+              <td>สำเนาบัตรประจำตัวประชาชนผู้รับแต่งตั้งทั้ง 4 ท่าน</td>
+            </tr>
+            <tr>
+              <td><strong>5. รายงานการประชุมวิสามัญผู้ถือหุ้น ครั้งที่ 1/2569</strong></td>
+              <td>รับรองการจัดตั้งบริษัท อนุมัติกรอบเงินเดือนกรรมการผู้จัดการ (35,000.00 บาท) และค่าตอบแทนกรรมการบริหาร/ที่ปรึกษาอาวุโส (รวม 100,000.00 บาท/เดือน) อนุมัติการเช่ายานพาหนะ 3 คันตาม ป.พ.พ. มาตรา 805 และอนุมัติกรอบการกู้ยืมเงินจากผู้ถือหุ้น</td>
+              <td>ลงนามรับรองโดยผู้ถือหุ้นครบทั้ง 5 ท่าน (จำนวน 10,000 หุ้น คิดเป็นร้อยละ 100)</td>
+            </tr>
+            <tr>
+              <td><strong>6. สัญญาจ้างแรงงาน</strong></td>
+              <td>ครอบคลุม 3 ตำแหน่งหลัก (พนักงานขายและบริการลูกค้า, พนักงานบริการหน้าลานสถานีบริการน้ำมัน, พนักงานขับรถและปฏิบัติการคลังสินค้า) ทดลองงาน 119 วัน กำหนดจ่ายค่าจ้างรายสัปดาห์ (แยกใบสำคัญจ่ายรายบุคคล 1 คนต่อ 1 แผ่น/เดือน) และขึ้นทะเบียนประกันสังคมมาตรา 33</td>
+              <td>สำเนาบัตรประจำตัวประชาชน ทะเบียนบ้าน หน้าสมุดบัญชีธนาคาร และใบอนุญาตขับขี่</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>เอกสารแนบชุดที่ 1 — ร่างสัญญาและรายงานการประชุมฉบับเต็มที่จะใช้งานจริง (จำนวน 5 ฉบับ — รายการที่ 2 ถึงรายการที่ 6 เว้นช่องกรอกเลขประจำตัวประชาชนไว้เพื่อกรอกในวันลงนาม):</strong></p>
+      <ul class="file-links">
+        <li><a href="sample_contracts.pdf?v=20261201v3" target="_blank" rel="noopener">เปิด / ดาวน์โหลดชุดร่างสัญญาและรายงานการประชุมฉบับเต็มทั้ง 5 ฉบับ (ไฟล์ PDF)</a></li>
+        <li><a href="sample_contracts.html?v=20261201v3" target="_blank" rel="noopener">เปิดอ่านชุดร่างสัญญาและรายงานการประชุมฉบับเต็มทั้ง 5 ฉบับบนหน้าเว็บ</a></li>
+      </ul>
+    </section>
+
+    <!-- ส่วนที่ 2 -->
+    <section class="section">
+      <h2>2. โครงสร้างการจัดเตรียมเอกสารบัญชีรายเดือน และแบบฟอร์มตัวอย่างจากระบบ</h2>
+      <p>เมื่อบริษัทฯ เริ่มดำเนินรายการทางบัญชีอย่างเต็มรูปแบบ บริษัทฯ จะจัดแยกเอกสารนำส่งสำนักงานบัญชีประจำเดือนออกเป็น 5 หมวด พร้อมรายงานสรุปจากระบบขายหน้าร้าน (POS) ดังนี้</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 28%;">หมวดเอกสารประจำเดือน</th>
+              <th style="width: 44%;">เอกสารหลักฐานต้นฉบับที่บริษัทฯ จัดส่ง</th>
+              <th style="width: 28%;">รายงานสรุปประกอบจากระบบของบริษัทฯ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. แฟ้มภาษีซื้อ (ภาษีมูลค่าเพิ่มร้อยละ 7)</strong></td>
+              <td>ใบกำกับภาษีซื้อเต็มรูปฉบับจริงทั้งหมด ซึ่งระบุชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีอากร 13 หลักของบริษัทฯ ครบถ้วนถูกต้อง</td>
+              <td>รายงานสรุปภาษีซื้อประจำเดือนจากระบบขายหน้าร้าน</td>
+            </tr>
+            <tr>
+              <td><strong>2. แฟ้มภาษีขาย</strong></td>
+              <td>สำเนาใบกำกับภาษีเต็มรูปที่ออกให้แก่ผู้ซื้อเรียงตามหมายเลขลำดับ (รวมฉบับที่ยกเลิก) และใบสรุปยอดขายประจำวัน</td>
+              <td>รายงานสรุปภาษีขาย และรายงานสินค้าคงเหลือประจำเดือน</td>
+            </tr>
+            <tr>
+              <td><strong>3. รายจ่ายไม่มีภาษีมูลค่าเพิ่มและเงินสดย่อย</strong></td>
+              <td>บิลเงินสดหรือหลักฐานการจ่ายรายย่อย แนบคู่กับใบรับรองแทนใบเสร็จรับเงิน (บช.111) และหลักฐานการโอนเงินจากบัญชีบริษัทฯ ที่ระบุรายละเอียดรายการจ่าย</td>
+              <td>ใบสำคัญจ่าย ใบสำคัญรับเงิน และใบสรุปเบิกชดเชยเงินสดย่อย</td>
+            </tr>
+            <tr>
+              <td><strong>4. ค่าจ้างแรงงาน เงินเดือน ประกันสังคม และภาษีหัก ณ ที่จ่าย</strong></td>
+              <td>ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์ — แยก 1 คนต่อ 1 แผ่น ไม่ปะปนข้อมูลค่าจ้างระหว่างพนักงาน และสรุปยอดรวมทั้งเดือนท้ายแผ่นในใบเดียว) ที่ลูกจ้างลงลายมือชื่อรับเงินครบถ้วน รายงานบันทึกเวลาทำงาน สำเนาบัตรประจำตัวประชาชนพนักงานเข้าใหม่ และสำเนาหนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ)</td>
+              <td>ทะเบียนสรุปเงินเดือน ค่าจ้าง เงินสมทบประกันสังคม (สปส.1-10) และสรุปภาษีหัก ณ ที่จ่ายประจำเดือน (ภ.ง.ด.1, 3, 53) สำหรับนำส่งสำนักงานบัญชี</td>
+            </tr>
+            <tr>
+              <td><strong>5. รายการเดินบัญชีธนาคารของบริษัทฯ</strong></td>
+              <td>Statement บัญชีเงินฝากธนาคารของบริษัทฯ ครบถ้วนตั้งแต่วันที่ 1 ถึงวันสิ้นเดือน (ทั้งรูปแบบไฟล์ PDF และ Excel จากธนาคาร)</td>
+              <td>ใบสรุปกระทบยอดรับเงินตามระบบขายหน้าร้านเทียบกับยอดเงินฝากเข้าบัญชีธนาคาร</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>เอกสารแนบชุดที่ 2 — ตัวอย่างแบบฟอร์มการจ่ายค่าจ้างแรงงานและเอกสารเบิกจ่ายทั่วไป (ใช้ข้อมูลสมมติเพื่อการตรวจทานรูปแบบ):</strong></p>
+      <ul class="file-links">
+        <li><a href="sample_payroll.pdf?v=20261201v3" target="_blank" rel="noopener">เปิด / ดาวน์โหลดตัวอย่างใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์ 1 คนต่อ 1 แผ่น) และทะเบียนสรุปเงินเดือน-ประกันสังคมส่งสำนักงานบัญชี (ไฟล์ PDF — 2 แบบ)</a></li>
+        <li><a href="sample_payroll.html?v=20261201v3" target="_blank" rel="noopener">เปิดอ่านตัวอย่างใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลและทะเบียนสรุปเงินเดือนบนหน้าเว็บ</a></li>
+        <li><a href="sample_vouchers.pdf?v=20261201formal" target="_blank" rel="noopener">เปิด / ดาวน์โหลดตัวอย่างใบสำคัญจ่าย ใบสำคัญรับเงิน ใบรับรองแทนใบเสร็จรับเงิน (บช.111) สรุปเงินสดย่อย และใบกระทบยอดธนาคาร (ไฟล์ PDF — 5 แบบ)</a></li>
+      </ul>
+
+      <details>
+        <summary>เปิดดูตัวอย่างโครงสร้างคอลัมน์ "รายงานภาษีซื้อ / ภาษีขาย" ที่ส่งออกจากระบบของบริษัทฯ (ข้อมูลสมมติ)</summary>
+        <p class="muted" style="margin-top:8px;">โครงสร้างคอลัมน์ตัวอย่างจากระบบขายหน้าร้าน หากสำนักงานบัญชีประสงค์ให้เพิ่มเติมหรือปรับลำดับคอลัมน์ สามารถระบุแจ้งในช่องบันทึกความเห็นด้านล่างได้</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ลำดับ</th>
+                <th>วันที่เอกสาร</th>
+                <th>เลขที่ใบกำกับ</th>
+                <th>ชื่อผู้ขาย / ผู้ซื้อ</th>
+                <th>เลขประจำตัวผู้เสียภาษี 13 หลัก</th>
+                <th>สาขา</th>
+                <th>มูลค่าก่อน VAT</th>
+                <th>VAT 7%</th>
+                <th>ยอดรวมทั้งสิ้น</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td>05/01/2570</td>
+                <td>INV-ตัวอย่าง-01</td>
+                <td>บริษัท ตัวอย่างวัสดุก่อสร้าง จำกัด</td>
+                <td>01055XXXXXXXX</td>
+                <td>สำนักงานใหญ่</td>
+                <td>10,000.00</td>
+                <td>700.00</td>
+                <td>10,700.00</td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td>12/01/2570</td>
+                <td>INV-ตัวอย่าง-02</td>
+                <td>หจก. ตัวอย่างขนส่ง</td>
+                <td>06735XXXXXXXX</td>
+                <td>สำนักงานใหญ่</td>
+                <td>5,000.00</td>
+                <td>350.00</td>
+                <td>5,350.00</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <!-- ส่วนที่ 3 -->
+    <section class="section">
+      <h2>3. ประเด็นขอรับคำปรึกษาและตรวจทานจากสำนักงานบัญชี (5 ประเด็น)</h2>
+      <p class="muted">สำนักงานบัญชีสามารถกรอกความเห็นโดยสังเขปใต้แต่ละข้อ หรือพิมพ์สรุปรวมในช่องบันทึกความเห็นด้านล่าง</p>
+
+      <div class="q-item">
+        <div class="q-title">ข้อ 1. กำหนดการส่งมอบเอกสารบัญชีรายเดือน ช่องทางการนำส่ง และรูปแบบตารางรายงานภาษี</div>
+        <div class="q-desc">สำนักงานบัญชีมีกำหนดวันตัดรอบรับเอกสารประจำเดือนภายในวันที่เท่าใดของเดือนถัดไป ประสงค์รับเอกสารต้นฉบับและไฟล์สรุปข้อมูลผ่านช่องทางใด และโครงสร้างคอลัมน์รายงานภาษีซื้อ-ภาษีขายข้างต้นครบถ้วนสำหรับการใช้งานแล้วหรือไม่</div>
+        <input type="text" id="q1" placeholder="ระบุความเห็นหรือคำแนะนำสำหรับข้อ 1">
+      </div>
+
+      <div class="q-item">
+        <div class="q-title">ข้อ 2. การตรวจทานรูปแบบใบสำคัญจ่ายค่าจ้างรายบุคคล (1 คนต่อ 1 แผ่น/เดือน) และทะเบียนสรุปเงินเดือน-ประกันสังคม</div>
+        <div class="q-desc">บริษัทฯ กำหนดจ่ายค่าจ้างพนักงานเป็นรายสัปดาห์ โดยจัดทำเป็น "ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์)" แยกเฉพาะรายบุคคล 1 คนต่อ 1 แผ่น (เพื่อรักษาความลับด้านอัตราค่าจ้างและข้อมูลส่วนบุคคลระหว่างพนักงาน โดยพนักงานลงลายมือชื่อรับเงินไล่ตามงวดสัปดาห์ที่ 1–5 ในแผ่นของตนเอง และสรุปยอดรวมทั้งเดือนพร้อมเงินสมทบประกันสังคมท้ายแผ่นเดียวกันโดยไม่ต้องออกสลิปแยกซ้ำ) เมื่อสิ้นเดือนจึงรวบรวมยอดจัดทำ "ทะเบียนสรุปเงินเดือน ประกันสังคม (สปส.1-10) และแบบ ภ.ง.ด.1 ประจำเดือน" จำนวน 1 ชุดสำหรับนำส่งสำนักงานบัญชีโดยเฉพาะ ขอความอนุเคราะห์ตรวจทานว่ารูปแบบเอกสารและขั้นตอนดังกล่าวถูกต้องครบถ้วนตามมาตรฐานการบัญชีและประมวลรัษฎากรแล้วหรือไม่ หรือควรปรับปรุงเพิ่มเติมในส่วนใด</div>
+        <input type="text" id="q2" placeholder="ระบุความเห็นหรือคำแนะนำสำหรับข้อ 2">
+      </div>
+
+      <div class="q-item">
+        <div class="q-title">ข้อ 3. การตรวจทานชุดร่างสัญญาและรายงานการประชุมฉบับเต็มทั้ง 5 ฉบับ และการชำระอากรแสตมป์</div>
+        <div class="q-desc">ชุดร่างสัญญาฉบับเต็มทั้ง 5 ฉบับตามเอกสารแนบชุดที่ 1 (สัญญาเช่ายานพาหนะ 3 คัน, สัญญากู้ยืมเงินจากผู้ถือหุ้น, สัญญาแต่งตั้งที่ปรึกษาอาวุโสและกรรมการบริหาร, รายงานการประชุมวิสามัญผู้ถือหุ้น ครั้งที่ 1/2569 และสัญญาจ้างแรงงาน) มีถ้อยคำหรือเงื่อนไขใดที่ควรแก้ไขก่อนการลงนามหรือไม่ และสำหรับการชำระอากรแสตมป์ของสัญญาเช่ายานพาหนะและสัญญากู้ยืมเงิน ควรดำเนินการปิดอากรแสตมป์หรือยื่นชำระเป็นตัวเงินตามแบบ อ.ส.4 ภายในกำหนดระยะเวลากี่วัน</div>
+        <input type="text" id="q3" placeholder="ระบุความเห็นหรือคำแนะนำสำหรับข้อ 3">
+      </div>
+
+      <div class="q-item">
+        <div class="q-title">ข้อ 4. การตรวจทานแบบฟอร์มใบสำคัญจ่ายทั่วไป แนวปฏิบัติรายจ่ายไม่มีใบกำกับภาษี และการออกภาษีหัก ณ ที่จ่ายแทนผู้รับจ้าง</div>
+        <div class="q-desc">
+          (ก) แบบฟอร์มใบสำคัญจ่าย ใบสำคัญรับเงิน ใบรับรองแทนใบเสร็จรับเงิน (บช.111) ใบสรุปเบิกชดเชยเงินสดย่อย และใบกระทบยอดเงินฝากธนาคารตามไฟล์ตัวอย่าง สามารถนำไปประกอบการบันทึกบัญชีได้ครบถ้วนหรือไม่<br>
+          (ข) กรณีจัดซื้อสินค้าหรือชำระค่าขนส่งรายย่อยจากผู้ขายที่ไม่ออกใบกำกับภาษี โดยชำระผ่านการโอนเงินจากบัญชีธนาคารของบริษัทฯ พร้อมระบุรายละเอียดรายการในบันทึกช่วยจำและแนบบิลเงินสดหรือใบรับรองแทนใบเสร็จรับเงิน เพียงพอต่อการบันทึกเป็นรายจ่ายทางภาษีหรือไม่<br>
+          (ค) กรณีจ่ายค่าจ้างบริการรายย่อยตั้งแต่ 1,000 บาทขึ้นไป โดยผู้รับจ้างประสงค์รับค่าจ้างเต็มจำนวนและบริษัทฯ รับภาระออกภาษีหัก ณ ที่จ่ายอัตราร้อยละ 3 แทนผู้รับเงิน (คำนวณฐานภาษีแบบออกให้ตลอดไปโดยหารด้วย 0.97) พร้อมแนบสำเนาบัตรประจำตัวประชาชนผู้รับเงิน แนวปฏิบัติดังกล่าวถูกต้องครบถ้วนหรือไม่
+        </div>
+        <input type="text" id="q4" placeholder="ระบุความเห็นหรือคำแนะนำสำหรับข้อ 4">
+      </div>
+
+      <div class="q-item">
+        <div class="q-title">ข้อ 5. แนวปฏิบัติการซื้อขายสินค้าคงเหลือจากกิจการเดิม (บุคคลธรรมดา) เข้าสู่บริษัทฯ</div>
+        <div class="q-desc">ในช่วงเปลี่ยนผ่านจากกิจการเดิม (บุคคลธรรมดา) เข้าสู่บริษัทฯ หากมีการซื้อขายสินค้าคงเหลือบางส่วนเข้าเป็นสินค้าคงคลังของบริษัทฯ ควรจัดทำเอกสารประกอบการซื้อขายและเกณฑ์การกำหนดราคาอย่างไรเพื่อให้ถูกต้องตามประมวลรัษฎากร</div>
+        <input type="text" id="q5" placeholder="ระบุความเห็นหรือคำแนะนำสำหรับข้อ 5">
+      </div>
+    </section>
+
+    <!-- ส่วนที่ 4 -->
+    <section class="section" id="note-section">
+      <h2>4. ช่องบันทึกความเห็นและข้อเสนอแนะจากสำนักงานบัญชี</h2>
+
+      <form id="noteForm">
+        <div style="margin-bottom: 12px;">
+          <label for="authorInput">ชื่อผู้บันทึก / สำนักงานบัญชี</label>
+          <input type="text" id="authorInput" placeholder="ระบุชื่อผู้บันทึกหรือชื่อสำนักงานบัญชี">
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label for="noteInput">ความเห็น ข้อเสนอแนะ หรือรายการเอกสารที่ขอเพิ่มเติม</label>
+          <textarea id="noteInput" placeholder="กรุณาระบุความเห็น ข้อเสนอแนะ หรือจุดที่ควรแก้ไขเพิ่มเติม..."></textarea>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <button class="btn btn-submit" type="submit" id="submitBtn">บันทึกและส่งความเห็น</button>
+          <button class="btn" type="button" id="refreshBtn">โหลดข้อมูลล่าสุด</button>
+        </div>
+        <div id="statusMsg" class="status-msg" role="status" aria-live="polite"></div>
+      </form>
+
+      <div style="margin-top: 22px;">
+        <h3>รายการบันทึกความเห็นที่ส่งแล้ว</h3>
+        <div id="notesList" class="note-list">
+          <p class="muted">กำลังโหลดข้อมูล...</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var ENDPOINT = '/acct-note/acct_sbk_9f4e2a7c8b1d';
+      var QUESTION_LABELS = {
+        q1: 'ข้อ 1 (กำหนดส่งเอกสารและตารางภาษี)',
+        q2: 'ข้อ 2 (การจ่ายค่าจ้างรายสัปดาห์และสรุปเงินเดือน-ประกันสังคม)',
+        q3: 'ข้อ 3 (ชุดร่างสัญญา 5 ฉบับและอากรแสตมป์)',
+        q4: 'ข้อ 4 (แบบฟอร์มเบิกจ่าย รายจ่ายไม่มี VAT และหัก ณ ที่จ่าย 3%)',
+        q5: 'ข้อ 5 (การซื้อขายสินค้าคงเหลือเข้าบริษัทฯ)'
+      };
+
+      var form = document.getElementById('noteForm');
+      var authorInput = document.getElementById('authorInput');
+      var noteInput = document.getElementById('noteInput');
+      var statusMsg = document.getElementById('statusMsg');
+      var notesList = document.getElementById('notesList');
+      var submitBtn = document.getElementById('submitBtn');
+      var refreshBtn = document.getElementById('refreshBtn');
+
+      function formatThaiDate(iso) {
+        try {
+          var d = new Date(iso);
+          if (isNaN(d.getTime())) return iso || '';
+          return d.toLocaleString('th-TH', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+        } catch (_) {
+          return iso || '';
+        }
+      }
+
+      function renderNotes(notes) {
+        while (notesList.firstChild) {
+          notesList.removeChild(notesList.firstChild);
+        }
+        if (!Array.isArray(notes) || notes.length === 0) {
+          var empty = document.createElement('p');
+          empty.className = 'muted';
+          empty.textContent = 'ยังไม่มีรายการบันทึกความเห็น';
+          notesList.appendChild(empty);
+          return;
+        }
+        notes.forEach(function (item) {
+          var card = document.createElement('div');
+          card.className = 'note-card';
+
+          var meta = document.createElement('div');
+          meta.className = 'note-meta';
+          var authorEl = document.createElement('span');
+          authorEl.className = 'note-author';
+          authorEl.textContent = item.author || 'สำนักงานบัญชี';
+          var timeEl = document.createElement('span');
+          timeEl.textContent = formatThaiDate(item.createdAt);
+          meta.appendChild(authorEl);
+          meta.appendChild(timeEl);
+          card.appendChild(meta);
+
+          var answers = item.answers || {};
+          Object.keys(QUESTION_LABELS).forEach(function (key) {
+            if (answers[key]) {
+              var ansEl = document.createElement('div');
+              ansEl.className = 'note-ans';
+              var strong = document.createElement('strong');
+              strong.textContent = QUESTION_LABELS[key] + ': ';
+              ansEl.appendChild(strong);
+              ansEl.appendChild(document.createTextNode(answers[key]));
+              card.appendChild(ansEl);
+            }
+          });
+
+          if (item.note) {
+            var body = document.createElement('div');
+            body.className = 'note-body';
+            body.textContent = item.note;
+            card.appendChild(body);
+          }
+          notesList.appendChild(card);
+        });
+      }
+
+      async function loadNotes() {
+        try {
+          var res = await fetch(ENDPOINT, { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          var data = await res.json();
+          renderNotes(data.notes || []);
+        } catch (err) {
+          notesList.textContent = 'ไม่สามารถโหลดข้อมูลได้ชั่วคราว กรุณาลองใหม่อีกครั้ง';
+        }
+      }
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        statusMsg.textContent = '';
+
+        var payload = {
+          author: authorInput.value.trim(),
+          note: noteInput.value.trim(),
+          q1: document.getElementById('q1').value.trim(),
+          q2: document.getElementById('q2').value.trim(),
+          q3: document.getElementById('q3').value.trim(),
+          q4: document.getElementById('q4').value.trim(),
+          q5: document.getElementById('q5').value.trim()
+        };
+
+        var hasContent = payload.note || payload.q1 || payload.q2 || payload.q3 || payload.q4 || payload.q5;
+        if (!hasContent) {
+          statusMsg.textContent = 'กรุณาระบุความเห็นอย่างน้อย 1 รายการก่อนบันทึก';
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'กำลังบันทึก...';
+        try {
+          var res = await fetch(ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || 'บันทึกไม่สำเร็จ');
+          }
+          renderNotes(data.notes || []);
+          noteInput.value = '';
+          ['q1', 'q2', 'q3', 'q4', 'q5'].forEach(function (id) {
+            document.getElementById(id).value = '';
+          });
+          statusMsg.textContent = 'บันทึกความเห็นเรียบร้อยแล้ว';
+        } catch (err) {
+          statusMsg.textContent = 'เกิดข้อผิดพลาด: ' + err.message;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'บันทึกและส่งความเห็น';
+        }
+      });
+
+      refreshBtn.addEventListener('click', loadNotes);
+      loadNotes();
+    })();
+  </script>
+</body>
+</html>

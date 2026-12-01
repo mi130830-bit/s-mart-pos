@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:mysql_client_plus/mysql_client_plus.dart';
 
 import '../db_config.dart';
+import 'membership_service.dart';
 
 class MemberTierValidationException implements Exception {
   const MemberTierValidationException(this.code, this.message);
@@ -345,6 +346,8 @@ class MemberTierService {
 
     final customer = await conn.execute(
       '''SELECT c.id, c.memberCode, c.firstName, c.lastName, c.phone,
+                c.phone_owner_name, c.legal_full_name, c.nationalId,
+                c.pdpa_accepted_at, c.pdpa_version,
                 c.address, c.shippingAddress, c.line_display_name,
                 c.line_picture_url, c.tierId, c.pin_code, c.createdAt,
                 COALESCE(c.distanceKm, 0.0) AS distanceKm,
@@ -479,6 +482,20 @@ class MemberTierService {
     if (displayName.isEmpty) {
       displayName = row['line_display_name'] ?? 'ลูกค้าสมาชิก';
     }
+    final phoneOwnerName = (row['phone_owner_name'] ?? '').toString().trim();
+    final legalFullName = (row['legal_full_name'] ?? '').toString().trim();
+    final rawNationalId = (row['nationalId'] ?? '').toString().trim();
+    final hasNationalId = rawNationalId.isNotEmpty;
+    final nationalIdMasked = hasNationalId
+        ? MembershipSecurity.maskNationalId(rawNationalId)
+        : null;
+    final rawAddress = (row['address'] ?? '').toString().trim();
+    final pdpaAcceptedAt = row['pdpa_accepted_at']?.toString();
+    final pdpaAccepted = pdpaAcceptedAt != null && pdpaAcceptedAt.isNotEmpty;
+    final hasTaxProfile =
+        hasNationalId &&
+        rawAddress.isNotEmpty &&
+        (legalFullName.isNotEmpty || displayName.isNotEmpty);
 
     String shippingAddress = (row['shippingAddress'] ?? '').toString().trim();
     double distanceKm =
@@ -526,8 +543,16 @@ class MemberTierService {
       'name': displayName,
       'firstName': firstName,
       'lastName': lastName,
+      'phoneOwnerName': phoneOwnerName,
+      'legalFullName': legalFullName,
+      'hasNationalId': hasNationalId,
+      'nationalIdMasked': nationalIdMasked,
+      'hasTaxProfile': hasTaxProfile,
+      'pdpaAccepted': pdpaAccepted,
+      'pdpaAcceptedAt': pdpaAcceptedAt,
+      'pdpaVersion': row['pdpa_version'],
       'phone': row['phone'] ?? '',
-      'address': row['address'] ?? '',
+      'address': rawAddress,
       'shippingAddress': shippingAddress,
       'gpsLocation': gpsLocation,
       'distanceKm': distanceKm,

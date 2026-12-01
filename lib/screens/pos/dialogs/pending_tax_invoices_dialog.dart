@@ -6,6 +6,7 @@ import '../../../models/customer.dart';
 import '../../../models/order_item.dart';
 import '../../../repositories/sales_repository.dart';
 import '../../../services/printing/receipt_service.dart';
+import '../../../services/order_signature_service.dart';
 import '../../../services/tax_invoice_service.dart';
 import '../../../services/alert_service.dart';
 import '../../../utils/snackbar_utils.dart';
@@ -96,6 +97,11 @@ class _PendingTaxInvoicesDialogState extends State<PendingTaxInvoicesDialog> {
         currentPoints: 0,
       );
 
+      final bool isCredit = await OrderSignatureService().isOrderCreditSale(
+        item.orderId ?? 0,
+        orderRow: order,
+      );
+
       // 3. สั่งพิมพ์เอกสาร
       await _receiptService.printTaxInvoice(
         orderId: item.orderId ?? 0,
@@ -110,7 +116,9 @@ class _PendingTaxInvoicesDialogState extends State<PendingTaxInvoicesDialog> {
         cashierName: item.cashierName,
         remark: item.remark,
         isCopy: false,
+        isCreditSale: isCredit,
         invoiceNumberOverride: approvedRecord.invoiceNumber,
+        issuedAt: approvedRecord.createdAt,
       );
 
       if (mounted) {

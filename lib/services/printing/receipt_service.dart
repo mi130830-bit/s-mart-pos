@@ -191,6 +191,8 @@ class ReceiptService {
     bool isCopy = false,
     bool isCreditSale = false,
     String? invoiceNumberOverride,
+    DateTime? issuedAt,
+    Uint8List? signatureBytes,
   }) async {
     return TaxInvoiceHandler.printTaxInvoice(
       orderId: orderId,
@@ -208,6 +210,8 @@ class ReceiptService {
       isCopy: isCopy,
       isCreditSale: isCreditSale,
       invoiceNumberOverride: invoiceNumberOverride,
+      issuedAt: issuedAt,
+      signatureBytes: signatureBytes,
     );
   }
 

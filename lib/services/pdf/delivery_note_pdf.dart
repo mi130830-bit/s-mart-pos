@@ -393,7 +393,7 @@ class DeliveryNotePdf {
                           alignment: pw.Alignment.bottomCenter,
                           child: pw.Image(
                             pw.MemoryImage(
-                                _alignSignatureToBottom(signatureBytes)),
+                                PdfHelper.alignSignatureToBottom(signatureBytes)),
                             fit: pw.BoxFit.contain,
                           ),
                         ),
@@ -409,69 +409,5 @@ class DeliveryNotePdf {
               ],
             )
         ]));
-  }
-
-  /// 🎯 ปรับตำแหน่งลายเซ็น 1-bit BMP ให้ขยับลงมาติดขอบล่าง (ตัดช่องว่างด้านล่างทิ้ง)
-  static Uint8List _alignSignatureToBottom(Uint8List bytes) {
-    try {
-      if (bytes.length < 66 || bytes[0] != 0x42 || bytes[1] != 0x4D) {
-        return bytes;
-      }
-      final bd = ByteData.sublistView(bytes);
-      final offset = bd.getUint32(10, Endian.little);
-      final width = bd.getInt32(18, Endian.little);
-      final height = bd.getInt32(22, Endian.little);
-      final bitCount = bd.getUint16(28, Endian.little);
-
-      if (bitCount != 1 || height <= 0 || width <= 0) {
-        return bytes;
-      }
-
-      final rowBytes = ((width + 31) ~/ 32) * 4;
-      if (offset + (rowBytes * height) > bytes.length) {
-        return bytes;
-      }
-
-      // ใน BMP แบบ bottom-to-top แถวที่ 0 คือแถวล่างสุดของภาพ
-      // หาแถวล่างสุด (closest to bottom) ที่มีรอยหมึก (bit == 1)
-      int lowestRow = -1;
-      for (int r = 0; r < height; r++) {
-        final rowOffset = offset + (r * rowBytes);
-        for (int c = 0; c < (width ~/ 8); c++) {
-          if (bytes[rowOffset + c] != 0) {
-            lowestRow = r;
-            break;
-          }
-        }
-        if (lowestRow != -1) break;
-      }
-
-      if (lowestRow <= 1) {
-        return bytes;
-      }
-
-      final result = Uint8List.fromList(bytes);
-      final shift = lowestRow - 1; // ชิดติดขอบล่าง เหลือระยะห่าง 1 px
-
-      for (int r = 0; r < height; r++) {
-        final srcRowOffset = offset + (r * rowBytes);
-        final dstRow = r - shift;
-        if (dstRow >= 0 && dstRow < height) {
-          final dstRowOffset = offset + (dstRow * rowBytes);
-          for (int c = 0; c < rowBytes; c++) {
-            result[dstRowOffset + c] = bytes[srcRowOffset + c];
-          }
-        }
-      }
-      for (int r = height - shift; r < height; r++) {
-        final rowOffset = offset + (r * rowBytes);
-        for (int c = 0; c < rowBytes; c++) {
-          result[rowOffset + c] = 0;
-        }
-      }
-      return result;
-    } catch (_) {
-      return bytes;
-    }
   }
 }

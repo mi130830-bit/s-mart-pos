@@ -31,6 +31,7 @@ import 'package:uuid/uuid.dart';
 import 'slip_verification_controller.dart';
 import '../widgets/reprint_dialog.dart';
 import '../../../../services/tax_invoice_service.dart';
+import '../../../../services/order_signature_service.dart';
 import '../../../../services/sales/payment_totals_service.dart';
 import '../dialogs/customer_tax_info_dialog.dart';
 import 'package:pdf/pdf.dart';
@@ -117,8 +118,9 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       _startPaymentApprovalPolling(posState, qrAmount);
     } else {
       _paymentApprovalTimer?.cancel();
-      if (session.selectedPaymentType == PaymentType.credit) {
-        // ✍️ แคชเชียร์เลือกลงบัญชี -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
+      if (session.selectedPaymentType == PaymentType.credit &&
+          session.deliveryType != DeliveryType.delivery) {
+        // ✍️ แคชเชียร์เลือกลงบัญชี (และรับเอง ไม่ได้เลือกส่งของ) -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
         HardwareService().requestSignature(
           customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
           total: grandTotal.toDouble(),
@@ -214,6 +216,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     required List<PaymentRecord> payments,
     String? cashierName,
     String? remark,
+    Uint8List? signatureBytes,
   }) async {
     try {
       bool hasCash = payments.any((p) =>
@@ -227,14 +230,13 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           payments.any((p) => PaymentTotalsService.isCreditMethod(p.method));
 
       if (isCreditOnly && customer != null) {
-        final sigBytes = await HardwareService().fetchLatestSignature();
         await receiptService.printDeliveryNote(
           orderId: orderId,
           items: items,
           customer: customer,
           discount: discount,
           remark: remark,
-          signatureBytes: sigBytes,
+          signatureBytes: signatureBytes,
         );
       } else {
         await receiptService.printReceipt(
@@ -288,7 +290,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
 
       Uint8List? imageBytes;
       if (hasCredit) {
-        final sigBytes = await HardwareService().fetchLatestSignature();
+        final sigBytes = await OrderSignatureService().getOrderSignature(orderId) ??
+            await HardwareService().fetchLatestSignature();
         imageBytes = await receiptService.captureDeliveryNoteImage(
           orderId: orderId,
           items: items,
@@ -596,6 +599,20 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
         HardwareService().openDrawer();
       }
 
+      // ✍️ ดึงลายเซ็นจาก ESP32 เก็บผูกกับ orderId ก่อน reset จอและล้างลายเซ็นบน Backend
+      Uint8List? capturedSignature;
+      if (session.deliveryType != DeliveryType.delivery) {
+        capturedSignature = await HardwareService().fetchLatestSignature();
+        if (capturedSignature != null && capturedSignature.isNotEmpty) {
+          await OrderSignatureService().saveOrderSignature(
+            orderId: orderId,
+            signatureBytes: capturedSignature,
+            source: 'ESP32',
+            signerName: snapshotCustomer?.name,
+          );
+        }
+      }
+
       if (mounted) {
         Navigator.of(context).pop(true);
       }
@@ -620,6 +637,7 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
           payments: finalPayments,
           cashierName: cashierName,
           remark: receiptNote,
+          signatureBytes: capturedSignature,
         );
       }
 
@@ -701,6 +719,8 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               isCopy: false,
               isCreditSale: hasCreditInBill,
               invoiceNumberOverride: officialInvoiceNum,
+              issuedAt: DateTime.now(),
+              signatureBytes: capturedSignature,
             );
           } catch (e, st) {
             LoggerService.error(

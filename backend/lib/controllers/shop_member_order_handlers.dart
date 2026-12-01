@@ -161,6 +161,159 @@ extension _ShopMemberOrderHandlers on ShopController {
     }
   }
 
+  // PUT / POST /api/v1/shop-member/profile (verified member identity only)
+  Future<Response> _updateMemberProfile(Request request) async {
+    try {
+      final identity = request.context[lineIdentityContextKey];
+      if (identity is! LineIdentity) {
+        return Response.unauthorized(
+          jsonEncode({'status': 'error', 'message': 'Authentication required'}),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+      final conn = await DbConfig().connection;
+      final customerId = await _memberTierService.resolveCustomerId(
+        conn,
+        identity.subject,
+        authenticatedCustomerId: identity.customerId,
+      );
+      if (customerId == null) {
+        return Response(
+          404,
+          body: jsonEncode({
+            'status': 'error',
+            'message': 'ไม่พบข้อมูลลูกค้าในระบบ',
+          }),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+
+      final decoded = jsonDecode(await request.readAsString());
+      if (decoded is! Map<String, dynamic>) {
+        return Response.badRequest(
+          body: jsonEncode({
+            'status': 'error',
+            'message': 'Invalid profile payload',
+          }),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        );
+      }
+
+      final legalFullName = decoded.containsKey('legalFullName')
+          ? MembershipSecurity.cleanOptionalText(
+              '${decoded['legalFullName'] ?? ''}',
+              255,
+            )
+          : null;
+      final phoneOwnerName = decoded.containsKey('phoneOwnerName')
+          ? MembershipSecurity.cleanOptionalText(
+              '${decoded['phoneOwnerName'] ?? ''}',
+              255,
+            )
+          : null;
+      final address = decoded.containsKey('address')
+          ? MembershipSecurity.cleanOptionalText(
+              '${decoded['address'] ?? ''}',
+              2000,
+            )
+          : null;
+      final shippingAddress = decoded.containsKey('shippingAddress')
+          ? MembershipSecurity.cleanOptionalText(
+              '${decoded['shippingAddress'] ?? ''}',
+              2000,
+            )
+          : null;
+
+      final rawNationalId = decoded['nationalId']?.toString().trim() ?? '';
+      final hasNationalIdInput =
+          decoded.containsKey('nationalId') && rawNationalId.isNotEmpty;
+      final cleanNationalId = hasNationalIdInput
+          ? MembershipSecurity.validateOptionalThaiNationalId(rawNationalId)
+          : null;
+      final pdpa = MembershipSecurity.parsePdpaConsent(
+        decoded['pdpaAccepted'],
+        decoded['pdpaVersion'],
+      );
+
+      if (cleanNationalId != null) {
+        final dupNid = await conn.execute(
+          'SELECT id FROM customer WHERE nationalId = :nid AND id != :customerId LIMIT 1',
+          {'nid': cleanNationalId, 'customerId': customerId},
+        );
+        if (dupNid.rows.isNotEmpty) {
+          throw const MembershipException(
+            409,
+            'NATIONAL_ID_EXISTS',
+            'เลขบัตรประชาชนนี้ผูกกับบัญชีอื่นแล้ว กรุณาติดต่อร้านตรวจสอบ',
+          );
+        }
+      }
+
+      await conn.execute(
+        '''UPDATE customer
+           SET firstName = COALESCE(:legalFirstName, firstName),
+               legal_full_name = CASE WHEN :hasLegal = 1 THEN :legalFullName ELSE legal_full_name END,
+               phone_owner_name = CASE WHEN :hasPhoneOwner = 1 THEN :phoneOwnerName ELSE phone_owner_name END,
+               nationalId = CASE WHEN :hasNationalId = 1 THEN :nationalId ELSE nationalId END,
+               address = CASE WHEN :hasAddress = 1 THEN COALESCE(:address, '') ELSE address END,
+               shippingAddress = CASE WHEN :hasShipping = 1 THEN COALESCE(:shippingAddress, shippingAddress) ELSE shippingAddress END,
+               pdpa_accepted_at = IF(:pdpaAccepted = 1, COALESCE(pdpa_accepted_at, NOW()), pdpa_accepted_at),
+               pdpa_version = IF(:pdpaAccepted = 1, :pdpaVersion, pdpa_version),
+               updatedAt = NOW()
+           WHERE id = :customerId''',
+        {
+          'legalFirstName': legalFullName,
+          'hasLegal': decoded.containsKey('legalFullName') ? 1 : 0,
+          'legalFullName': legalFullName,
+          'hasPhoneOwner': decoded.containsKey('phoneOwnerName') ? 1 : 0,
+          'phoneOwnerName': phoneOwnerName,
+          'hasNationalId': hasNationalIdInput ? 1 : 0,
+          'nationalId': cleanNationalId,
+          'hasAddress': decoded.containsKey('address') ? 1 : 0,
+          'address': address,
+          'hasShipping': decoded.containsKey('shippingAddress') ? 1 : 0,
+          'shippingAddress': shippingAddress ?? address,
+          'pdpaAccepted': pdpa.accepted ? 1 : 0,
+          'pdpaVersion': pdpa.version,
+          'customerId': customerId,
+        },
+      );
+
+      final customer = await _memberTierService.memberProfileByCustomerId(
+        customerId,
+        connection: conn,
+      );
+
+      return Response.ok(
+        jsonEncode({
+          'status': 'success',
+          'message': 'บันทึกข้อมูลสมาชิกและภาษีเรียบร้อยแล้ว',
+          'customer': customer,
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    } on MembershipException catch (error) {
+      return Response(
+        error.statusCode,
+        body: jsonEncode({
+          'status': 'error',
+          'code': error.code,
+          'message': error.message,
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    } catch (e) {
+      stderr.writeln('❌ Error updating customer profile: $e');
+      return Response.internalServerError(
+        body: jsonEncode({
+          'status': 'error',
+          'message': 'Unable to update customer profile',
+        }),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+      );
+    }
+  }
+
   // POST /api/v1/shop/orders
   Future<Response> _createOrder(Request request) async {
     try {

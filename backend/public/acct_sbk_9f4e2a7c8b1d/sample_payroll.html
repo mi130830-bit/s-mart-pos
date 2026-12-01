@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ตัวอย่างเอกสารการจ่ายค่าจ้างแรงงานและทะเบียนสรุปเงินเดือน — บริษัท ส.บริการ ท่าข้าม จำกัด</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Sarabun", "TH Sarabun New", "Tahoma", sans-serif;
+      background: #ffffff;
+      color: #000000;
+      font-size: 13.5px;
+      line-height: 1.45;
+      padding: 20px 18px 40px;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid #000000;
+    }
+    .btn {
+      display: inline-block;
+      padding: 5px 12px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      background: #ffffff;
+      color: #000000;
+      font-family: inherit;
+      font-size: 13.5px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn:hover {
+      text-decoration: underline;
+    }
+    .sheet-page {
+      padding: 6px 0 24px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid #000000;
+      page-break-after: always;
+      break-after: page;
+    }
+    .sheet-page:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .doc-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #000000;
+    }
+    .company-block h1 {
+      font-size: 16.5px;
+      font-weight: 700;
+      margin: 0 0 2px;
+    }
+    .company-block p {
+      margin: 1px 0;
+      font-size: 12.5px;
+    }
+    .doc-box {
+      text-align: right;
+    }
+    .doc-box-title {
+      display: inline-block;
+      border: 1px solid #000000;
+      padding: 4px 10px;
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .doc-box p {
+      margin: 2px 0;
+      font-size: 12.5px;
+    }
+    table.payroll-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 10px;
+      font-size: 12px;
+    }
+    table.payroll-table th,
+    table.payroll-table td {
+      border: 1px solid #000000;
+      padding: 5px 5px;
+      background: #ffffff;
+      color: #000000;
+      vertical-align: middle;
+    }
+    table.payroll-table th {
+      text-align: center;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .text-left { text-align: left; }
+    .bold { font-weight: 700; }
+    .emp-box {
+      border: 1px solid #000000;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px 12px;
+    }
+    .emp-box div {
+      margin: 0;
+    }
+    .summary-bar {
+      border: 1px solid #000000;
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .cert-box {
+      border: 1px solid #000000;
+      padding: 8px 10px;
+      font-size: 12px;
+      margin-bottom: 12px;
+    }
+    .cert-box p {
+      margin: 2px 0;
+    }
+    .sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 14px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .sig-table td {
+      border: none;
+      text-align: center;
+      vertical-align: top;
+      padding: 8px 6px 2px;
+      font-size: 12.5px;
+    }
+    .sig-line {
+      white-space: nowrap;
+      margin-bottom: 3px;
+    }
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 10mm 11mm;
+      }
+      body {
+        padding: 0;
+        font-size: 9.5pt;
+      }
+      .topbar {
+        display: none;
+      }
+      .sheet-page {
+        padding: 0;
+        margin: 0;
+        border-bottom: none;
+      }
+      .doc-top {
+        margin-bottom: 7px;
+        padding-bottom: 5px;
+      }
+      .emp-box {
+        padding: 5px 8px;
+        margin-bottom: 6px;
+        font-size: 9pt;
+      }
+      table.payroll-table {
+        font-size: 8.8pt;
+        margin: 6px 0 7px;
+      }
+      table.payroll-table th,
+      table.payroll-table td {
+        padding: 3.5px 4px;
+      }
+      .summary-bar {
+        padding: 5px 8px;
+        font-size: 9.5pt;
+        margin-bottom: 6px;
+      }
+      .cert-box {
+        padding: 5px 8px;
+        font-size: 8.5pt;
+        margin-bottom: 8px;
+      }
+      .sig-table {
+        margin-top: 8px;
+      }
+      .sig-table td {
+        padding: 4px 6px 2px;
+        font-size: 9pt;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div><strong>ตัวอย่างใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (1 คนต่อ 1 แผ่น) และทะเบียนสรุปเงินเดือน-ประกันสังคมส่งสำนักงานบัญชี (ข้อมูลสมมติ)</strong></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a class="btn" href="./index.html">กลับหน้าบันทึกนำส่ง</a>
+        <a class="btn" href="sample_payroll.pdf?v=20261201v3" target="_blank" rel="noopener">เปิด / ดาวน์โหลดไฟล์ PDF</a>
+        <button class="btn" type="button" onclick="window.print()">พิมพ์แบบฟอร์มตัวอย่าง</button>
+      </div>
+    </div>
+
+    <!-- หน้าที่ 1: ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์ — 1 คนต่อ 1 แผ่น) -->
+    <article class="sheet-page">
+      <div class="doc-top">
+        <div class="company-block">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-box">
+          <div class="doc-box-title">ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์)</div>
+          <p><strong>เลขที่เอกสาร:</strong> WP-2570-01-EMP001 (ตัวอย่างสมมติ — แยก 1 คนต่อ 1 แผ่น/เดือน)</p>
+          <p><strong>ประจำเดือน:</strong> มกราคม 2570 &nbsp;|&nbsp; <strong>วิธีการรับเงิน:</strong> [✓] เงินสดรายสัปดาห์ &nbsp; [ ] โอนผ่านบัญชีธนาคารของบริษัทฯ</p>
+        </div>
+      </div>
+
+      <div class="emp-box">
+        <div><strong>รหัสพนักงาน:</strong> EMP-001</div>
+        <div><strong>ชื่อ - นามสกุล:</strong> นายตัวอย่าง หนึ่ง</div>
+        <div><strong>เลขประจำตัวประชาชน:</strong> 1-6705-XXXXX-XX-1</div>
+        <div><strong>ตำแหน่งงาน:</strong> พนักงานขายและบริการลูกค้า</div>
+        <div><strong>อัตราค่าจ้างปกติ:</strong> วันละ 400.00 บาท</div>
+        <div><strong>ประเภทเงินได้:</strong> เงินได้พึงประเมิน มาตรา 40(1)</div>
+      </div>
+
+      <table class="payroll-table">
+        <thead>
+          <tr>
+            <th style="width: 6.5%;">งวดที่</th>
+            <th style="width: 13%;">ช่วงวันที่ปฏิบัติงาน</th>
+            <th style="width: 8%;">วันที่จ่ายเงิน</th>
+            <th style="width: 5.5%;">จำนวนวัน</th>
+            <th style="width: 6.5%;">อัตรา/วัน (บาท)</th>
+            <th style="width: 8%;">ค่าจ้างปกติ (บาท)</th>
+            <th style="width: 7.5%;">ค่าล่วงเวลา / ค่าเที่ยว</th>
+            <th style="width: 8%;">รวมเงินได้ (Gross)</th>
+            <th style="width: 7%;">หัก สปส. (5%)</th>
+            <th style="width: 7%;">หักเบิกล่วงหน้า</th>
+            <th style="width: 8%;">เงินรับสุทธิ (Net)</th>
+            <th style="width: 15%;">ลายมือชื่อพนักงานผู้รับเงิน / วันที่</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">สัปดาห์ที่ 1</td>
+            <td class="text-center">01/01/2570 – 02/01/2570</td>
+            <td class="text-center">02/01/2570</td>
+            <td class="text-center">2</td>
+            <td class="text-right">400.00</td>
+            <td class="text-right">800.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">800.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">800.00</td>
+            <td style="height: 25px;"></td>
+          </tr>
+          <tr>
+            <td class="text-center">สัปดาห์ที่ 2</td>
+            <td class="text-center">04/01/2570 – 09/01/2570</td>
+            <td class="text-center">09/01/2570</td>
+            <td class="text-center">6</td>
+            <td class="text-right">400.00</td>
+            <td class="text-right">2,400.00</td>
+            <td class="text-right">200.00</td>
+            <td class="text-right">2,600.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">2,600.00</td>
+            <td style="height: 25px;"></td>
+          </tr>
+          <tr>
+            <td class="text-center">สัปดาห์ที่ 3</td>
+            <td class="text-center">11/01/2570 – 16/01/2570</td>
+            <td class="text-center">16/01/2570</td>
+            <td class="text-center">6</td>
+            <td class="text-right">400.00</td>
+            <td class="text-right">2,400.00</td>
+            <td class="text-right">200.00</td>
+            <td class="text-right">2,600.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">2,600.00</td>
+            <td style="height: 25px;"></td>
+          </tr>
+          <tr>
+            <td class="text-center">สัปดาห์ที่ 4</td>
+            <td class="text-center">18/01/2570 – 23/01/2570</td>
+            <td class="text-center">23/01/2570</td>
+            <td class="text-center">6</td>
+            <td class="text-right">400.00</td>
+            <td class="text-right">2,400.00</td>
+            <td class="text-right">200.00</td>
+            <td class="text-right">2,600.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">2,600.00</td>
+            <td style="height: 25px;"></td>
+          </tr>
+          <tr>
+            <td class="text-center">สัปดาห์ที่ 5</td>
+            <td class="text-center">25/01/2570 – 30/01/2570</td>
+            <td class="text-center">30/01/2570</td>
+            <td class="text-center">6</td>
+            <td class="text-right">400.00</td>
+            <td class="text-right">2,400.00</td>
+            <td class="text-right">200.00</td>
+            <td class="text-right">2,600.00</td>
+            <td class="text-right">560.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">2,040.00</td>
+            <td style="height: 25px;"></td>
+          </tr>
+          <tr>
+            <td class="text-center bold" colspan="3">รวมทั้งเดือน (สรุปยอดค่าจ้างและประกันสังคมประจำเดือนในใบเดียว)</td>
+            <td class="text-center bold">26</td>
+            <td class="text-center">—</td>
+            <td class="text-right bold">10,400.00</td>
+            <td class="text-right bold">800.00</td>
+            <td class="text-right bold">11,200.00</td>
+            <td class="text-right bold">560.00</td>
+            <td class="text-right bold">0.00</td>
+            <td class="text-right bold">10,640.00</td>
+            <td class="text-center">—</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="summary-bar">
+        <span>รวมเงินรับสุทธิทั้งเดือน (ตัวอักษร): (หนึ่งหมื่นหกร้อยสี่สิบบาทถ้วน)</span>
+        <span>ยอดรับสุทธิรวมทั้งเดือน: 10,640.00 บาท</span>
+      </div>
+
+      <div class="cert-box">
+        <p><strong>คำรับรองของผู้รับเงินและแนวปฏิบัติ:</strong> 1) แยกจัดทำเอกสารเฉพาะรายบุคคล (1 คนต่อ 1 แผ่น/เดือน) เพื่อรักษาความลับด้านอัตราค่าจ้างและข้อมูลส่วนบุคคลระหว่างพนักงาน โดยข้าพเจ้าขอรับรองว่าได้รับค่าจ้างตามงวดที่ลงลายมือชื่อข้างต้นครบถ้วนถูกต้องแล้ว</p>
+        <p>2) การหักเงินสมทบประกันสังคม มาตรา 33 (ร้อยละ 5 ของยอดค่าจ้างจริงรวมทั้งเดือน = 560.00 บาท) คำนวณรวบยอดหักในงวดสุดท้ายของเดือน (หรือทยอยหักสะสมรายงวด) และเอกสารแผ่นนี้ใช้เป็นใบสรุปยอดค่าจ้าง-ประกันสังคมประจำเดือนของพนักงานในใบเดียวโดยไม่ต้องออกสลิปแยกซ้ำ ทั้งนี้ แนบรายงานบันทึกเวลาทำงานจากระบบและสำเนาบัตรประชาชนในแฟ้มประวัติพนักงานไว้เป็นหลักฐานประกอบ</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้จัดทำ / ผู้จ่ายเงิน</div>
+            <div>(.......................................)</div>
+            <div>วันที่ ........../........../..........</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้ตรวจสอบ</div>
+            <div>(.......................................)</div>
+            <div>วันที่ ........../........../..........</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้อนุมัติจ่าย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>กรรมการผู้จัดการ &nbsp; วันที่ ........../........../..........</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 2: ทะเบียนสรุปเงินเดือน ค่าจ้างแรงงาน ประกันสังคม และภาษีหัก ณ ที่จ่าย ประจำเดือน -->
+    <article class="sheet-page">
+      <div class="doc-top">
+        <div class="company-block">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-box">
+          <div class="doc-box-title">ทะเบียนสรุปเงินเดือน ค่าจ้างแรงงาน ประกันสังคม และ ภ.ง.ด.1 ประจำเดือน</div>
+          <p><strong>ประจำเดือน:</strong> มกราคม 2570 (เอกสารสรุปภายในสำหรับนำส่งสำนักงานบัญชีเท่านั้น — ไม่เปิดเผยแก่พนักงานรายอื่น)</p>
+          <p><strong>วัตถุประสงค์:</strong> ประกอบการยื่นแบบ สปส.1-10 (ประกันสังคม) และแบบ ภ.ง.ด.1 ประจำเดือน</p>
+        </div>
+      </div>
+
+      <table class="payroll-table">
+        <thead>
+          <tr>
+            <th style="width: 3.5%;">ลำดับ</th>
+            <th style="width: 6.5%;">รหัส</th>
+            <th style="width: 14%;">ชื่อ - นามสกุล</th>
+            <th style="width: 11.5%;">เลขประจำตัวประชาชน</th>
+            <th style="width: 14.5%;">ตำแหน่ง / ประเภทเงินได้</th>
+            <th style="width: 8%;">เงินเดือน / ค่าจ้างรวมทั้งเดือน</th>
+            <th style="width: 7%;">ค่าล่วงเวลา / ค่าเที่ยว</th>
+            <th style="width: 8%;">รวมเงินได้ทั้งเดือน (Gross)</th>
+            <th style="width: 7%;">ประกันสังคม ส่วนลูกจ้าง (5%)</th>
+            <th style="width: 7%;">ประกันสังคม ส่วนนายจ้าง (5%)</th>
+            <th style="width: 6%;">ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1)</th>
+            <th style="width: 7%;">เงินได้สุทธิ รับจริง</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">1</td>
+            <td class="text-center">EMP-001</td>
+            <td>นายตัวอย่าง หนึ่ง</td>
+            <td class="text-center">1-6705-XXXXX-XX-1</td>
+            <td>พนักงานขายและบริการลูกค้า / ม.40(1)</td>
+            <td class="text-right">10,400.00</td>
+            <td class="text-right">800.00</td>
+            <td class="text-right">11,200.00</td>
+            <td class="text-right">560.00</td>
+            <td class="text-right">560.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">10,640.00</td>
+          </tr>
+          <tr>
+            <td class="text-center">2</td>
+            <td class="text-center">EMP-002</td>
+            <td>นางสาวตัวอย่าง สอง</td>
+            <td class="text-center">1-6705-XXXXX-XX-2</td>
+            <td>พนักงานบริการหน้าลาน / ม.40(1)</td>
+            <td class="text-right">10,400.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">10,400.00</td>
+            <td class="text-right">520.00</td>
+            <td class="text-right">520.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">9,880.00</td>
+          </tr>
+          <tr>
+            <td class="text-center">3</td>
+            <td class="text-center">EMP-003</td>
+            <td>นายตัวอย่าง สาม</td>
+            <td class="text-center">1-6705-XXXXX-XX-3</td>
+            <td>พนักงานขับรถและคลังสินค้า / ม.40(1)</td>
+            <td class="text-right">11,700.00</td>
+            <td class="text-right">1,200.00</td>
+            <td class="text-right">12,900.00</td>
+            <td class="text-right">645.00</td>
+            <td class="text-right">645.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">12,255.00</td>
+          </tr>
+          <tr>
+            <td class="text-center">4</td>
+            <td class="text-center">EXEC-01</td>
+            <td>นายตัวอย่าง ผู้บริหาร</td>
+            <td class="text-center">1-6705-XXXXX-XX-4</td>
+            <td>กรรมการผู้จัดการ / ม.40(1)</td>
+            <td class="text-right">35,000.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">35,000.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">458.33</td>
+            <td class="text-right bold">34,541.67</td>
+          </tr>
+          <tr>
+            <td class="text-center">5</td>
+            <td class="text-center">DIR-01</td>
+            <td>นางสาวตัวอย่าง กรรมการ</td>
+            <td class="text-center">1-6705-XXXXX-XX-5</td>
+            <td>กรรมการบริหาร / ม.40(2)</td>
+            <td class="text-right">10,000.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">10,000.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right">0.00</td>
+            <td class="text-right bold">10,000.00</td>
+          </tr>
+          <tr>
+            <td class="text-center bold" colspan="5">รวมทั้งสิ้นประจำเดือน (จำนวน 5 ราย)</td>
+            <td class="text-right bold">77,500.00</td>
+            <td class="text-right bold">2,000.00</td>
+            <td class="text-right bold">79,500.00</td>
+            <td class="text-right bold">1,725.00</td>
+            <td class="text-right bold">1,725.00</td>
+            <td class="text-right bold">458.33</td>
+            <td class="text-right bold">77,316.67</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="cert-box">
+        <p><strong>หมายเหตุประกอบการกระทบยอดรายเดือน:</strong></p>
+        <p>1. ค่าจ้างพนักงาน (ลำดับที่ 1–3) เป็นยอดรวมตลอดทั้งเดือนจาก "ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน (แบ่งงวดรายสัปดาห์)" แยกเฉพาะรายบุคคล 1 คนต่อ 1 แผ่น (เช่น WP-2570-01-EMP001 ถึง EMP003) ซึ่งพนักงานลงลายมือชื่อรับเงินครบถ้วนตามงวดที่มาปฏิบัติงานจริง และใช้เป็นใบสรุปยอดประจำเดือนของพนักงานแต่ละรายในแผ่นเดียว</p>
+        <p>2. เงินสมทบประกันสังคม (สปส.1-10) นำส่งรวมสองฝ่ายเป็นเงิน 3,450.00 บาท (ส่วนลูกจ้าง 1,725.00 บาท + ส่วนนายจ้าง 1,725.00 บาท) ภายในวันที่ 15 ของเดือนถัดไป ส่วนกรรมการผู้มีอำนาจและกรรมการบริหาร/ที่ปรึกษาอาวุโสตาม ม.40(2) ไม่อยู่ในบังคับผู้ประกันตนมาตรา 33</p>
+        <p>3. ภาษีเงินได้หัก ณ ที่จ่ายตามแบบ ภ.ง.ด.1 นำส่งภายในวันที่ 7 ของเดือนถัดไป (หรือภายในวันที่ 15 กรณีนำส่งผ่านระบบอิเล็กทรอนิกส์)</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้จัดทำรายงาน</div>
+            <div>(.......................................)</div>
+            <div>วันที่ ........../........../..........</div>
+          </td>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้รับรองความถูกต้อง</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>กรรมการผู้มีอำนาจลงนาม บริษัท ส.บริการ ท่าข้าม จำกัด &nbsp; วันที่ ........../........../..........</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+  </div>
+</body>
+</html>

@@ -434,6 +434,12 @@ class JobController {
 
       // ── Update delivery_jobs status ───────────────────────────
       if (orderId > 0) {
+        await _saveOrderSignatureIfProvided(
+          conn,
+          orderId: orderId,
+          rawBase64: payload['customerSignatureBase64']?.toString() ?? '',
+          signerName: payload['signerName']?.toString() ?? customerName,
+        );
         try {
           await conn.execute(
             "UPDATE delivery_jobs SET status = 'COMPLETED' WHERE orderId = :oid",
@@ -549,5 +555,50 @@ class JobController {
             sin(dLon / 2);
     final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
     return earthRadiusKm * c;
+  }
+
+  static Future<void> _saveOrderSignatureIfProvided(
+    dynamic conn, {
+    required int orderId,
+    required String rawBase64,
+    String? signerName,
+  }) async {
+    final trimmed = rawBase64.trim();
+    if (orderId <= 0 || trimmed.isEmpty) return;
+    final cleanB64 = trimmed.contains(',') ? trimmed.split(',').last : trimmed;
+    if (cleanB64.length > 700000) return; // Guard against oversized payloads
+
+    try {
+      final decoded = base64Decode(cleanB64);
+      if (decoded.isEmpty) return;
+
+      await conn.execute('''
+        CREATE TABLE IF NOT EXISTS order_signatures (
+          orderId INT PRIMARY KEY,
+          signatureBase64 MEDIUMTEXT NOT NULL,
+          source VARCHAR(32) NOT NULL DEFAULT 'ESP32',
+          signerName VARCHAR(255) NULL,
+          signedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      ''');
+      await conn.execute('''
+        INSERT INTO order_signatures (orderId, signatureBase64, source, signerName, signedAt)
+        VALUES (:orderId, :sig, 'SLINK', :signerName, NOW())
+        ON DUPLICATE KEY UPDATE
+          signatureBase64 = VALUES(signatureBase64),
+          source = VALUES(source),
+          signerName = COALESCE(VALUES(signerName), signerName),
+          signedAt = NOW()
+      ''', {
+        'orderId': orderId,
+        'sig': cleanB64,
+        'signerName': (signerName != null && signerName.trim().isNotEmpty)
+            ? signerName.trim()
+            : null,
+      });
+    } catch (e) {
+      stderr.writeln('⚠️ [JobController] save signature error: $e');
+    }
   }
 }

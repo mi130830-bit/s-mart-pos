@@ -5,6 +5,8 @@ import '../../../../models/order_item.dart';
 import '../../../../models/customer.dart';
 import '../../../../models/payment_record.dart';
 import '../../../../services/printing/receipt_service.dart';
+import '../../../../services/printing/handlers/tax_invoice_handler.dart';
+import '../../../../services/sales/payment_totals_service.dart';
 import '../../../../widgets/common/barcode_listener_wrapper.dart';
 
 import '../../../../services/tax_invoice_service.dart';
@@ -97,43 +99,7 @@ class ReprintDialog extends StatelessWidget {
     Navigator.pop(ctx);
   }
 
-  Future<String?> _confirmDocChoice(BuildContext ctx, String? invoiceNum) async {
-    return showDialog<String>(
-      context: ctx,
-      builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.print, color: Colors.indigo),
-            SizedBox(width: 8),
-            Text('เลือกรูปแบบใบกำกับภาษี'),
-          ],
-        ),
-        content: Text(
-          'บิลนี้ออกใบกำกับภาษีเลขที่ ${invoiceNum ?? "-"} ไปแล้ว\n'
-          'คุณต้องการพิมพ์แบบใด?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, 'CANCEL'),
-            child: const Text('ยกเลิก'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(c, 'COPY'),
-            child: const Text('[ สำเนา / COPY ]'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
-            onPressed: () => Navigator.pop(c, 'ORIGINAL'),
-            child: const Text('[ ต้นฉบับ / ORIGINAL ]',
-                style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _printTaxInvoiceA4(BuildContext ctx) async {
+  Future<void> _printTaxInvoice(BuildContext ctx, PdfPageFormat pageFormat) async {
     final effectiveCustomer = customer ??
         Customer(
           id: 0,
@@ -148,31 +114,16 @@ class ReprintDialog extends StatelessWidget {
 
     if (isCopy) {
       if (!ctx.mounted) return;
-      final docChoice = await _confirmDocChoice(ctx, invoiceNum);
+      final docChoice =
+          await TaxInvoiceHandler.confirmCopyOrOriginal(ctx, invoiceNum);
       if (docChoice == null || docChoice == 'CANCEL') return;
       isCopy = (docChoice == 'COPY');
     }
 
-    Customer effCustomer = effectiveCustomer;
-    if (taxInv != null) {
-      effCustomer = effCustomer.copyWith(
-        firstName: taxInv.customerName.isNotEmpty
-            ? taxInv.customerName
-            : effCustomer.firstName,
-        taxId: (effCustomer.taxId?.trim().isNotEmpty == true)
-            ? effCustomer.taxId
-            : taxInv.customerTaxId,
-        address: (effCustomer.address?.trim().isNotEmpty == true)
-            ? effCustomer.address
-            : taxInv.customerAddress,
-        branch: taxInv.customerBranch.isNotEmpty
-            ? taxInv.customerBranch
-            : effCustomer.branch,
-        phone: (effCustomer.phone?.trim().isNotEmpty == true)
-            ? effCustomer.phone
-            : taxInv.customerPhone,
-      );
-    }
+    final effCustomer =
+        TaxInvoiceHandler.mergeCustomerWithTaxInvoice(effectiveCustomer, taxInv);
+    final bool isCreditSale = (grandTotal - received) > 0.01 ||
+        payments.any((p) => PaymentTotalsService.isCreditMethod(p.method));
 
     receiptService.printTaxInvoice(
       orderId: orderId,
@@ -182,76 +133,28 @@ class ReprintDialog extends StatelessWidget {
       grandTotal: grandTotal,
       vatRate: 7.0,
       customer: effCustomer,
-      pageFormatOverride: PdfPageFormat.a4,
+      pageFormatOverride: pageFormat,
       cashierName: cashierName,
       remark: remark,
       isCopy: isCopy,
+      isCreditSale: isCreditSale,
       invoiceNumberOverride: invoiceNum,
+      issuedAt: taxInv?.createdAt,
     );
     if (ctx.mounted) Navigator.pop(ctx);
   }
 
-  Future<void> _printTaxInvoiceA5(BuildContext ctx) async {
-    final effectiveCustomer = customer ??
-        Customer(
-          id: 0,
-          memberCode: '-',
-          firstName: 'ลูกค้าทั่วไป (สด)',
-          currentPoints: 0,
-        );
+  Future<void> _printTaxInvoiceA4(BuildContext ctx) =>
+      _printTaxInvoice(ctx, PdfPageFormat.a4);
 
-    final taxInv = await TaxInvoiceService().getTaxInvoiceByOrderId(orderId);
-    final String? invoiceNum = taxInv?.invoiceNumber;
-    bool isCopy = taxInv != null;
-
-    if (isCopy) {
-      if (!ctx.mounted) return;
-      final docChoice = await _confirmDocChoice(ctx, invoiceNum);
-      if (docChoice == null || docChoice == 'CANCEL') return;
-      isCopy = (docChoice == 'COPY');
-    }
-
-    Customer effCustomer = effectiveCustomer;
-    if (taxInv != null) {
-      effCustomer = effCustomer.copyWith(
-        firstName: taxInv.customerName.isNotEmpty
-            ? taxInv.customerName
-            : effCustomer.firstName,
-        taxId: (effCustomer.taxId?.trim().isNotEmpty == true)
-            ? effCustomer.taxId
-            : taxInv.customerTaxId,
-        address: (effCustomer.address?.trim().isNotEmpty == true)
-            ? effCustomer.address
-            : taxInv.customerAddress,
-        branch: taxInv.customerBranch.isNotEmpty
-            ? taxInv.customerBranch
-            : effCustomer.branch,
-        phone: (effCustomer.phone?.trim().isNotEmpty == true)
-            ? effCustomer.phone
-            : taxInv.customerPhone,
+  Future<void> _printTaxInvoiceA5(BuildContext ctx) => _printTaxInvoice(
+        ctx,
+        const PdfPageFormat(
+          148 * PdfPageFormat.mm,
+          210 * PdfPageFormat.mm,
+          marginAll: 0,
+        ),
       );
-    }
-
-    receiptService.printTaxInvoice(
-      orderId: orderId,
-      items: items,
-      total: total,
-      discount: discount,
-      grandTotal: grandTotal,
-      vatRate: 7.0,
-      customer: effCustomer,
-      pageFormatOverride: const PdfPageFormat(
-        148 * PdfPageFormat.mm,
-        210 * PdfPageFormat.mm,
-        marginAll: 0,
-      ),
-      cashierName: cashierName,
-      remark: remark,
-      isCopy: isCopy,
-      invoiceNumberOverride: invoiceNum,
-    );
-    if (ctx.mounted) Navigator.pop(ctx);
-  }
 
   @override
   Widget build(BuildContext context) {
