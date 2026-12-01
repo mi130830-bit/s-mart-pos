@@ -32,7 +32,7 @@ String storePromptPay = "0622388730";
 #define BL_PWM_FREQ  5000
 #define BL_PWM_RES      8
 #define BL_BRIGHT_FULL 255
-#define BL_BRIGHT_DIM   30   // หรี่ไฟ Backlight ~12% สำหรับหน้าพักจอนาฬิกาขยับทุก 1 วิ
+#define BL_BRIGHT_DIM   46   // หรี่ไฟ Backlight 18% สำหรับหน้าพักจอนาฬิกาขยับทุก 1 วิ
 
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);   // polling, no IRQ
@@ -110,6 +110,8 @@ void beepSuccess() { playBeep(1800, 80); delay(60); playBeep(2800, 120); }
 void beepAlert()   { playBeep(1200, 80); } // เสียงสั้น ไม่บล็อก loop
 
 int ssX = 20, ssY = 40, ssDx = 9, ssDy = 7, ssPrevX = -1, ssPrevY = -1, ssPrevW = 0, ssPrevH = 0;
+uint8_t ssColIdx = 0;
+const uint16_t ssColors[3] = {TFT_WHITE, TFT_GREEN, TFT_YELLOW};
 unsigned long lastSsTick = 0;
 
 void renderMonitorScreen();
@@ -144,9 +146,11 @@ void tickScreensaver() {
   int bw = tft.textWidth(buf, 6) + 4, bh = tft.fontHeight(6);
   int maxX = max(2, SCR_W - bw - 2), maxY = max(2, SCR_H - bh - 2);
   ssX += ssDx; ssY += ssDy;
-  if (ssX <= 2 || ssX >= maxX) { ssDx = -ssDx; ssX = constrain(ssX, 2, maxX); }
-  if (ssY <= 2 || ssY >= maxY) { ssDy = -ssDy; ssY = constrain(ssY, 2, maxY); }
-  tft.setTextColor(0x05FF, TFT_BLACK);
+  bool hit = false;
+  if (ssX <= 2 || ssX >= maxX) { ssDx = -ssDx; ssX = constrain(ssX, 2, maxX); hit = true; }
+  if (ssY <= 2 || ssY >= maxY) { ssDy = -ssDy; ssY = constrain(ssY, 2, maxY); hit = true; }
+  if (hit) ssColIdx = (ssColIdx + 1) % 3;
+  tft.setTextColor(ssColors[ssColIdx], TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
   tft.drawString(buf, ssX, ssY, 6);
   ssPrevX = ssX; ssPrevY = ssY; ssPrevW = bw; ssPrevH = bh;
