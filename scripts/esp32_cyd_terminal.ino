@@ -32,7 +32,7 @@ String storePromptPay = "0622388730";
 #define BL_PWM_FREQ  5000
 #define BL_PWM_RES      8
 #define BL_BRIGHT_FULL 255
-#define BL_BRIGHT_DIM    0   // ปิดหน้าจอสนิท 100% (Turn off backlight completely)
+#define BL_BRIGHT_DIM   30   // หรี่ไฟ Backlight ~12% สำหรับหน้าพักจอนาฬิกาขยับทุก 1 วิ
 
 SPIClass myTouchSpi(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS);   // polling, no IRQ
@@ -76,7 +76,7 @@ enum TerminalMode {
   MODE_WIFI_KEYBOARD
 };
 TerminalMode currentMode = MODE_MONITOR;
-int activeStation = 1;
+int activeStation = 2; // ล็อกกลุ่มเครื่อง MITI + MS (ไม่ยุ่ง M1 แคชเชียร์)
 
 // --- Wi-Fi Configuration Storage ---
 String currentSsid     = "Kankanda_2.4G";
@@ -109,17 +109,20 @@ void beepTap()     { playBeep(2200, 30); }
 void beepSuccess() { playBeep(1800, 80); delay(60); playBeep(2800, 120); }
 void beepAlert()   { playBeep(1200, 80); } // เสียงสั้น ไม่บล็อก loop
 
-void setBacklight(uint8_t brightness) {
-  if (brightness == 0) {
+int ssX = 20, ssY = 40, ssDx = 9, ssDy = 7, ssPrevX = -1, ssPrevY = -1;
+unsigned long lastSsTick = 0;
+
+void renderMonitorScreen();
+
+void setBacklight(uint8_t b) {
+  tft.writecommand(b == 0 ? 0x28 : 0x29);
+  if (b == 0 || b >= 255) {
     ledcDetach(TFT_BL_PIN);
     pinMode(TFT_BL_PIN, OUTPUT);
-    digitalWrite(TFT_BL_PIN, LOW); // ดับไฟ Backlight สนิท 100%
-    tft.writecommand(0x28);        // ILI9341 DISPOFF (ปิดการขับผลึก LCD)
+    digitalWrite(TFT_BL_PIN, b ? HIGH : LOW);
   } else {
-    tft.writecommand(0x29);        // ILI9341 DISPON (เปิดการขับผลึก LCD)
-    ledcDetach(TFT_BL_PIN);
-    pinMode(TFT_BL_PIN, OUTPUT);
-    digitalWrite(TFT_BL_PIN, HIGH);// เปิดไฟ Backlight สว่างเต็มที่ 100%
+    ledcAttach(TFT_BL_PIN, BL_PWM_FREQ, BL_PWM_RES);
+    ledcWrite(TFT_BL_PIN, b);
   }
 }
 
@@ -127,8 +130,25 @@ void wakeScreen() {
   lastActivityTime = millis();
   if (isScreenDimmed) {
     isScreenDimmed = false;
+    ssPrevX = -1;
     setBacklight(BL_BRIGHT_FULL);
+    if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) renderMonitorScreen();
   }
+}
+
+void tickScreensaver() {
+  if (ssPrevX >= 0) tft.fillRect(ssPrevX, ssPrevY, 114, 28, TFT_BLACK);
+  ssX += ssDx; ssY += ssDy;
+  int maxX = SCR_W - 116, maxY = SCR_H - 30;
+  if (ssX <= 2 || ssX >= maxX) { ssDx = -ssDx; ssX = constrain(ssX, 2, maxX); }
+  if (ssY <= 2 || ssY >= maxY) { ssDy = -ssDy; ssY = constrain(ssY, 2, maxY); }
+  struct tm ti;
+  char buf[12] = "--:--:--";
+  if (getLocalTime(&ti, 5)) sprintf(buf, "%02d:%02d:%02d", ti.tm_hour, ti.tm_min, ti.tm_sec);
+  tft.setTextColor(0x05FF, TFT_BLACK);
+  tft.setTextDatum(TL_DATUM);
+  tft.drawString(buf, ssX, ssY, 4);
+  ssPrevX = ssX; ssPrevY = ssY;
 }
 
 // --- POS Data & Idle Transition Tracking ---
@@ -1178,17 +1198,8 @@ void handleSettingsTouch(int tx, int ty) {
     int byR_ROT = byR2 + 38;
     int byR3    = SCR_H - 42;
 
-    // เลือก Station ใน Landscape
-    if (tx >= 46 && tx <= 154 && ty >= byL_STA+5 && ty <= byL_STA+35) {
-      int chosen = (tx < 82) ? 1 : ((tx < 118) ? 2 : 3);
-      if (chosen != activeStation) {
-        beepTap();
-        activeStation = chosen;
-        prefs.putInt("station", activeStation);
-        renderSettingsScreen();
-        delay(150);
-      }
-    } else if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+32) {
+    // ล็อกเฉพาะเครื่อง MITI + MS อัตโนมัติ (ไม่ให้สลับไป M1)
+    if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+32) {
       // SCAN WIFI
       beepTap();
       currentMode = MODE_WIFI_SCAN;
@@ -1222,18 +1233,8 @@ void handleSettingsTouch(int tx, int ty) {
       renderMonitorScreen(); delay(200);
     }
   } else {
-    // ── Touch Handling ใน Portrait (240x320) ──
-    // 1. เลือก Station (ty: 86..128, tx: 84..228)
-    if (tx >= 84 && tx <= 228 && ty >= 86 && ty <= 128) {
-      int chosen = (tx < 132) ? 1 : ((tx < 180) ? 2 : 3);
-      if (chosen != activeStation) {
-        beepTap();
-        activeStation = chosen;
-        prefs.putInt("station", activeStation);
-        renderSettingsScreen();
-        delay(150);
-      }
-    } else if (tx >= 6 && tx <= 234 && ty >= 132 && ty <= 164) {
+    // ── Touch Handling ใน Portrait (240x320) — ล็อก MITI + MS อัตโนมัติ ──
+    if (tx >= 6 && tx <= 234 && ty >= 132 && ty <= 164) {
       // SCAN WIFI
       beepTap();
       currentMode = MODE_WIFI_SCAN;
@@ -1625,45 +1626,76 @@ void fetchCashierStatus() {
     return;
   }
   HTTPClient http;
-  String url = String(BACKEND_HOST)+"/api/v1/cashier-feed/status/"+String(activeStation);
+  String url = String(BACKEND_HOST)+"/api/v1/cashier-feed/status";
   http.begin(url);
   http.setTimeout(1500);
   int code=http.GET();
 
-  Serial.printf("[POLL] M%d -> HTTP %d\n", activeStation, code);
+  Serial.printf("[POLL] MITI/MS -> HTTP %d\n", code);
 
   if (code==200) {
     lastError="";
     String body=http.getString();
 
-    // Filter out 8KB signatureBase64 so doc(1024) never fails with JSON NoMemory
     StaticJsonDocument<256> filter;
-    filter["total"] = true;
-    filter["received"] = true;
-    filter["change"] = true;
-    filter["paymentType"] = true;
-    filter["customerName"] = true;
-    filter["qrPayload"] = true;
-    filter["signatureRequired"] = true;
-    filter["itemCount"] = true;
-    filter["status"] = true;
-    filter["updatedAt"] = true;
+    JsonObject mf = filter["machines"].createNestedObject();
+    mf["machineId"] = true; mf["deviceKey"] = true;
+    mf["total"] = true; mf["received"] = true; mf["change"] = true;
+    mf["paymentType"] = true; mf["customerName"] = true; mf["qrPayload"] = true;
+    mf["signatureRequired"] = true; mf["itemCount"] = true;
+    mf["status"] = true; mf["updatedAt"] = true;
 
-    DynamicJsonDocument doc(1024);
-    DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
-    if (err) { lastError="JSON err"; http.end(); return; }
+    DynamicJsonDocument doc(2048);
+    if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
+      lastError="JSON err"; http.end(); return;
+    }
 
-    float nTotal=doc["total"]|0.0f;
-    float nRec=doc["received"]|0.0f;
-    float nChg=doc["change"]|0.0f;
-    String nPay=doc["paymentType"]|"NONE";
-    String nCust=doc["customerName"]|"-";
-    String nQr=doc["qrPayload"]|"";
-    bool sigReq=doc["signatureRequired"]|false;
-    int nItems=doc["itemCount"]|0;
-    const char* rawStatus = doc["status"]|"IDLE";
+    JsonObject chosen;
+    int bestPrio = -1;
+    String bestUpd = "";
+    for (JsonObject m : doc["machines"].as<JsonArray>()) {
+      int mId = m["machineId"] | 0;
+      String dk = String((const char*)(m["deviceKey"] | ""));
+      dk.toUpperCase();
+      if (dk.indexOf("MITI") < 0 && dk.indexOf("MS") < 0 && !(dk.length() == 0 && mId == 2)) continue;
+      bool sReq = m["signatureRequired"] | false;
+      String st = String((const char*)(m["status"] | "IDLE"));
+      float tot = m["total"] | 0.0f;
+      String qr = String((const char*)(m["qrPayload"] | ""));
+      String upd = String((const char*)(m["updatedAt"] | ""));
+      int prio = (sReq || st == "SIGNING_REQUIRED") ? 3
+               : (st == "PAYMENT_PROMPTPAY" || qr.length() > 0 || tot > 0.001 || st == "SCANNING") ? 2
+               : (st == "COMPLETED" ? 1 : 0);
+      if (prio > bestPrio || (prio == bestPrio && upd > bestUpd)) {
+        bestPrio = prio; bestUpd = upd; chosen = m;
+      }
+    }
+
+    if (chosen.isNull()) {
+      lastSigReqState = false;
+      if (currentMode == MODE_SIGNATURE) {
+        currentMode = MODE_MONITOR;
+        clearSignatureBitmap();
+        renderMonitorScreen();
+      }
+      http.end();
+      return;
+    }
+
+    int matchedId = chosen["machineId"] | 2;
+    if (matchedId > 0) activeStation = matchedId;
+
+    float nTotal=chosen["total"]|0.0f;
+    float nRec=chosen["received"]|0.0f;
+    float nChg=chosen["change"]|0.0f;
+    String nPay=chosen["paymentType"]|"NONE";
+    String nCust=chosen["customerName"]|"-";
+    String nQr=chosen["qrPayload"]|"";
+    bool sigReq=chosen["signatureRequired"]|false;
+    int nItems=chosen["itemCount"]|0;
+    const char* rawStatus = chosen["status"]|"IDLE";
     String nStatus = String(rawStatus);
-    const char* rawUpdatedAt = doc["updatedAt"]|"";
+    const char* rawUpdatedAt = chosen["updatedAt"]|"";
     String nUpdatedAt = String(rawUpdatedAt);
 
     // 1. ถ้ามีออเดอร์ใหม่เข้ามาจริง (มียอดเงิน > 0 หรือมี QR Code หรือสถานะ SCANNING/PAYMENT หรือคำสั่งขอลายเซ็น)
@@ -1831,7 +1863,7 @@ void setup() {
   prefs.begin("cyd_pos", false);
   storePromptPay = prefs.getString("promptpay", "0622388730");
   isLandscape    = prefs.getBool("is_landscape", false); // default false = Portrait
-  activeStation  = prefs.getInt("station", 1);           // default 1 = Station M1
+  activeStation  = 2; prefs.putInt("station", 2);       // ล็อก MITI + MS เท่านั้น
   currentMode    = MODE_MONITOR;
 
   // 3. TFT Display & Dynamic Dimensions
@@ -1999,8 +2031,9 @@ void loop() {
         }
         delay(180);
       } else if (ty > NAV_H + 42) {
+        int maxY = by - 4;
         int bmpX = constrain(tx, 0, SIG_BMP_W - 1);
-        int bmpY = map(constrain(ty, 76, 270), 76, 270, 0, SIG_BMP_H - 1);
+        int bmpY = map(constrain(ty, 76, maxY), 76, maxY, 0, SIG_BMP_H - 1);
 
         bool newStroke = (sigPrevX < 0);
         if (!newStroke) {
@@ -2080,13 +2113,19 @@ void loop() {
     }
   }
 
-  // 🛡️ Auto Screen-Off Power Saver (1 นาที เมื่อไม่มีบิลและไม่มีการสัมผัส)
-  if (!isScreenDimmed && totalAmount == 0.0 && (millis() - lastActivityTime > DIM_TIMEOUT)) {
-    if (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2) {
-      isScreenDimmed = true;
-      setBacklight(BL_BRIGHT_DIM); // 0 = ปิดหน้าจอและ LCD สนิท 100%
-      Serial.println("[POWER] Screen turned OFF after 1 min idle");
-    }
+  // 🛡️ Screensaver หรี่ไฟ ~12% + นาฬิกาขยับเด้งทุก 1 วิ (หลังว่าง 1 นาที)
+  if (!isScreenDimmed && totalAmount <= 0.001 && serverQrPayload.length() == 0 &&
+      !isOrderCompleted && (millis() - lastActivityTime > DIM_TIMEOUT) &&
+      (currentMode == MODE_MONITOR_M1 || currentMode == MODE_MONITOR_M2)) {
+    isScreenDimmed = true;
+    ssPrevX = -1;
+    tft.fillScreen(TFT_BLACK);
+    setBacklight(BL_BRIGHT_DIM);
+    lastSsTick = 0;
+  }
+  if (isScreenDimmed && (millis() - lastSsTick >= 1000)) {
+    lastSsTick = millis();
+    tickScreensaver();
   }
 
   // Auto-timeout for signature screen (60s)

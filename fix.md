@@ -9081,7 +9081,10 @@ otate_backups.ps1 (  .bak ตกค้าง)
 - **อัปเกรดเฟิร์มแวร์ ESP32 CYD เวอร์ชั่นเต็ม (`scripts/esp32_cyd_terminal/esp32_cyd_terminal.ino` & `scripts/esp32_cyd_terminal.ino`)**:
   - สำรองไฟล์เดิมไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\code_backups\esp32_cyd_terminal.ino`
   - เพิ่ม `StaticJsonDocument<256> filter` ใน `fetchCashierStatus()` ข้าม `signatureBase64` (~8 KB) ป้องกันอาการ `"JSON err"` (`NoMemory`) ระหว่างดึงสถานะ และเพิ่มตัวกันส่งลายเซ็นว่าง (`sigPixelCount < 12` เตือน `PLEASE SIGN FIRST!`) แทนการส่งข้อความหลอก `"SIGNED_CONFIRMED"`
-  - คอมไพล์ผ่าน `arduino-cli` (`esp32:esp32:esp32`): `1,140,571` bytes (87% Flash) / `53,876` bytes (16% RAM) และแฟลชลงบอร์ดตัวเวอร์ชั่นเต็มบนพอร์ต `COM3` (MAC `a4:f0:0f:5a:f7:38`) สำเร็จ (`Hash of data verified`, `Hard resetting via RTS pin`)
+  - ล็อกให้ดึงสถานะผ่าน `/api/v1/cashier-feed/status` และคัดกรอง **เฉพาะเครื่อง `MITI` และ `MS` ทั้งคู่เท่านั้น** (ไม่รับสัญญาณจากเครื่องแคชเชียร์ `DESKTOP-8Q6MGQE`, ล็อก `station = 2` ใน NVS และตัดปุ่มสลับกลับ `M1` ใน Settings) พร้อมปรับ Y-mapping หน้าเซ็นชื่อแนวนอนให้เต็มพื้นที่
+  - ปรับหน้าพักจอหลังว่าง 1 นาที เป็น **Dimmed Bouncing Clock Screensaver**: หรี่ไฟ Backlight PWM เหลือ `30/255` (~12%) พื้นดำสนิท แสดงเวลา `HH:MM:SS` ขนาดกะทัดรัดขยับเด้งเปลี่ยนจุดรอบจอทุก 1 วินาที (แตะจอหรือมีบิล/เงินเชื่อเข้าจะสว่าง 100% ทันที)
+  - คอมไพล์ผ่าน `arduino-cli` (`esp32:esp32:esp32`): `1,142,787` bytes (87% Flash) / `53,908` bytes (16% RAM) และแฟลชลงบอร์ดตัวเวอร์ชั่นเต็มบนพอร์ต `COM3` (MAC `a4:f0:0f:5a:f7:38`) สำเร็จ (`Hash of data verified`, `Hard resetting via RTS pin`)
+- **เพิ่มกฎสไตล์การเขียนโค้ดของบ๊อบ (`AGENTS.md`, `GEMINI.md` ทั้ง 2 โปรเจกต์)**: เพิ่มข้อกำหนดเขียนโค้ดให้สั้นที่สุด กระชับที่สุดเท่าที่ทำได้ แต่ทำงานได้จริง ครบถ้วน และแม่นยำ 100% เสมอ
 - **บิลด์ไฟล์ติดตั้งใหม่ด้วยเลขเวอร์ชันปัจจุบันทั้งคู่ (ตามคำสั่งผู้ใช้ — รวมฟีเจอร์เซ็นชื่อครบชุด)**:
   - สำรองไฟล์บิลด์เมื่อเช้าไว้ที่ `c:\pos_desktop\backup_archive\2026-12-01\S_Link_v5.1.22_161_morning.aab` และ `S_MartPOS_Setup_v3.0.3_morning.exe`
   - **S-Link `.aab` (`v5.1.22+161`)**: `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.22_161.aab` (`118,817,749` bytes, บิลด์ `12:36 น.`)
