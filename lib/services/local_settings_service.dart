@@ -44,6 +44,8 @@ class LocalSettingsService {
   // Keys for Audio / Voice - LOCAL ONLY
   static const String _keyLocalPaymentVoiceAlertEnabled =
       'local_payment_voice_alert_enabled';
+  static const String _keyLocalCheckoutVoiceEnabled =
+      'local_checkout_voice_enabled';
 
   // Keys for Path / Network - LOCAL ONLY (แตกต่างตามเครื่อง)
   static const String _keyLocalBillsBasePath = 'local_bills_base_path';
@@ -321,5 +323,16 @@ class LocalSettingsService {
   Future<void> setPaymentVoiceAlertEnabled(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyLocalPaymentVoiceAlertEnabled, value);
+  }
+
+  // เสียงขานยอดเมื่อกดคิดเงิน - LOCAL ONLY (Default: true เปิดเป็นค่าเริ่มต้น)
+  Future<bool> getCheckoutVoiceEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyLocalCheckoutVoiceEnabled) ?? true;
+  }
+
+  Future<void> setCheckoutVoiceEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyLocalCheckoutVoiceEnabled, value);
   }
 }

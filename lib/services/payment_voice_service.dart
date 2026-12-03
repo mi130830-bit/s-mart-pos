@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'package:ffi/ffi.dart';
@@ -11,17 +12,19 @@ import 'local_settings_service.dart';
 import 'utils/thai_baht_text.dart';
 
 /// PaymentVoiceService
-/// จัดการเล่นเสียงภาษาไทยแจ้งเตือนเงินเข้า ("ได้รับยอดเงิน [XXX] บาท แล้วค่ะ")
-/// - ดึงเสียง MP3 จาก Edge-TTS ผ่าน HTTP API บน LXC 101 / LXC 104
+/// จัดการเล่นเสียงภาษาไทยแจ้งเตือนเงินเข้า ขานยอดตอนกดคิดเงิน และแจ้งส่วนลด
+/// - ดึงเสียง MP3 จาก Edge-TTS ผ่าน HTTP API บน LXC 101 / LXC 104 (พร้อม Google TTS Fallback)
 /// - เก็บแคชไฟล์เสียงไว้ใน Local Application Support Directory ของแต่ละเครื่อง
-/// - หากดึงไม่ทันหรือไม่มีเน็ต จะเล่นไฟล์เสียงเริ่มต้นที่ Bundle มากับแอปทันที
-/// - เล่นเสียงผ่าน Windows Media Player (PowerShell detached) ทำงานได้บน Windows ทุกเครื่อง
+/// - เล่นเสียงผ่าน Native Win32 MCI (winmm.dll) และ Fallback ด้วย PowerShell MediaPlayer
 class PaymentVoiceService {
   static final PaymentVoiceService _instance = PaymentVoiceService._internal();
   factory PaymentVoiceService() => _instance;
   PaymentVoiceService._internal();
 
   String? _cachedDirPath;
+  Timer? _prefetchTimer;
+  double? _pendingPrefetchAmount;
+  String? _lastPrefetchedFile;
 
   /// ดึงโฟลเดอร์แคชเสียงของแต่ละเครื่อง
   Future<String> _getCacheDirPath() async {
@@ -45,7 +48,7 @@ class PaymentVoiceService {
     }
   }
 
-  /// ดึงรายชื่อ TTS URL ตามลำดับความสำคัญ (LAN -> Custom -> Cloudflare)
+  /// ดึงรายชื่อ TTS URL ตามลำดับความสำคัญ (LAN -> Custom -> Cloudflare -> Google TTS)
   List<String> _getTtsUrls(String sentence) {
     final encoded = Uri.encodeQueryComponent(sentence);
     final settingsApi = SettingsService().getString('api_url');
@@ -58,6 +61,7 @@ class PaymentVoiceService {
       urls.add('$clean/cashier-feed/tts?text=$encoded');
     }
     urls.add('https://api.namecheap.work/api/v1/cashier-feed/tts?text=$encoded');
+    urls.add('https://translate.google.com/translate_tts?ie=UTF-8&tl=th&client=tw-ob&q=$encoded');
     return urls;
   }
 
@@ -81,23 +85,174 @@ class PaymentVoiceService {
   }
 
   /// แปลงตัวเลขเป็นคำอ่านภาษาไทยสำหรับการสังเคราะห์เสียงพูด
-  /// เช่น 1200.0 -> "หนึ่งพันสองร้อยบาท"
-  /// 150.0 -> "หนึ่งร้อยห้าสิบบาท"
-  /// 20.50 -> "ยี่สิบบาทห้าสิบสตางค์"
-  String _formatThaiSpokenAmount(double amount) {
-    if (amount <= 0) return '';
+  /// เช่น 1200.0 -> "หนึ่งพันสองร้อยบาท", 20.50 -> "ยี่สิบบาทห้าสิบสตางค์", 0.0 (allowZero: true) -> "ศูนย์บาท"
+  static String formatSpokenAmount(double amount, {bool allowZero = false}) {
+    final rounded = (amount * 100).round() / 100;
+    if (rounded < 0 || (!allowZero && rounded == 0)) return '';
+    if (rounded == 0) return 'ศูนย์บาท';
     try {
-      String text = ThaiBahtText.format(amount, wrapParentheses: false);
+      String text = ThaiBahtText.format(rounded, wrapParentheses: false);
       if (text.endsWith('ถ้วน')) {
         text = text.substring(0, text.length - 4);
       }
       return text.trim();
     } catch (_) {
-      final amountStr = (amount == amount.truncateToDouble())
-          ? amount.toInt().toString()
-          : amount.toStringAsFixed(2);
+      final amountStr = (rounded == rounded.truncateToDouble())
+          ? rounded.toInt().toString()
+          : rounded.toStringAsFixed(2);
       return '$amountStr บาท';
     }
+  }
+
+  /// สร้างประโยคขานยอดชำระตอนกดคิดเงิน ("ยอดชำระ ... ค่ะ")
+  static String? buildCheckoutSentence(double amount) {
+    final spoken = formatSpokenAmount(amount);
+    if (spoken.isEmpty) return null;
+    return 'ยอดชำระ $spoken ค่ะ';
+  }
+
+  /// สร้างประโยคแจ้งส่วนลดและยอดชำระที่เหลือ ("มีส่วนลด ... ยอดชำระที่เหลือ ... ค่ะ")
+  static String? buildDiscountSentence(double discountAmount, double remainingAmount) {
+    final spokenDisc = formatSpokenAmount(discountAmount);
+    if (spokenDisc.isEmpty) return null;
+    final safeRem = remainingAmount < 0 ? 0.0 : remainingAmount;
+    final spokenRem = formatSpokenAmount(safeRem, allowZero: true);
+    if (spokenRem.isEmpty) return null;
+    return 'มีส่วนลด $spokenDisc ยอดชำระที่เหลือ $spokenRem ค่ะ';
+  }
+
+  static String _amountKey(double amount) {
+    final rounded = (amount * 100).round() / 100;
+    final s = (rounded == rounded.truncateToDouble())
+        ? rounded.toInt().toString()
+        : rounded.toStringAsFixed(2);
+    return s.replaceAll('.', '_');
+  }
+
+  Future<bool> _isCheckoutVoiceEnabled() async {
+    final cached = SettingsService().getString('__local_checkout_voice_enabled');
+    if (cached != null) {
+      return cached.toLowerCase() == 'true' || cached == '1';
+    }
+    final enabled = await LocalSettingsService().getCheckoutVoiceEnabled();
+    await SettingsService().setCheckoutVoiceEnabled(enabled);
+    return enabled;
+  }
+
+  /// ดาวน์โหลดไฟล์ TTS และบันทึกแบบ Atomic (.tmp -> rename) ป้องกันไฟล์ไม่สมบูรณ์จาก Race Condition
+  Future<bool> _downloadTtsToFile(String sentence, File targetFile) async {
+    if (await targetFile.exists() && await targetFile.length() > 0) return true;
+    final tmpFile = File('${targetFile.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    try {
+      for (final urlStr in _getTtsUrls(sentence)) {
+        try {
+          final res = await http
+              .get(Uri.parse(urlStr), headers: const {'User-Agent': 'Mozilla/5.0'})
+              .timeout(const Duration(milliseconds: 2500));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            await tmpFile.writeAsBytes(res.bodyBytes, flush: true);
+            try {
+              await tmpFile.rename(targetFile.path);
+            } catch (_) {
+              await tmpFile.copy(targetFile.path);
+              await tmpFile.delete();
+            }
+            return true;
+          }
+        } catch (_) {
+          // ลอง URL ถัดไป
+        }
+      }
+    } finally {
+      if (await tmpFile.exists()) {
+        try {
+          await tmpFile.delete();
+        } catch (_) {}
+      }
+    }
+    return await targetFile.exists() && await targetFile.length() > 0;
+  }
+
+  /// เล่นเสียงขานยอดชำระตอนกดคิดเงิน ("ยอดชำระ ... ค่ะ")
+  /// หากโหลดไม่สำเร็จจะข้ามไปเงียบๆ (ห้ามเล่นไฟล์ payment_default.mp3)
+  Future<void> speakCheckoutTotal(double amount, {bool force = false}) async {
+    final sentence = buildCheckoutSentence(amount);
+    if (sentence == null) return;
+    if (!force && !await _isCheckoutVoiceEnabled()) return;
+
+    try {
+      final cacheDir = await _getCacheDirPath();
+      final targetFile = File('$cacheDir\\checkout_due_th_${_amountKey(amount)}.mp3');
+      if (await _downloadTtsToFile(sentence, targetFile)) {
+        _playAudio(targetFile.path);
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('⚠️ [PaymentVoiceService] Checkout voice error: $e');
+      }
+    }
+  }
+
+  /// เล่นเสียงแจ้งส่วนลดและยอดชำระที่เหลือ ("มีส่วนลด ... ยอดชำระที่เหลือ ... ค่ะ")
+  /// หากโหลดไม่สำเร็จจะข้ามไปเงียบๆ
+  Future<void> speakDiscountAndRemaining(
+    double discountAmount,
+    double remainingAmount, {
+    bool force = false,
+  }) async {
+    final sentence = buildDiscountSentence(discountAmount, remainingAmount);
+    if (sentence == null) return;
+    if (!force && !await _isCheckoutVoiceEnabled()) return;
+
+    try {
+      final cacheDir = await _getCacheDirPath();
+      final safeRem = remainingAmount < 0 ? 0.0 : remainingAmount;
+      final fileName =
+          'checkout_disc_th_${_amountKey(discountAmount)}_rem_${_amountKey(safeRem)}.mp3';
+      final targetFile = File('$cacheDir\\$fileName');
+      if (await _downloadTtsToFile(sentence, targetFile)) {
+        _playAudio(targetFile.path);
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('⚠️ [PaymentVoiceService] Discount voice error: $e');
+      }
+    }
+  }
+
+  /// ยกเลิกการ Pre-fetch ที่รอคิวอยู่
+  void cancelPrefetch() {
+    _prefetchTimer?.cancel();
+    _prefetchTimer = null;
+    _pendingPrefetchAmount = null;
+  }
+
+  /// แอบโหลดไฟล์เสียงขานยอดเก็บลงแคชล่วงหน้าเมื่อยอดในตะกร้านิ่ง 1.5 วินาที (ไม่เล่นเสียง)
+  void schedulePrefetchCheckoutTotal(double amount) {
+    if (amount <= 0 || !SettingsService().checkoutVoiceEnabled) {
+      cancelPrefetch();
+      return;
+    }
+    if (_prefetchTimer?.isActive == true && _pendingPrefetchAmount == amount) {
+      return;
+    }
+    cancelPrefetch();
+    _pendingPrefetchAmount = amount;
+    _prefetchTimer = Timer(const Duration(milliseconds: 1500), () async {
+      _pendingPrefetchAmount = null;
+      if (!await _isCheckoutVoiceEnabled()) return;
+      final sentence = buildCheckoutSentence(amount);
+      if (sentence == null) return;
+      final fileName = 'checkout_due_th_${_amountKey(amount)}.mp3';
+      if (_lastPrefetchedFile == fileName) return;
+      try {
+        final cacheDir = await _getCacheDirPath();
+        final targetFile = File('$cacheDir\\$fileName');
+        if (await _downloadTtsToFile(sentence, targetFile)) {
+          _lastPrefetchedFile = fileName;
+        }
+      } catch (_) {}
+    });
   }
 
   /// เล่นไฟล์เสียงภาษาไทยแจ้งเตือนเงินเข้า
@@ -131,48 +286,23 @@ class PaymentVoiceService {
       final String fileName;
 
       if (amount > 0) {
-        final amountStr = (amount == amount.truncateToDouble())
-            ? amount.toInt().toString()
-            : amount.toStringAsFixed(2);
-        final spokenAmount = _formatThaiSpokenAmount(amount);
+        final spokenAmount = formatSpokenAmount(amount);
         sentence = 'ได้รับเงิน $spokenAmount เรียบร้อยแล้วค่ะ';
-        fileName = 'payment_th_${amountStr.replaceAll('.', '_')}.mp3';
+        fileName = 'payment_th_${_amountKey(amount)}.mp3';
       } else {
         sentence = 'ได้รับเงินเรียบร้อยแล้วค่ะ';
         fileName = 'payment_default.mp3';
       }
 
-      final targetPath = '$cacheDir\\$fileName';
-      final targetFile = File(targetPath);
+      final targetFile = File('$cacheDir\\$fileName');
 
-      // 1. ถ้ามีไฟล์ในแคชอยู่แล้ว เล่นทันที 0ms Latency
-      if (await targetFile.exists() && await targetFile.length() > 0) {
-        _playAudio(targetPath);
-        return;
-      }
+      // 1. เช็คแคชหรือดาวน์โหลดแบบ Atomic
+      final ready = await _downloadTtsToFile(sentence, targetFile);
 
-      // 2. ถ้ายังไม่มีในแคช พยายามดาวน์โหลดผ่าน HTTP TTS ภายใน 1.5 วินาที
-      bool downloaded = false;
-      final urls = _getTtsUrls(sentence);
-
-      for (final urlStr in urls) {
-        try {
-          final res = await http.get(Uri.parse(urlStr)).timeout(const Duration(milliseconds: 2500));
-          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-            await targetFile.writeAsBytes(res.bodyBytes, flush: true);
-            downloaded = true;
-            break;
-          }
-        } catch (_) {
-          // ลอง URL ถัดไป
-        }
-      }
-
-      // 3. หากดาวน์โหลดสำเร็จ เล่นไฟล์ที่เพิ่งโหลดมา
-      if (downloaded && await targetFile.exists()) {
-        _playAudio(targetPath);
+      // 2. หากสำเร็จ เล่นไฟล์จากแคช; หากโหลดไม่ทันเล่นไฟล์สำรองเริ่มต้น
+      if (ready) {
+        _playAudio(targetFile.path);
       } else if (defaultFile != null && await defaultFile.exists()) {
-        // หากโหลดไม่ทันหรือเน็ตหลุด เล่นเสียงเริ่มต้นทันที
         _playAudio(defaultFile.path);
       }
     } catch (e) {

@@ -22,6 +22,7 @@ import '../../services/settings_service.dart';
 import '../../services/alert_service.dart';
 import '../../services/system/hardware_service.dart';
 import '../../services/cashier_feed_service.dart';
+import '../../services/payment_voice_service.dart';
 import '../../state/payment/payment_session_notifier.dart';
 import '../../models/delivery_type.dart';
 import '../../services/sales/dual_entity_cart_splitter.dart';
@@ -117,6 +118,10 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
             TextSelection(baseOffset: 0, extentOffset: amountCtrl.text.length);
       }
       updateDisplayToCustomer(posState);
+      if (posState.paymentDue > 0) {
+        PaymentVoiceService().cancelPrefetch();
+        unawaited(PaymentVoiceService().speakCheckoutTotal(posState.paymentDue));
+      }
     });
   }
 
@@ -246,7 +251,15 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                           isValidatingCoupon: isValidatingCoupon,
                           couponResult: couponResult,
                           onClearCoupon: () {
-                            clearCoupon(posState);
+                            if (clearCoupon(posState)) {
+                              final gt = Decimal.parse(posState.paymentDue.toString());
+                              sessionNotifier.fillRemainingAmount(gt);
+                              updateDisplayToCustomer(posState);
+                              if (posState.paymentDue > 0) {
+                                unawaited(PaymentVoiceService()
+                                    .speakCheckoutTotal(posState.paymentDue));
+                              }
+                            }
                           },
                           onValidateCoupon: () =>
                               validateAndApplyCoupon(posState, () {
@@ -254,6 +267,13 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
                                 Decimal.parse(posState.paymentDue.toString());
                             sessionNotifier.fillRemainingAmount(gt);
                             updateDisplayToCustomer(posState);
+                            if (posState.couponDiscountAmount > 0) {
+                              unawaited(PaymentVoiceService()
+                                  .speakDiscountAndRemaining(
+                                posState.couponDiscountAmount,
+                                posState.paymentDue,
+                              ));
+                            }
                           }),
                           onChanged: (v) => setState(() => couponResult = null),
                         ),

@@ -54,6 +54,7 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
 
   // ── Voice Notification State (Local to this machine) ───────────────────────
   bool _paymentVoiceEnabled = false;
+  bool _checkoutVoiceEnabled = true;
 
   bool _isLoading = true;
 
@@ -84,6 +85,9 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
         await settings.setPaymentVoiceAlertEnabled(true);
       }
     }
+    final checkoutVoiceEnabled =
+        await LocalSettingsService().getCheckoutVoiceEnabled();
+    await settings.setCheckoutVoiceEnabled(checkoutVoiceEnabled);
 
     if (!mounted) return;
     setState(() {
@@ -110,6 +114,7 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
       _taxSeqCtrl.text = settings.getInt('tax_invoice_seq_number', defaultValue: 3).toString();
       _taxMaxCtrl.text = settings.getInt('tax_invoice_max_per_book', defaultValue: 100).toString();
       _paymentVoiceEnabled = voiceEnabled;
+      _checkoutVoiceEnabled = checkoutVoiceEnabled;
       _isLoading = false;
     });
   }
@@ -140,6 +145,7 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
     await settings.set('tax_invoice_max_per_book', int.tryParse(_taxMaxCtrl.text) ?? 100);
     // Voice Notification (Local to this machine)
     await settings.setPaymentVoiceAlertEnabled(_paymentVoiceEnabled);
+    await settings.setCheckoutVoiceEnabled(_checkoutVoiceEnabled);
 
     if (mounted) {
       try {
@@ -313,16 +319,16 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            const Row(
               children: [
-                const Icon(Icons.record_voice_over, size: 28, color: Colors.purple),
-                const SizedBox(width: 10),
-                const Expanded(
+                Icon(Icons.record_voice_over, size: 28, color: Colors.purple),
+                SizedBox(width: 10),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'เสียงแจ้งเตือนเงินเข้า (Payment Voice Alert)',
+                        'เสียงขานยอดและแจ้งเตือนเงินเข้า (Voice Assistant)',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       Text(
@@ -332,37 +338,98 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _paymentVoiceEnabled ? Colors.green.shade50 : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: _paymentVoiceEnabled ? Colors.green.shade300 : Colors.grey.shade300,
-                    ),
-                  ),
-                  child: Text(
-                    _paymentVoiceEnabled ? 'เปิดใช้งาน' : 'ปิดการใช้งาน (Default)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: _paymentVoiceEnabled ? Colors.green.shade800 : Colors.grey.shade700,
-                    ),
-                  ),
-                ),
               ],
             ),
             const Divider(height: 24),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                'เปิดเสียงพูดภาษาไทยเมื่อเงินเข้า',
+                'เปิดเสียงขานยอดเมื่อกดคิดเงิน (Checkout & Discount Voice)',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              subtitle: Text(
+                _checkoutVoiceEnabled
+                    ? 'เปิดใช้งาน (Default): ขาน "ยอดชำระ [ยอดเงิน] ค่ะ" และเมื่อใช้แต้ม/คูปองจะขาน "มีส่วนลด [ส่วนลด] ยอดชำระที่เหลือ [คงเหลือ] ค่ะ"'
+                    : 'ปิดเสียงขานยอดเมื่อเปิดหน้าชำระเงินสำหรับเครื่องนี้',
+                style: TextStyle(
+                  color: _checkoutVoiceEnabled ? Colors.teal.shade700 : Colors.grey.shade600,
+                  fontSize: 13,
+                ),
+              ),
+              value: _checkoutVoiceEnabled,
+              activeTrackColor: Colors.teal.shade300,
+              onChanged: (val) async {
+                setState(() {
+                  _checkoutVoiceEnabled = val;
+                });
+                await SettingsService().setCheckoutVoiceEnabled(val);
+                if (mounted) {
+                  AlertService.show(
+                    context: context,
+                    message: val
+                        ? '🔊 เปิดใช้งานเสียงขานยอดเมื่อกดคิดเงินสำหรับเครื่องนี้แล้ว'
+                        : '🔇 ปิดเสียงขานยอดเมื่อกดคิดเงินสำหรับเครื่องนี้แล้ว',
+                    type: val ? 'success' : 'info',
+                  );
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: CustomButton(
+                      onPressed: () {
+                        PaymentVoiceService().speakCheckoutTotal(1200.0, force: true);
+                        AlertService.show(
+                          context: context,
+                          message: '🔊 ทดสอบเสียงขานยอด: "ยอดชำระ หนึ่งพันสองร้อยบาท ค่ะ"',
+                          type: 'info',
+                        );
+                      },
+                      icon: Icons.campaign,
+                      label: 'ทดสอบขานยอด (1,200)',
+                      type: ButtonType.primary,
+                      backgroundColor: Colors.teal.shade600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: CustomButton(
+                      onPressed: () {
+                        PaymentVoiceService().speakDiscountAndRemaining(100.0, 1100.0, force: true);
+                        AlertService.show(
+                          context: context,
+                          message:
+                              '🔊 ทดสอบเสียงส่วนลด: "มีส่วนลด หนึ่งร้อยบาท ยอดชำระที่เหลือ หนึ่งพันหนึ่งร้อยบาท ค่ะ"',
+                          type: 'info',
+                        );
+                      },
+                      icon: Icons.discount,
+                      label: 'ทดสอบส่วนลด (ลด 100 เหลือ 1,100)',
+                      type: ButtonType.primary,
+                      backgroundColor: Colors.indigo.shade600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 28),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'เปิดเสียงพูดภาษาไทยเมื่อเงินเข้า (Payment Voice Alert)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
               subtitle: Text(
                 _paymentVoiceEnabled
-                    ? 'เมื่อมีเงินเข้า ระบบจะสังเคราะห์เสียง "ได้รับเงิน [ยอดเงิน] บาท เรียบร้อยแล้วค่ะ" ออกลำโพงเครื่องนี้'
-                    : 'ปิดเสียงพูด (จะแสดงเฉพาะป้ายแจ้งเตือนสีเขียวบนหน้าจอแคชเชียร์ ไม่ส่งเสียงรบกวน)',
+                    ? 'เมื่อมีเงินเข้า ระบบจะสังเคราะห์เสียง "ได้รับเงิน [ยอดเงิน] เรียบร้อยแล้วค่ะ" ออกลำโพงเครื่องนี้'
+                    : 'ปิดเสียงพูด (Default: แสดงเฉพาะป้ายแจ้งเตือนสีเขียวบนหน้าจอแคชเชียร์ ไม่ส่งเสียงรบกวน)',
                 style: TextStyle(
                   color: _paymentVoiceEnabled ? Colors.green.shade700 : Colors.grey.shade600,
                   fontSize: 13,
@@ -401,7 +468,7 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
                   );
                 },
                 icon: Icons.volume_up,
-                label: '🔊 กดทดสอบเสียงพูดลำโพง (TTS 1,200 บาท)',
+                label: '🔊 กดทดสอบเสียงพูดลำโพง (TTS เงินเข้า 1,200 บาท)',
                 type: ButtonType.primary,
                 backgroundColor: Colors.purple.shade600,
               ),

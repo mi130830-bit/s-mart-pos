@@ -84,6 +84,15 @@ class SettingsService {
       debugPrint(
           '⚡ [SettingsService] Local payment voice alert loaded: $localVoiceEnabled');
     }
+
+    final localCheckoutVoice =
+        prefs.getBool('local_checkout_voice_enabled');
+    if (localCheckoutVoice != null) {
+      _memoryCache['__local_checkout_voice_enabled'] =
+          localCheckoutVoice.toString();
+      debugPrint(
+          '⚡ [SettingsService] Local checkout voice loaded: $localCheckoutVoice');
+    }
   }
 
   /// Load all settings from MySQL into memory
@@ -446,6 +455,20 @@ class SettingsService {
   Future<void> setPaymentVoiceAlertEnabled(bool value) async {
     _memoryCache['__local_payment_voice_alert_enabled'] = value.toString();
     await LocalSettingsService().setPaymentVoiceAlertEnabled(value);
+    _notifyListeners();
+  }
+
+  /// ✅ เสียงขานยอดชำระเมื่อกดคิดเงิน — LOCAL ONLY (เครื่องใครเครื่องมัน)
+  /// ค่าเริ่มต้น Default: true (เปิดใช้งานเป็นค่าเริ่มต้น)
+  bool get checkoutVoiceEnabled {
+    final val = _memoryCache['__local_checkout_voice_enabled'];
+    if (val == null) return true;
+    return val.toLowerCase() == 'true' || val == '1';
+  }
+
+  Future<void> setCheckoutVoiceEnabled(bool value) async {
+    _memoryCache['__local_checkout_voice_enabled'] = value.toString();
+    await LocalSettingsService().setCheckoutVoiceEnabled(value);
     _notifyListeners();
   }
 

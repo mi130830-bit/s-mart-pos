@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/alert_service.dart';
+import '../../services/payment_voice_service.dart';
 import 'pos_state_manager.dart';
 import 'pos_control_bar.dart';
 import 'pos_cart_list.dart';
@@ -36,6 +37,7 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
 
   @override
   void dispose() {
+    PaymentVoiceService().cancelPrefetch();
     disposeBarcodeHandler();
     super.dispose();
   }
@@ -54,6 +56,14 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<PosState>(posProvider, (prev, next) {
+      final notifier = ref.read(posProvider.notifier);
+      if (notifier.cart.isNotEmpty && notifier.paymentDue > 0) {
+        PaymentVoiceService().schedulePrefetchCheckoutTotal(notifier.paymentDue);
+      } else {
+        PaymentVoiceService().cancelPrefetch();
+      }
+    });
     ref.watch(posProvider);
     final posState = ref.watch(posProvider.notifier);
 

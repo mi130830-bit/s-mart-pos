@@ -201,6 +201,14 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       final gt = Decimal.parse(posState.grandTotal.toString());
       ref.read(paymentSessionProvider.notifier).fillRemainingAmount(gt);
       updateDisplayToCustomer(posState);
+      if (posState.pointDiscountAmount > 0) {
+        unawaited(PaymentVoiceService().speakDiscountAndRemaining(
+          posState.pointDiscountAmount,
+          posState.paymentDue,
+        ));
+      } else if (posState.paymentDue > 0) {
+        unawaited(PaymentVoiceService().speakCheckoutTotal(posState.paymentDue));
+      }
     }
   }
 
