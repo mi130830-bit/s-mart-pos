@@ -4,6 +4,7 @@ import '../../../models/product.dart';
 import '../pos_state_manager.dart';
 import '../../../services/alert_service.dart';
 import '../../../widgets/common/custom_buttons.dart';
+import 'pos_pre_order_dialog.dart';
 
 /// Dialog แจ้งเตือนสต็อกสินค้าไม่พอ พร้อมตัวเลือกเพิ่มเท่าที่มี
 class PosStockInsufficientDialog {
@@ -20,11 +21,17 @@ class PosStockInsufficientDialog {
     // Parse available stock from error message
     // Format: 'สต๊อกสินค้า "..." ไม่พอ (เหลือ: X ชิ้น, ต้องการ: Y ชิ้น)'
     double availableQty = 0;
+    double requestedQty = 1;
     try {
       final match =
-          RegExp(r'เหลือ: (\d+\.?\d*) ชิ้น').firstMatch(errorMsg);
+          RegExp(r'เหลือ: (-?\d+\.?\d*) ชิ้น').firstMatch(errorMsg);
       if (match != null) {
         availableQty = double.tryParse(match.group(1)!) ?? 0;
+      }
+      final reqMatch =
+          RegExp(r'ต้องการ: (\d+\.?\d*) ชิ้น').firstMatch(errorMsg);
+      if (reqMatch != null) {
+        requestedQty = double.tryParse(reqMatch.group(1)!) ?? 1;
       }
     } catch (_) {}
 
@@ -77,6 +84,31 @@ class PosStockInsufficientDialog {
                 onComplete();
               },
             ),
+          CustomButton(
+            icon: Icons.event_available,
+            label: 'รับเป็น Pre-Order',
+            backgroundColor: Colors.orange.shade800,
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final res = await PosPreOrderDialog.show(
+                context,
+                productName: product.name,
+                quantity: requestedQty,
+              );
+              if (res == null) return;
+              await posState.addProductToCart(
+                product,
+                quantity: requestedQty,
+                overridePrice: overridePrice,
+                overrideUnit: overrideUnit,
+                overrideConversionFactor: overrideConversionFactor,
+                isPreOrder: true,
+                promisedDate: res.promisedDate,
+                preOrderNote: res.note,
+              );
+              onComplete();
+            },
+          ),
         ],
       ),
     );

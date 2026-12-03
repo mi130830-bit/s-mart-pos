@@ -13,6 +13,7 @@ import '../mysql_service.dart';
 import '../notification_service.dart';
 // Repositories
 import '../../repositories/stock_repository.dart';
+import '../../repositories/pre_order_repository.dart';
 import '../../repositories/debtor_repository.dart'; // Added
 import '../../repositories/customer_repository.dart'; // Added
 import 'package:decimal/decimal.dart'; // Added
@@ -204,6 +205,9 @@ class OrderProcessingService {
     }
 
     await OrderPointUsageService(_dbService).ensureSchema();
+    if (filteredCart.any((i) => i.isPreOrder)) {
+      await PreOrderRepository(db: _dbService).ensureTable();
+    }
     try {
       return await _dbService.runExclusiveTransaction(() async {
         final previous = await reconcile();
@@ -766,6 +770,24 @@ class OrderProcessingService {
                   useTransaction: false, // ✅ Critical Fix: External transaction
                   ownerType: targetOwnerType,
                 );
+                if (!isReturn && item.isPreOrder) {
+                  await PreOrderRepository(db: _dbService).insertQueueItem(
+                    orderId: targetOrderId,
+                    productId: item.productId,
+                    productName: item.productName,
+                    customerId: currentCustomer?.id,
+                    customerName: currentCustomer?.name.isNotEmpty == true
+                        ? currentCustomer!.name
+                        : 'ลูกค้า',
+                    customerPhone: currentCustomer?.phone,
+                    qtyOrdered: item.quantity.toDouble() * item.conversionFactor,
+                    conversionFactor: item.conversionFactor,
+                    promisedDate: item.promisedDate ??
+                        DateTime.now().add(const Duration(days: 3)),
+                    note: item.comment.isNotEmpty ? item.comment : null,
+                    createdBy: userId,
+                  );
+                }
               }
             }
           }

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../pos_state_manager.dart';
 import '../../../services/settings_service.dart';
+import '../../../services/sales/pre_order_service.dart';
 import '../../../widgets/common/custom_text_field.dart';
 import '../../../widgets/common/custom_buttons.dart';
 
@@ -23,7 +24,12 @@ class PosEditItemDialog {
     final qtyFocus = FocusNode();
     final priceFocus = FocusNode();
     final discountCtrl = TextEditingController(text: '0');
-    final commentCtrl = TextEditingController(text: item.comment);
+    final commentCtrl = TextEditingController(
+      text: PreOrderService.stripPreOrderComment(item.comment),
+    );
+    bool isPreOrder = item.isPreOrder;
+    DateTime promisedDate =
+        item.promisedDate ?? DateTime.now().add(const Duration(days: 3));
 
     final defaultDiscountMode =
         SettingsService().itemDiscountMode == 'per_piece' ? 0 : 1;
@@ -80,9 +86,24 @@ class PosEditItemDialog {
               }
             }
 
-            // 4. Comment
-            if (commentCtrl.text != item.comment) {
-              posState.updateItemComment(index, commentCtrl.text);
+            // 4. Comment & Pre-Order
+            if (isPreOrder != item.isPreOrder ||
+                (isPreOrder && promisedDate != item.promisedDate)) {
+              posState.setItemPreOrder(
+                index,
+                isPreOrder: isPreOrder,
+                promisedDate: promisedDate,
+                extraNote: commentCtrl.text,
+              );
+            } else if (commentCtrl.text !=
+                PreOrderService.stripPreOrderComment(item.comment)) {
+              final nextComment = isPreOrder
+                  ? PreOrderService.buildPreOrderComment(
+                      promisedDate,
+                      existingComment: commentCtrl.text,
+                    )
+                  : commentCtrl.text;
+              posState.updateItemComment(index, nextComment);
             }
 
             if (ctx.mounted) Navigator.pop(ctx);
@@ -167,6 +188,88 @@ class PosEditItemDialog {
                     hint: 'ระบุหมายเหตุสินค้า (ถ้ามี)',
                     onSubmitted: (_) => saveAction(),
                   ),
+                  if (!item.isReturn) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: isPreOrder
+                            ? Colors.orange.shade50
+                            : Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isPreOrder
+                              ? Colors.orange.shade300
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            dense: true,
+                            title: const Text(
+                              'รับเป็น Pre-Order / รอของ',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              isPreOrder
+                                  ? PreOrderService.formatPromisedLabel(
+                                      promisedDate)
+                                  : 'เปิดเมื่อสินค้าหมดและนัดวันรับ/ส่งภายหลัง',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isPreOrder
+                                    ? Colors.orange.shade900
+                                    : Colors.grey.shade700,
+                              ),
+                            ),
+                            value: isPreOrder,
+                            onChanged: (v) => st(() => isPreOrder = v),
+                          ),
+                          if (isPreOrder)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'นัดวันที่: ${DateFormat('dd/MM/yyyy').format(promisedDate)}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.orange.shade900,
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.calendar_today,
+                                        size: 16),
+                                    label: const Text('เปลี่ยนวันนัด'),
+                                    onPressed: () async {
+                                      final now = DateTime.now();
+                                      final today = DateTime(
+                                          now.year, now.month, now.day);
+                                      final picked = await showDatePicker(
+                                        context: ctx,
+                                        initialDate:
+                                            promisedDate.isBefore(today)
+                                                ? today
+                                                : promisedDate,
+                                        firstDate: today,
+                                        lastDate: today
+                                            .add(const Duration(days: 365)),
+                                      );
+                                      if (picked != null) {
+                                        st(() => promisedDate = picked);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

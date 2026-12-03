@@ -453,13 +453,17 @@ extension PurchaseOrderReceivingExtension on StockRepository {
 
   void _notifyReceipt(List<Map<String, dynamic>> notifications) {
     for (final item in notifications) {
-      _checkAndNotify(item['id'] as int, item['qty'] as double,
-          item['type'] as String, item['note'] as String);
+      final pid = item['id'] as int;
+      final qty = item['qty'] as double;
+      _checkAndNotify(pid, qty, item['type'] as String, item['note'] as String);
+      if (qty > 0) {
+        PreOrderService().onStockIncreased(pid, qty);
+      }
       _syncReceiptToIsar(
-        item['id'] as int,
+        pid,
         item['cost'] as double?,
         item['retail'] as double?,
-        item['qty'] as double?,
+        qty,
       );
     }
   }

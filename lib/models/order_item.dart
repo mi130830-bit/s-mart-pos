@@ -37,6 +37,10 @@ class OrderItem {
   final Decimal? previouslyRefundedTotal;
   final Decimal? netItemTotal;
 
+  // ⏳ Pre-Order / Backorder tracking fields
+  final bool isPreOrder;
+  final DateTime? promisedDate;
+
   OrderItem({
     this.id,
     required this.productId,
@@ -62,6 +66,8 @@ class OrderItem {
     this.previouslyReturnedQty,
     this.previouslyRefundedTotal,
     this.netItemTotal,
+    this.isPreOrder = false,
+    this.promisedDate,
   })  : uiKey = uiKey ?? const Uuid().v4(),
         discount = discount ?? Decimal.zero,
         costPrice = costPrice ?? Decimal.zero;
@@ -128,6 +134,9 @@ class OrderItem {
     Decimal? previouslyReturnedQty,
     Decimal? previouslyRefundedTotal,
     Decimal? netItemTotal,
+    bool? isPreOrder,
+    DateTime? promisedDate,
+    bool clearPromisedDate = false,
   }) {
     return OrderItem(
       id: id ?? this.id,
@@ -154,6 +163,8 @@ class OrderItem {
       previouslyReturnedQty: previouslyReturnedQty ?? this.previouslyReturnedQty,
       previouslyRefundedTotal: previouslyRefundedTotal ?? this.previouslyRefundedTotal,
       netItemTotal: netItemTotal ?? this.netItemTotal,
+      isPreOrder: isPreOrder ?? this.isPreOrder,
+      promisedDate: clearPromisedDate ? null : (promisedDate ?? this.promisedDate),
     );
   }
 
@@ -212,6 +223,8 @@ class OrderItem {
       previouslyReturnedQty: json['previouslyReturnedQty'] != null ? parseDecimal(json['previouslyReturnedQty']) : null,
       previouslyRefundedTotal: json['previouslyRefundedTotal'] != null ? parseDecimal(json['previouslyRefundedTotal']) : null,
       netItemTotal: json['netItemTotal'] != null ? parseDecimal(json['netItemTotal']) : null,
+      isPreOrder: json['isPreOrder'] == true,
+      promisedDate: json['promisedDate'] != null ? DateTime.tryParse(json['promisedDate'].toString()) : null,
     );
   }
 
@@ -242,6 +255,8 @@ class OrderItem {
       'previouslyReturnedQty': previouslyReturnedQty?.toDouble(),
       'previouslyRefundedTotal': previouslyRefundedTotal?.toDouble(),
       'netItemTotal': netItemTotal?.toDouble(),
+      'isPreOrder': isPreOrder,
+      'promisedDate': promisedDate?.toIso8601String(),
     };
   }
 }

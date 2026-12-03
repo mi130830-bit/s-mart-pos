@@ -13,6 +13,7 @@ import '../../repositories/product_price_tier_repository.dart';
 import '../mysql_service.dart';
 import '../settings_service.dart'; // ✅ Added
 import 'price_calculation_service.dart';
+import 'pre_order_service.dart';
 
 class CartState {
   final List<OrderItem> items;
@@ -120,12 +121,15 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
     double? overrideConversionFactor,
     Customer? customer,
     MemberTier? tier,
+    bool isPreOrder = false,
+    DateTime? promisedDate,
+    String? preOrderNote,
   }) async {
     final factor = overrideConversionFactor ?? 1.0;
     final currentCart = List<OrderItem>.from(state.items);
 
     // 1. Stock Check
-    if (product.trackStock) {
+    if (product.trackStock && !isPreOrder) {
       // ✅ ใช้สต็อกที่อัปเดตอิงกับ Online/Composite ที่ผูกมากับ object Product ได้เลย (แทนการไป query raw DB ซึ่งทำให้สินค้าประกอบได้ค่าเป็น 0)
       final current = Decimal.parse(product.stockQuantity.toString());
       final needed = quantity * Decimal.parse(factor.toString());
@@ -139,7 +143,7 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
       }
       final totalNeeded = alreadyInCart + needed;
 
-      if (current < totalNeeded && !state.allowNegativeStock) {
+      if (current < totalNeeded && !state.allowNegativeStock && !isPreOrder) {
         throw Exception(
             'สต๊อกสินค้า "${product.name}" ไม่พอ (เหลือ: $current ชิ้น, ต้องการ: $totalNeeded ชิ้น)');
       }
@@ -189,15 +193,33 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
                   customer: customer,
                   customerTier: tier));
 
+      final String updatedComment = isPreOrder && promisedDate != null
+          ? PreOrderService.buildPreOrderComment(
+              promisedDate,
+              existingComment: (preOrderNote != null && preOrderNote.trim().isNotEmpty)
+                  ? '${existing.comment.isNotEmpty ? '${existing.comment} | ' : ''}${preOrderNote.trim()}'
+                  : existing.comment,
+            )
+          : existing.comment;
+
       currentCart[index] = existing.copyWith(
         quantity: newQty,
         price: newPrice,
         isPriceOverridden: shouldOverride || keepOverriddenPrice,
         product: productToUse,
+        isPreOrder: isPreOrder ? true : existing.isPreOrder,
+        promisedDate: promisedDate ?? existing.promisedDate,
+        comment: updatedComment,
       );
       // Update line total
       currentCart[index] = _priceService.recalculateItemTotal(currentCart[index]);
     } else {
+      final String initialComment = isPreOrder && promisedDate != null
+          ? PreOrderService.buildPreOrderComment(
+              promisedDate,
+              existingComment: preOrderNote,
+            )
+          : '';
       final newItem = OrderItem(
         productId: product.id,
         productName: targetName,
@@ -208,6 +230,9 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
         costPrice: product.costPriceDecimal, // ✅ Pass Cost Price
         conversionFactor: factor,
         product: productWithTiers,
+        comment: initialComment,
+        isPreOrder: isPreOrder,
+        promisedDate: promisedDate,
       );
       currentCart.add(_priceService.recalculateItemTotal(newItem));
     }
@@ -280,7 +305,7 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
       }
       final totalNeeded = alreadyInCart + needed;
 
-      if (current < totalNeeded && !state.allowNegativeStock) {
+      if (current < totalNeeded && !state.allowNegativeStock && !existing.isPreOrder) {
         throw Exception(
             'สต๊อกสินค้า "${existing.productName}" ไม่พอ (เหลือ: $current ชิ้น, ต้องการ: $totalNeeded ชิ้น)');
       }
@@ -381,6 +406,37 @@ class CartNotifier extends AutoDisposeNotifier<CartState> {
       currentCart[index] = currentCart[index].copyWith(comment: comment);
       state = state.copyWith(items: currentCart);
     }
+  }
+
+  void setItemPreOrder(
+    int index, {
+    required bool isPreOrder,
+    DateTime? promisedDate,
+    String? extraNote,
+  }) {
+    final currentCart = List<OrderItem>.from(state.items);
+    if (index < 0 || index >= currentCart.length) return;
+    final old = currentCart[index];
+    final cleanComment = PreOrderService.stripPreOrderComment(old.comment);
+    if (isPreOrder) {
+      final targetDate =
+          promisedDate ?? old.promisedDate ?? DateTime.now().add(const Duration(days: 3));
+      final base = (extraNote != null && extraNote.trim().isNotEmpty)
+          ? (cleanComment.isEmpty ? extraNote.trim() : '$cleanComment | ${extraNote.trim()}')
+          : cleanComment;
+      currentCart[index] = old.copyWith(
+        isPreOrder: true,
+        promisedDate: targetDate,
+        comment: PreOrderService.buildPreOrderComment(targetDate, existingComment: base),
+      );
+    } else {
+      currentCart[index] = old.copyWith(
+        isPreOrder: false,
+        clearPromisedDate: true,
+        comment: cleanComment,
+      );
+    }
+    state = state.copyWith(items: currentCart);
   }
 
   void removeItem(int index) {

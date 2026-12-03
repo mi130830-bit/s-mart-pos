@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
 import 'package:intl/intl.dart';
 
@@ -10,6 +11,7 @@ import '../../../models/product.dart';
 import '../../../models/customer.dart';
 import '../../../repositories/product_repository.dart';
 import '../../../repositories/customer_repository.dart';
+import '../../../repositories/pre_order_repository.dart';
 import '../../../state/auth_provider.dart';
 import '../../../services/alert_service.dart';
 import '../../../services/logger_service.dart';
@@ -26,6 +28,7 @@ import '../dialogs/pos_multiple_matches_dialog.dart';
 import '../dialogs/pos_stock_insufficient_dialog.dart';
 import '../dialogs/pos_not_found_dialog.dart';
 import '../dialogs/pos_front_store_checklist_dialog.dart';
+import '../dialogs/pos_pre_order_dialog.dart';
 import '../../products/dialogs/product_form/product_form_dialog.dart';
 import '../../products/widgets/product_search_dialog_for_select.dart';
 import '../../products/widgets/quick_menu_dialog.dart';
@@ -256,18 +259,20 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
           barcodeCtrl.clear();
           setState(() => qtyCtrl.text = '1');
           if (result.product != null) {
+            final prod = result.product!;
             AlertService.show(
               context: context,
               message:
-                  'เพิ่ม ${result.product!.name} x${NumberFormat('#,##0').format(quantity)} แล้ว',
+                  'เพิ่ม ${prod.name} x${NumberFormat('#,##0').format(quantity)} แล้ว',
               type: 'success',
               duration: const Duration(seconds: 1),
             );
-            if (result.product!.trackStock &&
-                result.product!.stockQuantity <=
-                    (result.product!.reorderPoint ?? 0)) {
-              PosNotFoundDialog.showLowStockAlert(context,
-                  product: result.product!);
+            _warnIfProductHasWaitingPreOrder(prod);
+            if (prod.trackStock && prod.stockQuantity < quantity) {
+              await _promptPreOrderIfNeeded(prod, quantity, posState);
+            } else if (prod.trackStock &&
+                prod.stockQuantity <= (prod.reorderPoint ?? 0)) {
+              PosNotFoundDialog.showLowStockAlert(context, product: prod);
             }
           }
 
@@ -371,6 +376,16 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
           type: 'success',
           duration: const Duration(seconds: 1),
         );
+        _warnIfProductHasWaitingPreOrder(product);
+        if (product.trackStock &&
+            product.stockQuantity <
+                quantity * (overrideConversionFactor ?? 1.0)) {
+          await _promptPreOrderIfNeeded(
+            product,
+            quantity * (overrideConversionFactor ?? 1.0),
+            posState,
+          );
+        }
       }
     } catch (e, stackTrace) {
       final msg = e.toString();
@@ -478,5 +493,56 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
     if (q <= 0) q = 1.0;
     setState(() => qtyCtrl.text =
         q == q.truncateToDouble() ? q.toInt().toString() : q.toString());
+  }
+
+  void _warnIfProductHasWaitingPreOrder(Product product) {
+    if (product.id <= 0) return;
+    PreOrderRepository().getWaitingSummaryForProduct(product.id).then((sum) {
+      if (sum.count > 0 && mounted) {
+        AlertService.show(
+          context: context,
+          message:
+              '⚠️ "${product.name}" มีคิว Pre-Order รอรับอยู่ ${NumberFormat('#,##0.##').format(sum.totalQty)} ชิ้น (${sum.count} บิล)',
+          type: 'warning',
+          duration: const Duration(seconds: 4),
+        );
+      }
+    });
+  }
+
+  Future<void> _promptPreOrderIfNeeded(
+    Product product,
+    double addedQty,
+    PosStateNotifier posState,
+  ) async {
+    if (!mounted) return;
+    final idx = posState.cart.lastIndexWhere(
+        (i) => !i.isReturn && i.productId == product.id);
+    if (idx < 0 || posState.cart[idx].isPreOrder) return;
+
+    final res = await PosPreOrderDialog.askOutOfStockAction(
+      context,
+      productName: product.name,
+      currentStock: product.stockQuantity,
+      requestedQty: addedQty,
+    );
+    if (!mounted) return;
+    if (res.action == 'preorder' && res.preOrder != null) {
+      posState.setItemPreOrder(
+        idx,
+        isPreOrder: true,
+        promisedDate: res.preOrder!.promisedDate,
+        extraNote: res.preOrder!.note,
+      );
+    } else if (res.action == 'cancel') {
+      final item = posState.cart[idx];
+      final remaining = item.quantity.toDouble() - addedQty;
+      if (remaining <= 0.0001) {
+        await posState.removeItem(idx);
+      } else {
+        await posState.updateItemQuantity(
+            idx, Decimal.parse(remaining.toString()));
+      }
+    }
   }
 }

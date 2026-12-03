@@ -442,6 +442,15 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
       }
     }
 
+    if (posState.cart.any((i) => i.isPreOrder && !i.isReturn)) {
+      if (posState.currentCustomer == null ||
+          posState.currentCustomer!.id == 0 ||
+          posState.currentCustomer!.name.trim().isEmpty) {
+        showError('⚠️ บิลที่มีรายการ Pre-Order / รอของ ต้องระบุลูกค้า (ชื่อ-เบอร์โทร) เพื่อใช้ติดตามคิว');
+        return;
+      }
+    }
+
     if (session.deliveryType != DeliveryType.none) {
       if (posState.currentCustomer == null ||
           posState.currentCustomer?.id == 0) {

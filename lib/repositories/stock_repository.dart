@@ -9,6 +9,7 @@ import '../models/schema/product_collection.dart';
 import '../services/idempotency_payload.dart';
 import '../services/telegram_service.dart';
 import '../services/settings_service.dart';
+import '../services/sales/pre_order_service.dart';
 import './activity_repository.dart';
 
 part 'stock/stock_ledger_extension.dart';
@@ -143,6 +144,12 @@ class StockRepository {
         // --- Notification Logic (Fire & Forget) ---
         // ✅ ย้ายออกนอก transaction เพื่อไม่ให้ block
         _checkAndNotify(productId, quantityChange, type, note);
+        if (useTransaction &&
+            quantityChange > 0 &&
+            type != 'RETURN_IN' &&
+            type != 'SALE') {
+          PreOrderService().onStockIncreased(productId, quantityChange);
+        }
 
         ActivityRepository().log(
           action: 'ADJUST_STOCK',
@@ -453,6 +460,9 @@ class StockRepository {
         await _dbService.execute('COMMIT;');
 
         _checkAndNotify(productId, diff, 'ADJUST_FIX', note);
+        if (diff > 0) {
+          PreOrderService().onStockIncreased(productId, diff);
+        }
 
         ActivityRepository().log(
           action: 'ADJUST_STOCK_EXACT',

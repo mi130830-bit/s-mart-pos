@@ -7,8 +7,10 @@ import '../../widgets/delivery_queue_alert_dialog.dart';
 import '../../state/online_orders_provider.dart';
 import '../../state/auth_provider.dart';
 import '../../services/tax_invoice_service.dart';
+import '../../repositories/pre_order_repository.dart';
 import '../online_orders/online_orders_screen.dart';
 import 'dialogs/pending_tax_invoices_dialog.dart';
+import 'dialogs/pre_order_queue_dialog.dart';
 
 class PosControlBar extends ConsumerWidget {
   final TextEditingController barcodeCtrl;
@@ -152,8 +154,55 @@ class PosControlBar extends ConsumerWidget {
 
           // 6. ปุ่มคำขอใบกำกับภาษีรออนุมัติ
           _buildPendingTaxInvoiceButton(context, ref),
+          const SizedBox(width: 6),
+
+          // 7. ปุ่มคิว Pre-Order / รอของ
+          _buildPreOrderQueueButton(context),
         ],
       ),
+    );
+  }
+
+  Widget _buildPreOrderQueueButton(BuildContext context) {
+    return FutureBuilder<int>(
+      future: PreOrderRepository().getActiveCount(),
+      builder: (ctx, snap) {
+        final count = snap.data ?? 0;
+        return SizedBox(
+          height: 47,
+          child: ElevatedButton.icon(
+            onPressed: () => PreOrderQueueDialog.show(context),
+            icon: count > 0
+                ? Badge(
+                    label: Text(count.toString()),
+                    backgroundColor: Colors.red,
+                    child: const Icon(Icons.event_note, size: 18),
+                  )
+                : const Icon(Icons.event_note, size: 18),
+            label: Text(
+              count > 0 ? 'Pre-Order ($count)' : 'Pre-Order',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: count > 0 ? Colors.white : Colors.orange.shade800,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor:
+                  count > 0 ? Colors.orange.shade700 : Colors.orange.shade50,
+              foregroundColor:
+                  count > 0 ? Colors.white : Colors.orange.shade800,
+              side: BorderSide(
+                color: count > 0
+                    ? Colors.orange.shade800
+                    : Colors.orange.shade200,
+              ),
+              elevation: count > 0 ? 3 : 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+        );
+      },
     );
   }
 

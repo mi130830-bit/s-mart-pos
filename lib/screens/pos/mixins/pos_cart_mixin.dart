@@ -5,7 +5,10 @@ extension PosCartExtension on PosStateNotifier {
       {double quantity = 1.0,
       double? overridePrice,
       String? overrideUnit,
-      double? overrideConversionFactor}) async {
+      double? overrideConversionFactor,
+      bool isPreOrder = false,
+      DateTime? promisedDate,
+      String? preOrderNote}) async {
     _hardwareService.setSuppressDisplay(false);
     Product freshProduct = product;
     if (product.id > 0 && product.trackStock) {
@@ -26,7 +29,10 @@ extension PosCartExtension on PosStateNotifier {
         overrideUnit: overrideUnit,
         overrideConversionFactor: overrideConversionFactor,
         customer: _currentCustomer,
-        tier: currentTier);
+        tier: currentTier,
+        isPreOrder: isPreOrder,
+        promisedDate: promisedDate,
+        preOrderNote: preOrderNote);
   }
 
   Future<void> removeItem(int index) async => _cartService.removeItem(index);
@@ -55,6 +61,19 @@ extension PosCartExtension on PosStateNotifier {
 
   void updateItemComment(int index, String comment) =>
       _cartService.updateItemComment(index, comment);
+
+  void setItemPreOrder(
+    int index, {
+    required bool isPreOrder,
+    DateTime? promisedDate,
+    String? extraNote,
+  }) =>
+      _cartService.setItemPreOrder(
+        index,
+        isPreOrder: isPreOrder,
+        promisedDate: promisedDate,
+        extraNote: extraNote,
+      );
 
   Future<void> clearCart({bool returnStock = false}) async {
     _currentCustomer = null;

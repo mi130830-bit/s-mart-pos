@@ -479,6 +479,15 @@ class _CartItemTileState extends State<CartItemTile> {
                             ),
                           ),
                         ),
+                      if (widget.item.isPreOrder)
+                        TextSpan(
+                          text:
+                              '  [⏳ ${widget.item.promisedDate != null ? DateFormat('dd/MM/yyyy').format(widget.item.promisedDate!) : 'รอของ'}]',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.orange.shade800,
+                              fontSize: 13),
+                        ),
                       if (widget.item.comment.isNotEmpty)
                         TextSpan(
                           text: ' (${widget.item.comment})',
