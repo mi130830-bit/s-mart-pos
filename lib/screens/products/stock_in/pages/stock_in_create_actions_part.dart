@@ -173,14 +173,11 @@ extension _StockInCreateActions on _StockInCreatePageState {
         }
       }
 
-      // Auto-mark matching open shortages as 'ordered' (Option A)
-      List<String> resolvedShortages = [];
-      try {
-        final productNames = _stockInItems.map((e) => e.product.name).toList();
-        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
-      } catch (e) {
-        debugPrint('Non-fatal error auto-marking shortages: $e');
-      }
+      final resolvedShortages = await _resolveShortagesAndPromptSimilar(
+        _stockInItems
+            .map((e) => (productId: e.product.id, name: e.product.name))
+            .toList(),
+      );
 
       if (mounted) {
         _applyState(() => _isLoading = false);
@@ -270,14 +267,11 @@ extension _StockInCreateActions on _StockInCreatePageState {
       );
       _fullReceiptOperationKey = null;
 
-      // Auto-mark matching open shortages as 'ordered' (Option A)
-      List<String> resolvedShortages = [];
-      try {
-        final productNames = _stockInItems.map((e) => e.product.name).toList();
-        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
-      } catch (e) {
-        debugPrint('Non-fatal error auto-marking shortages: $e');
-      }
+      final resolvedShortages = await _resolveShortagesAndPromptSimilar(
+        _stockInItems
+            .map((e) => (productId: e.product.id, name: e.product.name))
+            .toList(),
+      );
 
       if (!mounted) return;
       _applyState(() => _isLoading = false);
@@ -373,17 +367,15 @@ extension _StockInCreateActions on _StockInCreatePageState {
       );
       _partialReceiptOperationKey = null;
 
-      // Auto-mark matching open shortages as 'ordered' (Option A)
-      List<String> resolvedShortages = [];
-      try {
-        final productNames = selectedItems
-            .map((e) => e['productName']?.toString() ?? '')
-            .where((n) => n.isNotEmpty)
-            .toList();
-        resolvedShortages = await ShortageRepository().autoMarkShortagesAsOrdered(productNames);
-      } catch (e) {
-        debugPrint('Non-fatal error auto-marking shortages: $e');
-      }
+      final resolvedShortages = await _resolveShortagesAndPromptSimilar(
+        selectedItems
+            .map((e) => (
+                  productId: int.tryParse(e['productId']?.toString() ?? '0') ?? 0,
+                  name: e['productName']?.toString() ?? '',
+                ))
+            .where((e) => e.productId > 0 || e.name.isNotEmpty)
+            .toList(),
+      );
 
       if (mounted) {
         _applyState(() => _isLoading = false);
@@ -411,4 +403,54 @@ extension _StockInCreateActions on _StockInCreatePageState {
     }
   }
 
+  Future<List<String>> _resolveShortagesAndPromptSimilar(
+    List<({int productId, String name})> poItems,
+  ) async {
+    final resolvedShortages = <String>[];
+    if (poItems.isEmpty) return resolvedShortages;
+
+    final repo = ShortageRepository();
+    final names = poItems.map((e) => e.name).where((n) => n.isNotEmpty).toList();
+    final ids = poItems.map((e) => e.productId).where((id) => id > 0).toList();
+
+    try {
+      final autoResolved =
+          await repo.autoMarkShortagesAsOrdered(names, productIds: ids);
+      resolvedShortages.addAll(autoResolved);
+      _refreshShortageProvider();
+
+      if (!mounted) return resolvedShortages;
+      final similarMatches = await repo.findSimilarOpenShortages(
+        productNames: names,
+        productIds: ids,
+      );
+      if (similarMatches.isNotEmpty && mounted) {
+        _applyState(() => _isLoading = false);
+        final selectedIds =
+            await SimilarShortageConfirmDialog.show(context, similarMatches);
+        if (selectedIds != null && selectedIds.isNotEmpty) {
+          await repo.markMultipleAsOrdered(selectedIds);
+          final selectedSet = selectedIds.toSet();
+          resolvedShortages.addAll(
+            similarMatches
+                .where((m) => selectedSet.contains(m.alert.id))
+                .map((m) => m.alert.itemName),
+          );
+          _refreshShortageProvider();
+        }
+      }
+    } catch (e) {
+      debugPrint('Non-fatal error auto-marking shortages: $e');
+    }
+    return resolvedShortages;
+  }
+
+  void _refreshShortageProvider() {
+    if (!mounted) return;
+    try {
+      ProviderScope.containerOf(context, listen: false)
+          .read(shortageProvider.notifier)
+          .loadShortages(silent: true);
+    } catch (_) {}
+  }
 }

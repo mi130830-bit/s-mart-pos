@@ -11,6 +11,7 @@ import '../services/telegram_service.dart';
 import '../services/settings_service.dart';
 import '../services/sales/pre_order_service.dart';
 import './activity_repository.dart';
+import './shortage_repository.dart';
 
 part 'stock/stock_ledger_extension.dart';
 part 'stock/purchase_order_query_extension.dart';
@@ -149,6 +150,12 @@ class StockRepository {
             type != 'RETURN_IN' &&
             type != 'SALE') {
           PreOrderService().onStockIncreased(productId, quantityChange);
+          if (!{'VOID_RETURN', 'EDIT_REVERT'}.contains(type)) {
+            ShortageRepository().autoMarkShortagesAsOrdered(
+              const [],
+              productIds: [productId],
+            );
+          }
         }
 
         ActivityRepository().log(

@@ -13,6 +13,7 @@ import '../../../services/settings_service.dart';
 import '../../../services/telegram_service.dart';
 import '../../../state/auth_provider.dart';
 import '../../../state/pending_work_log_provider.dart';
+import '../../../state/shortage_provider.dart';
 import '../../../widgets/dialogs/admin_pin_dialog.dart';
 import '../cloud_stock_import_dialog.dart';
 
@@ -315,6 +316,24 @@ class StockAdjustmentController
               context: context,
               message: 'เกิดข้อผิดพลาดในการอัปเดตสต็อก',
               type: 'error');
+        }
+      }
+    }
+
+    if (successfulItems.isNotEmpty) {
+      final increased = successfulItems
+          .where((item) =>
+              item.diff > 0 && item.countedQty > (item.product.reorderPoint ?? 0))
+          .toList();
+      if (increased.isNotEmpty) {
+        try {
+          await ref.read(shortageProvider.notifier).autoMarkShortagesAsOrdered(
+                increased.map((e) => e.product.name).toList(),
+                productIds: increased.map((e) => e.product.id).toList(),
+              );
+        } catch (e) {
+          LoggerService.error(
+              'StockAdjust', 'Non-fatal auto-shortage error: $e', e);
         }
       }
     }

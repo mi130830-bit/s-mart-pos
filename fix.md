@@ -1,5 +1,47 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-12-04]
+
+### 1. แก้ไข Static Analysis Error และ Warning ในไฟล์ทดสอบระบบส่งออกบัญชี
+- **สาเหตุ**: คลาส `TaxExpenseItem` ถูกแยกออกไปอยู่ที่ `lib/screens/reports/tax_expense_item_model.dart` แล้ว แต่ `test/services/accounting_pack_preview_test.dart` ยัง `import` จาก `tax_document_hub_screen.dart` ทำให้เกิด `undefined_shown_name` (warning) และ `undefined_identifier` (error)
+- **การแก้ไข (`test/services/accounting_pack_preview_test.dart`)**: เปลี่ยน `import` ของ `TaxExpenseItem` ให้ชี้ไปยัง `package:pos_desktop/screens/reports/tax_expense_item_model.dart` โดยตรง
+- **เก็บรายละเอียด `info` (12 รายการ) ให้คลีน 0 issues**:
+  - `backend/bin/audit_identity_links.dart`: เปลี่ยน `../lib/db_config.dart` เป็น `package:backend/db_config.dart` และเปลี่ยน `print` เป็น `stdout.writeln` (3 จุด)
+  - `backend/lib/controllers/hr_controller.dart`: ใช้ null-aware map element `'requested_clock_out': ?requestedClockOut`
+  - `backend/packages/smartpos_core/lib/smartpos_core.dart`: ปรับ `library smartpos_core;` เป็น `library;`
+  - `backend/test/product_search_service_test.dart`: เปลี่ยน `../lib/services/product_search_service.dart` เป็น `package:backend/services/product_search_service.dart`
+  - `scratch/check_brands_and_unlinked.dart`: เปลี่ยน `print` เป็น `stdout.writeln` (5 จุด)
+
+### 2. ย้ายรายการรับเข้าสายไฟ PO #419 เข้าสินค้าเดิม และอัปเกรดระบบตัดรายการแจ้งของหมดอัตโนมัติครบวงจร
+- **จุดเซฟสำรองข้อมูลก่อนดำเนินการ**:
+  - สำรองไฟล์ต้นฉบับทั้ง 19 ไฟล์ผ่าน `scripts/rotate_backups.ps1` ลง `backup_archive/` และสำรอง SQL ตารางที่เกี่ยวข้องไว้ที่ `backup_archive/2026-12-04/po419_product6746_remap_backup.sql` พร้อมสำรอง `server_bin.bak` และคอนโทรลเลอร์เดิมบน LXC 101 (`/opt/pos_backend/backup_20261204_shortage/`)
+- **ย้ายรายการสายไฟ PO #419 (`#6746` ➔ `#6170`) และเพิ่มคอลัมน์ `product_id` ในฐานข้อมูล (`sorborikan`)**:
+  - เพิ่มคอลัมน์ `product_id INT NULL`, `received_at DATETIME NULL` และดัชนี `idx_shortage_logs_product_id` ในตาราง `shortage_logs` พร้อม Backfill `product_id` ให้รายการแจ้งของหมดที่เปิดอยู่ (`114` รายการ)
+  - ย้ายรายการใน `PO #419` (`purchase_order_item #1968`) และ `stockledger #43753` จากรหัสผิด `#6746 สายไฟ THW-A #16 iCON 100ม.` เข้าสู่สินค้าเดิม `#6170 สายดำTHW-A#16 100ม.` (`stockQuantity: 0.45 ➔ 2.45`, `costPrice: 790.00`, `averageCostPrice: 769.80`, `retailPrice: 1100.00`)
+  - ซิงค์สต็อกและทุนตัวลูกแบ่งขายเมตร `#2994 สายTHW-A#16` (`stockQuantity: 45.00 ➔ 245.00`, `costPrice: 7.90`, `averageCostPrice: 7.70`, คงราคาขายปลีก `13.00`), บันทึก `product_price_history` และ `stockledger` ตัวลูก (`+200.00`)
+  - ลบรหัส `#6746` ออกจาก `barcode_registry` และ `product` เรียบร้อย (ตรวจสอบก่อนลบแล้วว่าไม่เคยมีการขาย) พร้อมตัดรายการแจ้งของหมด `#969` และ `#972` เป็นสถานะ `ordered`
+- **อัปเกรดระบบตัดของหมดอัตโนมัติใน POS Desktop (`lib/models/shortage_log_model.dart`, `lib/repositories/shortage_repository.dart`, `lib/state/shortage_provider.dart`, `lib/screens/stock/*`, `lib/screens/products/*`, `lib/repositories/stock_repository.dart`)**:
+  - แก้ `_initTable()` ให้รองรับ MySQL 8.0 (`SHOW COLUMNS` แทน `ADD COLUMN IF NOT EXISTS`) และบันทึก `product_id` อัตโนมัติเมื่อแจ้งของหมด (`stock_alert_entry_form.dart`)
+  - อัปเกรด `autoMarkShortagesAsOrdered()` ให้ขยายรหัสสินค้าผ่านตารางแม่-ลูก `product_components` (2 ทอด) และเพิ่มตัวกรองสี/ตัวเลขสเปกป้องกันตัดผิดไซส์ พร้อมสั่งรีเฟรช `shortageProvider` ทันที
+  - เพิ่มกล่องยืนยันรายการชื่อคล้าย/คนละยี่ห้อ (`similar_shortage_confirm_dialog.dart`) หลังบันทึกหรือรับบิล PO ใน `StockInCreatePage` (ครบทั้ง `_processAction`, `_handleFullReceive`, `_handlePartialReceive`)
+  - เพิ่มปุ่ม `กวาดเช็ครายการที่มีสต็อกแล้ว` พร้อมหน้าต่างยืนยัน (`restocked_shortage_sweep_dialog.dart`) ในแท็บ `รอจัดการ` (`stock_alert_open_tab.dart`)
+  - เชื่อมการตัดของหมดเข้ากับการแก้ไข PO รับเข้า (`PurchaseOrderHistoryController`), การปรับ/นับสต็อกเพิ่ม (`StockAdjustmentController`, `StockRepository.adjustStock`)
+- **อัปเกรด Backend API (LXC 101) และแอป S-Link (`c:\s_link`)**:
+  - เพิ่ม `backend/lib/services/shortage_auto_resolve_service.dart` และเชื่อมเข้ากับ `shortage_controller.dart` (รับ/บันทึก `product_id`), `purchase_order_controller.dart` (สร้าง PO Draft จาก S-Link), และ `stock_controller.dart` (ปรับ/เพิ่มสต็อกจากมือถือ) พร้อมคอมไพล์และ Deploy ขึ้น LXC 101 (`smartpos-backend` สถานะ `active`)
+  - อัปเดตแอป S-Link (`shortage_log_model.dart`, `shortage_repository.dart`, `alert_log_provider.dart`, `stock_alert_screen.dart`, `pending_alerts_list.dart`, `pos_api_stock_extension.dart`) ให้ส่ง `productId` คู่กับการแจ้งของหมด
+- **การตรวจสอบ (`Strict Verification`)**:
+  - `dart analyze` ผ่าน **No issues found!** ทั้ง 3 ส่วน (POS Desktop 12 ไฟล์, Backend 4 ไฟล์, S-Link 6 ไฟล์) และ `dart test test/security_guards_test.dart` ผ่าน 18/18 เคส
+
+## [2026-12-03]
+
+### 1. รีเซ็ตราคาทุนสินค้าที่เติมอัตโนมัติ (เฉพาะรายการที่ไม่เคยขายและไม่มี PO) และซิงค์ทุนตามใบ PO ล่าสุด
+- **สร้างจุดเซฟก่อนแก้ไขฐานข้อมูล**:
+  - สำรองตาราง `product` ของฐานข้อมูล `sorborikan` ไว้ที่ `/root/backup_product_20261203.sql` (LXC 100) และ `c:\pos_desktop\backup_archive\2026-12-03\product_before_cost_reset.sql`
+- **รีเซ็ตราคาทุนเป็น `0` (`1,311` รายการ)**:
+  - ปรับเฉพาะสินค้าที่ `isActive = 1` ซึ่งเคยถูกเติมราคาทุนด้วยสูตร Markup 30% (`ROUND(retailPrice / 1.3, 2)` เมื่อวันที่ 2026-08-26) และ **ไม่เคยมีการขายใน `orderitem` เลย** รวมถึง **ไม่มีประวัติรับเข้าใบ PO** ให้กลับเป็น `costPrice = 0` และ `averageCostPrice = 0` ทั้งหมด `1,311` รายการ
+- **อัปเดตราคาทุนตามใบ PO ล่าสุด (`4` รายการ)**:
+  - ปรับ `costPrice` และ `averageCostPrice` ของสินค้าที่มีใบ PO สถานะ `RECEIVED`/`PARTIAL` แต่ทุนปัจจุบันยังเป็นเลขสูตร `/ 1.3` ให้ตรงตามราคาทุน PO ล่าสุด: `2181` เสา4*2บ่าเดี่ยว (`120.00`), `2561` เสา6*6เหล็กโผล่ (`600.00`), `6083` ปลั๊กตัวผู้ซีเบิร์ท (กล่อง) (`500.00`), `6238` สปริงเกอร์360 เขียว (`58.00`)
+
 ## [2026-11-25]
 
 ### 1. อัปเกรดระบบรับชำระหนี้บางส่วนและการหักลบกลบหนี้ในใบวางบิล (Partial Debt Payment & Dynamic Billing Note Offset)
@@ -9137,3 +9179,85 @@ otate_backups.ps1 (  .bak ตกค้าง)
     - สร้าง Backend Controller `backend/lib/controllers/payroll_sheet_controller.dart` (Mount ที่ `/api/v1/payroll-sheets` ผ่าน `lanOrStaffAuthMiddleware` + ตรวจสิทธิ์ `admin/owner/manager/hr` เมื่อใช้ JWT) พร้อมหน้าเว็บสร้างและสั่งพิมพ์ฟอร์ม `backend/public/payroll_sheets.html` รองรับทั้งพนักงานรายสัปดาห์ (`จ–ส` นับตามวันเสาร์ในเดือนนั้น) และพนักงานรายเดือน (`งวด 1–31`) พร้อม Unit Test `backend/test/payroll_sheet_controller_test.dart`
     - เพิ่มฝั่ง `POS Desktop` (`lib/repositories/hr/monthly_payroll_sheet_repository.dart`, `lib/services/pdf/monthly_payroll_sheet_pdf.dart`, `lib/screens/hr/widgets/payroll/monthly_payroll_sheet_dialog.dart`, ปุ่มใน `lib/screens/hr/tabs/hr_payroll_tab.dart`) อ่าน/เขียนตาราง MySQL ชุดเดียวกันให้รับรู้สถานะ "สร้างแล้ว" ตรงกัน 100% ระหว่าง Web และ POS Desktop
     - สำรองไฟล์เดิมที่ `c:\pos_desktop\backup_archive\2026-12-01\acct_two_packs_sync\` และ `/opt/pos_backups/20261201_acct_two_packs_sync/` คอมไพล์ `server_bin` และรีสตาร์ท `smartpos-backend` (`active`) เรียบร้อยแล้ว
+- **อัปเดตเพิ่มเติม (14:58 น.) — ปรับเพดานประกันสังคมเป็น 17,500 บาท (875 บาท/คน/เดือน) และอัปเกรดทะเบียนสรุปรายเดือนให้ดึงยอด POS อัตโนมัติ + แก้ไขทับได้ซิงค์ Web ↔ POS Desktop:**
+  - **ปรับเพดานประกันสังคม มาตรา 33 ตามกฎกระทรวง พ.ศ. 2569–2571 (1,650–17,500 บาท → สมทบ 5% สูงสุด 875 บาท/ฝ่าย/เดือน):**
+    - อัปเดต `lib/services/hr/hr_payroll_rules.dart` (`ssoMaxWageBase = 17500.0`), คอมเมนต์อ้างอิงใน `lib/services/hr/monthly_payroll_summary_service.dart`, `lib/services/hr/payroll_calculation_service.dart`, `test/services/hr_payroll_rules_test.dart` (ทดสอบผ่าน 3/3), `backend/lib/controllers/payroll_sheet_controller.dart` (`PayrollCalendarHelper.computeSsoContribution`), `backend/test/payroll_sheet_controller_test.dart` (Backend Test ผ่านครบ 137/137) และ `backend/public/payroll_sheets.html`
+    - เพิ่ม Dialog แก้ไขรายคนใน `lib/screens/hr/widgets/payroll/monthly_social_security_dialog.dart` (กดแก้ `วันทำงาน`, `ค่าจ้างรวมทั้งเดือน`, สิทธิ์ประกันสังคม และคำนวณ สปส. 5% สูงสุด 875 บาทใหม่ทันที)
+  - **ทะเบียนสรุปเงินเดือน ค่าจ้าง ประกันสังคม และ ภ.ง.ด.1 ประจำเดือนแบบ Auto-Pull จาก POS + แก้ไขได้ซิงค์ 2 ทาง (ส่วนใบจ่ายรายสัปดาห์ จ–ส รายบุคคลคงเป็นฟอร์มเปล่าสำหรับเซ็นมือเช่นเดิม):**
+    - เพิ่ม Migration `20261201_015_monthly_payroll_summary_overrides` ใน `backend/lib/services/database_migration_service.dart` เพิ่ม 8 คอลัมน์ (`auto_work_days`, `work_days`, `regular_pay`, `ot_or_extra`, `sso_employee`, `sso_employer`, `wht_pnd1`, `is_overridden`) ในตาราง `monthly_payroll_sheet_item` และรันเพิ่มคอลัมน์จริงครบทั้งฐาน `sorborikan` และ `sorborikan_company` บน `LXC 100`
+    - อัปเกรด `backend/lib/controllers/payroll_sheet_controller.dart` ดึงยอดอัตโนมัติจาก `payroll_record` (Fallback `attendance_log` กรณียังไม่ปิดงวด) โดยคงค่าที่แก้ด้วยมือ (`is_overridden = 1`) ไว้เสมอ และเพิ่ม Endpoint `POST /api/v1/payroll-sheets/<yearMonth>/summary` สำหรับบันทึกยอดที่แก้ไขหรือรีเซ็ตดึงจาก POS ใหม่
+    - อัปเกรด `backend/public/payroll_sheets.html` เพิ่มตารางแก้ไขยอดสรุปรายเดือนบนหน้าจอ (`#summaryEditorPanel`) คำนวณ Gross / สปส. 5% (สูงสุด 875) / สุทธิแบบเรียลไทม์ พร้อมปุ่มบันทึกและรีเซ็ตจาก POS แล้วเติมยอดลงหน้าทะเบียนสรุปและใบจ่ายรายเดือนตอนพิมพ์ (ยังคงขาวดำล้วน `NON_GRAY_COLOR_COUNT=0`)
+    - อัปเกรดฝั่ง `POS Desktop` (`lib/repositories/hr/monthly_payroll_sheet_repository.dart`, `lib/screens/hr/widgets/payroll/monthly_payroll_sheet_dialog.dart`, `lib/services/pdf/monthly_payroll_sheet_pdf.dart`) ให้ดึงยอด POS อัตโนมัติ, แสดงป้าย `[POS]`/`[แก้ไขมือ]`, กดแก้รายคน/บันทึก/รีเซ็ตจาก POS ซิงค์ตารางกลางตัวเดียวกับหน้าเว็บ และพิมพ์ PDF ทะเบียนสรุปรายเดือนพร้อมยอดจริง + หมายเหตุเพดาน `17,500 / 875` บาท (`flutter analyze` 7 ไฟล์ผ่าน 0 issues; ยังไม่รัน `flutter build` ตามกฎความปลอดภัย)
+    - สำรองไฟล์เดิมครบทุกไฟล์ที่ `c:\pos_desktop\backup_archive\2026-12-01\payroll_auto_editable_sso17500\` และ `/opt/pos_backups/20261201_payroll_auto_editable_sso17500/` คอมไพล์ `server_bin` และรีสตาร์ท `smartpos-backend` (`active`) บน `LXC 101` ทดสอบจริงครบทั้ง HTTPS `200`, Unauth Guard `401`, Auto-pull ข้อมูลจริงเดือน `2026-11`, Override, Persistence, Reset และลบข้อมูลทดสอบออกเกลี้ยง (`remaining_2026_11 = 0`) เรียบร้อยแล้ว
+  - **อัปเดตเพิ่มเติม (15:22 น.) — ตัดรหัสพนักงาน (`EMPxxx`) และคำภาษาอังกฤษ `(Gross)` / `(Net Pay)` ออกจากเอกสารพิมพ์ทั้งหมด:**
+    - ตัด `รหัสพนักงาน: EMP...` และ `(EMPxxx)` รวมถึงคำภาษาอังกฤษ `(Gross)`, `(Net)`, `(Gross Salary)`, `(Total Deductions)`, `(Net Pay)` ออกจากหน้าพิมพ์ทั้งฝั่ง Web (`backend/public/payroll_sheets.html`), POS Desktop PDF/UI (`lib/services/pdf/monthly_payroll_sheet_pdf.dart`, `lib/screens/hr/widgets/payroll/monthly_payroll_sheet_dialog.dart`), และชุดตัวอย่างส่งสำนักงานบัญชี (`backend/public/acct_sbk_9f4e2a7c8b1d/sample_vouchers.html` + สร้าง `sample_vouchers.pdf` ใหม่ขนาด `311,826` ไบต์ พร้อมซิงค์ลง `TaxPlaning`)
+    - สำรองไฟล์เดิมที่ `c:\pos_desktop\backup_archive\2026-12-01\remove_emp_code_en_labels\` และ `/opt/pos_backups/20261201_remove_emp_code_en_labels/`, ตรวจ `flutter analyze` ผ่าน `0 issues`, Deploy ขึ้น `LXC 101` และตรวจรับผล Live HTTPS (`HTTP 200`, ไม่พบ `EMP-001`/`EMP016`/`(Gross)`/`(Net Pay)`) เรียบร้อยแล้ว
+  - **อัปเดตเพิ่มเติม (20:39 น.) — เพิ่มเวลาทำงาน `07.30 – 16.30 น.` (สลับพัก 1 ชม.) และเงื่อนไข OT ต้องได้รับอนุมัติในสัญญาจ้างแรงงาน:**
+    - อัปเดตข้อ 3 (`3.2` และ `3.3`) ใน `backend/public/acct_sbk_9f4e2a7c8b1d/sample_contracts.html` ระบุเวลาทำงานปกติ จันทร์–เสาร์ `07.30 – 16.30 น.` (วันละ 8 ชม., สัปดาห์ละ 48 ชม., สลับพัก 1 ชม. ช่วง `11.30 – 13.30 น.`) และระบุชัดว่ากรณีเข้างานก่อนเวลาหรืออยู่หลังเวลาเลิกงานโดยไม่ได้รับคำสั่ง/อนุมัติล่วงหน้าเป็นรายกรณี ไม่นับเป็น OT
+    - สำรองไฟล์เดิมที่ `c:\pos_desktop\backup_archive\2026-12-01\contract_work_hours\` และ `/opt/pos_backups/20261201_contract_work_hours/`, สร้าง `sample_contracts.pdf` ใหม่ (`194,288` ไบต์), ซิงค์ลง `TaxPlaning` (`sample_contracts.pdf` และ `2_ชุดร่างสัญญาและมติที่ประชุม_5ฉบับ.pdf`), และ Deploy ขึ้น `LXC 101` (`HTTP 200`) เรียบร้อยแล้ว
+
+## [2026-12-02]
+### 1. Build ตัวติดตั้ง POS Desktop (`v3.0.3`) รอบใหม่ตามคำสั่งผู้บริหาร
+- รัน `flutter build windows --release` (`393.1s`) และคอมไพล์ตัวติดตั้งผ่าน Inno Setup (`pos_desktop.iss`) รวมฟีเจอร์ HR ล่าสุด (เพดานประกันสังคม 17,500 บาท / 875 บาท, หน้าแก้ไข สปส. รายคน, ฟอร์มเงินเดือนประจำเดือนซิงค์ Web ↔ POS Desktop และ PDF ที่ตัดรหัส `EMP` ออกแล้ว)
+- จัดเก็บไฟล์ตัวติดตั้งสำเร็จที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.3.exe` (`29,155,712` ไบต์)
+
+## [2026-12-03]
+### 1. เพิ่มระบบเสียงขานยอดเมื่อกดคิดเงิน & เสียงแจ้งส่วนลด (Checkout & Discount Voice Assistant) และซ่อมอัปเกรดระบบ TTS บน LXC 104
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - ฝั่ง POS Desktop: สำรองไฟล์ต้นฉบับ 7 ไฟล์ (`.bak`) และหมุนเวียนเก็บเข้า `c:\pos_desktop\backup_archive\` ผ่าน `scripts/rotate_backups.ps1` (ไม่มีไฟล์ `.bak` ตกค้างใน `lib/`)
+  - ฝั่ง LXC 104 (`192.168.1.204`): สำรอง `/opt/smartpos_ai/face_server.py` ไว้ที่ `/opt/pos_backups/20261203_tts_upgrade/face_server.py.bak`
+- **ซ่อมและเสริมความเสถียรระบบ TTS บน LXC 104 (`/opt/smartpos_ai/face_server.py`)**:
+  - อัปเกรด `edge-tts` จาก `7.3.1` เป็น `7.4.2` ทั้ง system และ `/opt/smartpos_ai/venv`
+  - ปรับ `tts_service()` ให้ย้ายแคชเป็นถาวรที่ `/opt/smartpos_ai/tts_cache`, เขียนไฟล์แบบ Atomic (`.tmp` → `os.replace`), คุม Timeout `edge-tts` ที่ 1.8 วินาที และเพิ่ม Auto-Fallback ไปยัง Google Translate TTS อัตโนมัติหาก `edge-tts` ล้มเหลวหรือช้า
+  - รีสตาร์ท `smartpos-face-recognition.service` (`active`) และทดสอบยิงตรง (`192.168.1.204:8000/api/v1/tts`) และผ่าน Proxy (`192.168.1.202:8080/api/v1/cashier-feed/tts`) ได้ `HTTP 200` (`audio/mpeg`) ครบถ้วน
+- **เพิ่ม Local Setting แยกเครื่อง (`lib/services/local_settings_service.dart`, `lib/services/settings_service.dart`)**:
+  - เพิ่มคีย์ `local_checkout_voice_enabled` แยกอิสระจากเสียงแจ้งเตือนเงินเข้า (`local_payment_voice_alert_enabled`) โดยตั้งค่าเริ่มต้นเป็น **เปิดใช้งาน (`true`)**
+- **อัปเกรด `PaymentVoiceService` (`lib/services/payment_voice_service.dart`)**:
+  - เพิ่ม `buildCheckoutSentence()` (`"ยอดชำระ <ยอดอ่านภาษาไทย> ค่ะ"`) และ `buildDiscountSentence()` (`"มีส่วนลด <ส่วนลด> ยอดชำระที่เหลือ <ยอดคงเหลือ> ค่ะ"`, รองรับยอดคงเหลือ `0` เป็น `"ศูนย์บาท"` ไม่มีคำว่า `"บาท"` ซ้ำ)
+  - เพิ่ม `speakCheckoutTotal()` และ `speakDiscountAndRemaining()` แยกชื่อไฟล์แคช (`checkout_due_th_*`, `checkout_disc_th_*`), เขียนไฟล์แบบ Atomic (`.tmp` → `rename`), มี Silent Skip เมื่อโหลดไม่ทัน (ไม่ดึงไฟล์ "ได้รับเงินเรียบร้อยแล้วค่ะ" มาเล่นแทน) และเสริม Google TTS เป็น URL สำรองอันดับสุดท้าย
+  - เพิ่ม `schedulePrefetchCheckoutTotal()` / `cancelPrefetch()` แอบโหลดไฟล์เสียงขานยอดลงแคชล่วงหน้าเมื่อยอดในตะกร้านิ่ง 1.5 วินาทีเพื่อให้เสียงออกทันที 0ms ตอนกดคิดเงิน
+- **เชื่อมต่อหน้าขาย POS และหน้าชำระเงิน (`lib/screens/pos/pos_checkout_screen.dart`, `lib/screens/pos/payment_modal.dart`, `lib/screens/pos/payment_modal/controllers/payment_modal_controller.dart`)**:
+  - `PosCheckoutScreen`: สั่ง Pre-fetch ยอด `paymentDue` เมื่อตะกร้านิ่ง และยกเลิกใน `dispose()`
+  - `PaymentModal`: ขานยอด `paymentDue` อัตโนมัติทันทีที่เปิดหน้าชำระเงิน (รองรับโหมดแก้ไขบิลและข้ามบิลคืนของ/ยอด ≤ 0), ขานส่วนลดและยอดชำระที่เหลือเมื่อใช้คูปองสำเร็จ และขานทวนยอดเดิมเมื่อกดล้างคูปอง
+  - `PaymentModalControllerMixin`: ขานส่วนลดและยอดชำระที่เหลือเมื่อแลกแต้มสำเร็จ (`pointDiscountAmount > 0`) และขานทวนยอดเดิมเมื่อยกเลิกแต้ม
+- **หน้าตั้งค่าทั่วไป (`lib/screens/settings/general_settings_screen.dart`)**:
+  - เพิ่มสวิตช์เปิด-ปิดเสียงขานยอดเมื่อกดคิดเงิน (Local Setting, Default เปิดใช้งาน) พร้อมปุ่มทดสอบเสียงขานยอด (`1,200` บาท) และปุ่มทดสอบเสียงหักส่วนลด (`ลด 100 เหลือ 1,100` บาท)
+- **การทดสอบและตรวจสอบคุณภาพ**:
+  - สร้าง Unit Test `test/services/payment_voice_service_test.dart` และรัน `flutter test` รวม 3 ชุดทดสอบผ่าน `14/14`
+  - รัน `flutter analyze` ทั้ง 8 ไฟล์ผ่าน `0 issues` (ยังไม่สั่ง `flutter build` ตามกฎความปลอดภัย)
+
+### 2. เพิ่มกฎเหล็กการช่วยบีบสโคปงานและถามเจาะจงพร้อมตัวเลือก (Guided Scoping & Concrete Choices)
+- **สำรองไฟล์กฎเดิม**: สำรอง `c:\pos_desktop\GEMINI.md`, `c:\pos_desktop\AGENTS.md`, และ `c:\s_link\GEMINI.md` เข้า `c:\pos_desktop\backup_archive\` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย
+- **อัปเดตกฎเหล็กข้อ 3 (`คุยก่อน ทำทีหลัง`) ครบทั้ง 3 ไฟล์**:
+  - เพิ่มข้อย่อย **ช่วยบีบสโคปและถามเจาะจงพร้อมตัวเลือกเมื่อคำขอกว้าง (Guided Scoping & Concrete Choices)** กำหนดว่าเมื่อคำขอหรือไอเดียยังกว้างอยู่ ห้ามถามกลับแบบปลายเปิดกว้างๆ และห้ามเดาทำเอง ให้สำรวจโค้ดจริงก่อน แล้วช่วยตีกรอบสโคปงานให้แคบลง แตกเป็นคำถามเจาะจงเฉพาะจุดด้วยภาษาหน้าร้านที่เข้าใจง่าย พร้อมยกตัวอย่างตัวเลือกที่เป็นรูปธรรม (แบบ A / B / C พร้อมคำแนะนำ) เพื่อให้ผู้ใช้เลือกเคาะได้ตรงความต้องการมากที่สุด
+
+### 3. Build ตัวติดตั้ง POS Desktop (`v3.0.3`) รอบใหม่ตามคำสั่งผู้บริหาร
+- รัน `flutter build windows --release` (`113.0s`) และคอมไพล์ตัวติดตั้งผ่าน Inno Setup (`pos_desktop.iss`, `24.250s`) รวมระบบเสียงขานยอดเมื่อกดคิดเงิน, เสียงแจ้งส่วนลดแต้ม/คูปอง, Pre-fetch 0ms และสวิตช์ตั้งค่าแยกเครื่อง
+- จัดเก็บไฟล์ตัวติดตั้งสำเร็จที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.3.exe` (`29,159,540` ไบต์)
+
+### 4. พัฒนาระบบขายล่วงหน้า / สั่งจองสินค้า (Pre-Order / Backorder Queue System)
+- **สร้างจุดเซฟก่อนแก้ไข**:
+  - สำรองไฟล์เดิม 13 ไฟล์เข้า `c:\pos_desktop\backup_archive\` ผ่าน `scripts/rotate_backups.ps1` เรียบร้อย (ไม่มีไฟล์ `.bak` ตกค้างใน `lib/`)
+- **โครงสร้างฐานข้อมูลและ Repository (`lib/repositories/pre_order_repository.dart`, `backend/lib/services/database_migration_service.dart`)**:
+  - เพิ่มตาราง `pos_pre_order_queue` (`20261203_016_pos_pre_order_queue`) พร้อม `ensureTable()` แบบ Idempotent เก็บคิวรอของ (`WAITING`, `READY`, `COMPLETED`, `CANCELLED`), จำนวนสั่ง, จำนวนที่เข้าแล้ว (`qty_fulfilled`), วันนัด (`promised_date`), และข้อมูลลูกค้า/บิล
+  - เพิ่ม `matchWaitingOrdersOnStockIn()` จับคู่ตัดคิวแบบ FIFO ตาม `promised_date ASC, id ASC` อัตโนมัติเมื่อมีการรับของเข้าสต็อกหรือปรับเพิ่มสต็อก
+- **Service และ Logic การขาย/รับเข้า (`lib/services/sales/pre_order_service.dart`, `lib/models/order_item.dart`, `lib/services/sales/cart_service.dart`, `lib/services/sales/order_processing_service.dart`)**:
+  - เพิ่มฟิลด์ `isPreOrder` และ `promisedDate` ใน `OrderItem` (รองรับย้อนหลัง 100%) พร้อมสร้างข้อความ `รอของ — นัดวันที่ dd/MM/yyyy` ลงใน `comment` เพื่อให้พิมพ์ออกใบเสร็จ/สลิปอัตโนมัติ
+  - `OrderProcessingService.processOrder()` ตัดสต็อกติดลบตามจริง (เช่น `0 - 10 = -10`) และบันทึกคิวเข้า `pos_pre_order_queue` ภายใน Transaction เดียวกัน
+  - เชื่อม `PreOrderService().onStockIncreased()` เข้ากับ `StockRepository.adjustStock()`, `StockRepository.updateStockToExact()` และ `PurchaseOrderReceivingExtension._notifyReceipt()` เมื่อรับของเข้า/เพิ่มสต็อกจะจับคู่ตัดคิวและเด้ง Dialog แจ้งเตือนรายชื่อลูกค้าที่รอของทันที
+- **หน้าจอขายและการจัดการคิว (`lib/screens/pos/dialogs/pos_pre_order_dialog.dart`, `lib/screens/pos/dialogs/pre_order_queue_dialog.dart`, `lib/screens/pos/dialogs/pos_stock_insufficient_dialog.dart`, `lib/screens/pos/dialogs/pos_edit_item_dialog.dart`, `lib/screens/pos/mixins/pos_barcode_handler_mixin.dart`, `lib/screens/pos/mixins/pos_cart_mixin.dart`, `lib/screens/pos/widgets/cart_item_tile.dart`, `lib/screens/pos/pos_control_bar.dart`, `lib/screens/pos/payment_modal/controllers/payment_modal_controller.dart`)**:
+  - รองรับทำ Pre-Order ได้ทุกสินค้า: เด้งถามอัตโนมัติเมื่อสแกน/เลือกสินค้าที่สต็อกไม่พอ, สลับเปิด-ปิดในหน้าแก้ไขรายการ (`PosEditItemDialog`), แสดงป้าย `[⏳ dd/MM/yyyy]` ในตะกร้า, และแจ้งเตือนทันทีเมื่อสแกนสินค้าที่มีคิว Pre-Order รอรับอยู่
+  - บังคับระบุลูกค้า (ชื่อ-เบอร์โทร) ในหน้าชำระเงินเมื่อมีรายการ Pre-Order ในบิล
+  - เพิ่มปุ่ม `Pre-Order (N)` บนแถบควบคุม POS เปิดหน้าจัดการคิว (`PreOrderQueueDialog`) ค้นหา/กรองสถานะ และกดอัปเดต "ของมาแล้ว" / "ลูกค้ามารับ-ส่งแล้ว" / "ยกเลิก" ได้ทันที
+- **การทดสอบและตรวจสอบ**:
+  - สร้าง `test/services/pre_order_service_test.dart` และรัน `flutter test` (`pre_order_service_test`, `pos_phase3_checkout_persistence_test`, `pos_state_manager_test`) ผ่านครบ `22/22`
+  - รัน `flutter analyze` ทั้ง 17 ไฟล์ผ่าน `0 issues` (ยังไม่รัน `flutter build` รอคำสั่งพี่ติครับ)
+
+### 5. ทดสอบตาราง/แจ้งเตือน Pre-Order และ Build ตัวติดตั้ง POS Desktop (`v3.0.4`) รอบใหม่ตามคำสั่งผู้บริหาร
+- **ทดสอบตารางและการแจ้งเตือน**:
+  - ทดสอบสร้างและบันทึก/ค้นหา/ลบข้อมูลทดสอบในตาราง `pos_pre_order_queue` บนฐานข้อมูลจริงทั้ง 2 ฐาน (`sorborikan` และ `sorborikan_company` บน `LXC 100`) และลบแถวทดสอบออกเรียบร้อย (`remaining_test_rows = 0`)
+  - ทดสอบ Widget (`PreOrderService.showReadyMatchesAlert`) ตรวจสอบการแสดง Dialog แจ้งเตือนรายชื่อลูกค้า, เบอร์โทร, เลขบิล และวันนัดผ่านครบถ้วน
+- **Build เวอร์ชันใหม่ `v3.0.4`**:
+  - อัปเดตเวอร์ชันใน `pubspec.yaml` และ `pos_desktop.iss` เป็น `3.0.4`
+  - รัน `flutter build windows --release` (`92.2s`) และคอมไพล์ผ่าน Inno Setup (`29.687s`)
+  - จัดเก็บไฟล์ตัวติดตั้งสำเร็จที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.4.exe` และคัดลอกไปยัง `C:\Users\msiri\OneDrive\Desktop\SmartPOS_Builds\S_MartPOS_Setup_v3.0.4.exe` เรียบร้อยแล้ว

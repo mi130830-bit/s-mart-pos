@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../repositories/shortage_repository.dart';
 import '../../../state/shortage_provider.dart';
 import '../../../models/shortage_log_model.dart';
 import '../../../services/alert_service.dart';
 import '../widgets/stock_pagination_control.dart';
+import '../dialogs/restocked_shortage_sweep_dialog.dart';
 import '../dialogs/stock_alert_confirm_dialog.dart';
 import '../utils/stock_date_utils.dart';
 
@@ -20,6 +22,43 @@ class _StockAlertOpenTabState extends ConsumerState<StockAlertOpenTab> {
   final _searchCtrl = TextEditingController();
   int _currentPage = 1;
   final int _itemsPerPage = 20;
+  bool _isSweeping = false;
+
+  Future<void> _sweepRestockedShortages() async {
+    if (_isSweeping) return;
+    setState(() => _isSweeping = true);
+    try {
+      final candidates =
+          await ShortageRepository().findRestockedOpenShortages();
+      if (!mounted) return;
+      if (candidates.isEmpty) {
+        AlertService.show(
+          context: context,
+          message: 'ยังไม่พบรายการที่สต็อกเพิ่มขึ้นกว่าตอนแจ้ง',
+          type: 'info',
+          duration: const Duration(seconds: 2),
+        );
+        return;
+      }
+      final selectedIds =
+          await RestockedShortageSweepDialog.show(context, candidates);
+      if (selectedIds == null || selectedIds.isEmpty || !mounted) return;
+      await ref
+          .read(shortageProvider.notifier)
+          .markMultipleAsOrdered(selectedIds);
+      if (mounted) {
+        AlertService.show(
+          context: context,
+          message:
+              'ย้ายรายการที่มีสต็อกแล้ว ${selectedIds.length} รายการ ไปแท็บ "สั่งแล้ว" เรียบร้อย',
+          type: 'success',
+          duration: const Duration(seconds: 3),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSweeping = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -108,11 +147,36 @@ class _StockAlertOpenTabState extends ConsumerState<StockAlertOpenTab> {
                   style: TextStyle(
                       color: Colors.grey.shade800,
                       fontWeight: FontWeight.bold)),
-              if (provider.isLoading)
-                const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: (_isSweeping || provider.openShortages.isEmpty)
+                        ? null
+                        : _sweepRestockedShortages,
+                    icon: _isSweeping
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.playlist_add_check, size: 18),
+                    label: const Text('กวาดเช็ครายการที่มีสต็อกแล้ว'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.teal.shade800,
+                      side: BorderSide(color: Colors.teal.shade300),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                  if (provider.isLoading) ...[
+                    const SizedBox(width: 10),
+                    const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
+                  ],
+                ],
+              ),
             ],
           ),
         ),

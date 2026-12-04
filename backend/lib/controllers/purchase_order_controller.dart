@@ -5,6 +5,7 @@ import 'package:shelf_router/shelf_router.dart';
 
 import '../db_config.dart';
 import '../middlewares/role_middleware.dart';
+import '../services/shortage_auto_resolve_service.dart';
 
 /// Mobile may only create a reviewable PO draft.  Receiving remains a Desktop
 /// operation so this endpoint deliberately never writes stock, prices or ledger.
@@ -167,6 +168,19 @@ class PurchaseOrderController {
           );
         }
         await conn.execute('COMMIT');
+        try {
+          await ShortageAutoResolveService.resolveMatchingOpenShortages(
+            conn,
+            productIds: items
+                .map((e) => e['productId'] as int)
+                .where((id) => id > 0)
+                .toList(),
+            productNames: items
+                .map((e) => e['productName']?.toString() ?? '')
+                .where((n) => n.isNotEmpty)
+                .toList(),
+          );
+        } catch (_) {}
         return _ok(poId, false);
       } catch (e) {
         await conn.execute('ROLLBACK');

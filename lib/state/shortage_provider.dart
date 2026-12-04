@@ -43,7 +43,8 @@ class ShortageState {
   }
 }
 
-final shortageProvider = AutoDisposeNotifierProvider<ShortageNotifier, ShortageState>(
+final shortageProvider =
+    AutoDisposeNotifierProvider<ShortageNotifier, ShortageState>(
   () => ShortageNotifier(),
 );
 
@@ -55,22 +56,18 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
   @override
   ShortageState build() {
     ref.keepAlive();
-    
-    // Cleanup timer on dispose
+
     ref.onDispose(() {
       stopPolling();
     });
 
-    // Start polling automatically when provider is created
     Future.microtask(() => startPolling());
     return ShortageState();
   }
 
   void startPolling() {
-    stopPolling(); // Logically reset if called multiple times
-    // Fetch immediately
+    stopPolling();
     loadShortages(silent: true);
-    // Poll every 1 hour instead of 30 seconds
     _pollingTimer = Timer.periodic(const Duration(hours: 1), (_) {
       loadShortages(silent: true);
     });
@@ -95,7 +92,6 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
       final orderedShortages = await _repo.getOrderedShortages();
       final lowStockProducts = await _productRepo.getLowStockProducts();
 
-      // Reset suggestions cache each cycle so new PO data is picked up
       state = state.copyWith(
         openShortages: openShortages,
         orderedShortages: orderedShortages,
@@ -104,7 +100,6 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
         stockQuantities: {},
       );
 
-      // Load suggestions + stock qty asynchronously in batches to avoid rapid UI flickering (วูบๆ)
       _fetchDetailsInBatches(openShortages);
     } catch (e) {
       debugPrint('Error loading shortages: $e');
@@ -120,21 +115,21 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
 
     for (var i = 0; i < openShortages.length; i++) {
       final item = openShortages[i];
-      
-      // Stagger DB load to prevent connection pool exhaustion
+
       await Future.delayed(const Duration(milliseconds: 20));
 
       try {
-        newSuggestions[item.id] = await _repo.getCheapestSupplierSuggestions(item.itemName);
+        newSuggestions[item.id] =
+            await _repo.getCheapestSupplierSuggestions(item.itemName);
       } catch (e) {
         debugPrint('❌ [Suggestion Error] ${item.itemName}: $e');
       }
 
       try {
-        newQuantities[item.id] = await _repo.getProductStockByName(item.itemName);
+        newQuantities[item.id] =
+            await _repo.getProductStockByName(item.itemName);
       } catch (_) {}
 
-      // Batch UI updates every 15 items, or on the last item, to drastically reduce rebuilds.
       if ((i > 0 && i % 15 == 0) || i == openShortages.length - 1) {
         state = state.copyWith(
           priceSuggestions: {...state.priceSuggestions, ...newSuggestions},
@@ -148,15 +143,25 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
     return await _repo.searchProducts(query);
   }
 
-  Future<void> createShortage(String itemName, User? user) async {
+  Future<void> createShortage(
+    String itemName,
+    User? user, {
+    int? productId,
+  }) async {
     final reporterName =
         user != null ? '${user.displayName} (${user.role})' : 'Unknown';
-    await _repo.createShortage(itemName, reporterName);
-    loadShortages(silent: true); // Info: Refresh list immediately
+    await _repo.createShortage(itemName, reporterName, productId: productId);
+    loadShortages(silent: true);
   }
 
   Future<void> markAsOrdered(int id) async {
     await _repo.markAsOrdered(id);
+    loadShortages(silent: true);
+  }
+
+  Future<void> markMultipleAsOrdered(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await _repo.markMultipleAsOrdered(ids);
     loadShortages(silent: true);
   }
 
@@ -170,8 +175,14 @@ class ShortageNotifier extends AutoDisposeNotifier<ShortageState> {
     loadShortages(silent: true);
   }
 
-  Future<List<String>> autoMarkShortagesAsOrdered(List<String> productNames) async {
-    final resolved = await _repo.autoMarkShortagesAsOrdered(productNames);
+  Future<List<String>> autoMarkShortagesAsOrdered(
+    List<String> productNames, {
+    List<int>? productIds,
+  }) async {
+    final resolved = await _repo.autoMarkShortagesAsOrdered(
+      productNames,
+      productIds: productIds,
+    );
     if (resolved.isNotEmpty) {
       loadShortages(silent: true);
     }

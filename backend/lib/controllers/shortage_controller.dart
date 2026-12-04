@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
+import '../services/shortage_auto_resolve_service.dart';
 
 class ShortageController {
   Router get router {
@@ -77,6 +78,7 @@ class ShortageController {
 
       final itemName = data['itemName'];
       final reporterId = data['reporterId'];
+      final rawProductId = int.tryParse(data['productId']?.toString() ?? '');
 
       if (itemName == null || reporterId == null) {
         return Response.badRequest(
@@ -85,12 +87,23 @@ class ShortageController {
       }
 
       final conn = await DbConfig().connection;
+      await ShortageAutoResolveService.ensureSchema(conn);
+      final productId = (rawProductId != null && rawProductId > 0)
+          ? rawProductId
+          : await ShortageAutoResolveService.resolveProductIdByName(
+              conn,
+              itemName.toString(),
+            );
       const sql = '''
-        INSERT INTO shortage_logs (item_name, status, reported_by, created_at)
-        VALUES (:itemName, 'open', :reporterId, NOW())
+        INSERT INTO shortage_logs (product_id, item_name, status, reported_by, created_at)
+        VALUES (:productId, :itemName, 'open', :reporterId, NOW())
       ''';
 
-      await conn.execute(sql, {'itemName': itemName, 'reporterId': reporterId});
+      await conn.execute(sql, {
+        'productId': productId,
+        'itemName': itemName,
+        'reporterId': reporterId,
+      });
 
       return Response.ok(
         jsonEncode({'success': true, 'message': 'Shortage created'}),

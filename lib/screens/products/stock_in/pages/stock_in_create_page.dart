@@ -1,8 +1,11 @@
-import '../../../../repositories/shortage_repository.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../repositories/shortage_repository.dart';
+import '../../../../state/shortage_provider.dart';
+import '../../../stock/dialogs/similar_shortage_confirm_dialog.dart';
 import '../../../../services/alert_service.dart';
 import '../../../../models/product.dart';
 import '../../../../models/supplier.dart';

@@ -3,6 +3,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import '../services/linked_stock_service.dart';
+import '../services/shortage_auto_resolve_service.dart';
 
 class StockController {
   Router get router {
@@ -52,6 +53,15 @@ class StockController {
         }
 
         await conn.execute('COMMIT');
+        final diff = double.tryParse(result['diff']?.toString() ?? '0') ?? 0;
+        if (diff > 0 && actualQty > 0) {
+          try {
+            await ShortageAutoResolveService.resolveMatchingOpenShortages(
+              conn,
+              productIds: [productId],
+            );
+          } catch (_) {}
+        }
 
         return Response.ok(
           jsonEncode({
@@ -110,6 +120,14 @@ class StockController {
         }
 
         await conn.execute('COMMIT');
+        if (qtyToAdd > 0) {
+          try {
+            await ShortageAutoResolveService.resolveMatchingOpenShortages(
+              conn,
+              productIds: [productId],
+            );
+          } catch (_) {}
+        }
 
         return Response.ok(
           jsonEncode({

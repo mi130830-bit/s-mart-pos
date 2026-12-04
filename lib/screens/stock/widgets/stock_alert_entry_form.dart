@@ -14,7 +14,7 @@ class StockAlertEntryForm extends ConsumerStatefulWidget {
 
 class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
   final _itemController = TextEditingController();
-  final List<String> _pendingItems = [];
+  final List<({String label, int? productId})> _pendingItems = [];
   bool _isSubmitting = false;
 
   @override
@@ -23,12 +23,12 @@ class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
     super.dispose();
   }
 
-  void _addItemToPending() {
+  void _addItemToPending({int? productId}) {
     final text = _itemController.text.trim();
     if (text.isNotEmpty) {
       final cleanText = text.replaceAll(RegExp(r'\s*\(คงเหลือ:.*?\)'), '').trim().toLowerCase();
 
-      if (_pendingItems.any((item) => item.replaceAll(RegExp(r'\s*\(คงเหลือ:.*?\)'), '').trim().toLowerCase() == cleanText)) {
+      if (_pendingItems.any((item) => item.label.replaceAll(RegExp(r'\s*\(คงเหลือ:.*?\)'), '').trim().toLowerCase() == cleanText)) {
         AlertService.show(
           context: context,
           message: 'มีรายการนี้ในคิวที่รอเตรียมบันทึกแล้ว',
@@ -56,7 +56,7 @@ class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
       }
 
       setState(() {
-        _pendingItems.add(text);
+        _pendingItems.add((label: text, productId: productId));
         _itemController.clear();
       });
     }
@@ -77,8 +77,13 @@ class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
       final auth = ref.read(authProvider);
       final user = auth.currentUser;
 
-      final futures =
-          _pendingItems.map((item) => provider.createShortage(item, user));
+      final futures = _pendingItems.map(
+        (item) => provider.createShortage(
+          item.label,
+          user,
+          productId: item.productId,
+        ),
+      );
       await Future.wait(futures);
 
       if (mounted) {
@@ -122,7 +127,7 @@ class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
             displayStringForOption: (option) => option.toString(),
             onSelected: (selection) {
               _itemController.text = selection.toString();
-              _addItemToPending();
+              _addItemToPending(productId: selection.id);
             },
             fieldViewBuilder:
                 (context, textController, focusNode, onFieldSubmitted) {
@@ -166,7 +171,7 @@ class _StockAlertEntryFormState extends ConsumerState<StockAlertEntryForm> {
               spacing: 8,
               children: _pendingItems.asMap().entries.map((entry) {
                 return InputChip(
-                  label: Text(entry.value),
+                  label: Text(entry.value.label),
                   onDeleted: () => _removeItemFromPending(entry.key),
                   backgroundColor: Colors.teal.shade50,
                 );
