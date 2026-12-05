@@ -1,5 +1,13 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-12-05]
+
+### 1. ปรับหน้าดูรายการบิลลูกหนี้ให้แสดงเป็นหน้าบิล PDF Preview พร้อมลายเซ็นลูกค้า
+- **จุดเซฟสำรองไฟล์**: สำรอง `customer_debtor_order_detail_dialog.dart` ผ่าน `scripts/rotate_backups.ps1` ลง `backup_archive/`
+- **การแก้ไข (`lib/screens/customers/dialogs/customer_debtor/customer_debtor_order_detail_dialog.dart`)**:
+  - เปลี่ยนจาก `AlertDialog` รายการข้อความเดิม เป็น `Dialog` ขนาด 900x760 แสดง `PdfPreview` ของใบส่งของ (`DeliveryNoteHandler.generateDeliveryNotePdf`) ทันทีที่กดดูบิล ซึ่งดึงลายเซ็นลูกค้าที่เซ็นจาก S-Link / ESP32 ในตาราง `order_signatures` มาแสดงให้อัตโนมัติ พร้อมปุ่มพิมพ์/แชร์ PDF และปุ่ม `ออก/พิมพ์ ใบส่งของ/ใบกำกับภาษี`
+- **การตรวจสอบ**: `dart analyze` ผ่าน **No issues found!**
+
 ## [2026-12-04]
 
 ### 1. แก้ไข Static Analysis Error และ Warning ในไฟล์ทดสอบระบบส่งออกบัญชี
