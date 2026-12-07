@@ -15,6 +15,7 @@
 - **หน้าสรุป ภ.พ.30 ประจำเดือน & Export**:
   - สร้าง `lib/models/pp30_summary.dart`, `lib/services/pp30_service.dart` (`Pp30Calculator` + `Pp30Service` พร้อม Export Excel 4 ชีตที่รองรับ `AccountingPackPdf`), และ `lib/screens/reports/tabs/pp30_summary_tab.dart` เชื่อมเป็นแท็บที่ 4 (`📊 สรุป ภ.พ.30 (VAT)`) ใน `lib/screens/reports/tax_document_hub_screen.dart` พร้อมสิทธิ์ `tax_pp30_summary` ใน `lib/state/auth_provider.dart`
   - **การทดสอบ (`flutter analyze --no-pub` & `flutter test --no-pub`)**: `flutter analyze` 19 ไฟล์ผ่าน `No issues found!`; เพิ่ม `test/services/pp30_service_test.dart` และรันเทสต์ `pp30_service_test`, `accounting_export_service_test`, `returns_audit_test`, `price_calculation_service_test`, `pos_audit_fixes_regression_test` ผ่านครบ 54/54 กรณี รวมถึง `po_same_day_edit_test` ข้อ 5 (`updatePurchaseOrderHeaderMetadata`) ผ่าน 1/1 กรณี
+- **บิลด์เวอร์ชันใหม่ตามคำสั่งผู้ใช้ (3.0.5)**: อัปเดตเวอร์ชันใน pubspec.yaml และ pos_desktop.iss เป็น 3.0.5, คอมไพล์ lutter build windows --release --no-pub และแพ็กตัวติดตั้ง S_MartPOS_Setup_v3.0.5.exe ลง Desktop\SmartPOS_Builds (และ OneDrive\Desktop\SmartPOS_Builds) พร้อมซิงค์ S_Link_v5.1.23_162.apk ให้ครบทั้งสองโฟลเดอร์
 
 ### 1. สกรีนและแก้ไขบั๊กโปรแกรม POS Desktop (`c:\pos_desktop\lib/`) ครบ 10 ประเด็น
 - **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 18 ไฟล์ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มี `.bak` ค้างใน `lib/`)
