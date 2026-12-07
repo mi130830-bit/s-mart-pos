@@ -10,7 +10,7 @@
 ; --- ✅ ใช้ Path แบบระบุตรง (Absolute Paths) ตามที่รันได้ในเครื่อง USER ---
 #define BuildPath "C:\pos_desktop\build\windows\x64\runner\Release"
 #define ProjectPath "C:\pos_desktop"
-#define DesktopPath "C:\Users\msiri\Desktop\SmartPOS_Builds"
+#define DesktopPath "C:\SmartPOS_Builds"
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
@@ -22,7 +22,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; ป้องกันการติดตั้งทับขณะโปรแกรมเปิดอยู่
 CloseApplications=yes
-; ไฟล์ Setup output จะไปอยู่ที่หน้า Desktop โดยตรง
+; ไฟล์ Setup output จะไปอยู่ที่ C:\SmartPOS_Builds โดยตรง
 OutputDir={#DesktopPath}
 OutputBaseFilename=S_MartPOS_Setup_v{#MyAppVersion}
 

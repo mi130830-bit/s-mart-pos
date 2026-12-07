@@ -47,22 +47,15 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo [3/3] Syncing to All Desktop Locations...
-set "D1=%USERPROFILE%\Desktop\SmartPOS_Builds"
-set "D2=%USERPROFILE%\OneDrive\Desktop\SmartPOS_Builds"
-if not exist "%D1%" mkdir "%D1%"
-if exist "%USERPROFILE%\OneDrive\Desktop" if not exist "%D2%" mkdir "%D2%"
-
-if exist "%D1%\S_MartPOS_Setup_*.exe" (
-    if exist "%D2%" copy /y "%D1%\S_MartPOS_Setup_*.exe" "%D2%\" >nul
-)
+echo [3/3] Syncing to C:\SmartPOS_Builds...
+set "D0=C:\SmartPOS_Builds"
+if not exist "%D0%" mkdir "%D0%"
 if exist "C:\pos_desktop\Output_Installer\*.exe" (
-    copy /y "C:\pos_desktop\Output_Installer\*.exe" "%D1%\" >nul
-    if exist "%D2%" copy /y "C:\pos_desktop\Output_Installer\*.exe" "%D2%\" >nul
+    copy /y "C:\pos_desktop\Output_Installer\*.exe" "%D0%\" >nul
 )
 
 echo ========================================================
-echo   SUCCESS! S-Mart POS Setup Installer is on Desktop!
+echo   SUCCESS! S-Mart POS Setup Installer is in C:\SmartPOS_Builds!
 echo ========================================================
-explorer.exe "%D1%"
+explorer.exe "%D0%"
 pause
