@@ -171,6 +171,7 @@ class DebtController {
                 return Response.badRequest(
                   body: jsonEncode({
                     'success': false,
+                    'alreadySettled': false,
                     'error': 'ยอด COD ($payAmount) เกินยอดค้างของบิล #$orderId ($outstanding)',
                   }),
                   headers: {'content-type': 'application/json'},
@@ -211,12 +212,35 @@ class DebtController {
             {'bal': balanceAfter.toDouble(), 'id': customerId},
           );
 
-          // 3.5 Create Receipt for COD (preserve actual tender method + locked sequence)
+          // 3.5 Create Receipt for COD (preserve actual tender method + split cash/transfer)
           final rawMethod = (body['paymentMethod']?.toString() ?? 'CASH').trim().toUpperCase();
-          final String paymentMethod =
-              const {'CASH', 'QR', 'PROMPTPAY', 'TRANSFER'}.contains(rawMethod)
+          final String baseMethod =
+              const {'CASH', 'QR', 'PROMPTPAY', 'TRANSFER', 'MIXED'}.contains(rawMethod)
                   ? rawMethod
                   : 'CASH';
+          final double? rawTransfer = body['transferAmount'] != null
+              ? double.tryParse(body['transferAmount'].toString())
+              : null;
+          final double xferAmt;
+          final double cashAmt;
+          if (rawTransfer != null && rawTransfer > 0) {
+            xferAmt = double.parse(rawTransfer.clamp(0.0, amount).toStringAsFixed(2));
+            cashAmt = double.parse((amount - xferAmt).clamp(0.0, amount).toStringAsFixed(2));
+          } else {
+            cashAmt = baseMethod == 'CASH' ? amount : 0.0;
+            xferAmt = baseMethod != 'CASH' ? amount : 0.0;
+          }
+          final String paymentMethod;
+          if (cashAmt > 0.009 && xferAmt > 0.009) {
+            paymentMethod = 'MIXED';
+            note = '$note [โอน ฿${xferAmt.toStringAsFixed(2)} + สด ฿${cashAmt.toStringAsFixed(2)}]';
+          } else if (xferAmt > 0.009) {
+            paymentMethod = const {'QR', 'PROMPTPAY', 'TRANSFER'}.contains(rawMethod)
+                ? rawMethod
+                : 'QR';
+          } else {
+            paymentMethod = 'CASH';
+          }
           final now = DateTime.now();
           final datePrefix = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
           final seqRes = await conn.execute(
@@ -225,9 +249,6 @@ class DebtController {
           );
           final seq = (int.tryParse(seqRes.rows.first.assoc()['maxSeq']?.toString() ?? '0') ?? 0) + 1;
           final receiptNo = 'RCP-$datePrefix-${seq.toString().padLeft(4, '0')}';
-
-          final double cashAmt = paymentMethod == 'CASH' ? amount : 0.0;
-          final double xferAmt = paymentMethod != 'CASH' ? amount : 0.0;
 
           final resReceipt = await conn.execute('''
             INSERT INTO debt_payment_receipt (

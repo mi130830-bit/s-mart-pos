@@ -111,7 +111,7 @@ class MobileCheckoutController {
   Future<Response> _checkout(Request request) async {
     final user = request.context['user'];
     final rawRole = user is Map ? user['role']?.toString().trim().toUpperCase() : '';
-    final role = rawRole == 'REQUESTER' ? 'CASHIER' : rawRole;
+    final role = (rawRole == 'REQUESTER' || rawRole == 'OFFICE') ? 'CASHIER' : rawRole;
     if (role != 'ADMIN' && role != 'CASHIER') {
       return _forbidden('Only ADMIN or CASHIER may complete a mobile sale');
     }

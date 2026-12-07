@@ -55,26 +55,19 @@ class JobController {
           o.deliveryType,
           o.paymentMethod,
           c.id         AS customerId,
-          CONCAT(c.firstName, ' ', c.lastName) AS customerName,
+          TRIM(CONCAT(IFNULL(c.firstName, ''), ' ', IFNULL(c.lastName, ''))) AS customerName,
           c.phone      AS customerPhone,
           c.address    AS customerAddress,
-          NULL         AS customerLat,
-          NULL         AS customerLng,
-          NULL         AS customerDistKm
+          c.gpsLocation AS customerGps,
+          c.distanceKm AS customerDistKm
         FROM delivery_jobs dj
         LEFT JOIN `order` o  ON o.id  = dj.orderId
         LEFT JOIN customer c ON c.id  = o.customerId
         WHERE dj.status = 'PENDING'
+        ORDER BY dj.createdAt DESC LIMIT 200
       ''';
 
       final Map<String, dynamic> sqlParams = {};
-      if (since != null && since.isNotEmpty) {
-        jobSql += ' AND dj.createdAt >= :since';
-        sqlParams['since'] = since;
-        stdout.writeln('🔍 $tag Delta sync mode: fetching jobs since $since');
-      }
-
-      jobSql += ' ORDER BY dj.createdAt DESC LIMIT 50';
 
       final jobResult = await conn.execute(jobSql, sqlParams);
       final jobs = jobResult.rows.map((r) => r.assoc()).toList();
@@ -140,6 +133,16 @@ class JobController {
         // change already handed back so S-Link receives only the real COD due.
         final collected = (tendered - change).clamp(0.0, grandTotal);
         final outstanding = (grandTotal - collected).clamp(0.0, grandTotal);
+        String customerLat = '';
+        String customerLng = '';
+        final gpsRaw = j['customerGps']?.toString().trim() ?? '';
+        if (gpsRaw.contains(',')) {
+          final parts = gpsRaw.split(',');
+          if (parts.length == 2) {
+            customerLat = parts[0].trim();
+            customerLng = parts[1].trim();
+          }
+        }
         return {
           'orderId':        j['orderId'],
           'firebaseJobId':  j['firebaseJobId'] ?? '',
@@ -154,8 +157,8 @@ class JobController {
             'name':    j['customerName'] ?? '',
             'phone':   j['customerPhone'] ?? '',
             'address': j['customerAddress'] ?? '',
-            'lat':     j['customerLat'] ?? '',
-            'lng':     j['customerLng'] ?? '',
+            'lat':     customerLat,
+            'lng':     customerLng,
           },
           'items': itemsByOrderId[oid] ?? [],
         };

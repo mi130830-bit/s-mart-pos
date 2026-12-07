@@ -55,9 +55,15 @@ class OrderController {
 
       final String paymentMethod =
           (payload['paymentMethod']?.toString() ?? 'CASH').trim().toUpperCase();
-      final int? userId = payload['userId'] is int
-          ? payload['userId'] as int
-          : int.tryParse(payload['userId']?.toString() ?? '');
+      final jwtUser = request.context['user'];
+      final int? jwtUserId = jwtUser is Map
+          ? int.tryParse(jwtUser['id']?.toString() ?? '')
+          : null;
+      final int? userId = (payload['userId'] is int
+              ? payload['userId'] as int
+              : int.tryParse(payload['userId']?.toString() ?? '')) ??
+          jwtUserId ??
+          1;
       final String? note = payload['note']?.toString();
       final String? deliveryType = payload['deliveryType']?.toString() ??
           (note == 'DELIVERY_REQ' ? 'delivery' : null);
@@ -211,16 +217,28 @@ class OrderController {
           );
         }
 
-        // Record order_payment for audit & cash reconciliation consistency
-        await conn.execute(
-          '''INSERT INTO order_payment (orderId, paymentMethod, amount, createdAt)
-             VALUES (:oid, :method, :amt, NOW())''',
-          {
-            'oid': newOrderId,
-            'method': paymentMethod,
-            'amt': grandTotal,
-          },
-        );
+        // Track Mobile POS delivery orders in MySQL delivery_jobs for offline sync
+        if (deliveryType == 'delivery') {
+          await conn.execute(
+            '''INSERT INTO delivery_jobs (orderId, status, createdAt)
+               SELECT :oid, 'PENDING', NOW() FROM DUAL
+               WHERE NOT EXISTS (SELECT 1 FROM delivery_jobs WHERE orderId = :oid)''',
+            {'oid': newOrderId},
+          );
+        }
+
+        // Record order_payment only when money is actually collected (skip unpaid CREDIT)
+        if (!isCredit && receivedAmount > 0) {
+          await conn.execute(
+            '''INSERT INTO order_payment (orderId, paymentMethod, amount, createdAt)
+               VALUES (:oid, :method, :amt, NOW())''',
+            {
+              'oid': newOrderId,
+              'method': paymentMethod,
+              'amt': receivedAmount,
+            },
+          );
+        }
 
         final List items = resolvedItems;
 

@@ -83,7 +83,7 @@ class CustomerController {
     try {
       final user = request.context['user'];
       final rawRole = user is Map ? user['role']?.toString().trim().toLowerCase() : null;
-      final role = rawRole == 'requester' ? 'cashier' : rawRole;
+      final role = (rawRole == 'requester' || rawRole == 'office') ? 'cashier' : rawRole;
       if (role == null || !_customerListAllowedRoles.contains(role)) {
         return Response.forbidden(
           jsonEncode({'error': 'Insufficient role'}),

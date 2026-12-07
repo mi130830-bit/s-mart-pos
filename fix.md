@@ -1,5 +1,30 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-12-07]
+
+### 1. สกรีนและแก้ไขบั๊กแอป S-Link (`c:\s_link`) และ POS Backend (`c:\pos_desktop\backend`) ครบ 14 ประเด็น (ข้อ 2–15; เว้นข้อ 1 ตามคำสั่งพี่ติ)
+- **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้งหมด 37 ไฟล์ (31 ไฟล์ S-Link + 6 ไฟล์ Backend) ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` (ไม่มีไฟล์ `.bak` ค้างใน `lib/`)
+- **ชุดด่วนตามสั่งพี่ติ (ข้อ 2, 3, 4, 7)**:
+  - **ข้อ 2 (COD 409 False-Positive)**: แก้ `pos_api_job_extension.dart` ให้ถอดรหัส JSON อ่าน `alreadySettled == true` จริงแทนการเช็ค `msg.contains('409')` และเพิ่ม `'alreadySettled': false` ใน `debt_controller.dart` กรณี COD เกินยอดค้างบิล
+  - **ข้อ 3 (Walk-in รับของหลังบ้าน)**: เพิ่ม `Job.isYardPickup` ใน `job.dart`, เปิดการแจ้งเตือน `📦 มีลูกค้ากำลังเข้าไปรับของ!` ให้คนขับ (`role == 'driver'`) ใน `job_provider.dart`, ย้าย `PickupScreen` ไปใช้ `JobProvider.activeYardPickupJobs` (รวมทั้ง `pickup`/`customer_pickup` และ `ลูกค้า ทั่วไป (Walk-in)` ไม่ต้องพึ่ง Firestore Composite Index), เพิ่ม Badge นับจำนวนบนแท็บ `ลูกค้ามารับของ` และแถบแจ้งเตือนบนแท็บงานส่งของใน `driver_view.dart`, ซ่อนปุ่มปล่อยรถใน `job_detail_screen.dart` / `job_status_card.dart`, และปิดปุ่มเซ็นลงบัญชีใน `cod_payment_card.dart` เมื่อไม่มี `customerId`
+  - **ข้อ 4 (COD แบ่งจ่ายเงินสด + โอน QR)**: รองรับพารามิเตอร์ `transferAmount` และคำนวณ `cashAmount` / `transferAmount` / `paymentMethod = 'MIXED'` ใน `debt_controller.dart`, `pos_api_job_extension.dart`, `complete_job_form.dart`, `job_provider.dart`, `local_db_service.dart`, และ `sync_service.dart`
+  - **ข้อ 7 (สิทธิ์ Cashier / Office / Pending)**: แก้ `JwtTokenHelper.parseRole` ให้รองรับ `'PENDING'` -> `UserRole.pending` และค่าที่ไม่รู้จัก -> `UserRole.unknown` (ไม่ปัดขึ้นเป็น Cashier อัตโนมัติ), เพิ่มปุ่มออกจากระบบบนหน้า `pending`/`unknown` ใน `home_screen.dart`, และเพิ่มการ Normalize `'office'` / `'requester'` -> `'cashier'` ใน `role_middleware.dart`, `customer_controller.dart`, และ `mobile_checkout_controller.dart`
+- **ชุดระบบจัดส่ง, คิวออฟไลน์ SQLite v9, และ Master Data (ข้อ 5, 6, 9, 10, 14)**:
+  - **ข้อ 5 (ป้องกันรูป POD/สลิปหาย)**: เมื่ออัปโหลดรูปไม่สำเร็จตอน 4G แกว่งใน `complete_job_form.dart` ให้เข้าคิวออฟไลน์พร้อมเก็บ Local Path แทนการส่ง URL ว่าง, ให้ `SyncService` คงลิงก์ `http(s)://` เดิมหากอัปโหลดผ่านแล้วและ throw เพื่อลองใหม่เมื่ออัปโหลดไม่สำเร็จ พร้อมลบไฟล์สลิปใน `offline_proofs/` หลังซิงค์สำเร็จ
+  - **ข้อ 6 (`EditJobDialog`, งานผีออฟไลน์, ชื่อลูกค้า/พิกัด SQL)**: ลบ `'items': []` ออกจาก `edit_job_dialog.dart`, ซ่อนปุ่มแก้/ลบเมื่อเป็นงานประวัติ/ออฟไลน์และอัปโหลดรูปบิลผ่าน POS API, กรอง `_locallyCompletedJobIds`/`_locallyCompletedOrderIds` ใน `job_provider.dart` ไม่ให้งานปิดแล้วเด้งกลับมาซ้ำ, และแก้ `job_controller.dart` ให้ใช้ `TRIM(CONCAT(IFNULL(c.firstName, ''), ' ', IFNULL(c.lastName, '')))` พร้อมแยก `c.gpsLocation`
+  - **ข้อ 9 (SQLite v9, Static QR, `Job.isPaid`)**: อัปเกรด `local_db_service.dart` เป็น v9 เพิ่ม `customerId` ใน `local_jobs` และ `codPaymentMethod`/`transferAmount`/`signerName` ใน `sync_queue`, เปิดปุ่ม `บันทึกยอดโอนนี้` ใน `driver_qr_screen.dart` ให้ใช้ได้ทั้ง Dynamic และ Static QR, และแก้ `Job.isPaid` ไม่ให้ตีความบิลรอโอนที่ยังมียอดค้างเป็นจ่ายแล้ว
+  - **ข้อ 10 (ทะเบียนรถ, พาเลท, ยานพาหนะ SQL, ปุ่มจบงานรับเอง)**: อ่าน `licensePlate` ก่อนชื่อรถใน `job_provider_actions_part.dart`, รองรับประเภท `'vehicle'`/`'staff'` ใน `job_detail_screen.dart`/`admin_job_list_screen.dart`/`job_export_service.dart`, เพิ่ม `palletOutQty`/`palletType` ใน `Job.copyWith`, เชื่อม `MasterDataService`/`MasterDataProvider` กับ `/api/v1/vehicles` พร้อมรีเฟรชรายการทันที, ป้องกัน `ids.isEmpty` ใน `job_service.dart`, และเพิ่มปุ่ม `จัดของให้ลูกค้าเรียบร้อยแล้ว` สำหรับงานรับเอง/Walk-in
+  - **ข้อ 14 (คิวซิงค์ไม่ตายถาวร & Active Jobs)**: เพิ่ม `syncPendingJobs()` ใน Timer 30 วินาที, กู้คืนรายการ `failed` ที่ `retryCount < 20` พร้อมหน่วงรอบ 5 นาทีหลังลองครบ 5 ครั้งใน `sync_service.dart`/`local_db_service.dart`, และปรับ `job_controller.dart` (`_getActiveJobs`) ให้คืนงาน `PENDING` ล่าสุดสูงสุด 200 รายการโดยไม่ติดปัญหา Timezone `:since`
+- **ชุดแชท SSE, Mobile POS/สต็อก, ลงเวลา HR และ Core (ข้อ 8, 11, 12, 13, 15)**:
+  - **ข้อ 8 (Token 5xx & แชท SSE)**: แก้ `auth_http_client.dart` ให้ลบ Token เฉพาะ HTTP `401`/`403` (ไม่ลบทิ้งตอนเซิร์ฟเวอร์ 502/503) พร้อมเพิ่ม `AuthHttpClient.ensureFreshToken`, และแก้ `chat_api_service.dart` ให้รีเฟรช JWT อัตโนมัติก่อนต่อ SSE และเมื่อเจอ 401
+  - **ข้อ 11 (Mobile POS & เช็คสต็อก)**: ส่ง `userId` พนักงานจริงใน `payment_ops_part.dart` (และ Fallback จาก JWT ใน `order_controller.dart`), งดลง `order_payment` สำหรับบิลขายเชื่อ (`CREDIT`) ที่ยังไม่รับเงิน, บันทึก `delivery_jobs` สำหรับบิลจัดส่งจาก Mobile POS, และเพิ่ม `updateStockReturningSucceeded` ใน `pos_repository.dart`/`stock_check_ops_part.dart` เพื่อแจ้งเตือนและคงเฉพาะรายการที่ล้มเหลวไว้กดส่งซ้ำ
+  - **ข้อ 12 (HR Attendance)**: ป้องกัน `fetchTodayLogFromServer` เขียนทับเวลาออฟไลน์ที่ยังไม่ซิงค์ (`!existing.isSynced`), รวมรายการ HR Override (`employee:`) เข้าคิว `syncUnsyncedLogs`, และเพิ่ม GPS `timeLimit` + Fallback + ตรวจจับ `position.isMocked` ป้องกัน Fake GPS ใน `attendance_screen.dart`
+  - **ข้อ 13 & 15**: เพิ่ม `_searchSeq` กันผลค้นหาเก่าทับใหม่ใน `price_check_screen.dart`, ถอด `ownerUid` จาก `jwt_token` สำหรับ Background FCM Isolate ใน `sync_service.dart`, และเพิ่ม Fallback `RootAppSetup.navigatorKey.currentContext` ใน `alert_service.dart`
+- **การตรวจสอบ (`Strict Verification`)**:
+  - `dart analyze` ฝั่ง S-Link ทั้ง 31 ไฟล์ + `dart analyze test`: **No issues found!**
+  - `dart analyze` ฝั่ง POS Backend ทั้ง 6 ไฟล์: **No issues found!**
+  - `dart test test/security_guards_test.dart` ฝั่ง POS Backend: ผ่านครบ **18/18 เคส**
+
 ## [2026-12-05]
 
 ### 1. ปรับหน้าดูรายการบิลลูกหนี้ให้แสดงเป็นหน้าบิล PDF Preview พร้อมลายเซ็นลูกค้า
@@ -7,6 +32,16 @@
 - **การแก้ไข (`lib/screens/customers/dialogs/customer_debtor/customer_debtor_order_detail_dialog.dart`)**:
   - เปลี่ยนจาก `AlertDialog` รายการข้อความเดิม เป็น `Dialog` ขนาด 900x760 แสดง `PdfPreview` ของใบส่งของ (`DeliveryNoteHandler.generateDeliveryNotePdf`) ทันทีที่กดดูบิล ซึ่งดึงลายเซ็นลูกค้าที่เซ็นจาก S-Link / ESP32 ในตาราง `order_signatures` มาแสดงให้อัตโนมัติ พร้อมปุ่มพิมพ์/แชร์ PDF และปุ่ม `ออก/พิมพ์ ใบส่งของ/ใบกำกับภาษี`
 - **การตรวจสอบ**: `dart analyze` ผ่าน **No issues found!**
+
+### 2. แก้ไขระบบเจนนี่อ่านรูปสูตรสีผสม (Paint OCR) ช้าและทิ้งผล OCR เมื่อพนักงานกรอกข้อมูลระหว่างรอ (LXC 104)
+- **จุดเซฟสำรองไฟล์**: สำรอง `/opt/smartpos_ai/ai_engine/llm_client.py` และ `/opt/smartpos_ai/paint_engine/review_flow.py` ไว้ที่ `/opt/smartpos_ai/backups/2026-12-05/`
+- **สาเหตุที่พบ (กรณีรายการ `P2-47db160078ab438481e3`)**:
+  - `call_gemini_vision` ส่งรูปต้นฉบับเต็มขนาดและเริ่มจาก `gemini-3.8-flash` / `gemini-3.7-flash` ที่เกิด Read Timeout และ 503 ติดกันหลายรอบ รวมเวลารอกว่า 2 นาที 26 วินาที กว่าจะตกมาสำเร็จที่ `gemini-3.5-flash`
+  - ระหว่างรอ พนักงานกรอกบางช่องเองทำให้ `manual = True` และใน `review_flow.py` ข้าม `d['raw'] = normalize(raw)` ทั้งก้อนเมื่อ `manual == True` จึงทิ้งผล OCR ที่อ่านได้ทั้งหมด
+- **การแก้ไขบนเซิร์ฟเวอร์ LXC 104 (`/opt/smartpos_ai/`)**:
+  - `ai_engine/llm_client.py`: เพิ่ม `VISION_MODELS_HIERARCHY` โดยใช้ `models/gemini-3.5-flash` เป็นตัวแรก, ย่อรูปฝั่งส่ง AI ด้วย Pillow (`max 1600px`, JPEG quality 85, `exif_transpose`) โดยยังเก็บรูปต้นฉบับไว้ส่ง Telegram เหมือนเดิม และลด timeout ต่อครั้งจาก `35s` เหลือ `20s`
+  - `paint_engine/review_flow.py`: ปรับให้ Merge ผล `normalize(raw)` เติมลงเฉพาะช่องที่ยังว่าง (`None`, `''`, `[]`) แม้ `manual == True` และเพิ่มข้อความ `⏳ เจนนี่กำลังอ่านรูป รอสักครู่ค่ะ (หรือกดแก้เองได้เลย)` ระหว่าง `phase == 'reading'`
+- **การตรวจสอบ**: รีสตาร์ท `smartpos-face-recognition` และ `smartpos-telegram-ai` (`active` ทั้งคู่) และทดสอบยิง OCR ด้วยรูปจริงวันนี้ทั้ง 2 รูป อ่านครบทุกช่องถูกต้องใน **13.12 วินาที** (`114-4`, `BC 2In1Plus กึ่งเงา`, `B`, `2.5 GL`, `1723.5`, แม่สี `1WA 26.35 ml`, `9RC 26.35 ml`, `10YC 1.14 ml`)
 
 ## [2026-12-04]
 

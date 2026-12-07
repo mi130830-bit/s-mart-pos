@@ -4,7 +4,7 @@ import 'package:shelf/shelf.dart';
 
 String normalizeStaffRole(Object? rawRole) {
   final normalized = rawRole?.toString().trim().toLowerCase() ?? '';
-  if (normalized == 'requester') return 'cashier';
+  if (normalized == 'requester' || normalized == 'office') return 'cashier';
   return normalized;
 }
 
