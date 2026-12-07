@@ -34,6 +34,12 @@
   - **การตรวจสอบหลังอัปเดต (`Strict Verification`)**:
     - `dart analyze` ฝั่ง POS Backend (`job_controller.dart`, `debt_controller.dart`, `order_controller.dart`): **No issues found!** และ `dart test test/security_guards_test.dart test/loyalty_award_service_test.dart` ผ่านครบ **22/22 เคส**
     - `dart analyze` ฝั่ง S-Link (`master_data_service.dart`, `account_settings_section.dart`, `user_approval_screen.dart`, `test`): **No issues found!**
+- **การจำลองการเทสทำงานจริง (Simulation Tests), Deploy LXC 101 และ Build APK `v5.1.23+162`**:
+  - **Simulation Regression Tests**:
+    - เพิ่ม `backend/test/slink_pos_master_simulation_test.dart` จำลองยิง Shelf HTTP + DB Transaction ครบ `JobController` (`dj.jobType` & ข้าม `delivery_history` สำหรับงาน `pickup`/`customer_pickup`), `DebtController` (รหัส `'TRANSFER'`/`'MIXED'` และ Guard 409/400 `alreadySettled`), และ `OrderController` (`LinkedStockService` ตัดสต็อกเชื่อมโยง + `COMPANY` + `LoyaltyAwardService` + `CREDIT`) -> ผ่านครบทั้งชุด **`dart test` 140/140 เคส**
+    - เพิ่ม `c:\s_link\test\slink_real_workflow_simulation_test.dart` จำลอง JWT Role, Walk-in/`isPaid`, COD 409/MIXED, `/employees/drivers` SQL, และ SQLite v9 + Recovery -> ผ่านครบทั้งชุด **`flutter test` 34/34 เคส**
+  - **Deploy POS Backend ขึ้น LXC 101 (`192.168.1.202`)**: สำรองซอร์สโค้ดและ `bin/server_bin.bak` ไว้ที่ `/opt/pos_backend/backups/2026-12-07/`, อัปโหลด 6 ไฟล์ที่แก้ไข, คอมไพล์ Native AOT Binary (`bin/server_bin`) บนเซิร์ฟเวอร์ และรีสตาร์ท `smartpos-backend` (`active` บน Port `8080`) สำเร็จ
+  - **Build S-Link Release APK**: ปรับเวอร์ชันเป็น `5.1.23+162` ใน `pubspec.yaml`, บิลด์ Release APK (`125.1 MB`), และจัดเก็บไว้ที่ `C:\Users\msiri\Desktop\SmartPOS_Builds\S_Link_v5.1.23_162.apk`
 
 ## [2026-12-05]
 
