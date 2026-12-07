@@ -148,6 +148,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          clearTaxInvoiceDate: _taxInvoiceDate == null,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
       } else {
         final poId = await _stockRepo.createPurchaseOrder(
@@ -162,6 +168,11 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
         if (targetStatus == 'RECEIVED') {
           _newReceiptOperationKey ??= const Uuid().v4();
@@ -243,6 +254,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          clearTaxInvoiceDate: _taxInvoiceDate == null,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
       } else {
         await _stockRepo.updatePurchaseOrder(
@@ -257,6 +274,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          clearTaxInvoiceDate: _taxInvoiceDate == null,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
       }
 
@@ -342,6 +365,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          clearTaxInvoiceDate: _taxInvoiceDate == null,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
       } else {
         await _stockRepo.updatePurchaseOrder(
@@ -356,6 +385,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
           creditDays: _creditDays,
           dueDate: _dueDate,
           ownerType: _ownerType,
+          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+          taxInvoiceDate: _taxInvoiceDate,
+          clearTaxInvoiceDate: _taxInvoiceDate == null,
+          vatBaseAmount: _poVatBaseAmount,
+          vatAmount: _poVatAmount,
+          isDisallowedVat: _isDisallowedVat,
         );
       }
 

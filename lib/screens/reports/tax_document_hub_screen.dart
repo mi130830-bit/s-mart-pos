@@ -16,6 +16,7 @@ import '../../services/alert_service.dart';
 import '../../repositories/purchase_repository.dart';
 import 'accounting_export_tab.dart';
 import 'tabs/wht_filing_tab.dart';
+import 'tabs/pp30_summary_tab.dart';
 import '../../services/accounting_export_service.dart';
 import 'dialogs/accounting_pack_preview.dart';
 import 'dialogs/accounting_pack_options.dart';
@@ -167,6 +168,10 @@ class _TaxDocumentHubScreenState extends ConsumerState<TaxDocumentHubScreen> {
             'access_tax_documents', 'tax_export_payroll_summary');
     final bool showTab3 =
         auth.hasSubPermission('access_tax_documents', 'tax_wht_filing');
+    final bool showTab4 =
+        auth.hasSubPermission('access_tax_documents', 'tax_pp30_summary') ||
+            auth.hasSubPermission(
+                'access_tax_documents', 'tax_export_vat_sales');
 
     final periodTitle =
         '${DateFormat('MMMM', 'th').format(DateTime(2022, _selectedMonth))} ${_selectedYear + 543}';
@@ -195,6 +200,11 @@ class _TaxDocumentHubScreenState extends ConsumerState<TaxDocumentHubScreen> {
         const Tab(
           icon: Icon(Icons.receipt_long_outlined),
           text: '📄 หัก ณ ที่จ่าย (50 ทวิ & e-Filing)',
+        ),
+      if (showTab4)
+        const Tab(
+          icon: Icon(Icons.calculate_outlined),
+          text: '📊 สรุป ภ.พ.30 (VAT)',
         ),
     ];
 
@@ -248,6 +258,11 @@ class _TaxDocumentHubScreenState extends ConsumerState<TaxDocumentHubScreen> {
           initialYear: _selectedYear,
           initialMonth: _selectedMonth,
           taxExpensePlan: _expenseItems.map((e) => e.toJson()).toList(),
+        ),
+      if (showTab4)
+        Pp30SummaryTab(
+          initialYear: _selectedYear,
+          initialMonth: _selectedMonth,
         ),
     ];
 

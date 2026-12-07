@@ -27,6 +27,12 @@ extension _StockInCreateHelpers on _StockInCreatePageState {
       if (header.isNotEmpty) {
         _selectedSupplierId = int.tryParse(header['supplierId'].toString());
         _docNoCtrl.text = header['documentNo'] ?? '';
+        _supplierInvoiceNoCtrl.text = header['supplierInvoiceNo']?.toString() ?? '';
+        _taxInvoiceDate = header['tax_invoice_date'] != null
+            ? DateTime.tryParse(header['tax_invoice_date'].toString())
+            : null;
+        _isDisallowedVat = header['is_disallowed_vat'] == 1 ||
+            header['is_disallowed_vat'] == true;
         _poStatus = header['status'] ?? 'NEW';
         _ownerType = (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
         _vatType = int.tryParse(header['vatType'].toString()) ?? 0;

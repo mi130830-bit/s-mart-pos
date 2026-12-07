@@ -9,12 +9,17 @@ class StockInSettingsPanel extends StatelessWidget {
   final int? selectedSupplierId;
   final int vatType;
   final TextEditingController docNoCtrl;
+  final TextEditingController supplierInvoiceNoCtrl;
+  final DateTime? taxInvoiceDate;
+  final bool isDisallowedVat;
   final bool isPaid;
   final int creditDays;
   final DateTime? dueDate;
   final TextEditingController creditDaysCtrl;
   final ValueChanged<Supplier?> onSupplierChanged;
   final ValueChanged<int?> onVatChanged;
+  final ValueChanged<DateTime?> onTaxInvoiceDateChanged;
+  final ValueChanged<bool> onDisallowedVatChanged;
   final VoidCallback onPaymentToggle;
   final ValueChanged<int> onCreditDaysChanged;
   final ValueChanged<DateTime?> onDueDateChanged;
@@ -25,12 +30,17 @@ class StockInSettingsPanel extends StatelessWidget {
     required this.selectedSupplierId,
     required this.vatType,
     required this.docNoCtrl,
+    required this.supplierInvoiceNoCtrl,
+    required this.taxInvoiceDate,
+    required this.isDisallowedVat,
     required this.isPaid,
     required this.creditDays,
     required this.dueDate,
     required this.creditDaysCtrl,
     required this.onSupplierChanged,
     required this.onVatChanged,
+    required this.onTaxInvoiceDateChanged,
+    required this.onDisallowedVatChanged,
     required this.onPaymentToggle,
     required this.onCreditDaysChanged,
     required this.onDueDateChanged,
@@ -311,6 +321,87 @@ class StockInSettingsPanel extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+
+        // ─── Row 3: หลักฐานใบกำกับภาษีซื้อ (ภ.พ.30 ม.82/3, ม.86/4) ────
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: CustomTextField(
+                controller: supplierInvoiceNoCtrl,
+                label: 'เลขที่ใบกำกับภาษีผู้ขาย (ถ้ามี)',
+                filled: true,
+                fillColor: Colors.white,
+                prefixIcon: Icons.receipt_long_outlined,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: InkWell(
+                onTap: () async {
+                  final now = DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: taxInvoiceDate ?? now,
+                    firstDate: DateTime(now.year - 3),
+                    lastDate: DateTime(now.year + 2),
+                    helpText: 'เลือกวันที่บนใบกำกับภาษี (ภ.พ.30)',
+                  );
+                  if (picked != null) onTaxInvoiceDateChanged(picked);
+                },
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'วันที่ใบกำกับภาษี (ภ.พ.30)',
+                    border: const OutlineInputBorder(),
+                    fillColor: Colors.white,
+                    filled: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    prefixIcon: const Icon(Icons.event_note, size: 20, color: Colors.indigo),
+                    suffixIcon: taxInvoiceDate == null
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            tooltip: 'ล้างวันที่ใบกำกับ',
+                            onPressed: () => onTaxInvoiceDateChanged(null),
+                          ),
+                  ),
+                  child: Text(
+                    taxInvoiceDate != null
+                        ? DateFormat('dd/MM/yyyy').format(taxInvoiceDate!)
+                        : 'ยังไม่ระบุ',
+                    style: TextStyle(
+                      color: taxInvoiceDate != null ? Colors.indigo.shade900 : Colors.grey,
+                      fontWeight: taxInvoiceDate != null ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: CheckboxListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                tileColor: isDisallowedVat ? Colors.red.shade50 : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                  side: BorderSide(
+                    color: isDisallowedVat ? Colors.red.shade300 : Colors.grey.shade400,
+                  ),
+                ),
+                title: const Text('ภาษีซื้อต้องห้าม (ม.82/5)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                value: isDisallowedVat,
+                onChanged: (v) => onDisallowedVatChanged(v ?? false),
               ),
             ),
           ],

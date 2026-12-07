@@ -49,6 +49,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   final List<StockInItem> _stockInItems = [];
   final Map<int, Map<String, TextEditingController>> _itemControllers = {};
   final TextEditingController _docNoCtrl = TextEditingController();
+  final TextEditingController _supplierInvoiceNoCtrl = TextEditingController();
   final TextEditingController _barcodeCtrl = TextEditingController();
   final FocusNode _barcodeFocusNode = FocusNode();
   // One key survives retries for this newly-created PO page only.
@@ -68,6 +69,8 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   String _poStatus = 'NEW'; // NEW, DRAFT, ORDERED, RECEIVED
   String _ownerType = 'PERSONAL_OLD'; // 'PERSONAL_OLD' (ร้านเดิม - ค่าเริ่มต้น) or 'COMPANY' (บริษัทใหม่)
   int _vatType = 2; // 0=Included, 1=Excluded, 2=NoVAT
+  DateTime? _taxInvoiceDate;
+  bool _isDisallowedVat = false;
   bool _isPaid = false;
   int _creditDays = 0;
   DateTime? _dueDate;
@@ -107,21 +110,20 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
     return value.toStringAsFixed(2).replaceAll(RegExp(r"([.]*0+)(?!.*\d)"), '');
   }
 
-  void _updateTotals() {
-    double subtotal = _stockInItems.fold(0.0, (sum, item) => sum + item.total);
-    double vatAmount = 0.0;
-    if (_vatType == 1) {
-      // Excluded
-      vatAmount = subtotal * 0.07;
-    } else if (_vatType == 0) {
-      // Included
-      vatAmount = subtotal * 7 / 107;
-    }
+  double _round2(double v) => (v * 100).roundToDouble() / 100;
 
+  void _updateTotals() {
+    final subtotal = _round2(_stockInItems.fold(0.0, (sum, item) => sum + item.total));
+    double vatAmount = 0.0;
     double grandTotal = subtotal;
     if (_vatType == 1) {
-      // Excluded: Add 7%
-      grandTotal = subtotal * 1.07;
+      // Excluded: subtotal is base before VAT
+      vatAmount = _round2(subtotal * 0.07);
+      grandTotal = _round2(subtotal + vatAmount);
+    } else if (_vatType == 0) {
+      // Included: subtotal already includes 7% VAT
+      vatAmount = _round2(subtotal * 7 / 107);
+      grandTotal = subtotal;
     }
 
     _totalsNotifier.value = StockInTotals(
@@ -178,6 +180,7 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   void dispose() {
     _barcodeDebounce?.cancel();
     _docNoCtrl.dispose();
+    _supplierInvoiceNoCtrl.dispose();
     _creditDaysCtrl.dispose();
     _barcodeCtrl.dispose();
     _barcodeFocusNode.dispose();
@@ -221,6 +224,10 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
   }
 
   double get _totalCost => _totalsNotifier.value.grandTotal;
+  double get _poVatAmount => _totalsNotifier.value.vatAmount;
+  double get _poVatBaseAmount => _vatType == 0
+      ? _round2(_totalsNotifier.value.grandTotal - _totalsNotifier.value.vatAmount)
+      : _round2(_totalsNotifier.value.subtotal);
 
   String _getThaiStatus(String status) {
     switch (status) {
@@ -460,6 +467,9 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                     selectedSupplierId: _selectedSupplierId,
                     vatType: _vatType,
                     docNoCtrl: _docNoCtrl,
+                    supplierInvoiceNoCtrl: _supplierInvoiceNoCtrl,
+                    taxInvoiceDate: _taxInvoiceDate,
+                    isDisallowedVat: _isDisallowedVat,
                     isPaid: _isPaid,
                     creditDays: _creditDays,
                     dueDate: _dueDate,
@@ -472,6 +482,10 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                         _updateTotals();
                       }
                     },
+                    onTaxInvoiceDateChanged: (d) =>
+                        setState(() => _taxInvoiceDate = d),
+                    onDisallowedVatChanged: (v) =>
+                        setState(() => _isDisallowedVat = v),
                     onPaymentToggle: () {
                       setState(() {
                         _isPaid = !_isPaid;

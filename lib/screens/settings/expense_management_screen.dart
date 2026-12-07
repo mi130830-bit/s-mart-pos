@@ -152,6 +152,17 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
     String category = expense?.category ?? 'ทั่วไป';
     String type = expense?.type ?? 'EXPENSE'; // Default to Expense
     DateTime selectedDate = expense?.date ?? DateTime.now();
+    String ownerType = expense?.ownerType ?? 'COMPANY';
+    bool hasTaxInvoice = expense?.hasTaxInvoice ?? false;
+    bool isDisallowedVat = expense?.isDisallowedVat ?? false;
+    DateTime? taxInvoiceDate = expense?.taxInvoiceDate;
+    final taxInvoiceNoCtrl = TextEditingController(text: expense?.taxInvoiceNo ?? '');
+    final supplierNameCtrl = TextEditingController(text: expense?.supplierName ?? '');
+    final supplierTaxIdCtrl = TextEditingController(text: expense?.supplierTaxId ?? '');
+    final vatBaseCtrl = TextEditingController(
+        text: expense?.vatBaseAmount != null ? expense!.vatBaseAmount!.toStringAsFixed(2) : '');
+    final vatAmtCtrl = TextEditingController(
+        text: expense?.vatAmount != null ? expense!.vatAmount!.toStringAsFixed(2) : '');
 
     int dropdownKeyId = 0;
 
@@ -288,6 +299,123 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                       border: OutlineInputBorder()),
                   maxLines: 2,
                 ),
+                if (type == 'EXPENSE') ...[
+                  const SizedBox(height: 12),
+                  const Divider(),
+                  Row(
+                    children: [
+                      const Text('ฝั่งบัญชี: ', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('บริษัท (COMPANY)'),
+                        selected: ownerType == 'COMPANY',
+                        onSelected: (_) => setState(() => ownerType = 'COMPANY'),
+                      ),
+                      const SizedBox(width: 6),
+                      ChoiceChip(
+                        label: const Text('ร้านเดิม'),
+                        selected: ownerType == 'PERSONAL_OLD',
+                        onSelected: (_) => setState(() => ownerType = 'PERSONAL_OLD'),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('มีใบกำกับภาษีซื้อเต็มรูป (ใช้เคลม ภ.พ.30)'),
+                    value: hasTaxInvoice,
+                    onChanged: (v) {
+                      setState(() {
+                        hasTaxInvoice = v;
+                        if (v) {
+                          taxInvoiceDate ??= selectedDate;
+                          final amt = double.tryParse(amountCtrl.text) ?? 0.0;
+                          if (amt > 0 && vatAmtCtrl.text.isEmpty) {
+                            final vat = ((amt * 7 / 107) * 100).roundToDouble() / 100;
+                            final base = ((amt - vat) * 100).roundToDouble() / 100;
+                            vatBaseCtrl.text = base.toStringAsFixed(2);
+                            vatAmtCtrl.text = vat.toStringAsFixed(2);
+                          }
+                        }
+                      });
+                    },
+                  ),
+                  if (hasTaxInvoice) ...[
+                    TextField(
+                      controller: taxInvoiceNoCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'เลขที่ใบกำกับภาษี',
+                          border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        side: BorderSide(color: Colors.grey.shade400),
+                      ),
+                      title: Text(
+                        'วันที่ใบกำกับภาษี: ${taxInvoiceDate != null ? DateFormat('dd/MM/yyyy').format(taxInvoiceDate!) : 'ยังไม่ระบุ'}',
+                      ),
+                      trailing: const Icon(Icons.calendar_today, size: 18),
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: taxInvoiceDate ?? selectedDate,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2030),
+                        );
+                        if (picked != null) setState(() => taxInvoiceDate = picked);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: supplierNameCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'ชื่อผู้ขาย / ร้านค้าผู้ออกใบกำกับ',
+                          border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: supplierTaxIdCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'เลขผู้เสียภาษี 13 หลักผู้ขาย',
+                          border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: vatBaseCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(
+                                labelText: 'ฐานภาษีก่อน VAT',
+                                border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: vatAmtCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(
+                                labelText: 'VAT 7% (บาท)',
+                                border: OutlineInputBorder()),
+                          ),
+                        ),
+                      ],
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('ภาษีซื้อต้องห้าม (ม.82/5)'),
+                      value: isDisallowedVat,
+                      onChanged: (v) => setState(() => isDisallowedVat = v ?? false),
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
@@ -313,6 +441,15 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                   date: selectedDate,
                   note: noteCtrl.text.trim(),
                   type: type, // ✅ Save Type
+                  ownerType: type == 'EXPENSE' ? ownerType : 'PERSONAL_OLD',
+                  hasTaxInvoice: type == 'EXPENSE' && hasTaxInvoice,
+                  taxInvoiceNo: hasTaxInvoice ? taxInvoiceNoCtrl.text.trim() : null,
+                  taxInvoiceDate: hasTaxInvoice ? taxInvoiceDate : null,
+                  supplierName: hasTaxInvoice ? supplierNameCtrl.text.trim() : null,
+                  supplierTaxId: hasTaxInvoice ? supplierTaxIdCtrl.text.trim() : null,
+                  vatBaseAmount: hasTaxInvoice ? double.tryParse(vatBaseCtrl.text) : null,
+                  vatAmount: hasTaxInvoice ? double.tryParse(vatAmtCtrl.text) : null,
+                  isDisallowedVat: hasTaxInvoice && isDisallowedVat,
                 );
 
                 await _repo.saveExpense(newExpense);

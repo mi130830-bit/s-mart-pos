@@ -438,17 +438,43 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       'SELECT COALESCE(SUM(total), 0) AS total FROM purchase_order_item WHERE poId = :id',
       {'id': poId},
     );
-    var total = totalRows.isEmpty ? 0.0 : _asDouble(totalRows.first['total']);
+    var total = _round2(totalRows.isEmpty ? 0.0 : _asDouble(totalRows.first['total']));
     final vatRows = await _dbService.query(
         'SELECT vatType FROM purchase_order WHERE id = :id', {'id': poId});
-    if (vatRows.isNotEmpty && _asInt(vatRows.first['vatType']) == 1) {
-      total *= 1.07;
-    }
+    final vatType = vatRows.isNotEmpty ? _asInt(vatRows.first['vatType']) : 2;
+    final vatBreakdown = _computePoVatBreakdown(total, vatType);
+    total = vatBreakdown.grandTotal;
     await _dbService.execute('''
       UPDATE purchase_order
-      SET status = :status, totalAmount = :total, updatedAt = NOW()
+      SET status = :status, totalAmount = :total,
+          vat_base_amount = :vatBase, vat_amount = :vatAmt, updatedAt = NOW()
       WHERE id = :id
-    ''', {'status': status, 'total': total, 'id': poId});
+    ''', {
+      'status': status,
+      'total': total,
+      'vatBase': vatBreakdown.vatBase,
+      'vatAmt': vatBreakdown.vatAmount,
+      'id': poId,
+    });
+  }
+
+  double _round2(double v) => (v * 100).roundToDouble() / 100;
+
+  ({double vatBase, double vatAmount, double grandTotal}) _computePoVatBreakdown(
+      double itemsTotal, int vatType) {
+    final roundedItems = _round2(itemsTotal);
+    if (vatType == 1) {
+      // Excluded VAT: itemsTotal is pre-VAT
+      final vat = _round2(roundedItems * 0.07);
+      return (vatBase: roundedItems, vatAmount: vat, grandTotal: _round2(roundedItems + vat));
+    }
+    if (vatType == 0) {
+      // Included VAT: itemsTotal already includes 7% VAT
+      final vat = _round2(roundedItems * 7 / 107);
+      return (vatBase: _round2(roundedItems - vat), vatAmount: vat, grandTotal: roundedItems);
+    }
+    // No VAT (vatType == 2)
+    return (vatBase: roundedItems, vatAmount: 0.0, grandTotal: roundedItems);
   }
 
   void _notifyReceipt(List<Map<String, dynamic>> notifications) {
@@ -522,14 +548,20 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           SELECT COALESCE(SUM(total), 0) AS total
           FROM purchase_order_item WHERE poId = :id
         ''', {'id': poId});
-        var total =
+        final itemsSum =
             totalRows.isEmpty ? 0.0 : _asDouble(totalRows.first['total']);
-        if (_asInt(header['vatType']) == 1) total *= 1.07;
+        final vatBreakdown = _computePoVatBreakdown(itemsSum, _asInt(header['vatType']));
         await _dbService.execute('''
           UPDATE purchase_order
-          SET status = 'RECEIVED', totalAmount = :total, updatedAt = NOW()
+          SET status = 'RECEIVED', totalAmount = :total,
+              vat_base_amount = :vatBase, vat_amount = :vatAmt, updatedAt = NOW()
           WHERE id = :id AND status = 'PARTIAL'
-        ''', {'id': poId, 'total': total});
+        ''', {
+          'id': poId,
+          'total': vatBreakdown.grandTotal,
+          'vatBase': vatBreakdown.vatBase,
+          'vatAmt': vatBreakdown.vatAmount,
+        });
       },
     );
     return outcome.poId;
@@ -937,11 +969,9 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         }
       }
 
-      // 6. Calculate Final PO Total with VAT
-      double finalTotal = recalculatedSubtotal;
-      if (vatType == 1) {
-        finalTotal = recalculatedSubtotal * 1.07;
-      }
+      // 6. Calculate Final PO Total with VAT (rounded cleanly to 2 decimals)
+      final vatBreakdown = _computePoVatBreakdown(recalculatedSubtotal, vatType);
+      final double finalTotal = vatBreakdown.grandTotal;
 
       final editorLabel = userName ?? (isSameDay ? 'พนักงาน' : 'Admin');
       final editTag = isSameDay
@@ -954,6 +984,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       await _dbService.execute('''
         UPDATE purchase_order
         SET totalAmount = :total,
+            vat_base_amount = :vatBase,
+            vat_amount = :vatAmt,
             vatType = :vat,
             isPaid = :isPaid,
             paidAt = CASE WHEN :isPaid = 1 THEN COALESCE(paidAt, NOW()) ELSE NULL END,
@@ -962,6 +994,8 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         WHERE id = :id;
       ''', {
         'total': finalTotal,
+        'vatBase': vatBreakdown.vatBase,
+        'vatAmt': vatBreakdown.vatAmount,
         'vat': vatType,
         'isPaid': isPaid ? 1 : 0,
         'note': updatedNote,

@@ -2,6 +2,20 @@
 
 ## [2026-12-08]
 
+### 2. ยกระดับระบบภาษีมูลค่าเพิ่ม (ภ.พ.30 / VAT ซื้อ–VAT ขาย) ตามประมวลรัษฎากร (ตัวเลือก A)
+- **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 14 ไฟล์ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มี `.bak` ค้างใน `lib/`)
+- **โครงสร้างฐานข้อมูลและโมเดลภาษีซื้อ (PO + Expense + PP.30 Ledger)**:
+  - `lib/services/mysql_service.dart` & `lib/repositories/stock/purchase_order_command_extension.dart` & `purchase_order_query_extension.dart`: เพิ่มคอลัมน์ `supplierInvoiceNo`, `tax_invoice_date`, `vat_base_amount`, `vat_amount`, `is_disallowed_vat`, `owner_type` ใน `purchase_order` และสร้างตาราง `pp30_monthly_ledger` (เก็บยอดภาษีซื้อยกมา, ยอดปรับปรุง, และสถานะการยื่นรายเดือน)
+  - `lib/repositories/stock/purchase_order_receiving_extension.dart`: ปรับปรุงการคำนวณยอดรวมและ VAT 2 ตำแหน่ง (`_computePoVatBreakdown`, `_round2`) ใน `_updateReceiptHeader`, `receiveRemainingPurchaseOrder`, และ `updateReceivedPurchaseOrderQty` ป้องกันเศษทศนิยมคลาดเคลื่อน
+  - `lib/models/expense.dart`, `lib/repositories/expense_repository.dart`, `lib/screens/settings/expense_management_screen.dart`: เพิ่มฟิลด์ `owner_type`, `has_tax_invoice`, `tax_invoice_no`, `tax_invoice_date`, `supplier_name`, `supplier_tax_id`, `vat_base_amount`, `vat_amount`, `is_disallowed_vat` พร้อมช่องกรอกในหน้าจัดการรายจ่าย
+  - `lib/screens/products/stock_in/pages/stock_in_create_page.dart`, `stock_in_create_helpers_part.dart`, `stock_in_create_actions_part.dart`, `stock_in_settings_panel.dart`: เพิ่มช่องกรอกเลขที่ใบกำกับภาษีผู้ขาย, วันที่ใบกำกับภาษี (ภ.พ.30), ตัวเลือกภาษีซื้อต้องห้าม (ม.82/5), และปรับการคำนวณยอดรวมให้ปัดเศษ 2 ตำแหน่งสอดคล้องกันทั้ง PO
+- **แก้ไขฝั่งภาษีขาย (Output VAT) และรายงานส่งบัญชี**:
+  - `lib/repositories/sales/sales_command_extension.dart` (`_voidOrderLocked`): เมื่อยกเลิกบิล (`VOID`) ให้ยกเลิกใบกำกับภาษีเต็มรูปในตาราง `tax_invoices` (`is_cancelled = 1`, `status = 'CANCELLED'`) ภายใน Transaction เดียวกัน
+  - `lib/services/accounting_export_tax_books_part.dart`: กรองรายงานภาษีขายและภาษีซื้อเฉพาะฝั่งบริษัท (`bill_entity = 'COMPANY'` / `owner_type = 'COMPANY'` เมื่อมีคอลัมน์), กรองเฉพาะใบกำกับเต็มรูป `status = 'COMPLETED'`, ใช้ยอดตามใบกำกับที่ตรวจสอบแล้วเมื่อครบเงื่อนไข และชี้แจงในชีตคืนสินค้าไม่ให้นักบัญชีหักลดหนี้ซ้ำซ้อน
+- **หน้าสรุป ภ.พ.30 ประจำเดือน & Export**:
+  - สร้าง `lib/models/pp30_summary.dart`, `lib/services/pp30_service.dart` (`Pp30Calculator` + `Pp30Service` พร้อม Export Excel 4 ชีตที่รองรับ `AccountingPackPdf`), และ `lib/screens/reports/tabs/pp30_summary_tab.dart` เชื่อมเป็นแท็บที่ 4 (`📊 สรุป ภ.พ.30 (VAT)`) ใน `lib/screens/reports/tax_document_hub_screen.dart` พร้อมสิทธิ์ `tax_pp30_summary` ใน `lib/state/auth_provider.dart`
+  - **การทดสอบ (`flutter analyze --no-pub` & `flutter test --no-pub`)**: `flutter analyze` 19 ไฟล์ผ่าน `No issues found!`; เพิ่ม `test/services/pp30_service_test.dart` และรันเทสต์ `pp30_service_test`, `accounting_export_service_test`, `returns_audit_test`, `price_calculation_service_test`, `pos_audit_fixes_regression_test` ผ่านครบ 54/54 กรณี รวมถึง `po_same_day_edit_test` ข้อ 5 (`updatePurchaseOrderHeaderMetadata`) ผ่าน 1/1 กรณี
+
 ### 1. สกรีนและแก้ไขบั๊กโปรแกรม POS Desktop (`c:\pos_desktop\lib/`) ครบ 10 ประเด็น
 - **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 18 ไฟล์ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มี `.bak` ค้างใน `lib/`)
 - **กลุ่มบัญชี / ปิดกะ / GP / Transaction (ข้อ 1–5)**:

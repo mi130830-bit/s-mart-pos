@@ -1,6 +1,16 @@
 part of '../stock_repository.dart';
 
 extension PurchaseOrderCommandExtension on StockRepository {
+  Future<void> _ensurePoTaxColumns() async {
+    await _dbService.ensureColumn('purchase_order', 'supplierInvoiceNo', 'VARCHAR(100) NULL');
+    await _dbService.ensureColumn('purchase_order', 'tax_invoice_date', 'DATE NULL');
+    await _dbService.ensureColumn('purchase_order', 'vat_base_amount', 'DECIMAL(15,2) NULL');
+    await _dbService.ensureColumn('purchase_order', 'vat_amount', 'DECIMAL(15,2) NULL');
+    await _dbService.ensureColumn('purchase_order', 'is_disallowed_vat', 'TINYINT(1) NOT NULL DEFAULT 0');
+    await _dbService.ensureColumn(
+        'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
+  }
+
   Future<int> createPurchaseOrder({
     required String idempotencyKey,
     required int supplierId,
@@ -15,6 +25,11 @@ extension PurchaseOrderCommandExtension on StockRepository {
     bool isPaid = false,
     DateTime? paidAt,
     String ownerType = 'PERSONAL_OLD',
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    double? vatBaseAmount,
+    double? vatAmount,
+    bool isDisallowedVat = false,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED'}.contains(status)) {
@@ -22,8 +37,13 @@ extension PurchaseOrderCommandExtension on StockRepository {
           'สร้าง PO ได้เฉพาะ DRAFT หรือ ORDERED; กรุณาใช้ขั้นตอนรับสินค้าแบบปลอดภัย');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    await _ensurePoTaxColumns();
     await _dbService.ensureColumn(
         'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
+    final cleanSupInv = (supplierInvoiceNo != null && supplierInvoiceNo.trim().isNotEmpty)
+        ? supplierInvoiceNo.trim()
+        : null;
+    final taxInvDateStr = taxInvoiceDate?.toIso8601String().split('T').first;
     final actualPaidAt = isPaid ? (paidAt ?? DateTime.now()) : null;
     final paidAtStr = actualPaidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
     final payloadHash = canonicalPayloadHash({
@@ -69,13 +89,18 @@ extension PurchaseOrderCommandExtension on StockRepository {
         try {
           final res = await _dbService.execute(
             '''
-        INSERT INTO purchase_order (supplierId, documentNo, totalAmount, status, note, vatType, creditDays, dueDate, isPaid, paidAt, owner_type, idempotencyKey, idempotencyPayloadHash, createdAt)
-        VALUES (:supId, :docNo, :total, :status, :note, :vat, :creditDays, :dueDate, :paid, :paidAt, :ownerType, :idempotencyKey, :payloadHash, NOW())
+        INSERT INTO purchase_order (supplierId, documentNo, supplierInvoiceNo, tax_invoice_date, totalAmount, vat_base_amount, vat_amount, is_disallowed_vat, status, note, vatType, creditDays, dueDate, isPaid, paidAt, owner_type, idempotencyKey, idempotencyPayloadHash, createdAt)
+        VALUES (:supId, :docNo, :supInvNo, :taxInvDate, :total, :vatBase, :vatAmt, :disallowedVat, :status, :note, :vat, :creditDays, :dueDate, :paid, :paidAt, :ownerType, :idempotencyKey, :payloadHash, NOW())
         ''',
             {
               'supId': supplierId,
               'docNo': documentNo,
+              'supInvNo': cleanSupInv,
+              'taxInvDate': taxInvDateStr,
               'total': totalAmount,
+              'vatBase': vatBaseAmount,
+              'vatAmt': vatAmount,
+              'disallowedVat': isDisallowedVat ? 1 : 0,
               'status': status,
               'note': note,
               'vat': vatType,
@@ -164,12 +189,19 @@ extension PurchaseOrderCommandExtension on StockRepository {
     bool isPaid = false,
     DateTime? paidAt,
     String? ownerType,
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    bool clearTaxInvoiceDate = false,
+    double? vatBaseAmount,
+    double? vatAmount,
+    bool? isDisallowedVat,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     if (!{'DRAFT', 'ORDERED', 'RECEIVED', 'PARTIAL'}.contains(status)) {
       throw StateError('สถานะใบสั่งซื้อไม่ถูกต้อง: $status');
     }
     await _dbService.ensurePurchaseOrderAuditSchema();
+    await _ensurePoTaxColumns();
     await _dbService.ensureColumn(
         'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final actualPaidAt = isPaid ? paidAt : null;
@@ -229,6 +261,19 @@ extension PurchaseOrderCommandExtension on StockRepository {
             supplierId != null ? 'supplierId = :supplierId,' : '';
         final ownerTypeClause =
             ownerType != null ? 'owner_type = :ownerType,' : '';
+        final supInvClause = supplierInvoiceNo != null
+            ? 'supplierInvoiceNo = :supInvNo,'
+            : '';
+        final taxDateClause = (taxInvoiceDate != null || clearTaxInvoiceDate)
+            ? 'tax_invoice_date = :taxInvDate,'
+            : '';
+        final vatBaseClause =
+            vatBaseAmount != null ? 'vat_base_amount = :vatBase,' : '';
+        final vatAmtClause =
+            vatAmount != null ? 'vat_amount = :vatAmt,' : '';
+        final disallowedClause = isDisallowedVat != null
+            ? 'is_disallowed_vat = :disallowedVat,'
+            : '';
         final params = <String, dynamic>{
           'total': totalAmount,
           'docNo': documentNo,
@@ -247,6 +292,23 @@ extension PurchaseOrderCommandExtension on StockRepository {
         if (ownerType != null) {
           params['ownerType'] = effectiveOwnerType;
         }
+        if (supplierInvoiceNo != null) {
+          params['supInvNo'] = supplierInvoiceNo.trim().isEmpty
+              ? null
+              : supplierInvoiceNo.trim();
+        }
+        if (taxInvoiceDate != null || clearTaxInvoiceDate) {
+          params['taxInvDate'] = taxInvoiceDate?.toIso8601String().split('T').first;
+        }
+        if (vatBaseAmount != null) {
+          params['vatBase'] = vatBaseAmount;
+        }
+        if (vatAmount != null) {
+          params['vatAmt'] = vatAmount;
+        }
+        if (isDisallowedVat != null) {
+          params['disallowedVat'] = isDisallowedVat ? 1 : 0;
+        }
 
         await _dbService.execute(
           '''
@@ -256,6 +318,11 @@ extension PurchaseOrderCommandExtension on StockRepository {
             paidAt = CASE WHEN :paid = 1 THEN COALESCE(:paidAt, paidAt, NOW()) ELSE NULL END,
             $supplierUpdateClause
             $ownerTypeClause
+            $supInvClause
+            $taxDateClause
+            $vatBaseClause
+            $vatAmtClause
+            $disallowedClause
             updatedAt = NOW()
         WHERE id = :id
         ''',
@@ -417,9 +484,16 @@ extension PurchaseOrderCommandExtension on StockRepository {
     bool? isPaid,
     DateTime? paidAt,
     String? ownerType,
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    bool clearTaxInvoiceDate = false,
+    double? vatBaseAmount,
+    double? vatAmount,
+    bool? isDisallowedVat,
   }) async {
     if (!_dbService.isConnected()) await _dbService.connect();
     await _dbService.ensurePurchaseOrderAuditSchema();
+    await _ensurePoTaxColumns();
     await _dbService.ensureColumn(
         'purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
     final paidAtStr =
@@ -471,6 +545,28 @@ extension PurchaseOrderCommandExtension on StockRepository {
         if (ownerType != null) {
           setClauses.add('owner_type = :ownerType');
           params['ownerType'] = ownerType.toUpperCase();
+        }
+        if (supplierInvoiceNo != null) {
+          setClauses.add('supplierInvoiceNo = :supInvNo');
+          params['supInvNo'] = supplierInvoiceNo.trim().isEmpty
+              ? null
+              : supplierInvoiceNo.trim();
+        }
+        if (taxInvoiceDate != null || clearTaxInvoiceDate) {
+          setClauses.add('tax_invoice_date = :taxInvDate');
+          params['taxInvDate'] = taxInvoiceDate?.toIso8601String().split('T').first;
+        }
+        if (vatBaseAmount != null) {
+          setClauses.add('vat_base_amount = :vatBase');
+          params['vatBase'] = vatBaseAmount;
+        }
+        if (vatAmount != null) {
+          setClauses.add('vat_amount = :vatAmt');
+          params['vatAmt'] = vatAmount;
+        }
+        if (isDisallowedVat != null) {
+          setClauses.add('is_disallowed_vat = :disallowedVat');
+          params['disallowedVat'] = isDisallowedVat ? 1 : 0;
         }
         await _dbService.execute(
           'UPDATE purchase_order SET ${setClauses.join(', ')} WHERE id = :id',

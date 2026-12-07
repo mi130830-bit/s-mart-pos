@@ -164,6 +164,7 @@ const List<PermissionGroup> kAppPermissionGroups = [
       PermissionItem(key: 'tax_export_wht_summary', label: 'การ์ด: ภาษีหัก ณ ที่จ่าย (WHT)'),
       PermissionItem(key: 'tax_export_payroll_summary', label: 'การ์ด: เงินเดือน & ประกันสังคม'),
       PermissionItem(key: 'tax_wht_filing', label: 'แท็บ: หัก ณ ที่จ่าย (50 ทวิ & e-Filing)'),
+      PermissionItem(key: 'tax_pp30_summary', label: 'แท็บ: สรุป ภ.พ.30 (VAT รายเดือน)'),
     ],
   ),
   PermissionGroup(

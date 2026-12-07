@@ -60,7 +60,9 @@ extension PurchaseOrderQueryExtension on StockRepository {
       ..['offset'] = offset;
 
     final sql = '''
-      SELECT po.id, po.supplierId, po.documentNo, po.totalAmount, po.status,
+      SELECT po.id, po.supplierId, po.documentNo, po.supplierInvoiceNo, po.tax_invoice_date,
+             po.totalAmount, po.vat_base_amount, po.vat_amount, po.is_disallowed_vat, po.owner_type,
+             po.status,
              po.note, po.vatType, po.creditDays, po.dueDate, po.isPaid, po.paidAt,
              po.paymentMethod, po.paymentBank, po.slipImageUrl, po.paymentNote,
              po.createdAt, po.updatedAt,

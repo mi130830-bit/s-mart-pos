@@ -373,6 +373,13 @@ class MySQLService {
       await ensureColumn('purchase_order', 'paymentBank', 'VARCHAR(100) NULL');
       await ensureColumn('purchase_order', 'slipImageUrl', 'TEXT NULL');
       await ensureColumn('purchase_order', 'paymentNote', 'VARCHAR(255) NULL');
+      // Ensure Tax Invoice & VAT Tracking Columns for PP.30
+      await ensureColumn('purchase_order', 'supplierInvoiceNo', 'VARCHAR(100) NULL');
+      await ensureColumn('purchase_order', 'tax_invoice_date', 'DATE NULL');
+      await ensureColumn('purchase_order', 'vat_base_amount', 'DECIMAL(15,2) NULL');
+      await ensureColumn('purchase_order', 'vat_amount', 'DECIMAL(15,2) NULL');
+      await ensureColumn('purchase_order', 'is_disallowed_vat', 'TINYINT(1) NOT NULL DEFAULT 0');
+      await ensureColumn('purchase_order', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
       await ensurePurchaseOrderReceiptOperationSchema();
       final poDuplicates = await query('''
         SELECT idempotencyKey FROM purchase_order
@@ -446,6 +453,22 @@ class MySQLService {
       ''');
     }
     await ensurePurchaseOrderAuditSchema();
+  }
+
+  /// Stores monthly PP.30 tax-credit carry-forward and filing metadata.
+  Future<void> ensurePp30MonthlyLedgerSchema() async {
+    await execute('''
+      CREATE TABLE IF NOT EXISTS pp30_monthly_ledger (
+        ym CHAR(7) NOT NULL PRIMARY KEY,
+        opening_credit_vat DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+        manual_sales_adj_vat DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+        manual_purchase_adj_vat DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+        filing_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+        filed_at DATE NULL,
+        note TEXT NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ''');
   }
 
   /// Append-only evidence for PO lifecycle changes. Payload is stored as JSON

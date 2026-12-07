@@ -131,14 +131,23 @@ extension _AccountingExportTaxBooks on AccountingExportService {
   Future<File?> _buildSalesTaxReport(DateTime start, DateTime end) async {
     try {
       // ดึงจาก tax_invoices (ใบกำกับเต็มรูป) + orders ทั่วไป
+      final orderCols = await _db.query('SHOW COLUMNS FROM `order`');
+      final hasBillEntity = orderCols.any((c) => c['Field'] == 'bill_entity');
+      final entityFilter = hasBillEntity
+          ? "AND COALESCE(o.bill_entity, 'COMPANY') = 'COMPANY'"
+          : '';
       final hasSnapshot = (await _db.query("SHOW TABLES LIKE 'order_audit_snapshot'")).isNotEmpty;
       final snapshotJoin = hasSnapshot
           ? 'LEFT JOIN order_audit_snapshot audit ON audit.order_id = o.id AND audit.grand_total = o.grandTotal'
           : '';
-      final netSql = hasSnapshot ? 'audit.net_amount' : 'NULL';
-      final vatSql = hasSnapshot ? 'audit.vat_amount' : 'NULL';
+      final netSql = hasSnapshot
+          ? 'CASE WHEN ti.id IS NOT NULL AND ti.grand_total = o.grandTotal THEN ti.total_before_vat ELSE audit.net_amount END'
+          : 'CASE WHEN ti.id IS NOT NULL AND ti.grand_total = o.grandTotal THEN ti.total_before_vat ELSE NULL END';
+      final vatSql = hasSnapshot
+          ? 'CASE WHEN ti.id IS NOT NULL AND ti.grand_total = o.grandTotal THEN ti.vat_amount ELSE audit.vat_amount END'
+          : 'CASE WHEN ti.id IS NOT NULL AND ti.grand_total = o.grandTotal THEN ti.vat_amount ELSE NULL END';
       // Same order population/date/amount as SalesRepository.getSalesStatsByDateRange.
-      // VAT comes only from checkout evidence, never recomputed from today's rate.
+      // VAT comes only from checkout/tax_invoices evidence, never recomputed from today's rate.
       final rows = await _db.query('''
         SELECT o.id AS orderId, o.createdAt AS invoiceDate,
           COALESCE(ti.invoice_number, CONCAT('POS-', o.id)) AS invoiceNo,
@@ -152,11 +161,12 @@ extension _AccountingExportTaxBooks on AccountingExportService {
         LEFT JOIN customer c ON c.id = o.customerId
         LEFT JOIN tax_invoices ti ON ti.id = (
           SELECT MAX(t.id) FROM tax_invoices t
-          WHERE t.order_id = o.id AND t.is_cancelled = 0
+          WHERE t.order_id = o.id AND t.is_cancelled = 0 AND t.status = 'COMPLETED'
         )
         $snapshotJoin
         WHERE o.createdAt BETWEEN :start AND :end
           AND o.status IN ('COMPLETED', 'UNPAID', 'PAID')
+          $entityFilter
         ORDER BY o.createdAt, o.id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final excel = Excel.createExcel();
@@ -236,11 +246,12 @@ extension _AccountingExportTaxBooks on AccountingExportService {
           LEFT JOIN customer c ON c.id = o.customerId
           LEFT JOIN tax_invoices ti ON ti.id = (
             SELECT MAX(t.id) FROM tax_invoices t
-            WHERE t.order_id = o.id AND t.is_cancelled = 0
+            WHERE t.order_id = o.id AND t.is_cancelled = 0 AND t.status = 'COMPLETED'
           )
           $snapshotJoin
           WHERE o.createdAt BETWEEN :start AND :end
             AND o.status NOT IN ('VOID', 'CANCELLED')
+            $entityFilter
             AND EXISTS (SELECT 1 FROM orderitem oi WHERE oi.orderId = o.id AND oi.quantity < 0)
           ORDER BY o.createdAt, o.id
         ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
@@ -249,7 +260,7 @@ extension _AccountingExportTaxBooks on AccountingExportService {
       }
       final returnSheet = excel['คืนสินค้าและลดหนี้ขาย'];
       _writeContext(returnSheet, start, end);
-      returnSheet.appendRow([TextCellValue('บิลที่มีการรับคืนสินค้าจากลูกค้า ใช้ตรวจประกอบการออกใบลดหนี้ (Credit Note) และหักยอดขาย/VAT')]);
+      returnSheet.appendRow([TextCellValue('บิลที่มีการรับคืนสินค้า (ยอดลบหักในชีตหลักแล้ว; ใช้ตรวจประกอบใบลดหนี้ Credit Note ม.86/10 ห้ามหักซ้ำ)')]);
       _writeHeader(returnSheet, [
         'ลำดับ', 'วันที่บิลคืน', 'เลขเอกสารอ้างอิง', 'สถานะ',
         'ชื่อลูกค้า / ผู้ซื้อ', 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
@@ -293,25 +304,39 @@ extension _AccountingExportTaxBooks on AccountingExportService {
     try {
       final poColumns = await _db.query('SHOW COLUMNS FROM purchase_order');
       final supplierColumns = await _db.query('SHOW COLUMNS FROM supplier');
-      final invoiceSql = poColumns.any((c) => c['Field'] == 'supplierInvoiceNo')
+      bool hasPoCol(String name) => poColumns.any((c) => c['Field'] == name);
+      final invoiceSql = hasPoCol('supplierInvoiceNo')
           ? "COALESCE(po.supplierInvoiceNo, '')" : "''";
+      final taxDateSql = hasPoCol('tax_invoice_date')
+          ? 'po.tax_invoice_date' : 'NULL';
+      final vatTypeSql = hasPoCol('vatType') ? 'po.vatType' : 'NULL';
+      final vatBaseSql = hasPoCol('vat_base_amount') ? 'po.vat_base_amount' : 'NULL';
+      final vatAmtSql = hasPoCol('vat_amount') ? 'po.vat_amount' : 'NULL';
+      final disallowedSql = hasPoCol('is_disallowed_vat')
+          ? 'COALESCE(po.is_disallowed_vat, 0)' : '0';
+      final poEntityFilter = hasPoCol('owner_type')
+          ? "AND COALESCE(po.owner_type, 'COMPANY') = 'COMPANY'" : '';
       final branchSql = supplierColumns.any((c) => c['Field'] == 'taxBranch')
           ? "COALESCE(s.taxBranch, '')" : "''";
       final rows = await _db.query('''
         SELECT
           po.createdAt AS poDate,
+          $taxDateSql AS taxInvoiceDate,
           $invoiceSql AS supplierInvoiceNo,
           s.name AS supplierName,
           COALESCE(s.taxId, '') AS supplierTaxId,
           $branchSql AS supplierBranch,
           COALESCE(po.documentNo, CONCAT('PO-', LPAD(po.id, 5, '0'))) AS internalPoNo,
-          NULL AS netAmount,
-          NULL AS vatAmount,
+          $vatTypeSql AS vatType,
+          $vatBaseSql AS netAmount,
+          $vatAmtSql AS vatAmount,
+          $disallowedSql AS isDisallowedVat,
           po.totalAmount AS grandTotal
         FROM purchase_order po
         LEFT JOIN supplier s ON po.supplierId = s.id
         WHERE po.createdAt BETWEEN :start AND :end
           AND po.status IN ('RECEIVED', 'COMPLETED')
+          $poEntityFilter
         ORDER BY po.createdAt ASC
       ''', {
         'start': start.toIso8601String(),
@@ -324,49 +349,89 @@ extension _AccountingExportTaxBooks on AccountingExportService {
       _writeContext(sheet, start, end);
 
       _writeHeader(sheet, [
-        'ลำดับ', 'วันที่สร้าง PO (ไม่ใช่วันที่ใบกำกับ)', 'เลขที่ใบกำกับภาษีผู้ขาย',
+        'ลำดับ', 'วันที่ใบกำกับ / สร้าง PO', 'เลขที่ใบกำกับภาษีผู้ขาย',
         'ชื่อผู้ขาย / ซัพพลายเออร์', 'เลขประจำตัวผู้เสียภาษี 13 หลัก',
         'สาขาผู้ขาย', 'เลขที่ PO ภายในร้าน',
         'ฐานภาษีตามเอกสาร', 'ภาษีซื้อที่ตรวจสอบแล้ว', 'ยอดตาม PO (บาท)',
         'หมายเหตุ',
       ]);
 
-      double sumTotal = 0;
+      double sumTotal = 0, sumVerifiedNet = 0, sumVerifiedVat = 0;
+      bool anyVerifiedClaim = false;
       for (int i = 0; i < rows.length; i++) {
         final r = rows[i];
 
-
         final total = _toDouble(r['grandTotal']);
-
-
         sumTotal += total;
 
-        final noInvoice = (r['supplierInvoiceNo']?.toString() ?? '').isEmpty;
+        final invNo = r['supplierInvoiceNo']?.toString().trim() ?? '';
+        final noInvoice = invNo.isEmpty;
+        final taxDate = r['taxInvoiceDate'];
+        final vatType = int.tryParse('${r['vatType'] ?? ''}');
+        final isDisallowed = (int.tryParse('${r['isDisallowedVat'] ?? 0}') ?? 0) == 1;
+        final hasNet = r['netAmount'] != null;
+        final hasVat = r['vatAmount'] != null;
+        final canClaim = !noInvoice && taxDate != null && !isDisallowed && vatType != 2 && hasNet && hasVat;
+        final netVal = canClaim ? _toDouble(r['netAmount']) : 0.0;
+        final vatVal = canClaim ? _toDouble(r['vatAmount']) : 0.0;
+        if (canClaim) {
+          anyVerifiedClaim = true;
+          sumVerifiedNet += netVal;
+          sumVerifiedVat += vatVal;
+        }
+        final noteText = isDisallowed
+            ? 'ภาษีซื้อต้องห้าม (ม.82/5): ห้ามขอคืน/หัก ภ.พ.30'
+            : vatType == 2
+                ? 'บิลไม่มี VAT (No VAT)'
+                : noInvoice
+                    ? 'ยังไม่มีเลขใบกำกับ: ไม่ใช่ภาษีซื้อที่ใช้สิทธิได้'
+                    : taxDate == null
+                        ? 'มีเลขที่แล้ว แต่ยังไม่ระบุวันที่ใบกำกับภาษี (ภ.พ.30)'
+                        : canClaim
+                            ? 'พร้อมใช้ประกอบตรวจ ภ.พ.30 (ตรวจใบกำกับจริงเทียบด้วย)'
+                            : 'รอระบุยอดฐานภาษี/VAT ตามใบกำกับจริง';
         sheet.appendRow([
           TextCellValue('${i + 1}'),
-          TextCellValue(_fmtDate(r['poDate'])),
-          TextCellValue(r['supplierInvoiceNo']?.toString() ?? ''),
+          TextCellValue(_fmtDate(taxDate ?? r['poDate'])),
+          TextCellValue(invNo),
           TextCellValue(r['supplierName']?.toString() ?? ''),
           TextCellValue(r['supplierTaxId']?.toString() ?? ''),
           TextCellValue(r['supplierBranch']?.toString() ?? ''),
           TextCellValue(r['internalPoNo']?.toString() ?? ''),
-          TextCellValue('รอตรวจเอกสาร'),
-          TextCellValue('รอตรวจเอกสาร'),
+          canClaim ? DoubleCellValue(netVal) : TextCellValue('รอตรวจเอกสาร'),
+          canClaim ? DoubleCellValue(vatVal) : TextCellValue('รอตรวจเอกสาร'),
           DoubleCellValue(total),
-          TextCellValue(noInvoice ? 'ยังไม่มีเลขใบกำกับ: ไม่ใช่ภาษีซื้อที่ใช้สิทธิได้' : 'มีเลขอ้างอิงแล้ว แต่ยังไม่ยืนยันใบกำกับ/เดือนภาษี/สิทธิภาษีซื้อ'),
+          TextCellValue(noteText),
         ]);
       }
 
       _writeSumRow(sheet, rows.length + 2, [
         '', '', '', '', '', '', 'รวมทั้งสิ้น',
-        'ยังไม่ยืนยัน', 'ยังไม่ยืนยัน', _nf.format(sumTotal), ''
+        anyVerifiedClaim ? _nf.format(sumVerifiedNet) : 'ยังไม่ยืนยัน',
+        anyVerifiedClaim ? _nf.format(sumVerifiedVat) : 'ยังไม่ยืนยัน',
+        _nf.format(sumTotal),
+        ''
       ]);
 
+      final expColumns = await _db.query('SHOW COLUMNS FROM expense');
+      bool hasExpCol(String name) => expColumns.any((c) => c['Field'] == name);
+      final expExtraCols = [
+        if (hasExpCol('has_tax_invoice')) 'has_tax_invoice',
+        if (hasExpCol('tax_invoice_no')) 'tax_invoice_no',
+        if (hasExpCol('tax_invoice_date')) 'tax_invoice_date',
+        if (hasExpCol('vat_base_amount')) 'vat_base_amount',
+        if (hasExpCol('vat_amount')) 'vat_amount',
+        if (hasExpCol('is_disallowed_vat')) 'is_disallowed_vat',
+      ];
+      final expOwnerFilter = hasExpCol('owner_type')
+          ? "AND COALESCE(owner_type, 'COMPANY') = 'COMPANY'" : '';
+      final expSelectCols = ['id', 'title', 'amount', 'category', 'expenseDate', 'note', ...expExtraCols].join(', ');
       final expenses = await _db.query('''
-        SELECT id, title, amount, category, expenseDate, note
+        SELECT $expSelectCols
         FROM expense
         WHERE expenseDate BETWEEN :start AND :end
           AND (type = 'EXPENSE' OR type IS NULL)
+          $expOwnerFilter
         ORDER BY expenseDate, id
       ''', {'start': start.toIso8601String(), 'end': end.toIso8601String()});
       final expenseSheet = excel['ค่าใช้จ่าย POS'];
@@ -379,11 +444,21 @@ extension _AccountingExportTaxBooks on AccountingExportService {
         final row = expenses[i];
         final amount = _toDouble(row['amount']);
         expenseTotal += amount;
+        final hasTax = row['has_tax_invoice'] == 1 || row['has_tax_invoice'] == true;
+        final disallowed = row['is_disallowed_vat'] == 1 || row['is_disallowed_vat'] == true;
+        final taxNo = row['tax_invoice_no']?.toString().trim() ?? '';
+        final canClaimExp = hasTax && !disallowed && taxNo.isNotEmpty && row['tax_invoice_date'] != null && row['vat_amount'] != null;
+        final expNote = disallowed
+            ? 'ภาษีซื้อต้องห้าม (ม.82/5) | ${row['note'] ?? ''}'
+            : canClaimExp
+                ? 'ใบกำกับ $taxNo (${_fmtDate(row['tax_invoice_date'])}) | ${row['note'] ?? ''}'
+                : '${row['note'] ?? ''}';
         expenseSheet.appendRow([TextCellValue('${i + 1}'), TextCellValue('${row['id'] ?? ''}'),
           TextCellValue(_fmtDate(row['expenseDate'])), TextCellValue('${row['title'] ?? ''}'),
           TextCellValue('${row['category'] ?? ''}'), DoubleCellValue(amount),
-          TextCellValue('รอตรวจใบกำกับ'), TextCellValue('รอตรวจใบกำกับ'),
-          TextCellValue('${row['note'] ?? ''}')]);
+          canClaimExp ? DoubleCellValue(_toDouble(row['vat_base_amount'])) : TextCellValue('รอตรวจใบกำกับ'),
+          canClaimExp ? DoubleCellValue(_toDouble(row['vat_amount'])) : TextCellValue('รอตรวจใบกำกับ'),
+          TextCellValue(expNote)]);
       }
       expenseSheet.appendRow([TextCellValue('รวม'), TextCellValue(''), TextCellValue(''),
         TextCellValue(''), TextCellValue(''), DoubleCellValue(expenseTotal)]);

@@ -428,10 +428,25 @@ extension SalesCommandExtension on SalesRepository {
             {'oid': orderId});
       } catch (_) {}
 
-      // (C) Update Order Status to VOID
+      // (C) Update Order Status to VOID & cancel linked tax_invoices
       await _dbService.execute(
           "UPDATE `order` SET status = 'VOID', voidReason = :reason WHERE id = :id",
           {'id': orderId, 'reason': reason});
+      try {
+        final hasTi = await _dbService.query("SHOW TABLES LIKE 'tax_invoices'");
+        if (hasTi.isNotEmpty) {
+          await _dbService.execute('''
+            UPDATE tax_invoices
+            SET is_cancelled = 1,
+                status = 'CANCELLED',
+                remark = CASE
+                  WHEN COALESCE(remark, '') = '' THEN CONCAT('Void Order #', :oid, ': ', :reason)
+                  ELSE CONCAT(remark, ' [Void: ', :reason, ']')
+                END
+            WHERE order_id = :oid AND is_cancelled = 0
+          ''', {'oid': orderId, 'reason': reason});
+        }
+      } catch (_) {}
 
       // Recalculate debt accurately for all affected customers from remaining valid transactions
       final affectedCustomerIds = <int>{};

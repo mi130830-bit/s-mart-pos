@@ -29,8 +29,17 @@ class ExpenseRepository {
       ''';
       await _dbService.execute(sql);
 
-      // ✅ Schema Migration: Check if 'type' column exists, if not add it
+      // ✅ Schema Migration: Check if 'type' and VAT tax-invoice columns exist
       await _dbService.ensureColumn('expense', 'type', "VARCHAR(20) DEFAULT 'EXPENSE'");
+      await _dbService.ensureColumn('expense', 'owner_type', "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'");
+      await _dbService.ensureColumn('expense', 'has_tax_invoice', 'TINYINT(1) NOT NULL DEFAULT 0');
+      await _dbService.ensureColumn('expense', 'tax_invoice_no', 'VARCHAR(100) NULL');
+      await _dbService.ensureColumn('expense', 'tax_invoice_date', 'DATE NULL');
+      await _dbService.ensureColumn('expense', 'supplier_name', 'VARCHAR(255) NULL');
+      await _dbService.ensureColumn('expense', 'supplier_tax_id', 'VARCHAR(20) NULL');
+      await _dbService.ensureColumn('expense', 'vat_base_amount', 'DECIMAL(15,2) NULL');
+      await _dbService.ensureColumn('expense', 'vat_amount', 'DECIMAL(15,2) NULL');
+      await _dbService.ensureColumn('expense', 'is_disallowed_vat', 'TINYINT(1) NOT NULL DEFAULT 0');
 
       debugPrint('✅ Expenses table initialized successfully.');
     } catch (e) {
@@ -39,31 +48,55 @@ class ExpenseRepository {
   }
 
   Future<int> saveExpense(Expense expense) async {
+    final params = {
+      'title': expense.title,
+      'amount': expense.amount,
+      'category': expense.category,
+      'expenseDate': _toMysql(expense.date), // ✅ MySQL format
+      'note': expense.note,
+      'type': expense.type,
+      'ownerType': expense.ownerType.toUpperCase(),
+      'hasTaxInvoice': expense.hasTaxInvoice ? 1 : 0,
+      'taxInvoiceNo': (expense.taxInvoiceNo?.trim().isNotEmpty == true)
+          ? expense.taxInvoiceNo!.trim()
+          : null,
+      'taxInvoiceDate': expense.taxInvoiceDate?.toIso8601String().split('T').first,
+      'supplierName': (expense.supplierName?.trim().isNotEmpty == true)
+          ? expense.supplierName!.trim()
+          : null,
+      'supplierTaxId': (expense.supplierTaxId?.trim().isNotEmpty == true)
+          ? expense.supplierTaxId!.trim()
+          : null,
+      'vatBase': expense.vatBaseAmount,
+      'vatAmt': expense.vatAmount,
+      'disallowedVat': expense.isDisallowedVat ? 1 : 0,
+    };
     if (expense.id == 0) {
       final res = await _dbService.execute(
-        'INSERT INTO expense (title, amount, category, expenseDate, note, type) VALUES (:title, :amount, :category, :expenseDate, :note, :type)',
-        {
-          'title': expense.title,
-          'amount': expense.amount,
-          'category': expense.category,
-          'expenseDate': _toMysql(expense.date), // ✅ MySQL format
-          'note': expense.note,
-          'type': expense.type,
-        },
+        '''INSERT INTO expense (
+             title, amount, category, expenseDate, note, type,
+             owner_type, has_tax_invoice, tax_invoice_no, tax_invoice_date,
+             supplier_name, supplier_tax_id, vat_base_amount, vat_amount, is_disallowed_vat
+           ) VALUES (
+             :title, :amount, :category, :expenseDate, :note, :type,
+             :ownerType, :hasTaxInvoice, :taxInvoiceNo, :taxInvoiceDate,
+             :supplierName, :supplierTaxId, :vatBase, :vatAmt, :disallowedVat
+           )''',
+        params,
       );
       return res.lastInsertID.toInt();
     } else {
       await _dbService.execute(
-        'UPDATE expense SET title = :title, amount = :amount, category = :category, expenseDate = :expenseDate, note = :note, type = :type WHERE id = :id',
-        {
-          'id': expense.id,
-          'title': expense.title,
-          'amount': expense.amount,
-          'category': expense.category,
-          'expenseDate': _toMysql(expense.date), // ✅ MySQL format
-          'note': expense.note,
-          'type': expense.type,
-        },
+        '''UPDATE expense
+           SET title = :title, amount = :amount, category = :category,
+               expenseDate = :expenseDate, note = :note, type = :type,
+               owner_type = :ownerType, has_tax_invoice = :hasTaxInvoice,
+               tax_invoice_no = :taxInvoiceNo, tax_invoice_date = :taxInvoiceDate,
+               supplier_name = :supplierName, supplier_tax_id = :supplierTaxId,
+               vat_base_amount = :vatBase, vat_amount = :vatAmt,
+               is_disallowed_vat = :disallowedVat
+           WHERE id = :id''',
+        {...params, 'id': expense.id},
       );
       return expense.id;
     }
