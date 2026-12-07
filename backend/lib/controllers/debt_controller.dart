@@ -235,9 +235,10 @@ class DebtController {
             paymentMethod = 'MIXED';
             note = '$note [โอน ฿${xferAmt.toStringAsFixed(2)} + สด ฿${cashAmt.toStringAsFixed(2)}]';
           } else if (xferAmt > 0.009) {
-            paymentMethod = const {'QR', 'PROMPTPAY', 'TRANSFER'}.contains(rawMethod)
-                ? rawMethod
-                : 'QR';
+            paymentMethod = 'TRANSFER';
+            if (rawMethod == 'QR' || rawMethod == 'PROMPTPAY') {
+              note = '$note ($rawMethod)';
+            }
           } else {
             paymentMethod = 'CASH';
           }

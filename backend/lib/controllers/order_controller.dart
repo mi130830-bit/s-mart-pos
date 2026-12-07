@@ -4,6 +4,8 @@ import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 import 'dart:io';
 import '../services/line_service.dart';
+import '../services/linked_stock_service.dart';
+import '../services/loyalty_award_service.dart';
 import '../firebase_config.dart';
 import '../services/notification_dispatcher.dart';
 
@@ -109,7 +111,7 @@ class OrderController {
             throw FormatException('Invalid item productId=$pid quantity=$qty');
           }
           final pRes = await conn.execute(
-            "SELECT id, name, COALESCE(retailPrice, 0) AS retailPrice, COALESCE(costPrice, 0) AS costPrice, COALESCE(owner_type, 'PERSONAL_OLD') AS owner_type FROM product WHERE id = :id FOR UPDATE",
+            "SELECT id, name, COALESCE(retailPrice, 0) AS retailPrice, COALESCE(costPrice, 0) AS costPrice, COALESCE(owner_type, 'PERSONAL_OLD') AS owner_type, COALESCE(trackStock, 1) AS trackStock FROM product WHERE id = :id FOR UPDATE",
             {'id': pid},
           );
           if (pRes.rows.isEmpty) {
@@ -120,6 +122,7 @@ class OrderController {
           final dbRetail = double.tryParse(pRow['retailPrice']?.toString() ?? '0') ?? 0.0;
           final dbCost = double.tryParse(pRow['costPrice']?.toString() ?? '0') ?? 0.0;
           final ownerType = (pRow['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+          final trackStock = pRow['trackStock']?.toString() != '0';
           final lineDiscount = double.tryParse(rawItem['discount']?.toString() ?? '0') ?? 0.0;
           final lineTotal = (dbRetail * qty) - (lineDiscount > 0 ? lineDiscount : 0.0);
           computedTotal += lineTotal;
@@ -132,6 +135,7 @@ class OrderController {
             'discount': lineDiscount > 0 ? lineDiscount : 0.0,
             'total': lineTotal,
             'ownerType': ownerType,
+            'trackStock': trackStock,
           });
         }
 
@@ -193,28 +197,25 @@ class OrderController {
               'total': item['total'],
             },
           );
-          if (ownerType == 'COMPANY') {
-            await conn.execute(
-              'UPDATE product SET stockQuantity = stockQuantity - :qty, company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) - :qty) WHERE id = :id',
-              {'qty': qty, 'id': pid},
+          if (item['trackStock'] == true) {
+            await LinkedStockService.deductStock(
+              conn,
+              productId: pid,
+              qtyToDeduct: qty,
+              orderId: newOrderId,
+              note: 'Sale via S-Link Order',
             );
-          } else {
             await conn.execute(
-              'UPDATE product SET stockQuantity = stockQuantity - :qty WHERE id = :id',
-              {'qty': qty, 'id': pid},
+              "UPDATE stockledger SET owner_type = :ownerType WHERE orderId = :oid AND productId = :pid AND transactionType = 'SALE'",
+              {'ownerType': ownerType, 'oid': newOrderId, 'pid': pid},
             );
+            if (ownerType == 'COMPANY') {
+              await conn.execute(
+                'UPDATE product SET company_stock_qty = GREATEST(0, COALESCE(company_stock_qty, 0) - :qty) WHERE id = :id',
+                {'qty': qty, 'id': pid},
+              );
+            }
           }
-          await conn.execute(
-            '''INSERT INTO stockledger (productId, transactionType, quantityChange, orderId, note, owner_type, createdAt)
-               VALUES (:pid, 'SALE', :qtyChange, :oid, :note, :ownerType, NOW())''',
-            {
-              'pid': pid,
-              'qtyChange': -qty,
-              'oid': newOrderId,
-              'note': 'Sale via S-Link Order #$newOrderId',
-              'ownerType': ownerType,
-            },
-          );
         }
 
         // Track Mobile POS delivery orders in MySQL delivery_jobs for offline sync
@@ -281,6 +282,12 @@ class OrderController {
 
           stdout.writeln(
               '💳 CREDIT: Debt $grandTotal บาท บันทึกให้ Customer #$customerId แล้ว (หนี้รวม: $balanceAfter)');
+        } else if (!isCredit && customerId != null) {
+          await LoyaltyAwardService().awardClosedOrderWithinTransaction(
+            conn,
+            orderId: newOrderId,
+            source: 'SLINK_ORDER',
+          );
         }
 
         // Commit

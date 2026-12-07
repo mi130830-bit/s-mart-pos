@@ -53,6 +53,7 @@ class JobController {
           o.changeAmount,
           o.note,
           o.deliveryType,
+          dj.jobType,
           o.paymentMethod,
           c.id         AS customerId,
           TRIM(CONCAT(IFNULL(c.firstName, ''), ' ', IFNULL(c.lastName, ''))) AS customerName,
@@ -143,11 +144,13 @@ class JobController {
             customerLng = parts[1].trim();
           }
         }
+        final djType = j['jobType']?.toString().trim() ?? '';
+        final ordDeliveryType = j['deliveryType']?.toString().trim() ?? '';
         return {
           'orderId':        j['orderId'],
           'firebaseJobId':  j['firebaseJobId'] ?? '',
           'status':         (j['status'] ?? 'pending').toString().toLowerCase(),
-          'jobType':        j['deliveryType'] ?? 'delivery',
+          'jobType':        djType.isNotEmpty ? djType : (ordDeliveryType.isNotEmpty ? ordDeliveryType : 'delivery'),
           'paymentMethod':  outstanding <= 0.01 ? 'paid' : (j['paymentMethod'] ?? 'credit'),
           'note':           j['note'] ?? '',
           'totalAmount':    outstanding.toStringAsFixed(2),
@@ -260,6 +263,35 @@ class JobController {
       }
 
       final conn = await DbConfig().connection;
+      final normalizedJobType = jobType.trim().toLowerCase();
+      if (normalizedJobType == 'pickup' ||
+          normalizedJobType == 'customer_pickup') {
+        if (orderId > 0) {
+          await _saveOrderSignatureIfProvided(
+            conn,
+            orderId: orderId,
+            rawBase64: payload['customerSignatureBase64']?.toString() ?? '',
+            signerName: payload['signerName']?.toString() ?? customerName,
+          );
+          await conn.execute(
+            "UPDATE delivery_jobs SET status = 'COMPLETED' WHERE orderId = :oid",
+            {'oid': orderId},
+          );
+          await CustomerTrackingController.revoke(orderId);
+        }
+        stdout.writeln(
+          '⏭️ [JobController] Skipped delivery_history for $normalizedJobType job #$orderId',
+        );
+        return Response.ok(
+          jsonEncode({
+            'success': true,
+            'skippedHistory': true,
+            'message': 'Pickup job completed without delivery history',
+            'orderId': orderId,
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      }
 
       // ── ป้องกัน duplicate (กรณี S-Link ส่งซ้ำ) ──────────────
       if (firebaseJobId.isNotEmpty) {

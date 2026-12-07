@@ -24,6 +24,16 @@
   - `dart analyze` ฝั่ง S-Link ทั้ง 31 ไฟล์ + `dart analyze test`: **No issues found!**
   - `dart analyze` ฝั่ง POS Backend ทั้ง 6 ไฟล์: **No issues found!**
   - `dart test test/security_guards_test.dart` ฝั่ง POS Backend: ผ่านครบ **18/18 เคส**
+- **ผูกระบบเข้าหา POS Desktop (`MySQL`) เป็นระบบหลัก (POS-Master Alignment & Rule Update)**:
+  - **จุดเซฟสำรองไฟล์**: สำรองไฟล์เพิ่มอีก 9 ไฟล์ (`job_controller.dart`, `debt_controller.dart`, `order_controller.dart`, `master_data_service.dart`, `account_settings_section.dart`, `user_approval_screen.dart`, `AGENTS.md`, `GEMINI.md` ทั้ง 2 โปรเจกต์) ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` (ไม่มี `.bak` ค้างใน `lib/`)
+  - **1) กติกา `delivery_jobs` & `delivery_history` (`job_controller.dart`)**: อ่าน `dj.jobType` ใน `_getActiveJobs` (Fallback เป็น `o.deliveryType`) และใน `_completeJob` ถ้า `jobType` เป็น `pickup` หรือ `customer_pickup` ให้อัปเดตเฉพาะ `delivery_jobs.status = 'COMPLETED'`, เก็บลายเซ็น/ปิดลิงก์ติดตาม แต่ **งดบันทึก `delivery_history` / ค่าขนส่ง / LINE ส่งของ** ตรงตาม `DeliveryCleanupService` ของ POS Desktop 100%
+  - **2) รหัสวิธีชำระเงินมาตรฐาน (`debt_controller.dart`)**: บันทึกรหัส `paymentMethod` ของ `debt_payment_receipt` และ `debtor_transaction` เป็น `'CASH'`, `'TRANSFER'`, หรือ `'MIXED'` เท่านั้น (ปรับ `QR`/`PROMPTPAY` เป็น `'TRANSFER'` พร้อมระบุใน `note`) ตรงตาม `DebtPaymentReceipt` ของ POS Desktop
+  - **3) สต็อกเชื่อมโยง & แต้มสมาชิก (`order_controller.dart`)**: เปลี่ยนการตัดสต็อก `/api/v1/orders` ให้เรียก `LinkedStockService.deductStock` (ซิงค์ตัวแม่-ตัวลูก `product_components` 2 ทาง พร้อมอัปเดต `stockledger.owner_type` และ `company_stock_qty` เมื่อ `owner_type == 'COMPANY'` และเช็ค `trackStock`) และเรียก `LoyaltyAwardService.awardClosedOrderWithinTransaction` สำหรับบิลสมาชิกที่ชำระแล้ว (`!isCredit && customerId != null`)
+  - **4) เชื่อม Master Data พนักงาน/คนขับ & ปิดทางแก้ชื่อซ้ำฝั่ง Firebase (`s_link`)**: ปรับ `MasterDataService.getDeliverersOnce` ให้ดึงรายชื่อคนขับจาก POS SQL `/employees/drivers` ก่อน (Fallback Firestore เฉพาะตอนออฟไลน์), เปลี่ยนปุ่มแก้ไขชื่อใน `AccountSettingsSection` เป็นข้อความแจ้งเตือนให้แก้จาก POS Desktop แทนการโยน `StateError`, และเพิ่มแบนเนอร์แจ้งเตือนบน `UserApprovalScreen` ว่าบัญชี/สิทธิ์หลักจัดการที่ POS Desktop
+  - **5) บันทึกกฎเหล็กถาวร (`AGENTS.md`, `c:\pos_desktop\GEMINI.md`, `c:\s_link\GEMINI.md`)**: เพิ่มข้อ **POS Desktop (MySQL) เป็นระบบหลัก (`Single Source of Truth`)** ลงในไฟล์กฎของทั้งสองโปรเจกต์
+  - **การตรวจสอบหลังอัปเดต (`Strict Verification`)**:
+    - `dart analyze` ฝั่ง POS Backend (`job_controller.dart`, `debt_controller.dart`, `order_controller.dart`): **No issues found!** และ `dart test test/security_guards_test.dart test/loyalty_award_service_test.dart` ผ่านครบ **22/22 เคส**
+    - `dart analyze` ฝั่ง S-Link (`master_data_service.dart`, `account_settings_section.dart`, `user_approval_screen.dart`, `test`): **No issues found!**
 
 ## [2026-12-05]
 
