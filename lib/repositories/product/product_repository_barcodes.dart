@@ -106,9 +106,10 @@ extension ProductRepositoryBarcodes on ProductRepository {
       int productId, List<ProductBarcode> barcodes) async {
     if (!_dbService.isConnected()) await _dbService.connect();
 
-    await _dbService.execute('START TRANSACTION;');
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
+      try {
       final seen = <String>{};
       final primary = await _dbService.query(
         'SELECT barcode FROM product WHERE id = :id LIMIT 1',
@@ -149,8 +150,11 @@ extension ProductRepositoryBarcodes on ProductRepository {
       }
       await _dbService.execute('COMMIT;');
     } catch (e) {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       rethrow;
     }
+    });
   }
 }

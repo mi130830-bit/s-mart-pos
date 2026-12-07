@@ -259,6 +259,10 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
   bool _allowPriceEdit = false;
   bool get allowPriceEdit => _allowPriceEdit;
 
+  void _onSettingsChanged() {
+    refreshGeneralSettings();
+  }
+
   @override
   PosState build() {
     _deliveryService =
@@ -276,8 +280,10 @@ class PosStateNotifier extends AutoDisposeNotifier<PosState> {
       unawaited(reloadPromotions());
     });
 
-    SettingsService().addListener(() {
-      refreshGeneralSettings();
+    SettingsService().addListener(_onSettingsChanged);
+    ref.onDispose(() {
+      SettingsService().removeListener(_onSettingsChanged);
+      _deliveryService.dispose();
     });
 
     _init();

@@ -949,7 +949,7 @@ class OrderProcessingService {
               currentCustomer.id != 0) {
             final Decimal balanceAfterDecimal = await _debtorRepo.transactDebt(
               customerId: currentCustomer.id,
-              amountChange: Decimal.parse(debtAmt.toString()),
+              amountChange: Decimal.parse(debtAmt.toStringAsFixed(2)),
               transactionType: 'CREDIT_SALE',
               note: 'ซื้อเชื่อ (Credit Sales)',
               orderId: orderId,
@@ -960,7 +960,7 @@ class OrderProcessingService {
               currentCustomer != null &&
               currentCustomer.id != 0) {
             final Decimal refundCreditAmt =
-                Decimal.parse(grandTotal.abs().toString());
+                Decimal.parse(grandTotal.abs().toStringAsFixed(2));
             final Decimal balanceAfterDecimal = await _debtorRepo.transactDebt(
               customerId: currentCustomer.id,
               amountChange: -refundCreditAmt,
@@ -972,16 +972,48 @@ class OrderProcessingService {
           }
 
           // 7. Update Customer Points & Spending
-          final loyaltyResult = await _processCustomerLoyaltyAndPoints(
-            orderId: orderId,
-            operationKey: operationKey,
-            currentCustomer: currentCustomer,
-            grandTotal: grandTotal,
-            fullyPaid: fullyPaid,
-            pointsUsed: pointsUsed,
-            currentTier: currentTier,
-            activePromotions: activePromotions,
-          );
+          final loyaltyResult = (split.isMixed && companyOrderId != null)
+              ? await () async {
+                  final primaryLoyalty = await _processCustomerLoyaltyAndPoints(
+                    orderId: orderId,
+                    operationKey: operationKey,
+                    currentCustomer: currentCustomer,
+                    grandTotal: primaryGrandTotal,
+                    fullyPaid:
+                        primaryStatus == 'COMPLETED' && !hasCreditPayment,
+                    pointsUsed: pointsUsed,
+                    currentTier: currentTier,
+                    activePromotions: activePromotions,
+                  );
+                  final companyLoyalty = await _processCustomerLoyaltyAndPoints(
+                    orderId: companyOrderId!,
+                    operationKey: '$operationKey:COMPANY',
+                    currentCustomer: currentCustomer,
+                    grandTotal: companyGrandTotal,
+                    fullyPaid:
+                        companyStatus == 'COMPLETED' && !hasCreditPayment,
+                    pointsUsed: 0,
+                    currentTier: currentTier,
+                  );
+                  final totalEarned = primaryLoyalty.finalEarnedPoints +
+                      companyLoyalty.finalEarnedPoints;
+                  return (
+                    finalEarnedPoints: totalEarned,
+                    newTotalPoints: (currentCustomer?.currentPoints ?? 0) +
+                        totalEarned -
+                        pointsUsed,
+                  );
+                }()
+              : await _processCustomerLoyaltyAndPoints(
+                  orderId: orderId,
+                  operationKey: operationKey,
+                  currentCustomer: currentCustomer,
+                  grandTotal: grandTotal,
+                  fullyPaid: fullyPaid,
+                  pointsUsed: pointsUsed,
+                  currentTier: currentTier,
+                  activePromotions: activePromotions,
+                );
           final int finalEarnedPoints = loyaltyResult.finalEarnedPoints;
           final int newTotalPoints = loyaltyResult.newTotalPoints;
 

@@ -669,7 +669,9 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
               currentPoints: 0,
             );
 
-        final double vatRate = 7.0;
+        final stateVatRate = ref.read(posProvider).vatRate;
+        final double vatRate =
+            stateVatRate > 0 ? stateVatRate : SettingsService().vatRate;
         final double finalGrand = grandTotalDouble > 0
             ? grandTotalDouble
             : (snapshotTotal - snapshotDiscount);

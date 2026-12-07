@@ -193,24 +193,28 @@ class UserRepository {
 
   Future<void> setPermissions(int userId, Map<String, bool> permissions) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    try {
-      await _dbService.execute('START TRANSACTION;');
-      for (var entry in permissions.entries) {
-        final sql = '''
-          INSERT INTO user_permission (userId, permissionKey, isAllowed)
-          VALUES (:uid, :key, :allowed)
-          ON DUPLICATE KEY UPDATE isAllowed = :allowed
-        ''';
-        await _dbService.execute(sql, {
-          'uid': userId,
-          'key': entry.key,
-          'allowed': entry.value ? 1 : 0,
-        });
+    await _dbService.runExclusiveTransaction(() async {
+      try {
+        await _dbService.execute('START TRANSACTION;');
+        for (var entry in permissions.entries) {
+          final sql = '''
+            INSERT INTO user_permission (userId, permissionKey, isAllowed)
+            VALUES (:uid, :key, :allowed)
+            ON DUPLICATE KEY UPDATE isAllowed = :allowed
+          ''';
+          await _dbService.execute(sql, {
+            'uid': userId,
+            'key': entry.key,
+            'allowed': entry.value ? 1 : 0,
+          });
+        }
+        await _dbService.execute('COMMIT;');
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error setting user permissions: $e');
       }
-      await _dbService.execute('COMMIT;');
-    } catch (e) {
-      await _dbService.execute('ROLLBACK;');
-      debugPrint('Error setting user permissions: $e');
-    }
+    });
   }
 }

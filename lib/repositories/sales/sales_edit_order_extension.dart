@@ -168,9 +168,17 @@ extension SalesEditOrderExtension on SalesRepository {
 
         // ── 5. อัปเดต order header ──────────────────────────────────────────
         final String newStatus = newOutstanding > 0.001 ? 'UNPAID' : 'COMPLETED';
+        final oldMethod = checkRes.first['paymentMethod']?.toString().trim() ?? '';
+        final paidMethods = payments
+            .where((p) => p.method.toUpperCase() != 'CREDIT' && p.amount > 0)
+            .map((p) => p.method.trim().toUpperCase())
+            .where((m) => m.isNotEmpty)
+            .toSet();
         final String paymentMethod = newOutstanding > 0.001
             ? 'CREDIT'
-            : (checkRes.first['paymentMethod']?.toString() ?? 'CASH');
+            : (oldMethod.isEmpty || oldMethod.toUpperCase().contains('CREDIT')
+                ? (paidMethods.isNotEmpty ? paidMethods.join(',') : 'CASH')
+                : oldMethod);
 
         await _dbService.execute(
           '''

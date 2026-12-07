@@ -238,7 +238,10 @@ class SyncService {
             p.name = json['name'] ?? 'Unknown';
             p.price = double.tryParse(json['price'].toString()) ?? 0.0;
             p.costPrice = double.tryParse(json['costPrice'].toString());
-            p.stock = int.tryParse(json['stockQuantity'].toString()) ?? 0;
+            p.stock =
+                (double.tryParse(json['stockQuantity']?.toString() ?? '0') ??
+                        0.0)
+                    .round();
             p.imagePath = json['imagePath'];
             p.categoryId = json['categoryId']?.toString();
             // Use server timestamp if available, else now

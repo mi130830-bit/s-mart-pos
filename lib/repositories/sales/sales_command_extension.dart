@@ -47,9 +47,10 @@ extension SalesCommandExtension on SalesRepository {
     // 2. Local Fallback (Original Logic)
     if (!_dbService.isConnected()) await _dbService.connect();
 
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
+      try {
       // 1.1 สร้าง Order Header
       const sqlOrder = '''
         INSERT INTO `order` (customerId, total, discount, grandTotal, paymentMethod, received, userId, branchId, status, createdAt)
@@ -169,7 +170,9 @@ extension SalesCommandExtension on SalesRepository {
 
       return orderId;
     } catch (e) {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       LoggerService.error('SalesRepository', 'Error saving order', e);
 
       // 💡 ส่งสัญญาณให้ AI ทำท่าตกใจ/Error
@@ -177,6 +180,7 @@ extension SalesCommandExtension on SalesRepository {
 
       rethrow;
     }
+    });
   }
 
   Future<void> initTable() async {

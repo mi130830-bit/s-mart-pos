@@ -200,6 +200,7 @@ class CashierFeedService {
               }
             }
           }
+          break; // เซิร์ฟเวอร์ตอบ 200 OK แล้ว ไม่ต้องวนยิง Cloudflare ซ้ำ
         }
       } catch (_) {}
     }
@@ -222,6 +223,7 @@ class CashierFeedService {
             debugPrint('💰 [CashierFeed] Payment APPROVED received from ESP32 for M$mId!');
             return true;
           }
+          return false; // LAN ตอบ 200 แล้ว ไม่ต้องยิง URL สำรอง/Cloudflare ซ้ำ
         }
       } catch (_) {}
     }

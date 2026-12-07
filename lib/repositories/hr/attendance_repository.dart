@@ -644,8 +644,9 @@ class AttendanceRepository {
             ? 'LATE'
             : 'ON_TIME');
 
-    await _db.execute('START TRANSACTION');
-    try {
+    await _db.runExclusiveTransaction(() async {
+      await _db.execute('START TRANSACTION');
+      try {
       if (clockIn != null) {
         await _db.execute('''
           INSERT INTO attendance_log (
@@ -789,8 +790,11 @@ class AttendanceRepository {
       }
       await _db.execute('COMMIT');
     } catch (e) {
-      await _db.execute('ROLLBACK');
+      try {
+        await _db.execute('ROLLBACK');
+      } catch (_) {}
       rethrow;
     }
+    });
   }
 }

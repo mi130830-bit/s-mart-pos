@@ -134,7 +134,7 @@ extension PosOrderExtension on PosStateNotifier {
       await _hardwareService.showSuccess(
         received: received,
         change: currentChange,
-        total: grandTotal,
+        total: currentTotal,
         items: currentItems,
       );
       return orderId;

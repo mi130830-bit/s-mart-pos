@@ -4,9 +4,10 @@ extension DebtorRepositoryTrash on DebtorRepository {
   // 3. ลบรายการและคำนวณยอดหนี้คืน (Revert Balance)
   Future<bool> deleteTransaction(int transactionId) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
+      try {
       // 3.1 ดึงข้อมูล Transaction ที่จะลบก่อน
       final transRes = await _dbService.query(
         'SELECT * FROM debtor_transaction WHERE id = :id FOR UPDATE',
@@ -146,13 +147,18 @@ extension DebtorRepositoryTrash on DebtorRepository {
 
       return true;
     } on LoyaltyReversalException {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       rethrow;
     } catch (e) {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       debugPrint('Error deleting transaction: $e');
       return false;
     }
+    });
   }
 
   // 4.1 ดึงรายการที่ลบ (Recycle Bin)
@@ -177,9 +183,10 @@ extension DebtorRepositoryTrash on DebtorRepository {
   // 4.2 กู้คืนรายการ (Restore)
   Future<bool> restoreTransaction(int transactionId) async {
     if (!_dbService.isConnected()) await _dbService.connect();
-    await _dbService.execute('START TRANSACTION;');
+    return await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
 
-    try {
+      try {
       // 1. Get Transaction Info including amount
       final transRes = await _dbService.query(
         'SELECT * FROM debtor_transaction WHERE id = :id FOR UPDATE',
@@ -280,9 +287,12 @@ extension DebtorRepositoryTrash on DebtorRepository {
 
       return true;
     } catch (e) {
-      await _dbService.execute('ROLLBACK;');
+      try {
+        await _dbService.execute('ROLLBACK;');
+      } catch (_) {}
       debugPrint('Error restoring transaction: $e');
       return false;
     }
+    });
   }
 }

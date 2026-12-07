@@ -1,5 +1,25 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-12-08]
+
+### 1. สกรีนและแก้ไขบั๊กโปรแกรม POS Desktop (`c:\pos_desktop\lib/`) ครบ 10 ประเด็น
+- **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 18 ไฟล์ผ่าน `scripts/rotate_backups.ps1` ลง `c:\pos_desktop\backup_archive\` เรียบร้อย (ไม่มี `.bak` ค้างใน `lib/`)
+- **กลุ่มบัญชี / ปิดกะ / GP / Transaction (ข้อ 1–5)**:
+  - **ข้อ 1 (`costPrice` ตอนแก้บิล)**: แก้ `PosEditOrderExtension.loadOrderForEditing` (`lib/screens/pos/mixins/pos_edit_order_mixin.dart`) ให้ส่งต่อ `costPrice` (fallback `productCostPrice`) เข้า `OrderItem` ป้องกันต้นทุนขายกลายเป็น `0.00` หลังแก้ไขบิล
+  - **ข้อ 2 (`paymentMethod` เมื่อปิดยอดบิลแก้เป็น `COMPLETED`)**: แก้ `SalesEditOrderExtension.updateEditedOrder` (`lib/repositories/sales/sales_edit_order_extension.dart`) ให้อัปเดต `order.paymentMethod` จาก `'CREDIT'` เป็นวิธีชำระจริง (เช่น `TRANSFER`/`CASH`) เมื่อ `newOutstanding <= 0.001`
+  - **ข้อ 3 (`DeliveryCleanupService` กับการปิดกะ)**: แก้ `lib/services/integration/delivery_cleanup_service.dart` ให้ Map วิธีชำระเป็นมาตรฐาน `'CASH'` / `'TRANSFER'` / `'MIXED'` ส่งเข้า `paySpecificBill` และยกเลิกการเขียน `'cod'` ทับ `order.paymentMethod` ที่เคยทำให้ `PaymentTotalsService`/`ShiftRepository` โยน Error `'UNKNOWN'` ตอนปิดกะ
+  - **ข้อ 4 (Atomic `runExclusiveTransaction` ครบ 7 จุด)**: ครอบ `runExclusiveTransaction` และ `try/catch` รอบ `ROLLBACK` ให้ `DebtorRepositoryTrash` (`deleteTransaction`, `restoreTransaction`), `StockLedgerExtension.deleteAdjustmentGroup`, `ProductRepositoryBarcodes.updateProductBarcodes`, `AttendanceRepository.saveRetroactiveAttendanceAndLeave`, `AdvanceRepository.repairExactOrphanDeducted` และ `UserRepository.setPermissions` ป้องกัน Background Timer แทรก Transaction บน Single Connection
+  - **ข้อ 5 (บิลผสม 2 กอง `PERSONAL_OLD` + `COMPANY`)**: แก้ `OrderProcessingService.processOrder` (`lib/services/sales/order_processing_service.dart`) ให้คำนวณและบันทึกแต้มสะสมแยกทั้ง `orderId` (หลัก) และ `companyOrderId` (บริษัท) ด้วย `idempotency_key` คนละชุด (`$operationKey` และ `$operationKey:COMPANY`) พร้อมจัดรูปแบบทศนิยมหนี้ `.toStringAsFixed(2)`
+- **กลุ่มจอลูกค้า / การเชื่อมต่อ / Resource Leaks / Legacy (ข้อ 6–10)**:
+  - **ข้อ 6 (Customer Display หลังชำระเงิน)**: แก้ `PosOrderExtension.saveOrder` (`lib/screens/pos/mixins/pos_order_mixin.dart`) ให้ส่ง `total: currentTotal` แทน `grandTotal` ที่ถูก `clearCart()` รีเซ็ตเป็น `0.0`
+  - **ข้อ 7 (`CashierFeedService` หยุดยิงซ้ำเมื่อ LAN ตอบ 200)**: เพิ่ม `break;` และ `return false;` หลัง HTTP `200` ใน `fetchLatestSignature()` และ `checkPaymentApproved()` (`lib/services/cashier_feed_service.dart`) ลดการยิง Cloudflare Tunnel ซ้ำทุก 1.2 วินาที
+  - **ข้อ 8 (`PosStateNotifier` Dispose Cleanup)**: ผูก `ref.onDispose` ลบ Listener ของ `SettingsService` และเรียก `_deliveryService.dispose()` ใน `lib/screens/pos/pos_state_manager.dart`
+  - **ข้อ 9 (`HttpClient`, Isar fractional stock, VAT Rate)**: ปิด `HttpClient` ใน `finally` ของ `DeliveryDistanceService` (`lib/services/integration/delivery_distance_service.dart`), แก้ `SyncService.pullProducts` (`lib/services/sync_service.dart`) แปลงสต็อกผ่าน `double.tryParse(...).round()`, และให้ `PaymentModalControllerMixin` (`lib/screens/pos/payment_modal/controllers/payment_modal_controller.dart`) อ่าน VAT จาก `posProvider` / `SettingsService().vatRate` แทนฮาร์ดโค้ด `7.0`
+  - **ข้อ 10 (Legacy `saveOrder` & `CommandService` URL)**: ครอบ `runExclusiveTransaction` ให้ `SalesCommandExtension.saveOrder` (`lib/repositories/sales/sales_command_extension.dart`) และปรับ `CommandService._handleReprint` (`lib/services/command_service.dart`) ให้อ่าน `SettingsService().apiUrl` แทนฮาร์ดโค้ด `localhost:8080`
+- **การตรวจสอบหลังแก้ไข (`Strict Verification`)**:
+  - เพิ่มชุดเทสจำลอง `test/services/pos_audit_fixes_regression_test.dart` และรัน `dart analyze lib test`: **No issues found!**
+  - รัน `flutter test --no-pub` 7 ชุดหลัก (รวม `pos_audit_fixes_regression_test.dart`, `debt_logic_test.dart`, `debtor_repository_test.dart`, `dual_entity_cart_splitter_test.dart`, `pos_phase3_checkout_persistence_test.dart`, `pos_returns_test.dart`, `pos_state_manager_test.dart`): **ผ่านครบ 77/77 เคส**
+
 ## [2026-12-07]
 
 ### 1. สกรีนและแก้ไขบั๊กแอป S-Link (`c:\s_link`) และ POS Backend (`c:\pos_desktop\backend`) ครบ 14 ประเด็น (ข้อ 2–15; เว้นข้อ 1 ตามคำสั่งพี่ติ)

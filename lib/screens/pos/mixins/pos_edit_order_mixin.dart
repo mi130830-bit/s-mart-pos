@@ -25,6 +25,11 @@ extension PosEditOrderExtension on PosStateNotifier {
 
       // แปลงรายการสินค้าเป็น OrderItem
       final List<OrderItem> items = itemsRaw.map((row) {
+        final itemCost =
+            double.tryParse(row['costPrice']?.toString() ?? '') ?? 0.0;
+        final fallbackCost =
+            double.tryParse(row['productCostPrice']?.toString() ?? '') ?? 0.0;
+        final effectiveCost = itemCost > 0 ? itemCost : fallbackCost;
         return OrderItem(
           productId: int.tryParse(row['productId'].toString()) ?? 0,
           productName: row['productName']?.toString() ?? '',
@@ -32,6 +37,7 @@ extension PosEditOrderExtension on PosStateNotifier {
           price: Decimal.parse(row['price'].toString()),
           discount: Decimal.parse(row['discount']?.toString() ?? '0'),
           total: Decimal.parse(row['total'].toString()),
+          costPrice: Decimal.parse(effectiveCost.toStringAsFixed(4)),
           conversionFactor: double.tryParse(row['conversionFactor']?.toString() ?? '1') ?? 1.0,
         );
       }).toList();

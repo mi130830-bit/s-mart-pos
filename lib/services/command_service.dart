@@ -317,8 +317,15 @@ class CommandService {
 
         if (imageBytes != null) {
           final base64Image = base64Encode(imageBytes);
+          var baseApi = SettingsService().apiUrl.trim();
+          if (baseApi.endsWith('/api/v1')) {
+            baseApi = baseApi.substring(0, baseApi.length - 7);
+          } else if (baseApi.endsWith('/')) {
+            baseApi = baseApi.substring(0, baseApi.length - 1);
+          }
+          if (baseApi.isEmpty) baseApi = 'http://192.168.1.202:8080';
           final url = Uri.parse(
-              'http://localhost:8080/api/v1/line-internal/push-receipt-image');
+              '$baseApi/api/v1/line-internal/push-receipt-image');
 
           debugPrint('[SEND] Sending Receipt Image to Backend...');
           final response = await http.post(

@@ -121,7 +121,7 @@ class DeliveryCleanupService {
           final String finalPaymentMethod = (job['payment_method'] ?? '').toString().toLowerCase();
 
           // ✅ ตรวจสอบ COD / การชำระหนี้ปลายทาง
-          if (orderId > 0 && status == 'completed' && (finalPaymentMethod == 'cash' || finalPaymentMethod == 'transfer' || finalPaymentMethod == 'cod')) {
+          if (orderId > 0 && status == 'completed' && const {'cash', 'transfer', 'cod', 'mixed', 'qr', 'promptpay'}.contains(finalPaymentMethod)) {
              try {
                 final orderCheckRes = await _dbService.query(
                    'SELECT customerId, grandTotal, received, paymentMethod FROM `order` WHERE id = :id',
@@ -140,18 +140,18 @@ class DeliveryCleanupService {
                       
                       final debtorRepo = DebtorRepository(dbService: _dbService);
                       
+                      final canonicalMethod = switch (finalPaymentMethod) {
+                        'transfer' || 'qr' || 'promptpay' => 'TRANSFER',
+                        'mixed' => 'MIXED',
+                        _ => 'CASH',
+                      };
                       final success = await debtorRepo.paySpecificBill(
                          orderId: orderId,
-                         amount: outstanding
+                         amount: outstanding,
+                         paymentMethod: canonicalMethod,
                       );
-                      
                       if (success) {
-                         LoggerService.info('DeliveryCleanup', '✅ COD cleared successfully for Order #$orderId');
-                         // บันทึกวิธีการชำระเงินที่แท้จริง
-                         await _dbService.execute(
-                            "UPDATE `order` SET paymentMethod = :pm WHERE id = :id",
-                            {'pm': finalPaymentMethod, 'id': orderId}
-                         );
+                         LoggerService.info('DeliveryCleanup', '✅ COD cleared successfully for Order #$orderId ($canonicalMethod)');
                       } else {
                          LoggerService.error('DeliveryCleanup', '❌ Failed to clear COD for Order #$orderId', null);
                       }

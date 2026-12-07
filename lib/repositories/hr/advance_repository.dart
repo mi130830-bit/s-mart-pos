@@ -216,31 +216,35 @@ class AdvanceRepository {
   /// Repairs only the exact orphan pattern reported above.  It deliberately
   /// refuses rows with any deduction ledger or a confirmed/paid payroll.
   Future<void> repairExactOrphanDeducted(int advanceId) async {
-    await _db.execute('START TRANSACTION');
-    try {
-      final rows = await _db.query('''
-        SELECT a.id
-        FROM advance_payment a
-        WHERE a.id = :id AND a.status = 'DEDUCTED'
-          AND NOT EXISTS (SELECT 1 FROM advance_deduction d WHERE d.advance_id = a.id)
-        FOR UPDATE
-      ''', {'id': advanceId});
-      if (rows.length != 1) {
-        throw StateError(
-            'รายการนี้ไม่ใช่รายการหักครบที่ซ่อมอัตโนมัติได้อย่างปลอดภัย');
+    await _db.runExclusiveTransaction(() async {
+      await _db.execute('START TRANSACTION');
+      try {
+        final rows = await _db.query('''
+          SELECT a.id
+          FROM advance_payment a
+          WHERE a.id = :id AND a.status = 'DEDUCTED'
+            AND NOT EXISTS (SELECT 1 FROM advance_deduction d WHERE d.advance_id = a.id)
+          FOR UPDATE
+        ''', {'id': advanceId});
+        if (rows.length != 1) {
+          throw StateError(
+              'รายการนี้ไม่ใช่รายการหักครบที่ซ่อมอัตโนมัติได้อย่างปลอดภัย');
+        }
+        final changed = await _db.execute('''
+          UPDATE advance_payment
+          SET remaining_amount = amount, status = 'APPROVED'
+          WHERE id = :id AND status = 'DEDUCTED' AND remaining_amount = 0
+        ''', {'id': advanceId});
+        if (changed.affectedRows.toInt() != 1) {
+          throw StateError('รายการถูกแก้ไขระหว่างซ่อม');
+        }
+        await _db.execute('COMMIT');
+      } catch (_) {
+        try {
+          await _db.execute('ROLLBACK');
+        } catch (_) {}
+        rethrow;
       }
-      final changed = await _db.execute('''
-        UPDATE advance_payment
-        SET remaining_amount = amount, status = 'APPROVED'
-        WHERE id = :id AND status = 'DEDUCTED' AND remaining_amount = 0
-      ''', {'id': advanceId});
-      if (changed.affectedRows.toInt() != 1) {
-        throw StateError('รายการถูกแก้ไขระหว่างซ่อม');
-      }
-      await _db.execute('COMMIT');
-    } catch (_) {
-      await _db.execute('ROLLBACK');
-      rethrow;
-    }
+    });
   }
 }

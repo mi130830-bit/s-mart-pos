@@ -27,11 +27,12 @@ class DeliveryDistanceService {
       return 0.0;
     }
 
+    HttpClient? client;
     try {
       // OSRM: lon,lat order (!สำคัญ)
       final url =
           'http://router.project-osrm.org/route/v1/driving/$lon1,$lat1;$lon2,$lat2?overview=false';
-      final client = HttpClient();
+      client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 8);
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'POS-Desktop/1.0');
@@ -57,6 +58,8 @@ class DeliveryDistanceService {
       }
     } catch (e) {
       LoggerService.error('DeliveryDistance', 'OSRM failed — falling back to Haversine ×1.4 ×2', e);
+    } finally {
+      client?.close(force: true);
     }
     // Fallback: เส้นตรง × 1.4 (road factor) × 2 (ไปกลับ)
     final fallbackKm = haversineDistance(lat1, lon1, lat2, lon2) * 1.4 * 2;
