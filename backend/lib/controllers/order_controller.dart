@@ -61,7 +61,7 @@ class OrderController {
       final int? jwtUserId = jwtUser is Map
           ? int.tryParse(jwtUser['id']?.toString() ?? '')
           : null;
-      final int? userId = (payload['userId'] is int
+      final int userId = (payload['userId'] is int
               ? payload['userId'] as int
               : int.tryParse(payload['userId']?.toString() ?? '')) ??
           jwtUserId ??

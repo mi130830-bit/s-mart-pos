@@ -46,14 +46,14 @@ class _SimResult implements IResultSet {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-typedef QueryResponder = _SimResult Function(
+typedef _QueryResponder = _SimResult Function(
   String sql,
   Map<String, dynamic>? params,
 );
 
 class _SimConnection implements MySQLConnection {
   _SimConnection(this.responder);
-  final QueryResponder responder;
+  final _QueryResponder responder;
   final executed = <({String sql, Map<String, dynamic>? params})>[];
 
   @override

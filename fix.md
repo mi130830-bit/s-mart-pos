@@ -2,6 +2,12 @@
 
 ## [2026-12-10]
 
+### 2. แก้ไข Lint / Info ในระบบ Backend (c:\pos_desktop\backend\)
+- **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับไว้ที่ c:\pos_desktop\backup_archive\2026-12-10\pre_backend_lint_fix\
+- **ackend/lib/controllers/order_controller.dart**: เปลี่ยนชนิดตัวแปร userId จาก int? เป็น int (แก้ unnecessary_nullable_for_final_variable_declarations ที่บรรทัด 64)
+- **ackend/test/slink_pos_master_simulation_test.dart**: เปลี่ยน QueryResponder เป็น _QueryResponder (แก้ library_private_types_in_public_api ที่บรรทัด 49)
+- **การตรวจสอบ (dart analyze)**: dart analyze lib/controllers/order_controller.dart test/slink_pos_master_simulation_test.dart ผ่าน No issues found!
+
 ### 1. ปรับปรุงหน้ารับของเข้า (แท็บประวัติรับเข้า) ให้แก้ไขข้อมูลได้อิสระครบชุดและลบใบรับเข้าพร้อมคืนสต็อกได้จริง
 - **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 4 ไฟล์ (purchase_order_receiving_extension.dart, purchase_order_history_controller.dart, edit_received_qty_dialog.dart, purchase_order_history_actions_part.dart) ไว้ที่ c:\pos_desktop\backup_archive\2026-12-10\pre_stock_in_edit\ และรัน scripts/rotate_backups.ps1 เรียบร้อยแล้ว
 - **Repository (lib/repositories/stock/purchase_order_receiving_extension.dart)**:
