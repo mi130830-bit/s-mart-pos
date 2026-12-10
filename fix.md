@@ -2,6 +2,12 @@
 
 ## [2026-12-10]
 
+### 3. ซิงค์กฎทีม (CLAUDE.md), Skills และ Subagents สำหรับใช้งานบน Claude Desktop
+- **จุดเซฟสำรองไฟล์**: สำรอง CLAUDE.md เดิมของทั้ง pos_desktop และ s_link ไว้ที่ c:\pos_desktop\backup_archive\2026-12-10\pre_claude_sync\
+- **ซิงค์ CLAUDE.md**: อัปเดต c:\pos_desktop\CLAUDE.md จาก AGENTS.md และ c:\s_link\CLAUDE.md จาก c:\s_link\GEMINI.md พร้อมข้อมูลตัวตนบ๊อบและทีมงาน Subagents
+- **Skills (C:\Users\msiri\.claude\skills\)**: คัดลอก shop-catalog-reader และ unslop เพิ่มเติม ให้ครบทั้ง 4 สกิล (i-social-editor, motion-video-maker, shop-catalog-reader, unslop)
+- **Subagents (C:\Users\msiri\.claude\agents\)**: สร้าง code-auditor.md (สารวัตรโค้ด) และ creative-designer.md (ช่างอาร์ต) เพื่อใช้งานร่วมกันทั้ง pos_desktop และ s_link
+
 ### 2. แก้ไข Lint / Info ในระบบ Backend (c:\pos_desktop\backend\)
 - **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับไว้ที่ c:\pos_desktop\backup_archive\2026-12-10\pre_backend_lint_fix\
 - **ackend/lib/controllers/order_controller.dart**: เปลี่ยนชนิดตัวแปร userId จาก int? เป็น int (แก้ unnecessary_nullable_for_final_variable_declarations ที่บรรทัด 64)
