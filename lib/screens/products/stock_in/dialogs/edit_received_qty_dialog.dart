@@ -3,19 +3,45 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../models/product.dart';
+import '../../../../models/supplier.dart';
 import '../../../../repositories/product_repository.dart';
 import '../../../../services/alert_service.dart';
 import '../../../../utils/barcode_utils.dart';
 import '../../../../widgets/common/custom_buttons.dart';
 import '../../../../widgets/common/thai_aware_search_field.dart';
+import '../../widgets/supplier_search_dialog.dart';
 
 class EditReceivedPoResult {
   final List<Map<String, dynamic>> items;
   final String reason;
+  final int? supplierId;
+  final String? documentNo;
+  final String? supplierInvoiceNo;
+  final DateTime? taxInvoiceDate;
+  final bool clearTaxInvoiceDate;
+  final bool isDisallowedVat;
+  final String ownerType;
+  final int vatType;
+  final int creditDays;
+  final DateTime? dueDate;
+  final bool clearDueDate;
+  final String note;
 
   const EditReceivedPoResult({
     required this.items,
     required this.reason,
+    this.supplierId,
+    this.documentNo,
+    this.supplierInvoiceNo,
+    this.taxInvoiceDate,
+    this.clearTaxInvoiceDate = false,
+    this.isDisallowedVat = false,
+    this.ownerType = 'PERSONAL_OLD',
+    this.vatType = 0,
+    this.creditDays = 0,
+    this.dueDate,
+    this.clearDueDate = false,
+    this.note = '',
   });
 }
 
@@ -23,6 +49,7 @@ class EditReceivedQtyDialog extends StatefulWidget {
   final int poId;
   final String orderRef;
   final List<Map<String, dynamic>> items;
+  final Map<String, dynamic>? order;
   final int vatType;
   final bool isRetroactive;
   final Future<List<Map<String, dynamic>>> Function(
@@ -34,6 +61,7 @@ class EditReceivedQtyDialog extends StatefulWidget {
     required this.poId,
     required this.orderRef,
     required this.items,
+    this.order,
     required this.vatType,
     this.isRetroactive = false,
     this.onCheckNegativeStock,
@@ -53,6 +81,7 @@ class _EditablePoItemRow {
   final bool isAdded;
   final TextEditingController qtyCtrl;
   final TextEditingController costCtrl;
+  final TextEditingController retailCtrl;
 
   _EditablePoItemRow({
     required this.id,
@@ -69,6 +98,11 @@ class _EditablePoItemRow {
         ),
         costCtrl = TextEditingController(
           text: initialCost.toString().replaceAll(RegExp(r'([.]*0+)(?!\d)'), ''),
+        ),
+        retailCtrl = TextEditingController(
+          text: retailPrice > 0
+              ? retailPrice.toString().replaceAll(RegExp(r'([.]*0+)(?!\d)'), '')
+              : '',
         );
 
   bool get isReplaced =>
@@ -77,6 +111,7 @@ class _EditablePoItemRow {
   void dispose() {
     qtyCtrl.dispose();
     costCtrl.dispose();
+    retailCtrl.dispose();
   }
 }
 
@@ -90,12 +125,42 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
 
   late List<_EditablePoItemRow> _rows;
   final TextEditingController _reasonCtrl = TextEditingController();
-  bool _hasStructuralChange = false;
+  late final TextEditingController _docNoCtrl;
+  late final TextEditingController _supplierInvNoCtrl;
+  late final TextEditingController _creditDaysCtrl;
+  late final TextEditingController _noteCtrl;
+
+  int? _supplierId;
+  String _supplierName = 'ไม่ระบุผู้ขาย';
+  late String _ownerType;
+  late int _vatType;
+  DateTime? _taxInvoiceDate;
+  bool _isDisallowedVat = false;
+  DateTime? _dueDate;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
+    final o = widget.order ?? const <String, dynamic>{};
+    _supplierId = int.tryParse(o['supplierId']?.toString() ?? '');
+    _supplierName = o['supplierName']?.toString().trim().isNotEmpty == true
+        ? o['supplierName'].toString().trim()
+        : 'ไม่ระบุผู้ขาย';
+    _docNoCtrl = TextEditingController(text: o['documentNo']?.toString() ?? widget.orderRef);
+    _supplierInvNoCtrl = TextEditingController(text: o['supplierInvoiceNo']?.toString() ?? '');
+    final credit = int.tryParse(o['creditDays']?.toString() ?? '0') ?? 0;
+    _creditDaysCtrl = TextEditingController(text: '$credit');
+    _noteCtrl = TextEditingController(text: o['note']?.toString() ?? '');
+    _ownerType = (o['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+    if (_ownerType != 'COMPANY') _ownerType = 'PERSONAL_OLD';
+    _vatType = int.tryParse(o['vatType']?.toString() ?? '') ?? widget.vatType;
+    _taxInvoiceDate = o['tax_invoice_date'] != null
+        ? DateTime.tryParse(o['tax_invoice_date'].toString())
+        : null;
+    _isDisallowedVat = (int.tryParse(o['is_disallowed_vat']?.toString() ?? '0') ?? 0) == 1;
+    _dueDate = o['dueDate'] != null ? DateTime.tryParse(o['dueDate'].toString()) : null;
+
     _rows = widget.items.map((item) {
       final pid = int.tryParse(item['productId']?.toString() ?? '0') ?? 0;
       final pname = item['productName']?.toString() ?? '-';
@@ -122,6 +187,10 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
       r.dispose();
     }
     _reasonCtrl.dispose();
+    _docNoCtrl.dispose();
+    _supplierInvNoCtrl.dispose();
+    _creditDaysCtrl.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -148,13 +217,15 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
       row.productId = picked.id;
       row.productName = picked.name;
       row.retailPrice = picked.retailPrice;
+      row.retailCtrl.text = picked.retailPrice > 0
+          ? picked.retailPrice.toString().replaceAll(RegExp(r'([.]*0+)(?!\d)'), '')
+          : '';
       final curCost =
           double.tryParse(row.costCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
       if (curCost <= 0 && picked.costPrice > 0) {
         row.costCtrl.text =
             picked.costPrice.toString().replaceAll(RegExp(r'([.]*0+)(?!\d)'), '');
       }
-      _hasStructuralChange = true;
       if (_reasonCtrl.text.trim().isEmpty) {
         _reasonCtrl.text = 'คีย์รายการสินค้าผิดตัว';
       }
@@ -181,7 +252,6 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
           initialCost: picked.costPrice > 0 ? picked.costPrice : 0.0,
         ),
       );
-      _hasStructuralChange = true;
       if (_reasonCtrl.text.trim().isEmpty) {
         _reasonCtrl.text = 'เพิ่มรายการตกหล่น';
       }
@@ -200,8 +270,36 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
     setState(() {
       final removed = _rows.removeAt(index);
       removed.dispose();
-      _hasStructuralChange = true;
     });
+  }
+
+  Future<void> _pickSupplier() async {
+    final Supplier? picked = await showDialog<Supplier>(
+      context: context,
+      builder: (_) => const SupplierSearchDialog(),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _supplierId = picked.id;
+        _supplierName = picked.name;
+      });
+    }
+  }
+
+  Future<void> _pickDate({
+    required DateTime? initial,
+    required ValueChanged<DateTime> onPicked,
+  }) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial ?? now,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (picked != null && mounted) {
+      setState(() => onPicked(picked));
+    }
   }
 
   Future<void> _submit() async {
@@ -213,11 +311,14 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
           double.tryParse(row.qtyCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
       final cost =
           double.tryParse(row.costCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
+      final retail =
+          double.tryParse(row.retailCtrl.text.trim().replaceAll(',', '')) ??
+              row.retailPrice;
 
-      if (qty < 0 || cost < 0) {
+      if (qty < 0 || cost < 0 || retail < 0) {
         AlertService.show(
           context: context,
-          message: 'จำนวนและต้นทุนต้องมากกว่าหรือเท่ากับ 0',
+          message: 'จำนวน ต้นทุน และราคาขายต้องมากกว่าหรือเท่ากับ 0',
           type: 'warning',
         );
         return;
@@ -229,7 +330,7 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
         'productName': row.productName,
         'quantity': qty,
         'costPrice': cost,
-        'retailPrice': row.retailPrice,
+        'retailPrice': retail,
       });
     }
 
@@ -244,14 +345,6 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
     }
 
     final reason = _reasonCtrl.text.trim();
-    if ((widget.isRetroactive || _hasStructuralChange) && reason.isEmpty) {
-      AlertService.show(
-        context: context,
-        message: 'กรุณาระบุเหตุผลการแก้ไขใบ PO เพื่อบันทึกตรวจสอบ',
-        type: 'warning',
-      );
-      return;
-    }
 
     if (widget.onCheckNegativeStock != null) {
       setState(() => _isSaving = true);
@@ -350,9 +443,27 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
       }
     }
 
+    final creditDays =
+        int.tryParse(_creditDaysCtrl.text.trim().replaceAll(',', '')) ?? 0;
+
     Navigator.pop(
       context,
-      EditReceivedPoResult(items: result, reason: reason),
+      EditReceivedPoResult(
+        items: result,
+        reason: reason,
+        supplierId: _supplierId,
+        documentNo: _docNoCtrl.text.trim(),
+        supplierInvoiceNo: _supplierInvNoCtrl.text.trim(),
+        taxInvoiceDate: _taxInvoiceDate,
+        clearTaxInvoiceDate: _taxInvoiceDate == null,
+        isDisallowedVat: _isDisallowedVat,
+        ownerType: _ownerType,
+        vatType: _vatType,
+        creditDays: creditDays,
+        dueDate: creditDays > 0 ? _dueDate : null,
+        clearDueDate: creditDays <= 0 || _dueDate == null,
+        note: _noteCtrl.text.trim(),
+      ),
     );
   }
 
@@ -361,9 +472,9 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
     final subtotal = _calcSubtotal();
     double vatAmount = 0.0;
     double grandTotal = subtotal;
-    if (widget.vatType == 0) {
+    if (_vatType == 0) {
       vatAmount = subtotal * 7 / 107;
-    } else if (widget.vatType == 1) {
+    } else if (_vatType == 1) {
       vatAmount = subtotal * 0.07;
       grandTotal = subtotal + vatAmount;
     }
@@ -371,16 +482,11 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
     return AlertDialog(
       title: Row(
         children: [
-          Icon(
-            widget.isRetroactive ? Icons.admin_panel_settings : Icons.edit,
-            color: widget.isRetroactive ? Colors.deepOrange : Colors.indigo,
-          ),
+          const Icon(Icons.edit, color: Colors.indigo),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              widget.isRetroactive
-                  ? 'Admin แก้ไขบิลรับเข้าย้อนหลัง: ${widget.orderRef}'
-                  : 'แก้ไขรายการรับเข้า: ${widget.orderRef}',
+              'แก้ไขบิลรับเข้า: ${widget.orderRef}',
               style: const TextStyle(fontSize: 16),
             ),
           ),
@@ -392,41 +498,229 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
         ],
       ),
       content: SizedBox(
-        width: 860,
-        height: 600,
+        width: 960,
+        height: 660,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: widget.isRetroactive
-                    ? Colors.deepOrange.shade50
-                    : Colors.orange.shade50,
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              elevation: 0,
+              color: Colors.blueGrey.shade50,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: widget.isRetroactive
-                      ? Colors.deepOrange.shade200
-                      : Colors.orange.shade200,
-                ),
+                side: BorderSide(color: Colors.blueGrey.shade200),
               ),
-              child: Row(
+              child: ExpansionTile(
+                dense: true,
+                initiallyExpanded: false,
+                title: Row(
+                  children: [
+                    const Icon(Icons.receipt_long, size: 18, color: Colors.indigo),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ข้อมูลหัวบิล: $_supplierName | เลขที่บิลผู้ขาย: ${_supplierInvNoCtrl.text.trim().isEmpty ? "-" : _supplierInvNoCtrl.text.trim()} | ${_ownerType == "COMPANY" ? "บริษัทใหม่" : "ร้านเดิม"}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: widget.isRetroactive
-                        ? Colors.deepOrange.shade700
-                        : Colors.orange.shade700,
-                    size: 18,
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: InkWell(
+                          onTap: _pickSupplier,
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'ผู้ขาย (Supplier)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: Icon(Icons.search, size: 18),
+                            ),
+                            child: Text(_supplierName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _docNoCtrl,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                            labelText: 'เลขที่เอกสาร (PO)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _supplierInvNoCtrl,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                            labelText: 'เลขที่บิลผู้ขาย / ใบกำกับ',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _ownerType,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            labelText: 'คลัง/เจ้าของบิล',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'PERSONAL_OLD', child: Text('ร้านเดิม', style: TextStyle(fontSize: 13))),
+                            DropdownMenuItem(value: 'COMPANY', child: Text('บริษัทใหม่', style: TextStyle(fontSize: 13))),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _ownerType = v);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      widget.isRetroactive
-                          ? 'แก้ไขย้อนหลัง (เฉพาะ Admin): ระบบจะหักสต็อกตัวเก่าที่คีย์ผิด บวกสต็อกตัวใหม่ และบันทึก Audit Log ไว้ตรวจสอบย้อนหลัง'
-                          : 'การแก้ไขจะคำนวณส่วนต่าง Stock อัตโนมัติ (เปลี่ยนตัวสินค้า / เพิ่ม-ลบรายการ / แก้จำนวนและทุน)',
-                      style: const TextStyle(fontSize: 12),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _vatType,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            labelText: 'ประเภท VAT',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 0, child: Text('รวม VAT (7%)', style: TextStyle(fontSize: 13))),
+                            DropdownMenuItem(value: 1, child: Text('แยก VAT (+7%)', style: TextStyle(fontSize: 13))),
+                            DropdownMenuItem(value: 2, child: Text('ไม่มี VAT', style: TextStyle(fontSize: 13))),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _vatType = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: InkWell(
+                          onTap: () => _pickDate(
+                            initial: _taxInvoiceDate,
+                            onPicked: (d) => _taxInvoiceDate = d,
+                          ),
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'วันที่ใบกำกับภาษี',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: _taxInvoiceDate != null
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 16),
+                                      onPressed: () => setState(() => _taxInvoiceDate = null),
+                                    )
+                                  : const Icon(Icons.calendar_today, size: 16),
+                            ),
+                            child: Text(
+                              _taxInvoiceDate != null
+                                  ? DateFormat('dd/MM/yyyy').format(_taxInvoiceDate!)
+                                  : '-',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 1,
+                        child: TextField(
+                          controller: _creditDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                            labelText: 'เครดิต (วัน)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onChanged: (val) {
+                            final days = int.tryParse(val.trim()) ?? 0;
+                            setState(() {
+                              _dueDate = days > 0
+                                  ? DateTime.now().add(Duration(days: days))
+                                  : null;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: InkWell(
+                          onTap: () => _pickDate(
+                            initial: _dueDate,
+                            onPicked: (d) => _dueDate = d,
+                          ),
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'วันครบกำหนด',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: _dueDate != null
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 16),
+                                      onPressed: () => setState(() => _dueDate = null),
+                                    )
+                                  : const Icon(Icons.calendar_today, size: 16),
+                            ),
+                            child: Text(
+                              _dueDate != null
+                                  ? DateFormat('dd/MM/yyyy').format(_dueDate!)
+                                  : '-',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                            value: _isDisallowedVat,
+                            onChanged: (v) => setState(() => _isDisallowedVat = v ?? false),
+                          ),
+                          const Text('ภาษีซื้อต้องห้าม', style: TextStyle(fontSize: 12)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _noteCtrl,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'หมายเหตุบิล',
+                      border: OutlineInputBorder(),
+                      isDense: true,
                     ),
                   ),
                 ],
@@ -467,6 +761,18 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
                     flex: 2,
                     child: Text(
                       'ต้นทุน/หน่วย',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      'ราคาขาย',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white,
@@ -612,6 +918,28 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
                         const SizedBox(width: 8),
                         Expanded(
                           flex: 2,
+                          child: TextField(
+                            controller: row.retailCtrl,
+                            textAlign: TextAlign.center,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 8),
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              focusedBorder: OutlineInputBorder(
+                                borderSide: BorderSide(
+                                    color: Colors.teal.shade400, width: 1.5),
+                              ),
+                              hintText: '0.00',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
                           child: Text(
                             NumberFormat('#,##0.00').format(qty * cost),
                             textAlign: TextAlign.right,
@@ -671,15 +999,13 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
                       const SizedBox(height: 6),
                       TextField(
                         controller: _reasonCtrl,
-                        decoration: InputDecoration(
-                          labelText: widget.isRetroactive || _hasStructuralChange
-                              ? 'เหตุผลการแก้ไขใบ PO (จำเป็น) *'
-                              : 'เหตุผลการแก้ไข (ถ้ามี)',
+                        decoration: const InputDecoration(
+                          labelText: 'เหตุผลการแก้ไข (ถ้ามี)',
                           hintText:
                               'เช่น คีย์สินค้าผิดตัวระหว่างเหล็กกล่อง 1*1 กับ 1*2',
-                          border: const OutlineInputBorder(),
+                          border: OutlineInputBorder(),
                           isDense: true,
-                          prefixIcon: const Icon(Icons.fact_check_outlined, size: 18),
+                          prefixIcon: Icon(Icons.fact_check_outlined, size: 18),
                         ),
                       ),
                     ],
@@ -691,12 +1017,12 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      if (widget.vatType != 2) ...[
+                      if (_vatType != 2) ...[
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             Text(
-                              widget.vatType == 0
+                              _vatType == 0
                                   ? 'ยอดรวม (รวม VAT):'
                                   : 'ยอดรวมก่อนภาษี:',
                               style: const TextStyle(fontSize: 13),
@@ -757,8 +1083,7 @@ class _EditReceivedQtyDialogState extends State<EditReceivedQtyDialog> {
           onPressed: _isSaving ? null : _submit,
           label: _isSaving ? 'กำลังตรวจสอบสต็อก...' : 'บันทึกการแก้ไข',
           icon: Icons.save,
-          backgroundColor:
-              widget.isRetroactive ? Colors.deepOrange : Colors.indigo,
+          backgroundColor: Colors.indigo,
           foregroundColor: Colors.white,
         ),
       ],

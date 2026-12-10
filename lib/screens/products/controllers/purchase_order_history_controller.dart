@@ -230,15 +230,26 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
     }
   }
 
-  Future<bool> deleteOrder(int poId) async {
+  Future<bool> deleteOrder(
+    int poId, {
+    int? userId,
+    String? userName,
+    String? reason,
+  }) async {
     try {
-      await _stockRepo.deletePurchaseOrder(poId);
+      await _stockRepo.deleteReceivedPurchaseOrder(
+        poId: poId,
+        userId: userId,
+        userName: userName,
+        reason: reason,
+      );
       await loadData();
       return true;
     } catch (e, stackTrace) {
       LoggerService.error('POHistory', 'Failed to delete PO $poId', e, stackTrace);
       if (_mounted) {
-        state = state.copyWith(errorMessage: 'เกิดข้อผิดพลาดในการลบ: $e');
+        final message = e is StateError ? e.message : 'เกิดข้อผิดพลาดในการลบ: $e';
+        state = state.copyWith(errorMessage: message);
       }
       return false;
     }
@@ -373,34 +384,57 @@ class PurchaseOrderHistoryController extends AutoDisposeNotifier<PurchaseOrderHi
   Future<bool> updateReceivedOrder(
     Map<String, dynamic> order,
     List<Map<String, dynamic>> items, {
+    int? supplierId,
+    String? documentNo,
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    bool clearTaxInvoiceDate = false,
+    bool? isDisallowedVat,
+    String? ownerType,
+    int? vatType,
+    int? creditDays,
+    DateTime? dueDate,
+    bool clearDueDate = false,
+    String? note,
     int? userId,
     String? userName,
-    bool allowRetroactiveAdmin = false,
+    bool allowRetroactiveAdmin = true,
     String? editReason,
   }) async {
     try {
       final poId = int.tryParse(order['id'].toString()) ?? 0;
       if (poId == 0) return false;
 
-      final vatType = int.tryParse(order['vatType']?.toString() ?? '0') ?? 0;
+      final effectiveVatType =
+          vatType ?? (int.tryParse(order['vatType']?.toString() ?? '0') ?? 0);
       final isPaid = (int.tryParse(order['isPaid']?.toString() ?? '0') ?? 0) == 1;
-      final documentNo = order['documentNo']?.toString();
+      final effectiveDocNo = documentNo ?? order['documentNo']?.toString();
 
       double subtotal = items.fold(0.0, (s, item) {
         final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
         final cost = double.tryParse(item['costPrice'].toString()) ?? 0.0;
         return s + (qty * cost);
       });
-      
+
       double totalWithVat = subtotal;
-      if (vatType == 1) totalWithVat = subtotal * 1.07;
+      if (effectiveVatType == 1) totalWithVat = subtotal * 1.07;
 
       await _stockRepo.updateReceivedPurchaseOrderQty(
         poId: poId,
         newItems: items,
         totalAmount: totalWithVat,
-        documentNo: documentNo,
-        vatType: vatType,
+        supplierId: supplierId,
+        documentNo: effectiveDocNo,
+        supplierInvoiceNo: supplierInvoiceNo,
+        taxInvoiceDate: taxInvoiceDate,
+        clearTaxInvoiceDate: clearTaxInvoiceDate,
+        isDisallowedVat: isDisallowedVat,
+        ownerType: ownerType,
+        creditDays: creditDays,
+        dueDate: dueDate,
+        clearDueDate: clearDueDate,
+        note: note,
+        vatType: effectiveVatType,
         isPaid: isPaid,
         userId: userId,
         userName: userName,

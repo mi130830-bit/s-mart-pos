@@ -6,37 +6,9 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
     final poId = int.tryParse(order['id'].toString()) ?? 0;
     if (poId == 0) return;
 
-    // Same-Day vs Retroactive Admin Guard
-    final createdAtStr = order['createdAt']?.toString();
-    final dt = createdAtStr != null ? DateTime.tryParse(createdAtStr) : null;
-    final now = DateTime.now();
-    final isSameDay = dt != null &&
-        dt.year == now.year &&
-        dt.month == now.month &&
-        dt.day == now.day;
-
     final auth = ref.read(authProvider);
     final user = auth.currentUser;
-    final isAdminRole = (user?.role.toUpperCase() ?? '') == 'ADMIN';
-    bool allowRetroactiveAdmin = false;
-    String effectiveUserName = user?.displayName ?? 'พนักงาน';
-
-    if (!isSameDay) {
-      if (isAdminRole) {
-        allowRetroactiveAdmin = true;
-      } else {
-        final dateLabel = dt != null ? DateFormat('dd/MM/yyyy').format(dt) : '-';
-        final authorized = await AdminPinDialog.show(
-          context,
-          title: '🔐 สิทธิ์ Admin แก้ไขใบ PO ย้อนหลัง',
-          message:
-              'บิลรับเข้าวันที่ $dateLabel เป็นบิลข้ามวัน อนุญาตให้เฉพาะ Admin แก้ไขเท่านั้น\nกรุณากรอกรหัสผ่าน Admin เพื่อยืนยัน',
-        );
-        if (!authorized || !context.mounted) return;
-        allowRetroactiveAdmin = true;
-        effectiveUserName = '${user?.displayName ?? "พนักงาน"} (อนุมัติด้วย Admin PIN)';
-      }
-    }
+    final effectiveUserName = user?.displayName ?? 'พนักงาน';
 
     showDialog(
         context: context,
@@ -56,8 +28,8 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
         poId: poId,
         orderRef: order['documentNo']?.toString() ?? '#$poId',
         items: items,
+        order: order,
         vatType: int.tryParse(order['vatType']?.toString() ?? '0') ?? 0,
-        isRetroactive: !isSameDay,
         onCheckNegativeStock: (newItems) =>
             controller.previewEditNegativeStock(poId, newItems),
       ),
@@ -74,9 +46,21 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
     final success = await controller.updateReceivedOrder(
       order,
       result.items,
+      supplierId: result.supplierId,
+      documentNo: result.documentNo,
+      supplierInvoiceNo: result.supplierInvoiceNo,
+      taxInvoiceDate: result.taxInvoiceDate,
+      clearTaxInvoiceDate: result.clearTaxInvoiceDate,
+      isDisallowedVat: result.isDisallowedVat,
+      ownerType: result.ownerType,
+      vatType: result.vatType,
+      creditDays: result.creditDays,
+      dueDate: result.dueDate,
+      clearDueDate: result.clearDueDate,
+      note: result.note,
       userId: user?.id,
       userName: effectiveUserName,
-      allowRetroactiveAdmin: allowRetroactiveAdmin,
+      allowRetroactiveAdmin: true,
       editReason: result.reason,
     );
     
@@ -86,10 +70,14 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
     if (success) {
       AlertService.show(
           context: context,
-          message: isSameDay
-              ? 'แก้ไขรายการรับเข้าและปรับปรุงสต็อกเรียบร้อยแล้ว'
-              : 'Admin แก้ไขบิลรับเข้าย้อนหลัง ปรับสต็อก และบันทึก Audit Log เรียบร้อยแล้ว',
+          message: 'บันทึกการแก้ไขบิลรับเข้าและปรับปรุงสต็อกเรียบร้อยแล้ว',
           type: 'success');
+    } else {
+      final errMsg = ref.read(purchaseOrderHistoryProvider).errorMessage;
+      AlertService.show(
+          context: context,
+          message: errMsg ?? 'ไม่สามารถบันทึกการแก้ไขได้',
+          type: 'error');
     }
   }
 
@@ -123,7 +111,12 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
           builder: (_) => const Center(child: CircularProgressIndicator()));
           
       final poId = int.tryParse(order['id'].toString()) ?? 0;
-      final success = await controller.deleteOrder(poId);
+      final user = ref.read(authProvider).currentUser;
+      final success = await controller.deleteOrder(
+        poId,
+        userId: user?.id,
+        userName: user?.displayName,
+      );
       
       if (!context.mounted) return;
       Navigator.pop(context); // close loading
@@ -131,8 +124,14 @@ extension _PurchaseOrderHistoryActions on _PurchaseOrderHistoryTabState {
       if (success) {
         AlertService.show(
             context: context,
-            message: 'ลบรายการสั่งซื้อเรียบร้อยแล้ว',
+            message: 'ลบใบรับเข้าและคืนสต็อกเรียบร้อยแล้ว',
             type: 'success');
+      } else {
+        final errMsg = ref.read(purchaseOrderHistoryProvider).errorMessage;
+        AlertService.show(
+            context: context,
+            message: errMsg ?? 'ไม่สามารถลบใบรับเข้าได้',
+            type: 'error');
       }
     }
   }

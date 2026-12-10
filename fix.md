@@ -1,5 +1,20 @@
 # บันทึกการแก้ไข (Fixes & Modifications Log)
 
+## [2026-12-10]
+
+### 1. ปรับปรุงหน้ารับของเข้า (แท็บประวัติรับเข้า) ให้แก้ไขข้อมูลได้อิสระครบชุดและลบใบรับเข้าพร้อมคืนสต็อกได้จริง
+- **จุดเซฟสำรองไฟล์**: สำรองไฟล์ต้นฉบับทั้ง 4 ไฟล์ (purchase_order_receiving_extension.dart, purchase_order_history_controller.dart, edit_received_qty_dialog.dart, purchase_order_history_actions_part.dart) ไว้ที่ c:\pos_desktop\backup_archive\2026-12-10\pre_stock_in_edit\ และรัน scripts/rotate_backups.ps1 เรียบร้อยแล้ว
+- **Repository (lib/repositories/stock/purchase_order_receiving_extension.dart)**:
+  - อัปเดต updateReceivedPurchaseOrderQty: ปลดล็อคเงื่อนไขข้ามวันและเหตุผลบังคับ (ยังคงบันทึก Audit Log ไว้ตรวจสอบตามปกติ), รองรับการแก้ไขข้อมูลหัวบิลครบชุด (supplierId, documentNo, supplierInvoiceNo, 	ax_invoice_date, is_disallowed_vat, owner_type, creditDays, dueDate, atType, 
+ote), และรองรับการอัปเดต etailPrice ทั้งใน purchase_order_item และ product พร้อมซิงค์กลับ Isar
+  - เพิ่ม deleteReceivedPurchaseOrder: ลบ/ยกเลิกใบรับเข้าสถานะ RECEIVED/PARTIAL (status = 'CANCELLED') พร้อมหักคืนสต็อกสินค้าที่เคยรับเข้าทั้งหมดแบบ Single Atomic Transaction (_adjustRecursive(..., -qty, 'PURCHASE_CANCEL', ...)) รวมถึงบันทึก PO_RECEIVED_DELETED ใน Audit Log และ ctivity_log
+- **Controller (lib/screens/products/controllers/purchase_order_history_controller.dart)**:
+  - อัปเดต deleteOrder ให้เรียก deleteReceivedPurchaseOrder แทน deletePurchaseOrder (ที่เคยติดล็อค _lockMutablePurchaseOrder)
+  - อัปเดต updateReceivedOrder ให้รับและส่งต่อข้อมูลหัวบิลทั้งหมดไปยัง Repository
+- **UI & Actions (edit_received_qty_dialog.dart, purchase_order_history_actions_part.dart)**:
+  - ปลดล็อค Admin PIN ข้ามวันใน _editReceivedOrder ให้แก้ไขบิลรับเข้าได้อิสระทุกวัน และแสดงข้อความ Error จริงเมื่อการแก้ไขหรือลบไม่สำเร็จ
+  - เพิ่มการ์ดพับ/ขยาย **ข้อมูลหัวบิล** ใน EditReceivedQtyDialog (ผู้ขาย, เลขที่เอกสาร, เลขที่บิลผู้ขาย, คลัง/เจ้าของบิล, ประเภท VAT, วันที่ใบกำกับ, ภาษีซื้อต้องห้าม, เครดิต/วันครบกำหนด, หมายเหตุ) และเพิ่มคอลัมน์แก้ **ราคาขายหน้าร้าน** ในตารางรายการสินค้า พร้อมคำนวณ VAT/ยอดสุทธิแบบ Real-time
+
 ## [2026-12-08]
 
 ### 2. ยกระดับระบบภาษีมูลค่าเพิ่ม (ภ.พ.30 / VAT ซื้อ–VAT ขาย) ตามประมวลรัษฎากร (ตัวเลือก A)

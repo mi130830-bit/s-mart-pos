@@ -631,7 +631,16 @@ extension PurchaseOrderReceivingExtension on StockRepository {
     required int poId,
     required List<Map<String, dynamic>> newItems,
     required double totalAmount,
+    int? supplierId,
     String? documentNo,
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    bool clearTaxInvoiceDate = false,
+    bool? isDisallowedVat,
+    String? ownerType,
+    int? creditDays,
+    DateTime? dueDate,
+    bool clearDueDate = false,
     String? note,
     int vatType = 0,
     bool isPaid = false,
@@ -645,13 +654,22 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       throw StateError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
     }
 
+    await _ensurePoTaxColumns();
+    await _dbService.ensureColumn(
+      'purchase_order',
+      'owner_type',
+      "VARCHAR(20) NOT NULL DEFAULT 'PERSONAL_OLD'",
+    );
+
     return await _dbService.runExclusiveTransaction(() async {
       await _dbService.execute('START TRANSACTION;');
 
       try {
       // 1. Lock and validate Header
       final headerRows = await _dbService.query('''
-        SELECT id, documentNo, status, createdAt, vatType, isPaid, totalAmount, note, owner_type
+        SELECT id, supplierId, documentNo, supplierInvoiceNo, tax_invoice_date,
+               is_disallowed_vat, status, createdAt, vatType, creditDays, dueDate,
+               isPaid, totalAmount, note, owner_type
         FROM purchase_order
         WHERE id = :id FOR UPDATE;
       ''', {'id': poId});
@@ -666,7 +684,6 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         throw StateError('แก้ไขได้เฉพาะใบสั่งซื้อที่รับสินค้าแล้วเท่านั้น (สถานะปัจจุบัน: $status)');
       }
 
-      // 2. Strict Same-Day / Retroactive Admin Check
       final createdAtRaw = header['createdAt'];
       final DateTime? createdAt = DateTime.tryParse(createdAtRaw?.toString() ?? '');
       final now = DateTime.now();
@@ -674,14 +691,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           createdAt.year == now.year &&
           createdAt.month == now.month &&
           createdAt.day == now.day;
-      if (!isSameDay && !allowRetroactiveAdmin) {
-        throw StateError('อนุญาตให้แก้ไขได้เฉพาะบิลรับเข้าภายในวันเดียวกันเท่านั้น (บิลย้อนหลังอนุญาตเฉพาะ Admin)');
-      }
-
       final cleanReason = (editReason ?? '').trim();
-      if (!isSameDay && cleanReason.isEmpty) {
-        throw StateError('กรุณาระบุเหตุผลการแก้ไขบิลย้อนหลังเพื่อใช้ตรวจสอบ');
-      }
 
       // 3. Query existing lines for update
       final itemRows = await _dbService.query('''
@@ -697,8 +707,10 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         for (var r in itemRows) _asInt(r['productId']): r,
       };
 
-      final docNo = documentNo ?? header['documentNo']?.toString() ?? '#$poId';
-      final poOwnerType = (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+      final docNo = (documentNo != null && documentNo.trim().isNotEmpty)
+          ? documentNo.trim()
+          : (header['documentNo']?.toString() ?? '#$poId');
+      final poOwnerType = (ownerType ?? header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
       final reasonSuffix = cleanReason.isNotEmpty ? ' | เหตุผล: $cleanReason' : '';
       final editTagPrefix = isSameDay ? 'แก้ไข PO' : 'แก้ไข PO ย้อนหลัง (Admin)';
 
@@ -717,6 +729,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
 
       final Map<int, double> newQtyByProduct = {};
       final Map<int, double> newCostByProduct = {};
+      final Map<int, double> newRetailByProduct = {};
       final Set<int> matchedOldIds = {};
       double recalculatedSubtotal = 0.0;
 
@@ -727,6 +740,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
         final newProductName = newItem['productName']?.toString().trim() ?? '';
         final newQty = _asDouble(newItem['quantity']);
         final newCost = _asDouble(newItem['costPrice']);
+        final newRetail = _asDouble(newItem['retailPrice']);
 
         Map<String, dynamic>? oldItem;
         if (itemId > 0 && existingById.containsKey(itemId)) {
@@ -777,11 +791,22 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           newQtyByProduct[newProductId] =
               (newQtyByProduct[newProductId] ?? 0.0) + newQty;
           if (newCost > 0) newCostByProduct[newProductId] = newCost;
+          if (newRetail > 0) newRetailByProduct[newProductId] = newRetail;
 
           if (oldProductId != newProductId) {
             final effectiveName = newProductName.isNotEmpty
                 ? newProductName
                 : 'Product #$newProductId';
+            double effectiveRetail = newRetail;
+            if (effectiveRetail <= 0) {
+              final pRows = await _dbService.query(
+                'SELECT retailPrice FROM product WHERE id = :id LIMIT 1',
+                {'id': newProductId},
+              );
+              if (pRows.isNotEmpty) {
+                effectiveRetail = _asDouble(pRows.first['retailPrice']);
+              }
+            }
             await _dbService.execute('''
               UPDATE purchase_order_item
               SET productId = :pId,
@@ -789,6 +814,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
                   quantity = :qty,
                   receivedQuantity = :recvQty,
                   costPrice = :cost,
+                  retailPrice = :retail,
                   total = :total
               WHERE id = :itemId AND poId = :poId;
             ''', {
@@ -797,6 +823,7 @@ extension PurchaseOrderReceivingExtension on StockRepository {
               'qty': newQty,
               'recvQty': newQty,
               'cost': newCost,
+              'retail': effectiveRetail,
               'total': lineTotal,
               'itemId': targetItemId,
               'poId': poId,
@@ -819,17 +846,20 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             });
           } else {
             final double deltaQty = newQty - oldQty;
+            final effectiveRetail = newRetail > 0 ? newRetail : _asDouble(oldItem['retailPrice']);
             await _dbService.execute('''
               UPDATE purchase_order_item
               SET quantity = :qty,
                   receivedQuantity = :recvQty,
                   costPrice = :cost,
+                  retailPrice = :retail,
                   total = :total
               WHERE id = :itemId AND poId = :poId;
             ''', {
               'qty': newQty,
               'recvQty': newQty,
               'cost': newCost,
+              'retail': effectiveRetail,
               'total': lineTotal,
               'itemId': targetItemId,
               'poId': poId,
@@ -854,8 +884,9 @@ extension PurchaseOrderReceivingExtension on StockRepository {
           newQtyByProduct[newProductId] =
               (newQtyByProduct[newProductId] ?? 0.0) + newQty;
           if (newCost > 0) newCostByProduct[newProductId] = newCost;
+          if (newRetail > 0) newRetailByProduct[newProductId] = newRetail;
 
-          double retail = _asDouble(newItem['retailPrice']);
+          double retail = newRetail;
           if (retail <= 0) {
             final pRows = await _dbService.query(
               'SELECT retailPrice FROM product WHERE id = :id LIMIT 1',
@@ -967,23 +998,60 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             {'cost': updatedCost, 'id': pid},
           );
         }
+
+        final updatedRetail = newRetailByProduct[pid];
+        if (updatedRetail != null && updatedRetail > 0) {
+          await _dbService.execute(
+            'UPDATE product SET retailPrice = :retail WHERE id = :id',
+            {'retail': updatedRetail, 'id': pid},
+          );
+        }
       }
 
       // 6. Calculate Final PO Total with VAT (rounded cleanly to 2 decimals)
       final vatBreakdown = _computePoVatBreakdown(recalculatedSubtotal, vatType);
       final double finalTotal = vatBreakdown.grandTotal;
 
-      final editorLabel = userName ?? (isSameDay ? 'พนักงาน' : 'Admin');
-      final editTag = isSameDay
-          ? 'แก้ไขจำนวนเมื่อ ${DateFormat('HH:mm').format(DateTime.now())}${cleanReason.isNotEmpty ? " [$cleanReason]" : ""}'
-          : 'แก้ไขย้อนหลัง (Admin: $editorLabel) ${DateFormat('dd/MM HH:mm').format(DateTime.now())} [$cleanReason]';
-      final existingNote = header['note']?.toString() ?? '';
-      final updatedNote = existingNote.isNotEmpty ? '$existingNote ($editTag)' : editTag;
+      final editorLabel = userName ?? 'พนักงาน';
+      final String updatedNote;
+      if (note != null) {
+        updatedNote = note.trim();
+      } else {
+        final editTag = 'แก้ไขเมื่อ ${DateFormat('dd/MM HH:mm').format(DateTime.now())}${cleanReason.isNotEmpty ? " [$cleanReason]" : ""}';
+        final existingNote = header['note']?.toString() ?? '';
+        updatedNote = existingNote.isNotEmpty ? '$existingNote ($editTag)' : editTag;
+      }
+
+      final effectiveSupplierId = supplierId ?? _asInt(header['supplierId']);
+      final effectiveSupplierInvNo = supplierInvoiceNo != null
+          ? (supplierInvoiceNo.trim().isEmpty ? null : supplierInvoiceNo.trim())
+          : header['supplierInvoiceNo'];
+      final effectiveTaxDate = clearTaxInvoiceDate
+          ? null
+          : (taxInvoiceDate != null
+              ? taxInvoiceDate.toIso8601String().split('T').first
+              : header['tax_invoice_date']);
+      final effectiveDisallowedVat =
+          isDisallowedVat ?? (_asInt(header['is_disallowed_vat']) == 1);
+      final effectiveCreditDays = creditDays ?? _asInt(header['creditDays']);
+      final effectiveDueDate = clearDueDate || effectiveCreditDays <= 0
+          ? null
+          : (dueDate != null
+              ? dueDate.toIso8601String().split('T').first
+              : header['dueDate']);
 
       // 7. Update PO Header
       await _dbService.execute('''
         UPDATE purchase_order
-        SET totalAmount = :total,
+        SET supplierId = :supId,
+            documentNo = :docNo,
+            supplierInvoiceNo = :supInvNo,
+            tax_invoice_date = :taxInvDate,
+            is_disallowed_vat = :isDisallowedVat,
+            owner_type = :ownerType,
+            creditDays = :creditDays,
+            dueDate = :dueDate,
+            totalAmount = :total,
             vat_base_amount = :vatBase,
             vat_amount = :vatAmt,
             vatType = :vat,
@@ -993,6 +1061,14 @@ extension PurchaseOrderReceivingExtension on StockRepository {
             updatedAt = NOW()
         WHERE id = :id;
       ''', {
+        'supId': effectiveSupplierId > 0 ? effectiveSupplierId : null,
+        'docNo': docNo,
+        'supInvNo': effectiveSupplierInvNo,
+        'taxInvDate': effectiveTaxDate,
+        'isDisallowedVat': effectiveDisallowedVat ? 1 : 0,
+        'ownerType': poOwnerType,
+        'creditDays': effectiveCreditDays,
+        'dueDate': effectiveDueDate,
         'total': finalTotal,
         'vatBase': vatBreakdown.vatBase,
         'vatAmt': vatBreakdown.vatAmount,
@@ -1029,8 +1105,9 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       for (final pid in allAffectedProductIds) {
         final delta = (newQtyByProduct[pid] ?? 0.0) - (oldQtyByProduct[pid] ?? 0.0);
         final cost = newCostByProduct[pid];
-        if (delta.abs() > _receiptEpsilon || (cost != null && cost > 0)) {
-          _syncReceiptToIsar(pid, cost, null, delta.abs() > _receiptEpsilon ? delta : null);
+        final retail = newRetailByProduct[pid];
+        if (delta.abs() > _receiptEpsilon || (cost != null && cost > 0) || (retail != null && retail > 0)) {
+          _syncReceiptToIsar(pid, cost, retail, delta.abs() > _receiptEpsilon ? delta : null);
         }
       }
 
@@ -1056,6 +1133,130 @@ extension PurchaseOrderReceivingExtension on StockRepository {
       rethrow;
     }
     });
+  }
+
+  /// Deletes/cancels a received or partial purchase order and reverts all received stock atomically.
+  Future<void> deleteReceivedPurchaseOrder({
+    required int poId,
+    int? userId,
+    String? userName,
+    String? reason,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    if (!_dbService.isConnected()) {
+      throw StateError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
+    }
+
+    await _dbService.ensurePurchaseOrderAuditSchema();
+    final Map<int, double> revertedQtyByProduct = {};
+    String docNo = '#$poId';
+
+    await _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION;');
+      try {
+        final headers = await _dbService.query('''
+          SELECT id, documentNo, status, owner_type, note
+          FROM purchase_order
+          WHERE id = :id FOR UPDATE;
+        ''', {'id': poId});
+        if (headers.isEmpty) {
+          throw StateError('ไม่พบใบรับเข้า #$poId');
+        }
+        final header = headers.first;
+        final status = (header['status']?.toString() ?? '').toUpperCase();
+        if (status == 'CANCELLED') {
+          throw StateError('ใบรับเข้านี้ถูกยกเลิก/ลบไปแล้ว');
+        }
+        docNo = header['documentNo']?.toString() ?? '#$poId';
+        final poOwnerType = (header['owner_type']?.toString() ?? 'PERSONAL_OLD').toUpperCase();
+
+        final items = await _dbService.query('''
+          SELECT id, productId, productName, quantity, receivedQuantity
+          FROM purchase_order_item
+          WHERE poId = :id FOR UPDATE;
+        ''', {'id': poId});
+
+        for (final row in items) {
+          final pid = _asInt(row['productId']);
+          if (pid <= 0) continue;
+          final recvQty = _asDouble(row['receivedQuantity']);
+          final effectiveQty = recvQty > _receiptEpsilon
+              ? recvQty
+              : (status == 'RECEIVED' ? _asDouble(row['quantity']) : 0.0);
+          if (effectiveQty > _receiptEpsilon) {
+            revertedQtyByProduct[pid] =
+                (revertedQtyByProduct[pid] ?? 0.0) + effectiveQty;
+          }
+        }
+
+        final cleanReason = (reason ?? '').trim();
+        final reasonSuffix = cleanReason.isNotEmpty ? ' | เหตุผล: $cleanReason' : '';
+        for (final entry in revertedQtyByProduct.entries) {
+          await _adjustRecursive(
+            entry.key,
+            -entry.value,
+            'PURCHASE_CANCEL',
+            'Ref: $docNo | ลบใบรับเข้า #$poId (-${entry.value.toStringAsFixed(2)})$reasonSuffix',
+            poId,
+            maxDepth: 10,
+            ownerType: poOwnerType,
+          );
+        }
+
+        final editorLabel = userName ?? 'พนักงาน';
+        final cancelTag = 'ลบใบรับเข้าโดย $editorLabel เมื่อ ${DateFormat('dd/MM HH:mm').format(DateTime.now())}$reasonSuffix';
+        final existingNote = header['note']?.toString() ?? '';
+        final updatedNote = existingNote.isNotEmpty ? '$existingNote ($cancelTag)' : cancelTag;
+
+        await _dbService.execute('''
+          UPDATE purchase_order
+          SET status = 'CANCELLED',
+              note = :note,
+              updatedAt = NOW()
+          WHERE id = :id;
+        ''', {'note': updatedNote, 'id': poId});
+
+        await _writePurchaseOrderAudit(
+          poId: poId,
+          eventType: 'PO_RECEIVED_DELETED',
+          operationKey: 'DEL_${DateTime.now().millisecondsSinceEpoch}',
+          payload: {
+            'action': 'PO_RECEIVED_DELETED',
+            'previousStatus': status,
+            'documentNo': docNo,
+            'userId': userId,
+            'userName': editorLabel,
+            'reason': cleanReason,
+            'revertedStock': {
+              for (final e in revertedQtyByProduct.entries) '${e.key}': -e.value,
+            },
+            'timestamp': DateTime.now().toIso8601String(),
+          },
+        );
+
+        await _dbService.execute('COMMIT;');
+      } catch (e) {
+        try {
+          await _dbService.execute('ROLLBACK;');
+        } catch (_) {}
+        debugPrint('Error deleting received PO #$poId: $e');
+        rethrow;
+      }
+    });
+
+    for (final entry in revertedQtyByProduct.entries) {
+      _syncReceiptToIsar(entry.key, null, null, -entry.value);
+    }
+
+    try {
+      await _dbService.execute('''
+        INSERT INTO activity_log (userId, branchId, action, details, createdAt)
+        VALUES (:uid, 1, 'DELETE_RECEIVED_PO', :det, NOW())
+      ''', {
+        'uid': userId,
+        'det': 'ลบใบรับเข้า PO #$poId ($docNo) และคืนสต็อก ${revertedQtyByProduct.length} รายการ โดย ${userName ?? 'พนักงาน'}',
+      });
+    } catch (_) {}
   }
 
   Future<void> _writePurchaseOrderAudit({
