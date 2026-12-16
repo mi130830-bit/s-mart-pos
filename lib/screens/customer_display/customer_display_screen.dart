@@ -7,9 +7,11 @@ import 'package:window_manager/window_manager.dart';
 import 'customer_display_repository.dart';
 import 'customer_display_provider.dart';
 import '../../services/settings_service.dart';
+import '../../theme/app_theme.dart';
 import 'widgets/item_list_section.dart';
 import 'widgets/summary_section.dart';
 import 'widgets/qr_section.dart';
+import 'widgets/cj_checkout_view.dart';
 
 class CustomerDisplayScreen extends StatefulWidget {
   final String windowId;
@@ -32,19 +34,25 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   CustomerDisplayMode _mode = CustomerDisplayMode.idle;
   List<Map<String, dynamic>> _items = [];
   double _total = 0.0;
+  double _subTotal = 0.0;
+  double _discount = 0.0;
   double _received = 0.0;
   double _change = 0.0;
   String? _qrData;
   double _qrAmount = 0.0;
+  String? _customerName;
+  int? _customerPoints;
 
   // ────── Settings (โหลดจาก SharedPreferences) ──────
   String? _shopName;
+  String? _shopPhone;
   String? _staticQrBase64;
   String _qrMode = 'dynamic';
   String? _bankName;
   String? _bankAccount;
   String? _bankAccountName;
   double _fontSize = 14.0;
+  AppColorTheme _colorTheme = AppColorTheme.classicBlue;
   bool _showLineOa = true;
   String? _lineOaQrBase64;
   String? _lineOaUrl;
@@ -56,10 +64,14 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
         mode: _mode,
         items: _items,
         total: _total,
+        subTotal: _subTotal,
+        discount: _discount,
         received: _received,
         change: _change,
         qrData: _qrData,
         qrAmount: _qrAmount,
+        customerName: _customerName,
+        customerPoints: _customerPoints,
       );
 
   @override
@@ -118,10 +130,14 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
       _mode = newMode;
       _items = newItems;
       _total = (data['total'] as num?)?.toDouble() ?? 0.0;
+      _subTotal = (data['subTotal'] as num?)?.toDouble() ?? 0.0;
+      _discount = (data['discount'] as num?)?.toDouble() ?? 0.0;
       _received = (data['received'] as num?)?.toDouble() ?? 0.0;
       _change = (data['change'] as num?)?.toDouble() ?? 0.0;
       _qrAmount = (data['amount'] as num?)?.toDouble() ?? 0.0;
       _qrData = data['qrData'] as String?;
+      _customerName = data['customerName'] as String?;
+      _customerPoints = (data['customerPoints'] as num?)?.toInt();
     });
   }
 
@@ -143,6 +159,9 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     if (!mounted) return;
     setState(() {
       _shopName = (settings.shopName.isNotEmpty ? settings.shopName : prefs.getString('shop_name')) ?? 'S.Mart POS';
+      _shopPhone = settings.shopPhone.isNotEmpty
+          ? settings.shopPhone
+          : prefs.getString('shop_phone');
       _staticQrBase64 = (settings.getString('payment_qr_image_base64')?.isNotEmpty ?? false)
           ? settings.getString('payment_qr_image_base64')
           : prefs.getString('payment_qr_image_base64');
@@ -166,6 +185,7 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
       if (sizeStr != null) {
         _fontSize = double.tryParse(sizeStr) ?? 14.0;
       }
+      _colorTheme = AppColorTheme.fromKey(prefs.getString('app_color_theme'));
     });
     debugPrint('📱 [CustomerDisplay] Settings loaded: fontSize=$_fontSize, shop=$_shopName');
   }
@@ -187,16 +207,19 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
           ? (args['height'] as int).toDouble()
           : (args['height'] as double? ?? 720.0);
 
+      final bool isFullscreen = args['fullscreen'] == true;
       await windowManager.ensureInitialized();
       WindowOptions windowOptions = WindowOptions(
         size: Size(w, h),
         center: false,
         skipTaskbar: false,
-        titleBarStyle: TitleBarStyle.hidden,
+        title: 'หน้าจอฝั่งลูกค้า (Customer Display)',
+        titleBarStyle:
+            isFullscreen ? TitleBarStyle.hidden : TitleBarStyle.normal,
       );
       windowManager.waitUntilReadyToShow(windowOptions, () async {
         await windowManager.setBounds(Rect.fromLTWH(x, y, w, h));
-        if (args['fullscreen'] == true) {
+        if (isFullscreen) {
           await Future.delayed(const Duration(milliseconds: 100));
           await windowManager.setFullScreen(true);
         }
@@ -210,6 +233,29 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = CustomerDisplayPalette.of(_colorTheme);
+
+    // เมื่อกดคิดเงิน (payment) หรือชำระเงินสำเร็จ (success)
+    // สลับเป็นหน้าสรุปคิดเงินโล่งๆ สไตล์ CJ ตามธีมที่เลือก พร้อม QR PromptPay
+    if (_mode == CustomerDisplayMode.payment ||
+        _mode == CustomerDisplayMode.success) {
+      return CjCheckoutView(
+        state: _state,
+        palette: palette,
+        shopName: _shopName,
+        shopPhone: _shopPhone,
+        staticQrBase64: _staticQrBase64,
+        bankName: _bankName,
+        bankAccount: _bankAccount,
+        bankAccountName: _bankAccountName,
+        showLineOa: _showLineOa,
+        lineOaQrBase64: _lineOaQrBase64,
+        lineOaUrl: _lineOaUrl,
+        lineOaId: _lineOaId,
+      );
+    }
+
+    // โหมดปกติ (idle / cart): ฟอร์มเดิม ซ้ายรายการสินค้า + ขวาสรุปยอด & QR เพิ่มเพื่อน LINE
     return Scaffold(
       backgroundColor: Colors.white,
       body: Row(
@@ -219,6 +265,7 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
             flex: 7,
             child: ItemListSection(
               state: _state,
+              palette: palette,
               shopName: _shopName,
               fontSize: _fontSize,
             ),
@@ -227,17 +274,18 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
           Expanded(
             flex: 3,
             child: Container(
-              color: Colors.blueGrey.shade50,
+              color: palette.rightPanelBg,
               child: Column(
                 children: [
                   Expanded(
                     flex: 4,
-                    child: SummarySection(state: _state),
+                    child: SummarySection(state: _state, palette: palette),
                   ),
                   Expanded(
                     flex: 6,
                     child: QrSection(
                       state: _state,
+                      palette: palette,
                       qrMode: _qrMode,
                       staticQrBase64: _staticQrBase64,
                       bankName: _bankName,

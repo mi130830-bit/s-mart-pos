@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'firebase_options.dart';
@@ -33,8 +34,6 @@ import 'theme/app_theme.dart';
 import 'screens/customer_display/customer_display_repository.dart';
 import 'services/command_service.dart';
 import 'services/alert_service.dart';
-import 'services/hr/attendance_sync_service.dart';
-import 'services/hr/advance_sync_service.dart';
 import 'services/hr/fingerprint_attendance_service.dart';
 import 'services/ai/face_receptionist_service.dart';
 import 'services/system_error_logger.dart';
@@ -113,7 +112,7 @@ void main(List<String> args) {
         } catch (e) {
           debugPrint('🔥 [MultiWindow] Error: $e');
         }
-        exit(0);
+        return;
       }
 
       // ---------------------------------------------------------
@@ -199,11 +198,7 @@ void main(List<String> args) {
           // ✅ [Fixed] CommandService now uses REST Polling on Windows, safe to start.
           CommandService().startListening();
           
-          // ✅ Start sync for mobile attendance
-          AttendanceSyncService().startSyncTimer();
-          
-          // ✅ Start sync for mobile advance money requests
-          AdvanceSyncService().startSyncTimer();
+          // ✅ HR Attendance, Leaves & Advances now sync directly with MySQL via POS API (SQL Single Source of Truth)
 
           // ✅ Start fingerprint background listener (Global, no UI needed)
           // ⚠️ Fail-Safe: ถ้าไม่มีอุปกรณ์ต่ออยู่จะ Skip เงียบๆ ไม่ทำให้แอปพัง
@@ -324,16 +319,18 @@ class _PosAppState extends ConsumerState<PosApp> with WindowListener {
     }
 
     try {
+      final baseLight = AppTheme.lightThemeFor(themeState.colorTheme);
+      final baseDark = AppTheme.darkThemeFor(themeState.colorTheme);
       return MaterialApp(
         navigatorKey: _navigatorKey,
         debugShowCheckedModeBanner: false,
         themeMode: themeState.themeMode,
-        theme: AppTheme.lightTheme.copyWith(
-          textTheme: AppTheme.lightTheme.textTheme
+        theme: baseLight.copyWith(
+          textTheme: baseLight.textTheme
               .apply(fontFamily: themeState.fontFamily),
         ),
-        darkTheme: AppTheme.darkTheme.copyWith(
-          textTheme: AppTheme.darkTheme.textTheme
+        darkTheme: baseDark.copyWith(
+          textTheme: baseDark.textTheme
               .apply(fontFamily: themeState.fontFamily),
         ),
         localizationsDelegates: const [
@@ -386,9 +383,20 @@ class CustomerDisplayApp extends StatefulWidget {
 }
 
 class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
+  String _fontFamily = 'Sarabun';
+  AppColorTheme _colorTheme = AppColorTheme.classicBlue;
+  StreamSubscription<Map<String, dynamic>>? _settingsSub;
+
   @override
   void initState() {
     super.initState();
+    _loadDisplayAppearance();
+    _settingsSub = widget.repository.updates.listen((data) {
+      if (data['action'] == 'reloadSettings' ||
+          data['state'] == 'reloadSettings') {
+        _loadDisplayAppearance();
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // ✅ init() หลัง runApp — ให้ Flutter Engine พร้อมก่อนลงทะเบียน channel
       await widget.repository.init();
@@ -396,12 +404,47 @@ class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
     });
   }
 
+  Future<void> _loadDisplayAppearance() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final family = prefs.getString('app_font_family') ?? 'Sarabun';
+      final colorTheme = AppColorTheme.fromKey(
+          prefs.getString(ThemeNotifier.colorThemePrefKey));
+      if (mounted && (family != _fontFamily || colorTheme != _colorTheme)) {
+        setState(() {
+          _fontFamily = family;
+          _colorTheme = colorTheme;
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _settingsSub?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final baseTheme = AppTheme.lightThemeFor(_colorTheme);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Customer Display',
-      theme: AppTheme.lightTheme,
+      theme: baseTheme.copyWith(
+        textTheme: baseTheme.textTheme.apply(fontFamily: _fontFamily),
+      ),
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('th', 'TH'),
+        Locale('en', 'US'),
+      ],
+      locale: const Locale('th', 'TH'),
       home: CustomerDisplayScreen(
         windowId: widget.windowId,
         arguments: widget.arguments,

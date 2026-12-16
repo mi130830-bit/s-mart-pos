@@ -331,6 +331,16 @@ class _StockInCreatePageState extends State<StockInCreatePage> {
                                         vatType: _vatType,
                                         onEdit: () => _editProductDetail(item),
                                         onDelete: () {
+                                          if (_poStatus == 'PARTIAL' &&
+                                              item.receivedQuantity > 0.000001) {
+                                            AlertService.show(
+                                              context: context,
+                                              message:
+                                                  'รายการนี้รับเข้าสต็อกแล้ว ไม่สามารถลบออกจากบิลได้',
+                                              type: 'warning',
+                                            );
+                                            return;
+                                          }
                                           setState(() {
                                             final deletedCtrls =
                                                 _itemControllers

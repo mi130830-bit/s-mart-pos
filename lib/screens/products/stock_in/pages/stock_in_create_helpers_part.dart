@@ -75,11 +75,13 @@ extension _StockInCreateHelpers on _StockInCreatePageState {
           final double? savedTotal =
               double.tryParse(item['total']?.toString() ?? '');
 
+          final poItemId = int.tryParse(item['id']?.toString() ?? '');
           if (p != null) {
             final effectiveProduct = (savedRetail != null && savedRetail > 0)
                 ? p.copyWith(retailPrice: savedRetail)
                 : p;
             final newItem = StockInItem(
+              poItemId: poItemId,
               product: effectiveProduct,
               quantity: qty,
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
@@ -102,6 +104,7 @@ extension _StockInCreateHelpers on _StockInCreatePageState {
               trackStock: false,
             );
             final newItem = StockInItem(
+              poItemId: poItemId,
               product: dummyProduct,
               quantity: qty,
               costPrice: double.tryParse(item['costPrice'].toString()) ?? 0,
@@ -161,6 +164,16 @@ extension _StockInCreateHelpers on _StockInCreatePageState {
         );
         if (existingIndex >= 0) {
           final item = _stockInItems[existingIndex];
+          if (_poStatus == 'PARTIAL' &&
+              item.receivedQuantity > 0.000001 &&
+              item.receivedQuantity + 0.000001 >= item.quantity) {
+            AlertService.show(
+              context: context,
+              message: '"${product.name}" รับครบแล้วในบิลนี้',
+              type: 'warning',
+            );
+            continue;
+          }
           item.quantity += 1;
           item.total = double.parse((item.quantity * item.costPrice).toStringAsFixed(2));
           _itemControllers[product.id]?['qty']?.text =

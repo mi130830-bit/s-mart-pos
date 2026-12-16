@@ -557,6 +557,7 @@ class _GenericStockHistoryListState extends State<GenericStockHistoryList> {
   }
 
   Color _getTypeColor(String type) {
+    if (type == 'USE_INTERNAL') return const Color(0xFF00897B);
     if (type.contains('IN') || type.contains('ADD')) return Colors.green;
     if (type.contains('OUT') || type.contains('SUB')) return Colors.red;
     if (type.contains('FIX')) return Colors.blue;
@@ -581,6 +582,8 @@ class _GenericStockHistoryListState extends State<GenericStockHistoryList> {
         return 'รับเข้า';
       case 'STOCK_IN_APP':
         return 'รับเข้า (S-Link)';
+      case 'USE_INTERNAL':
+        return 'เบิกใช้ในร้าน';
       case 'ADJUST_CORRECT':
         return 'แก้ไขยอด (Revert)';
       case 'RETURN_IN':

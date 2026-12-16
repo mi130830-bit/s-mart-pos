@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/auth_provider.dart';
+import '../../state/theme_provider.dart';
+import '../../theme/app_theme.dart';
 import '../settings/initial_setup_screen.dart';
 import '../../services/alert_service.dart';
 import '../pos/pos_state_manager.dart';
@@ -77,6 +79,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final posState = ref.watch(posProvider);
+    final themeState = ref.watch(themeProvider);
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    final bool isEmerald = themeState.colorTheme == AppColorTheme.emeraldGold;
     debugPrint('🔐 [LoginScreen] Building UI...');
 
     return Scaffold(
@@ -85,7 +90,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Colors.indigo.shade800, Colors.indigo.shade400],
+            colors: isEmerald
+                ? const [Color(0xFF064E3B), Color(0xFF059669)]
+                : [Colors.indigo.shade800, Colors.indigo.shade400],
           ),
         ),
         child: Center(
@@ -102,23 +109,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.store, size: 80, color: Colors.indigo),
+                    Icon(Icons.store, size: 80, color: primaryColor),
                     const SizedBox(height: 20),
-                    const Text(
+                    Text(
                       'S_MartPOS',
                       style: TextStyle(
                         fontSize: 32,
                         fontWeight: FontWeight.bold,
-                        color: Colors.indigo,
+                        color: primaryColor,
                       ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 5),
                     Text(
                       'เข้าสู่ระบบ ${posState.shopName}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
-                        color: Colors.indigo,
+                        color: primaryColor,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -164,7 +171,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               _rememberMe = val ?? false;
                             });
                           },
-                          activeColor: Colors.indigo,
+                          activeColor: primaryColor,
                         ),
                         const Text('จดจำรหัสผ่าน'),
                       ],

@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ชุดตัวอย่างเอกสารบัญชีรายเดือนและการจ่ายค่าจ้าง/เงินเดือน (8 แบบ) — บริษัท ส.บริการ ท่าข้าม จำกัด</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Sarabun", "TH Sarabun New", "Tahoma", sans-serif;
+      background: #ffffff;
+      color: #000000;
+      font-size: 13.5px;
+      line-height: 1.45;
+      padding: 20px 18px 44px;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid #000000;
+    }
+    .btn {
+      display: inline-block;
+      padding: 5px 12px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      background: #ffffff;
+      color: #000000;
+      font-family: inherit;
+      font-size: 13.5px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn:hover { text-decoration: underline; }
+    .doc-page {
+      padding: 6px 0 28px;
+      margin-bottom: 30px;
+      border-bottom: 1px solid #000000;
+      page-break-after: always;
+      break-after: page;
+    }
+    .doc-page:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1.5px solid #000000;
+    }
+    .company-info h1 {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 2px;
+    }
+    .company-info p {
+      margin: 1px 0;
+      font-size: 12px;
+    }
+    .doc-title-box {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .doc-badge {
+      display: inline-block;
+      border: 1.5px solid #000000;
+      padding: 4px 10px;
+      font-size: 14.5px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+    .doc-sub {
+      font-size: 11px;
+      margin: 1px 0;
+    }
+    .doc-meta {
+      font-size: 12px;
+      margin: 2px 0;
+    }
+    .info-box {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+    }
+    .info-box p { margin: 2px 0; }
+    .info-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 14px;
+    }
+    .info-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px 10px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .kpi-box {
+      border: 1px solid #000000;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .kpi-box .kpi-label { font-size: 11.5px; }
+    .kpi-box .kpi-val { font-size: 14px; font-weight: 700; margin-top: 2px; }
+    table.doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 10px;
+      font-size: 12.2px;
+    }
+    table.doc-table th,
+    table.doc-table td {
+      border: 1px solid #000000;
+      padding: 5px 5px;
+      background: #ffffff;
+      color: #000000;
+      vertical-align: middle;
+    }
+    table.doc-table th {
+      text-align: center;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    table.compact-table {
+      font-size: 11px;
+    }
+    table.compact-table th,
+    table.compact-table td {
+      padding: 4px 3.5px;
+    }
+    .tc { text-align: center; }
+    .tr { text-align: right; }
+    .tl { text-align: left; }
+    .b { font-weight: 700; }
+    .nowrap { white-space: nowrap; }
+    .summary-split {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      border: 1px solid #000000;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+    }
+    .summary-left {
+      padding: 7px 10px;
+      border-right: 1px solid #000000;
+    }
+    .summary-right {
+      padding: 7px 10px;
+    }
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 2px 0;
+    }
+    .summary-total {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 5px;
+      padding-top: 4px;
+      border-top: 1px solid #000000;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .summary-bar {
+      border: 1px solid #000000;
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 12.5px;
+      margin-bottom: 9px;
+    }
+    .note-box {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    .note-box p { margin: 2px 0; }
+    .sec-title {
+      font-weight: 700;
+      font-size: 13px;
+      margin: 10px 0 4px;
+    }
+    table.sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 18px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    table.sig-table td {
+      border: none;
+      text-align: center;
+      vertical-align: top;
+      padding: 8px 4px 2px;
+      font-size: 12px;
+    }
+    .sig-line {
+      white-space: nowrap;
+      margin-bottom: 3px;
+    }
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 10mm 12mm;
+      }
+      body {
+        padding: 0;
+        font-size: 9.5pt;
+        line-height: 1.38;
+      }
+      .topbar { display: none !important; }
+      .doc-page {
+        padding: 0;
+        margin: 0;
+        border-bottom: none;
+      }
+      .company-info h1 { font-size: 12pt; }
+      .company-info p, .doc-meta { font-size: 8.8pt; }
+      .doc-badge { font-size: 11pt; padding: 3px 8px; }
+      .info-box, .summary-split, .note-box { font-size: 8.8pt; padding: 5px 8px; margin-bottom: 7px; }
+      .summary-bar { font-size: 9.2pt; padding: 5px 8px; margin-bottom: 7px; }
+      table.doc-table { font-size: 8.6pt; margin: 6px 0 7px; }
+      table.doc-table th, table.doc-table td { padding: 4px 4px; }
+      table.compact-table { font-size: 7.6pt; }
+      table.compact-table th, table.compact-table td { padding: 3px 2.5px; }
+      table.sig-table { margin-top: 14px; }
+      table.sig-table td { font-size: 8.6pt; padding: 6px 3px 2px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div><strong>ชุดตัวอย่างเอกสารบัญชีรายเดือนและการจ่ายค่าจ้าง/เงินเดือนพนักงาน (รวม 8 แบบในชุดเดียว — ข้อมูลสมมติ)</strong></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a class="btn" href="./index.html">กลับหน้าบันทึกนำส่ง</a>
+        <a class="btn" href="sample_vouchers.pdf?v=20261201v4" target="_blank" rel="noopener">เปิด / ดาวน์โหลดไฟล์ PDF</a>
+        <button class="btn" type="button" onclick="window.print()">พิมพ์ทั้งหมด (8 หน้า A4)</button>
+      </div>
+    </div>
+
+    <!-- หน้าที่ 1: ใบสำคัญรับเงิน (Receipt Voucher) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสำคัญรับเงิน</div>
+          <div class="doc-sub">RECEIPT VOUCHER (แบบที่ 1/8)</div>
+          <div class="doc-meta"><strong>เลขที่เอกสาร:</strong> RV-2570-01-001 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>วันที่:</strong> 15/01/2570</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>ข้าพเจ้า (ผู้รับเงิน):</strong> นายสมชาย ช่างซ่อม</div>
+          <div><strong>เลขประจำตัวประชาชน:</strong> 1-6705-XXXXX-XX-X</div>
+          <div><strong>ที่อยู่ตามบัตรประชาชน:</strong> 123 ม.4 ต.ท่าข้าม อ.ชนแดน จ.เพชรบูรณ์ 67150</div>
+          <div><strong>โทรศัพท์:</strong> 08X-XXX-XXXX</div>
+        </div>
+        <p style="margin-top:4px;">ได้รับเงินจาก <strong>บริษัท ส.บริการ ท่าข้าม จำกัด</strong> ไว้เป็นการครบถ้วนถูกต้องตามรายการดังต่อไปนี้</p>
+      </div>
+
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">ลำดับ</th>
+            <th style="width: 49%;">รายละเอียดรายการ (สินค้า / บริการจากบุคคลธรรมดา)</th>
+            <th style="width: 15%;">จำนวนเงิน (บาท)</th>
+            <th style="width: 14%;">หัก ณ ที่จ่าย (ภ.ง.ด.3)</th>
+            <th style="width: 15%;">ยอดจ่ายสุทธิ (บาท)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tc">1</td>
+            <td>ค่าซ่อมบำรุงและเชื่อมกระบะรถบรรทุก 6 ล้อ (ทะเบียน 81-3250 เพชรบูรณ์)</td>
+            <td class="tr">3,000.00</td>
+            <td class="tr">3% (90.00)</td>
+            <td class="tr b">2,910.00</td>
+          </tr>
+          <tr>
+            <td class="tc">2</td>
+            <td>ค่าเหล็กแผ่นเสริมโครงเชื่อม (เหมาจ่ายรวมในงานซ่อม)</td>
+            <td class="tr">500.00</td>
+            <td class="tr">0% (0.00)</td>
+            <td class="tr b">500.00</td>
+          </tr>
+          <tr><td class="tc">3</td><td style="height:22px;"></td><td></td><td></td><td></td></tr>
+          <tr><td class="tc">4</td><td style="height:22px;"></td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+
+      <div class="summary-split">
+        <div class="summary-left">
+          <p><strong>จำนวนเงินสุทธิ (ตัวอักษร):</strong> (สามพันสี่ร้อยสิบบาทถ้วน)</p>
+          <p><strong>ช่องทางชำระเงิน:</strong> [ ] เงินสด &nbsp; [✓] โอนเงินจากบัญชีธนาคารบริษัทฯ</p>
+          <p><strong>บัญชีผู้รับเงิน:</strong> ธ.กสิกรไทย XXX-X-XXXXX-X | เลขอ้างอิงสลิป: 20270115004182</p>
+        </div>
+        <div class="summary-right">
+          <div class="summary-row"><span>รวมเป็นเงินทั้งสิ้น:</span><span>3,500.00 บาท</span></div>
+          <div class="summary-row"><span>หักภาษี ณ ที่จ่าย (ภ.ง.ด.3):</span><span>-90.00 บาท</span></div>
+          <div class="summary-total"><span>ยอดจ่ายสุทธิ:</span><span>3,410.00 บาท</span></div>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <p><strong>หลักฐานประกอบแนบ:</strong> [✓] สำเนาบัตรประจำตัวประชาชนผู้รับเงิน (ลงลายมือชื่อรับรองสำเนาถูกต้อง) &nbsp; [✓] หลักฐานการโอนเงินจากบัญชีบริษัทฯ &nbsp; [✓] หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ) &nbsp; [ ] ภาพถ่ายงาน/สินค้าประกอบ</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้รับเงิน</div>
+            <div>(นายสมชาย ช่างซ่อม)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้จ่ายเงิน / ผู้จัดทำ</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้อนุมัติ</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 2: ใบสรุปเบิกชดเชยเงินสดย่อย -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสรุปเบิกชดเชยเงินสดย่อย</div>
+          <div class="doc-sub">PETTY CASH REPLENISHMENT SUMMARY (แบบที่ 2/8)</div>
+          <div class="doc-meta"><strong>เลขที่รอบเบิก:</strong> PC-2570-01-R01 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>งวดวันที่:</strong> 01/01/2570 – 15/01/2570</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>ผู้รักษาเงินสดย่อย:</strong> ................................................</div>
+          <div><strong>เพดานจ่ายสูงสุดต่อครั้ง:</strong> 1,000.00 บาท</div>
+          <div><strong>วงเงินสดย่อยต่อรอบ:</strong> 1,000.00 บาท</div>
+          <div><strong>วิธีเบิกชดเชย:</strong> เติมเงินกลับให้เต็มวงเงิน 1,000.00 บาท</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">วงเงินสดย่อยตั้งต้น</div>
+          <div class="kpi-val">1,000.00 บาท</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">จ่ายออกจริงในรอบนี้</div>
+          <div class="kpi-val">740.00 บาท</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">คงเหลือในกล่อง / ขอเบิกชดเชย</div>
+          <div class="kpi-val">เหลือ 260.00 | ชดเชย 740.00</div>
+        </div>
+      </div>
+
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 6%;">ลำดับ</th>
+            <th style="width: 12%;">วันที่</th>
+            <th style="width: 16%;">เลขที่อ้างอิง</th>
+            <th style="width: 39%;">รายการค่าใช้จ่าย</th>
+            <th style="width: 13%;">หลักฐานแนบ</th>
+            <th style="width: 14%;">จำนวนเงิน (บาท)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tc">1</td>
+            <td class="tc">03/01/70</td>
+            <td class="tc">SR-2570-01-01</td>
+            <td>ค่าน้ำดื่ม-น้ำแข็งต้อนรับลูกค้าหน้าร้าน</td>
+            <td class="tc">บช.111</td>
+            <td class="tr">120.00</td>
+          </tr>
+          <tr>
+            <td class="tc">2</td>
+            <td class="tc">07/01/70</td>
+            <td class="tc">7-11 #0412</td>
+            <td>อุปกรณ์เครื่องเขียนและเทปแพ็กสินค้า</td>
+            <td class="tc">บิลอย่างย่อ</td>
+            <td class="tr">220.00</td>
+          </tr>
+          <tr>
+            <td class="tc">3</td>
+            <td class="tc">10/01/70</td>
+            <td class="tc">SR-2570-01-02</td>
+            <td>ค่าปะยางรถบรรทุกส่งของฉุกเฉินระหว่างทาง</td>
+            <td class="tc">บช.111</td>
+            <td class="tr">250.00</td>
+          </tr>
+          <tr>
+            <td class="tc">4</td>
+            <td class="tc">14/01/70</td>
+            <td class="tc">SR-2570-01-03</td>
+            <td>ค่าแรงขนย้ายสินค้าลงคลังเร่งด่วนรายครั้ง</td>
+            <td class="tc">บช.111</td>
+            <td class="tr">150.00</td>
+          </tr>
+          <tr><td class="tc">5</td><td style="height:22px;"></td><td></td><td></td><td></td><td></td></tr>
+          <tr>
+            <td class="tr b" colspan="5">รวมยอดเบิกจ่ายจริงในรอบนี้ (ขอเบิกชดเชยกลับเข้ากล่องเงินสดย่อย):</td>
+            <td class="tr b">740.00</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="note-box">
+        <p><strong>ยอดขอเบิกชดเชย (ตัวอักษร):</strong> (เจ็ดร้อยสี่สิบบาทถ้วน)</p>
+        <p><strong>ตรวจนับเงินสดคงเหลือจริงในกล่อง:</strong> เงินสดนับได้จริง 260.00 บาท + บิล/บช.111 แนบ 740.00 บาท = 1,000.00 บาท</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้รักษาเงินสดย่อย</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้ตรวจนับ</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้อนุมัติจ่ายชดเชย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 3: ใบรับรองแทนใบเสร็จรับเงิน (บช.111) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบรับรองแทนใบเสร็จรับเงิน (บช.111)</div>
+          <div class="doc-sub">CERTIFICATE IN LIEU OF RECEIPT (แบบที่ 3/8)</div>
+          <div class="doc-meta"><strong>เลขที่เอกสาร:</strong> SR-2570-01-02 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>อ้างอิงเงินสดย่อย:</strong> PC-2570-01-R01 | วันที่: 10/01/2570</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>ข้าพเจ้า (ผู้เบิกจ่าย):</strong> ................................................</div>
+          <div><strong>ตำแหน่ง:</strong> พนักงานขับรถและปฏิบัติการคลังสินค้า</div>
+        </div>
+        <p style="margin-top:4px;">ขอรับรองว่า ข้าพเจ้าได้จ่ายเงินตามรายการด้านล่างนี้ไปจริง เพื่อกิจการของ <strong>บริษัท ส.บริการ ท่าข้าม จำกัด</strong> โดยแท้ และไม่อาจเรียกใบเสร็จรับเงินจากผู้รับเงินได้ตามเหตุผลที่ระบุไว้</p>
+      </div>
+
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">ลำดับ</th>
+            <th style="width: 13%;">วัน/เดือน/ปี</th>
+            <th style="width: 38%;">รายละเอียดรายจ่าย (ระบุสินค้า/บริการ และสถานที่จ่าย)</th>
+            <th style="width: 14%;">จำนวนเงิน (บาท)</th>
+            <th style="width: 28%;">เหตุผลที่ไม่มีใบเสร็จรับเงิน</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tc">1</td>
+            <td class="tc">10/01/70</td>
+            <td>ค่าปะยางรถบรรทุกส่งของ (ร้านปะยางริมทาง ต.ดงขุย)</td>
+            <td class="tr">250.00</td>
+            <td>ร้านค้ารายย่อยริมทาง ไม่มีใบเสร็จรับเงิน</td>
+          </tr>
+          <tr><td class="tc">2</td><td style="height:24px;"></td><td></td><td></td><td></td></tr>
+          <tr><td class="tc">3</td><td style="height:24px;"></td><td></td><td></td><td></td></tr>
+          <tr><td class="tc">4</td><td style="height:24px;"></td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+
+      <div class="summary-bar">
+        <span>รวมจำนวนเงิน (ตัวอักษร): (สองร้อยห้าสิบบาทถ้วน)</span>
+        <span>รวมยอดรับรองทั้งสิ้น: 250.00 บาท</span>
+      </div>
+
+      <div class="note-box">
+        <p><strong>หลักฐานประกอบแนบ (ถ้ามี):</strong> [ ] ภาพถ่ายหน้างาน / ยางรถ &nbsp; [ ] หลักฐานการโอนเงิน &nbsp; [✓] ลงบันทึกในใบสรุปเบิกชดเชยเงินสดย่อย PC-2570-01-R01</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้จ่ายเงิน / ผู้ขอเบิกรับรองรายการ</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้อนุมัติจ่าย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 4: ใบสำคัญจ่ายทั่วไป (Payment Voucher) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสำคัญจ่าย</div>
+          <div class="doc-sub">PAYMENT VOUCHER (แบบที่ 4/8)</div>
+          <div class="doc-meta"><strong>เลขที่ใบสำคัญจ่าย:</strong> PV-2570-01-008 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>วันที่จ่าย:</strong> 18/01/2570</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>จ่ายให้แก่ (ผู้ขาย / เจ้าหนี้):</strong> หจก. ตัวอย่างวัสดุก่อสร้าง</div>
+          <div><strong>เลขผู้เสียภาษี / ปชช.:</strong> 0-6735-XXXXX-XX-X</div>
+          <div style="grid-column: span 2;"><strong>อ้างอิงใบสั่งซื้อ (PO) / ใบกำกับภาษี:</strong> PO-257001-042 | IV-88912</div>
+        </div>
+      </div>
+
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">ลำดับ</th>
+            <th style="width: 49%;">รายละเอียดการจ่ายเงิน</th>
+            <th style="width: 15%;">ยอดก่อนหัก (บาท)</th>
+            <th style="width: 14%;">หัก ณ ที่จ่าย</th>
+            <th style="width: 15%;">ยอดจ่ายสุทธิ (บาท)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tc">1</td>
+            <td>ชำระค่าสินค้าวัสดุก่อสร้างตามใบกำกับภาษี เลขที่ IV-88912</td>
+            <td class="tr">15,000.00</td>
+            <td class="tr">0.00 (0%)</td>
+            <td class="tr b">15,000.00</td>
+          </tr>
+          <tr><td class="tc">2</td><td style="height:24px;"></td><td></td><td></td><td></td></tr>
+          <tr><td class="tc">3</td><td style="height:24px;"></td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+
+      <div class="summary-split">
+        <div class="summary-left">
+          <p><strong>จำนวนเงินสุทธิ (ตัวอักษร):</strong> (หนึ่งหมื่นห้าพันบาทถ้วน)</p>
+          <p><strong>วิธีชำระเงิน:</strong> [ ] เงินสด &nbsp; [✓] โอนจากบัญชีบริษัทฯ &nbsp; [ ] เช็ค</p>
+          <p><strong>บัญชีที่จ่าย:</strong> ธ.กสิกรไทย XXX-X-XXXXX-X | เลขอ้างอิงสลิป: TXN-20270118-9981</p>
+        </div>
+        <div class="summary-right">
+          <div class="summary-row"><span>รวมยอดจ่ายทั้งสิ้น:</span><span>15,000.00 บาท</span></div>
+          <div class="summary-row"><span>หักภาษี ณ ที่จ่าย:</span><span>0.00 บาท</span></div>
+          <div class="summary-total"><span>ยอดจ่ายสุทธิ:</span><span>15,000.00 บาท</span></div>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <p><strong>หลักฐานประกอบแนบ:</strong> [✓] ใบกำกับภาษี / ใบเสร็จรับเงินฉบับจริง &nbsp; [ ] ใบสำคัญรับเงิน (RV) &nbsp; [ ] บช.111 &nbsp; [✓] สลิปโอนเงินจากบัญชีบริษัทฯ &nbsp; [ ] หนังสือรับรอง 50 ทวิ</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้จัดทำ</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้ตรวจสอบ / ผู้จ่ายเงิน</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้อนุมัติจ่าย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 5: ใบสรุปกระทบยอดรับเงินประจำเดือน -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสรุปกระทบยอดรับเงินประจำเดือน</div>
+          <div class="doc-sub">COLLECTION &amp; BANK RECONCILIATION REPORT (แบบที่ 5/8)</div>
+          <div class="doc-meta"><strong>เลขที่รายงาน:</strong> REC-2570-01 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>งวดข้อมูล:</strong> 01/01/2570 – 31/01/2570</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">ยอดรับเงินรวมในระบบ POS</div>
+          <div class="kpi-val">325,400.00 บาท</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">ยอดเงินเข้าบัญชี / นำฝากจริง</div>
+          <div class="kpi-val">324,900.00 บาท</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">ผลต่างสุทธิ</div>
+          <div class="kpi-val">-500.00 บาท</div>
+        </div>
+      </div>
+
+      <div class="sec-title">1. เปรียบเทียบยอดรับชำระเงินแยกตามช่องทาง (ระบบ POS เทียบ Statement ธนาคาร)</div>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 31%;">ช่องทางรับเงิน</th>
+            <th style="width: 17%;">ยอดระบบ POS (บาท)</th>
+            <th style="width: 17%;">Statement / นำฝาก (บาท)</th>
+            <th style="width: 12%;">ผลต่าง</th>
+            <th style="width: 23%;">สาเหตุ / หมายเหตุ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1. เงินสดหน้าร้าน (Cash)</td>
+            <td class="tr">142,000.00</td>
+            <td class="tr">141,500.00</td>
+            <td class="tr b">-500.00</td>
+            <td>ค้างนำฝากเข้าธนาคารวันถัดไป 500.00 บาท</td>
+          </tr>
+          <tr>
+            <td>2. QR PromptPay บัญชีบริษัทฯ</td>
+            <td class="tr">118,400.00</td>
+            <td class="tr">118,400.00</td>
+            <td class="tr">0.00</td>
+            <td>ตรงกับ Statement ธนาคารบริษัทฯ</td>
+          </tr>
+          <tr>
+            <td>3. โอนชำระหนี้ / เครดิต (Transfer)</td>
+            <td class="tr">65,000.00</td>
+            <td class="tr">65,000.00</td>
+            <td class="tr">0.00</td>
+            <td>ตรงกับยอดรับชำระลูกหนี้</td>
+          </tr>
+          <tr>
+            <td class="b">รวมยอดรับเงินทั้งหมด</td>
+            <td class="tr b">325,400.00</td>
+            <td class="tr b">324,900.00</td>
+            <td class="tr b">-500.00</td>
+            <td class="b">รอตรวจเงินสดค้างฝาก 500.00 บาท</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">2. กระทบยอดขายเพื่อยื่นภาษีขาย (ระบบ POS เทียบ รายงาน ภ.พ.30)</div>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 38%;">รายการกระทบยอดภาษีขาย</th>
+            <th style="width: 18%;">มูลค่าก่อน VAT (บาท)</th>
+            <th style="width: 15%;">VAT 7% (บาท)</th>
+            <th style="width: 29%;">ยอดรวมทั้งสิ้น / หมายเหตุ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>ยอดขายรวมจากระบบ POS (หลังหักลดหนี้/ยกเลิกบิล)</td>
+            <td class="tr">304,112.15</td>
+            <td class="tr">21,287.85</td>
+            <td class="tr">325,400.00 บาท</td>
+          </tr>
+          <tr>
+            <td>ยอดขายตามรายงานภาษีขาย (ใบกำกับเต็มรูป + อย่างย่อ)</td>
+            <td class="tr">304,112.15</td>
+            <td class="tr">21,287.85</td>
+            <td class="tr">325,400.00 บาท</td>
+          </tr>
+          <tr>
+            <td class="b">ผลต่างยอดขาย POS กับแบบ ภ.พ.30</td>
+            <td class="tr b">0.00</td>
+            <td class="tr b">0.00</td>
+            <td class="tc b">ตรงกัน 100%</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้จัดทำ / กระทบยอด</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้อนุมัติ</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 6: ใบสำคัญจ่ายค่าจ้างแรงงานรายบุคคลประจำเดือน — ประเภทรายสัปดาห์ (จ-ส) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสำคัญจ่ายค่าจ้างรายบุคคล (รายสัปดาห์ จ–ส)</div>
+          <div class="doc-sub">INDIVIDUAL WEEKLY WAGE VOUCHER — 1 คนต่อ 1 แผ่น/เดือน (แบบที่ 6/8)</div>
+          <div class="doc-meta"><strong>เลขที่เอกสาร:</strong> WP-2570-01-001 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>ประจำเดือน:</strong> มกราคม 2570 | <strong>วิธีรับเงิน:</strong> [✓] เงินสดรายสัปดาห์ [ ] โอนบัญชี</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>ชื่อ - นามสกุล:</strong> นายตัวอย่าง หนึ่ง</div>
+          <div><strong>เลขประจำตัวประชาชน:</strong> 1-6705-XXXXX-XX-1</div>
+          <div><strong>ตำแหน่งงาน:</strong> พนักงานขายและบริการลูกค้า</div>
+          <div><strong>อัตราค่าจ้างปกติ:</strong> วันละ 400.00 บาท (เงินได้ ม.40(1))</div>
+        </div>
+      </div>
+
+      <table class="doc-table compact-table">
+        <thead>
+          <tr>
+            <th style="width: 7%;">งวดที่</th>
+            <th style="width: 16%;">ช่วงปฏิบัติงาน (จ–ส)</th>
+            <th style="width: 9%;">วันจ่าย (เสาร์)</th>
+            <th style="width: 5.5%;">วัน</th>
+            <th style="width: 7%;">อัตรา/วัน</th>
+            <th style="width: 9%;">ค่าจ้างปกติ</th>
+            <th style="width: 7.5%;">OT/เพิ่ม</th>
+            <th style="width: 9%;">รวมเงินได้</th>
+            <th style="width: 7.5%;">หัก สปส.5%</th>
+            <th style="width: 8.5%;">รับสุทธิ</th>
+            <th style="width: 14%;">ลายมือชื่อผู้รับเงิน / วันที่</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tc">งวดที่ 1</td>
+            <td class="tc">01/01/70 – 02/01/70</td>
+            <td class="tc">02/01/70</td>
+            <td class="tc">2</td>
+            <td class="tr">400.00</td>
+            <td class="tr">800.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">800.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">800.00</td>
+            <td style="height:26px;"></td>
+          </tr>
+          <tr>
+            <td class="tc">งวดที่ 2</td>
+            <td class="tc">04/01/70 – 09/01/70</td>
+            <td class="tc">09/01/70</td>
+            <td class="tc">6</td>
+            <td class="tr">400.00</td>
+            <td class="tr">2,400.00</td>
+            <td class="tr">200.00</td>
+            <td class="tr">2,600.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">2,600.00</td>
+            <td style="height:26px;"></td>
+          </tr>
+          <tr>
+            <td class="tc">งวดที่ 3</td>
+            <td class="tc">11/01/70 – 16/01/70</td>
+            <td class="tc">16/01/70</td>
+            <td class="tc">6</td>
+            <td class="tr">400.00</td>
+            <td class="tr">2,400.00</td>
+            <td class="tr">200.00</td>
+            <td class="tr">2,600.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">2,600.00</td>
+            <td style="height:26px;"></td>
+          </tr>
+          <tr>
+            <td class="tc">งวดที่ 4</td>
+            <td class="tc">18/01/70 – 23/01/70</td>
+            <td class="tc">23/01/70</td>
+            <td class="tc">6</td>
+            <td class="tr">400.00</td>
+            <td class="tr">2,400.00</td>
+            <td class="tr">200.00</td>
+            <td class="tr">2,600.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">2,600.00</td>
+            <td style="height:26px;"></td>
+          </tr>
+          <tr>
+            <td class="tc">งวดที่ 5</td>
+            <td class="tc">25/01/70 – 30/01/70</td>
+            <td class="tc">30/01/70</td>
+            <td class="tc">6</td>
+            <td class="tr">400.00</td>
+            <td class="tr">2,400.00</td>
+            <td class="tr">200.00</td>
+            <td class="tr">2,600.00</td>
+            <td class="tr">560.00</td>
+            <td class="tr b">2,040.00</td>
+            <td style="height:26px;"></td>
+          </tr>
+          <tr>
+            <td class="tc b" colspan="3">รวมทั้งเดือน (สรุปยอดประจำเดือนในใบเดียว)</td>
+            <td class="tc b">26</td>
+            <td class="tc">—</td>
+            <td class="tr b">10,400.00</td>
+            <td class="tr b">800.00</td>
+            <td class="tr b">11,200.00</td>
+            <td class="tr b">560.00</td>
+            <td class="tr b">10,640.00</td>
+            <td class="tc">—</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="summary-bar">
+        <span>รวมเงินรับสุทธิทั้งเดือน (ตัวอักษร): (หนึ่งหมื่นหกร้อยสี่สิบบาทถ้วน)</span>
+        <span>รับสุทธิรวมทั้งเดือน: 10,640.00 บาท</span>
+      </div>
+
+      <div class="note-box">
+        <p><strong>หลักเกณฑ์การตัดรอบและการรับรอง:</strong> 1) แยกจัดทำ 1 คนต่อ 1 แผ่น/เดือน เพื่อรักษาความลับค่าจ้างและข้อมูลส่วนบุคคลระหว่างพนักงาน ข้าพเจ้าขอรับรองว่าได้รับเงินค่าจ้างตามงวดที่ลงลายมือชื่อครบถ้วนแล้ว</p>
+        <p>2) รอบจ่ายรายสัปดาห์ตัดรอบวันจันทร์–เสาร์ และนำงวดที่วันเสาร์จ่ายเงินตกอยู่ในเดือน (1–31) เข้ารวมเป็นยอดประจำเดือนนั้นทั้งหมด เพื่อกระทบยอดกับทะเบียนสรุป สปส.1-10 และ ภ.ง.ด.1 โดยหักประกันสังคม ม.33 (5% ของยอดรวมทั้งเดือน = 560.00 บาท) ในงวดสุดท้ายของเดือน และใช้เอกสารแผ่นนี้เป็นใบสรุปค่าจ้างประจำเดือนของพนักงานในใบเดียวโดยไม่ต้องออกสลิปแยกซ้ำ</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้จัดทำ / ผู้จ่ายเงิน</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้ตรวจสอบ</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้อนุมัติจ่าย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 7: ใบสำคัญจ่ายเงินเดือนรายบุคคล — ประเภทรายเดือน (งวด 1-31) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ใบสำคัญจ่ายเงินเดือนรายบุคคล (รายเดือน)</div>
+          <div class="doc-sub">INDIVIDUAL MONTHLY SALARY VOUCHER — 1 คนต่อ 1 แผ่น/เดือน (แบบที่ 7/8)</div>
+          <div class="doc-meta"><strong>เลขที่เอกสาร:</strong> MP-2570-01-001 (ตัวอย่างสมมติ)</div>
+          <div class="doc-meta"><strong>งวดเงินเดือน:</strong> 01/01/2570 – 31/01/2570 | <strong>วันที่จ่าย:</strong> 31/01/2570</div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-grid-2">
+          <div><strong>ชื่อ - นามสกุล:</strong> นางสาวตัวอย่าง รายเดือน</div>
+          <div><strong>เลขประจำตัวประชาชน:</strong> 1-6705-XXXXX-XX-6</div>
+          <div><strong>ตำแหน่งงาน:</strong> พนักงานธุรการและประสานงานบัญชี</div>
+          <div><strong>อัตราเงินเดือน:</strong> เดือนละ 15,000.00 บาท (เงินได้ ม.40(1))</div>
+          <div><strong>วิธีการรับเงิน:</strong> [ ] เงินสด &nbsp; [✓] โอนเข้าบัญชีธนาคารของพนักงาน</div>
+          <div><strong>บัญชีธนาคารผู้รับเงิน:</strong> ธ.กสิกรไทย XXX-X-XXXXX-X</div>
+        </div>
+      </div>
+
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 34%;">รายการเงินได้ (Earnings)</th>
+            <th style="width: 16%;">จำนวนเงิน (บาท)</th>
+            <th style="width: 34%;">รายการหัก (Deductions)</th>
+            <th style="width: 16%;">จำนวนเงิน (บาท)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1. เงินเดือนปกติ (งวด 01/01/2570 – 31/01/2570)</td>
+            <td class="tr">15,000.00</td>
+            <td>1. เงินสมทบประกันสังคม มาตรา 33 (ร้อยละ 5)</td>
+            <td class="tr">750.00</td>
+          </tr>
+          <tr>
+            <td>2. ค่าล่วงเวลา (OT) / เบี้ยขยัน</td>
+            <td class="tr">0.00</td>
+            <td>2. ภาษีเงินได้หัก ณ ที่จ่าย (ภ.ง.ด.1)</td>
+            <td class="tr">0.00</td>
+          </tr>
+          <tr>
+            <td>3. เงินเพิ่ม / โบนัส / ค่าตำแหน่ง (ถ้ามี)</td>
+            <td class="tr">0.00</td>
+            <td>3. หักเงินเบิกล่วงหน้า / ขาด-ลาเกินสิทธิ</td>
+            <td class="tr">0.00</td>
+          </tr>
+          <tr>
+            <td class="b">รวมเงินได้ทั้งสิ้น</td>
+            <td class="tr b">15,000.00</td>
+            <td class="b">รวมรายการหักทั้งสิ้น</td>
+            <td class="tr b">750.00</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="summary-bar">
+        <span>เงินรับสุทธิประจำเดือน (ตัวอักษร): (หนึ่งหมื่นสี่พันสองร้อยห้าสิบบาทถ้วน)</span>
+        <span>เงินรับสุทธิ: 14,250.00 บาท</span>
+      </div>
+
+      <div class="note-box">
+        <p><strong>คำรับรองและหมายเหตุ:</strong> ข้าพเจ้าขอรับรองว่าได้รับเงินเดือนประจำงวดข้างต้นครบถ้วนถูกต้องแล้ว (กรณีจ่ายโดยการโอนเงินจากบัญชีบริษัทฯ เข้าบัญชีธนาคารที่มีชื่อตรงกับผู้รับเงิน ให้แนบหลักฐานการโอนเงิน/Statement ประกอบเป็นหลักฐานการรับเงิน และใช้แบบฟอร์มลักษณะเดียวกันนี้สำหรับเงินเดือนกรรมการผู้จัดการและค่าตอบแทนกรรมการบริหาร/ที่ปรึกษาอาวุโส โดยเว้นการหักประกันสังคม ม.33 สำหรับกรรมการ/ผู้รับค่าตอบแทนตาม ม.40(2))</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้รับเงิน</div>
+            <div>(นางสาวตัวอย่าง รายเดือน)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้จัดทำ / ผู้จ่ายเงิน</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 33.3%;">
+            <div class="sig-line">ลงชื่อ .................................. ผู้อนุมัติจ่าย</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+
+    <!-- หน้าที่ 8: ทะเบียนสรุปเงินเดือน ค่าจ้างแรงงาน ประกันสังคม (สปส.1-10) และ ภ.ง.ด.1 ประจำเดือน (งวด 1-31) -->
+    <article class="doc-page">
+      <div class="doc-header">
+        <div class="company-info">
+          <h1>บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)</h1>
+          <p>เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150</p>
+          <p>เลขประจำตัวผู้เสียภาษีอากร: 0675569002388</p>
+        </div>
+        <div class="doc-title-box">
+          <div class="doc-badge">ทะเบียนสรุปเงินเดือน ค่าจ้าง ประกันสังคม และ ภ.ง.ด.1</div>
+          <div class="doc-sub">MONTHLY PAYROLL, SSO (สปส.1-10) &amp; PND.1 REGISTER (แบบที่ 8/8)</div>
+          <div class="doc-meta"><strong>ประจำเดือน:</strong> มกราคม 2570 (งวดวันที่ 01/01/2570 – 31/01/2570)</div>
+          <div class="doc-meta"><strong>เอกสารสรุปภายในสำหรับนำส่งสำนักงานบัญชีเท่านั้น</strong> (ไม่เปิดเผยแก่พนักงาน)</div>
+        </div>
+      </div>
+
+      <table class="doc-table compact-table">
+        <thead>
+          <tr>
+            <th style="width: 4%;">ที่</th>
+            <th style="width: 17%;">ชื่อ - นามสกุล</th>
+            <th style="width: 12%;">รอบจ่าย / ม.40</th>
+            <th style="width: 11%;">ค่าจ้าง/เงินเดือน</th>
+            <th style="width: 8%;">OT/เพิ่ม</th>
+            <th style="width: 11%;">รวมเงินได้</th>
+            <th style="width: 9%;">สปส.ลูกจ้าง (5%)</th>
+            <th style="width: 9%;">สปส.นายจ้าง (5%)</th>
+            <th style="width: 8%;">ภ.ง.ด.1</th>
+            <th style="width: 11%;">รับสุทธิ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="b" colspan="10">กลุ่มที่ 1: พนักงานจ่ายค่าจ้างรายสัปดาห์ (รอบ จ–ส — รวมทุกงวดวันเสาร์ที่จ่ายจริงภายในวันที่ 1–31 ของเดือน)</td>
+          </tr>
+          <tr>
+            <td class="tc">1</td>
+            <td>นายตัวอย่าง หนึ่ง</td>
+            <td class="tc">รายสัปดาห์ / 40(1)</td>
+            <td class="tr">10,400.00</td>
+            <td class="tr">800.00</td>
+            <td class="tr">11,200.00</td>
+            <td class="tr">560.00</td>
+            <td class="tr">560.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">10,640.00</td>
+          </tr>
+          <tr>
+            <td class="tc">2</td>
+            <td>นางสาวตัวอย่าง สอง</td>
+            <td class="tc">รายสัปดาห์ / 40(1)</td>
+            <td class="tr">10,400.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">10,400.00</td>
+            <td class="tr">520.00</td>
+            <td class="tr">520.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">9,880.00</td>
+          </tr>
+          <tr>
+            <td class="tc">3</td>
+            <td>นายตัวอย่าง สาม</td>
+            <td class="tc">รายสัปดาห์ / 40(1)</td>
+            <td class="tr">11,700.00</td>
+            <td class="tr">1,200.00</td>
+            <td class="tr">12,900.00</td>
+            <td class="tr">645.00</td>
+            <td class="tr">645.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">12,255.00</td>
+          </tr>
+          <tr>
+            <td class="b" colspan="10">กลุ่มที่ 2: พนักงานรายเดือน กรรมการผู้จัดการ กรรมการบริหาร และที่ปรึกษาอาวุโส (งวดวันที่ 1–31 ของเดือน)</td>
+          </tr>
+          <tr>
+            <td class="tc">4</td>
+            <td>น.ส.ตัวอย่าง รายเดือน</td>
+            <td class="tc">รายเดือน / 40(1)</td>
+            <td class="tr">15,000.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">15,000.00</td>
+            <td class="tr">750.00</td>
+            <td class="tr">750.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">14,250.00</td>
+          </tr>
+          <tr>
+            <td class="tc">5</td>
+            <td>นายตัวอย่าง ผู้บริหาร</td>
+            <td class="tc">รายเดือน / 40(1)</td>
+            <td class="tr">35,000.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">35,000.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">458.33</td>
+            <td class="tr b">34,541.67</td>
+          </tr>
+          <tr>
+            <td class="tc">6</td>
+            <td>น.ส.ตัวอย่าง กรรมการ</td>
+            <td class="tc">รายเดือน / 40(2)</td>
+            <td class="tr">10,000.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">10,000.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr">0.00</td>
+            <td class="tr b">10,000.00</td>
+          </tr>
+          <tr>
+            <td class="tc b" colspan="3">รวมทั้งสิ้นประจำเดือน (6 ราย)</td>
+            <td class="tr b">92,500.00</td>
+            <td class="tr b">2,000.00</td>
+            <td class="tr b">94,500.00</td>
+            <td class="tr b">2,475.00</td>
+            <td class="tr b">2,475.00</td>
+            <td class="tr b">458.33</td>
+            <td class="tr b">91,566.67</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="note-box">
+        <p><strong>หมายเหตุประกอบการกระทบยอดและนำส่งแบบประจำเดือน:</strong></p>
+        <p>1. <strong>กลุ่มรายสัปดาห์ (ลำดับที่ 1–3):</strong> กระทบยอดตรงกับ "ใบสำคัญจ่ายค่าจ้างรายบุคคล (รายสัปดาห์ จ–ส แยก 1 คนต่อ 1 แผ่น/เดือน)" ตามแบบที่ 6/8 โดยนับรวมทุกงวดวันเสาร์ที่จ่ายเงินจริงภายในวันที่ 1–31 ของเดือน</p>
+        <p>2. <strong>กลุ่มรายเดือน (ลำดับที่ 4–6):</strong> กระทบยอดตรงกับ "ใบสำคัญจ่ายเงินเดือนรายบุคคล (งวด 1–31)" ตามแบบที่ 7/8 และหลักฐานการโอนเงินจากบัญชีธนาคารของบริษัทฯ</p>
+        <p>3. <strong>การนำส่งประกันสังคม (สปส.1-10):</strong> ยอดนำส่งรวมสองฝ่ายเป็นเงิน <strong>4,950.00 บาท</strong> (ส่วนลูกจ้าง 2,475.00 บาท + ส่วนนายจ้าง 2,475.00 บาท) ภายในวันที่ 15 ของเดือนถัดไป (กรรมการผู้มีอำนาจและกรรมการบริหาร/ที่ปรึกษาตาม ม.40(2) ไม่อยู่ในบังคับผู้ประกันตนมาตรา 33)</p>
+        <p>4. <strong>การนำส่งภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1):</strong> ยอดนำส่งรวม <strong>458.33 บาท</strong> ภายในวันที่ 7 ของเดือนถัดไป (หรือภายในวันที่ 15 กรณีนำส่งผ่านระบบอิเล็กทรอนิกส์)</p>
+      </div>
+
+      <table class="sig-table">
+        <tr>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้จัดทำรายงาน</div>
+            <div>(........................................)</div>
+            <div>วันที่ ........ / ........ / ............</div>
+          </td>
+          <td style="width: 50%;">
+            <div class="sig-line">ลงชื่อ ....................................... ผู้รับรองความถูกต้อง</div>
+            <div>(นายมิติ สิริอารีย์)</div>
+            <div>กรรมการผู้มีอำนาจลงนาม บริษัท ส.บริการ ท่าข้าม จำกัด</div>
+          </td>
+        </tr>
+      </table>
+    </article>
+  </div>
+</body>
+</html>

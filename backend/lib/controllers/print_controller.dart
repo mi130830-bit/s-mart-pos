@@ -10,8 +10,65 @@ class PrintController {
   Router get router {
     final router = Router();
     router.post('/order/<id>', _printOrder);
+    router.post('/command', _enqueueCommand);
     router.get('/test', _testPrint);
     return router;
+  }
+
+  Future<Response> _enqueueCommand(Request request) async {
+    try {
+      final data =
+          jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+      final command = (data['command'] ?? '').toString().trim();
+      if (command.isEmpty) {
+        return Response.badRequest(
+          body: jsonEncode({'error': 'command is required'}),
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      final targetDeviceId =
+          (data['target_device_id'] ?? 'POS_MASTER').toString().trim();
+      final payloadJson = jsonEncode(data['payload'] ?? const <String, dynamic>{});
+      final cmdId =
+          'cmd_${DateTime.now().microsecondsSinceEpoch}_${command.hashCode.abs()}';
+
+      final conn = await DbConfig().connection;
+      await conn.execute('''
+        CREATE TABLE IF NOT EXISTS pos_commands (
+          id VARCHAR(50) PRIMARY KEY,
+          command VARCHAR(100) NOT NULL,
+          payload JSON NULL,
+          status ENUM('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED') DEFAULT 'PENDING',
+          target_device_id VARCHAR(100) NULL,
+          result_message TEXT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          claimed_at DATETIME NULL,
+          executed_at DATETIME NULL,
+          INDEX(status),
+          INDEX(target_device_id)
+        ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+      ''');
+
+      await conn.execute('''
+        INSERT INTO pos_commands (id, command, payload, status, target_device_id)
+        VALUES (:id, :cmd, :payload, 'PENDING', :target)
+      ''', {
+        'id': cmdId,
+        'cmd': command,
+        'payload': payloadJson,
+        'target': targetDeviceId.isEmpty ? 'POS_MASTER' : targetDeviceId,
+      });
+
+      return Response.ok(
+        jsonEncode({'success': true, 'id': cmdId, 'status': 'PENDING'}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to enqueue print command: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
   }
 
   // POST /api/v1/print/order/:id

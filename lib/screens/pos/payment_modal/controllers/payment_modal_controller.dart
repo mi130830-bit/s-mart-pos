@@ -94,42 +94,56 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
     final Decimal totalPaidInList = sessionNotifier.totalPaid;
     final Decimal totalCaptured = totalPaidInList + currentInput;
 
-    final Decimal grandTotal = Decimal.parse(posState.grandTotal.toString());
     if (posState.paymentDue <= 0) {
       _paymentApprovalTimer?.cancel();
       posState.updateCustomerDisplay();
       return;
     }
+
+    final Decimal dueDec = Decimal.parse(posState.paymentDue.toString());
     Decimal change = Decimal.zero;
-    if (totalCaptured > grandTotal) {
-      change = totalCaptured - grandTotal;
+    if (totalCaptured > dueDec) {
+      change = totalCaptured - dueDec;
+    }
+
+    double qrAmount = (dueDec - totalPaidInList).toDouble();
+    if (qrAmount <= 0) {
+      qrAmount = posState.paymentDue;
     }
 
     if (session.selectedPaymentType == PaymentType.qr) {
-      // 📱 QR/โอนเงิน → แสดง QR PromptPay + ยอดที่ต้องโอนบนจอ ESP32
-      double qrAmount = currentInput.toDouble();
-      if (qrAmount <= 0) {
-        qrAmount = (grandTotal - totalPaidInList).toDouble();
-      }
-      if (qrAmount <= 0) {
-        qrAmount = grandTotal.toDouble();
+      // 📱 QR/โอนเงิน → แสดงหน้าคิดเงิน + QR PromptPay ทั้งบนจอที่ 2 และจอ ESP32
+      if (currentInput > Decimal.zero) {
+        qrAmount = currentInput.toDouble();
       }
       posState.showPaymentQr(qrAmount);
       _startPaymentApprovalPolling(posState, qrAmount);
     } else {
       _paymentApprovalTimer?.cancel();
+      // 🖥️ จอที่ 2 (Customer Display): แสดงหน้าสรุปคิดเงินสไตล์ CJ พร้อม QR PromptPay ทันที
+      // ไม่ว่าจะเลือกชำระเงินสดหรือวิธีอื่น
+      posState.showCheckoutOnCustomerDisplay(
+        qrAmount: qrAmount,
+        received: totalCaptured.toDouble(),
+        change: change.toDouble(),
+      );
+
+      // 📟 จอ ESP32 ตัวเล็ก: ทำงานแยกตามประเภทการจ่ายเงินเหมือนเดิม
       if (session.selectedPaymentType == PaymentType.credit &&
           session.deliveryType != DeliveryType.delivery) {
         // ✍️ แคชเชียร์เลือกลงบัญชี (และรับเอง ไม่ได้เลือกส่งของ) -> สั่งให้จอ ESP32 สลับไปหน้า SIGN ขอลายเซ็นทันที!
         HardwareService().requestSignature(
           customerName: posState.currentCustomer?.name ?? 'ลูกค้าลงบัญชี',
-          total: grandTotal.toDouble(),
+          total: posState.paymentDue,
         );
-        // ⚠️ ข้อควรระวัง: ห้ามเรียก posState.updateCustomerDisplay() ตรงนี้
-        // เพราะ updateCart() ส่ง signatureRequired: false จะไปทับและยกเลิกคำสั่งขอเซ็นทันที!
       } else {
-        posState.updateCustomerDisplay(
-            received: totalCaptured.toDouble(), change: change.toDouble());
+        CashierFeedService().updateCart(
+          total: posState.paymentDue,
+          itemCount: posState.cart.length,
+          received: totalCaptured.toDouble(),
+          change: change.toDouble(),
+          customerName: posState.currentCustomer?.name ?? '-',
+        );
       }
     }
   }
@@ -861,11 +875,12 @@ mixin PaymentModalControllerMixin<T extends ConsumerStatefulWidget>
                 });
               },
             ),
-          );
+          ).then((_) => PosReprintBarcodeRouter.requestPosFocus());
         }
       } else {
         LoggerService.info('PaymentModal',
             'ℹ️ [Reprint] isCreditOnlyReprint=true — ข้าม Reprint Dialog');
+        PosReprintBarcodeRouter.requestPosFocus();
       }
     } catch (e, stackTrace) {
       LoggerService.error(

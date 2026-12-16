@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 
 import '../../../../models/order_item.dart';
@@ -8,6 +9,7 @@ import '../../../../services/printing/receipt_service.dart';
 import '../../../../services/printing/handlers/tax_invoice_handler.dart';
 import '../../../../services/sales/payment_totals_service.dart';
 import '../../../../widgets/common/barcode_listener_wrapper.dart';
+import '../../../../utils/pos_reprint_barcode_router.dart';
 
 import '../../../../services/tax_invoice_service.dart';
 
@@ -156,12 +158,39 @@ class ReprintDialog extends StatelessWidget {
         ),
       );
 
+  static final _forwardShortcuts = {
+    LogicalKeyboardKey.f1,
+    LogicalKeyboardKey.f2,
+    LogicalKeyboardKey.f3,
+    LogicalKeyboardKey.f4,
+    LogicalKeyboardKey.f5,
+    LogicalKeyboardKey.f6,
+    LogicalKeyboardKey.f9,
+  };
+
   @override
   Widget build(BuildContext context) {
     return BarcodeListenerWrapper(
       onBarcodeScanned: (scannedCode) {
         Navigator.of(context).pop();
         onBarcodeScanned?.call(scannedCode, context);
+      },
+      onKeyPressed: (key) {
+        if (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.space ||
+            key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) {
+          Navigator.of(context).pop();
+          return true;
+        }
+        if (_forwardShortcuts.contains(key)) {
+          Navigator.of(context).pop();
+          Future.delayed(const Duration(milliseconds: 50), () {
+            PosReprintBarcodeRouter.broadcastShortcut(key);
+          });
+          return true;
+        }
+        return false;
       },
       child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -220,12 +249,15 @@ class ReprintDialog extends StatelessWidget {
                 Icon(Icons.qr_code_scanner,
                     size: 14, color: Colors.grey.shade500),
                 const SizedBox(width: 4),
-                Text(
-                  'หรือสแกนบาร์โค้ดสินค้าถัดไปเพื่อเริ่มขายต่อทันที',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
-                      fontStyle: FontStyle.italic),
+                Flexible(
+                  child: Text(
+                    'สแกนบาร์โค้ด, กด Enter/Esc หรือปุ่มลัด (F1-F9) เพื่อปิดและขายต่อทันที',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                        fontStyle: FontStyle.italic),
+                  ),
                 ),
               ],
             ),
@@ -235,7 +267,7 @@ class ReprintDialog extends StatelessWidget {
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700),
             onPressed: () => Navigator.pop(context),
-            child: const Text('ปิด (ไม่พิมพ์)'),
+            child: const Text('ปิด (Enter / Esc)'),
           ),
         ],
       ),

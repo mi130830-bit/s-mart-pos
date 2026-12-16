@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../../models/hr/monthly_social_security_record.dart';
+import '../../../../services/hr/hr_payroll_rules.dart';
 import '../../../../services/hr/monthly_payroll_summary_service.dart';
 import '../../../../utils/snackbar_utils.dart';
 
@@ -117,6 +118,143 @@ class _MonthlySocialSecurityDialogState
   void _copyToClipboard(String text, String label) {
     Clipboard.setData(ClipboardData(text: text));
     SnackbarUtils.showLeft(context, 'คัดลอก $label เรียบร้อยแล้ว');
+  }
+
+  Future<void> _editRecord(int index) async {
+    final r = _records[index];
+    final daysCtrl = TextEditingController(
+      text: r.workDays.toStringAsFixed(r.workDays % 1 == 0 ? 0 : 2),
+    );
+    final grossCtrl = TextEditingController(
+      text: r.grossWage.toStringAsFixed(2),
+    );
+    final ssoCtrl = TextEditingController(
+      text: r.employeeSocialSecurity.toStringAsFixed(2),
+    );
+    bool isSS = r.isSocialSecurity;
+
+    final updated = await showDialog<MonthlySocialSecurityRecord>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void recalcSsoFromGross() {
+            final g = double.tryParse(grossCtrl.text.trim()) ?? 0.0;
+            final sso = HrPayrollRules.computeSocialSecurityContribution(
+              g,
+              isSocialSecurity: isSS,
+            );
+            ssoCtrl.text = sso.toStringAsFixed(2);
+          }
+
+          return AlertDialog(
+            title: Text('ปรับแก้ยอดประจำเดือน — ${r.displayName}'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: daysCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'จำนวนวันทำงานจริงทั้งเดือน (วัน)',
+                      helperText: r.wageType == 'DAILY'
+                          ? 'แก้จำนวนวันจะคูณอัตรา ฿${r.dailyWage.toStringAsFixed(0)}/วัน ให้อัตโนมัติ'
+                          : 'พนักงานรายเดือน',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (v) {
+                      if (r.wageType == 'DAILY') {
+                        final d = double.tryParse(v.trim()) ?? 0.0;
+                        final g = d * r.dailyWage;
+                        grossCtrl.text = g.toStringAsFixed(2);
+                        recalcSsoFromGross();
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: grossCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'ค่าจ้างรวมทั้งเดือน (Gross — บาท)',
+                      helperText: 'แก้ไขยอดรวมตรงๆ ได้หากมี OT/ค่าเที่ยว หรือยอดจริงต่างจาก POS',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => recalcSsoFromGross(),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: isSS,
+                    title: const Text('ขึ้นทะเบียนประกันสังคม ม.33 (5% เพดาน 17,500 = สูงสุด 875 บ.)'),
+                    onChanged: (v) {
+                      setDialogState(() {
+                        isSS = v ?? true;
+                        recalcSsoFromGross();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: ssoCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'เงินสมทบ สปส. ส่วนลูกจ้าง (บาท)',
+                      helperText: 'ส่วนนายจ้างจะคำนวณเท่ากันโดยอัตโนมัติ',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ยกเลิก'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final newDays =
+                      double.tryParse(daysCtrl.text.trim()) ?? r.workDays;
+                  final newGross =
+                      double.tryParse(grossCtrl.text.trim()) ?? r.grossWage;
+                  final newEmpSso = isSS
+                      ? (double.tryParse(ssoCtrl.text.trim()) ??
+                          HrPayrollRules.computeSocialSecurityContribution(
+                            newGross,
+                            isSocialSecurity: true,
+                          ))
+                      : 0.0;
+                  Navigator.pop(
+                    ctx,
+                    r.copyWith(
+                      workDays: newDays,
+                      grossWage: newGross,
+                      isSocialSecurity: isSS,
+                      employeeSocialSecurity: newEmpSso,
+                      employerSocialSecurity: newEmpSso,
+                      totalSocialSecurity: newEmpSso * 2,
+                    ),
+                  );
+                },
+                child: const Text('ตกลงปรับยอด'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    daysCtrl.dispose();
+    grossCtrl.dispose();
+    ssoCtrl.dispose();
+
+    if (updated != null && mounted) {
+      setState(() => _records[index] = updated);
+    }
   }
 
   String _getThaiMonthYear(DateTime dt) {
@@ -515,8 +653,20 @@ class _MonthlySocialSecurityDialogState
                                           ),
                                           DataCell(Text(r.wageRateText)),
                                           DataCell(
-                                            Text(
-                                              '${r.workDays.toStringAsFixed(r.workDays % 1 == 0 ? 0 : 2)} วัน',
+                                            InkWell(
+                                              onTap: () => _editRecord(i),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    '${r.workDays.toStringAsFixed(r.workDays % 1 == 0 ? 0 : 2)} วัน',
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Icon(Icons.edit,
+                                                      size: 14,
+                                                      color: Colors.indigo.shade400),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                           DataCell(
@@ -532,10 +682,22 @@ class _MonthlySocialSecurityDialogState
                                             ),
                                           ),
                                           DataCell(
-                                            Text(
-                                              '฿${_currencyFormat.format(r.grossWage)}',
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.w600),
+                                            InkWell(
+                                              onTap: () => _editRecord(i),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    '฿${_currencyFormat.format(r.grossWage)}',
+                                                    style: const TextStyle(
+                                                        fontWeight: FontWeight.w600),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Icon(Icons.edit,
+                                                      size: 14,
+                                                      color: Colors.indigo.shade400),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                           DataCell(
@@ -600,7 +762,7 @@ class _MonthlySocialSecurityDialogState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '💡 หมายเหตุเกณฑ์ประกันสังคม (ม.33): คำนวณเงินสมทบ 5% จากฐานค่าจ้างขั้นต่ำ 1,650 บาท และเพดานสูงสุดไม่เกิน 15,000 บาท (สมทบสูงสุด 750 บาท/คน/เดือน)',
+                      '💡 หมายเหตุเกณฑ์ประกันสังคม (ม.33): คำนวณเงินสมทบ 5% จากฐานค่าจ้างขั้นต่ำ 1,650 บาท และเพดานสูงสุดไม่เกิน 17,500 บาท (สมทบสูงสุด 875 บาท/คน/เดือน ตามกฎกระทรวงปี 2569–2571) — คลิกที่วันทำงานหรือค่าจ้างเพื่อปรับแก้ตัวเลขก่อนส่งออก Excel ได้',
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.amber.shade900,

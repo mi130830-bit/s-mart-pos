@@ -9,6 +9,7 @@ import '../customers/customer_search_dialog.dart';
 import '../customers/customer_form_dialog.dart';
 import '../../models/customer.dart';
 import '../../repositories/customer_repository.dart';
+import '../../utils/pos_reprint_barcode_router.dart';
 
 import 'widgets/digital_clock.dart';
 import 'widgets/customer_card.dart';
@@ -43,6 +44,7 @@ class PosPaymentPanel extends ConsumerWidget {
       barrierDismissible: false,
       builder: (ctx) => PaymentModal(onPaymentSuccess: onPaymentSuccess),
     );
+    PosReprintBarcodeRouter.requestPosFocus();
   }
 
   @override
@@ -69,13 +71,17 @@ class PosPaymentPanel extends ConsumerWidget {
           CustomerCard(
             customer: posState.currentCustomer,
             onQuickAddPressed: () => _showQuickAddCustomerDialog(context, posState),
-            onClearCustomer: () => posState.selectCustomer(null),
+            onClearCustomer: () {
+              posState.selectCustomer(null);
+              PosReprintBarcodeRouter.requestPosFocus();
+            },
             onSearchPressed: () async {
               final Customer? selected = await showDialog<Customer>(
                 context: context,
                 builder: (_) => const CustomerSearchDialog(),
               );
               if (selected != null) posState.selectCustomer(selected);
+              PosReprintBarcodeRouter.requestPosFocus();
             },
           ),
           const SizedBox(height: 10),
@@ -293,14 +299,14 @@ class PosPaymentPanel extends ConsumerWidget {
           )
         ],
       ),
-    );
+    ).then((_) => PosReprintBarcodeRouter.requestPosFocus());
   }
 
   void _showHeldBillsDialog(BuildContext context, PosStateNotifier posState) {
     showDialog(
       context: context,
       builder: (_) => const HeldBillsDialog(),
-    );
+    ).then((_) => PosReprintBarcodeRouter.requestPosFocus());
   }
 
   void _showQuickAddCustomerDialog(
@@ -313,5 +319,6 @@ class PosPaymentPanel extends ConsumerWidget {
     if (result != null) {
       posState.selectCustomer(result);
     }
+    PosReprintBarcodeRouter.requestPosFocus();
   }
 }

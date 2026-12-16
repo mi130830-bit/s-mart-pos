@@ -1,86 +1,34 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
-#include <flutter/method_channel.h>
-#include <flutter/standard_method_codec.h>
-#include <flutter/encodable_value.h>
 
 #include "flutter_window.h"
 #include "utils.h"
 
 #include <desktop_multi_window/desktop_multi_window_plugin.h>
+#include <screen_retriever_windows/screen_retriever_windows_plugin_c_api.h>
 #include <window_manager/window_manager_plugin.h>
 
-// ✅ 1. ต้องมีฟังก์ชันนี้ เพื่อเลือกโหลดเฉพาะ Plugin ที่จำเป็นให้จอ 2
+// ✅ ลงทะเบียนเฉพาะ Plugin ที่ปลอดภัยสำหรับหน้าต่างที่ 2 (Customer Display)
+// หมายเหตุ: desktop_multi_window 0.3.0 ลงทะเบียน InternalMultiWindowPlugin ให้หน้าต่างลูกเองแล้ว
+// ห้ามเรียก DesktopMultiWindowPluginRegisterWithRegistrar ซ้ำ และห้ามเก็บ static MethodChannel
+// ข้ามหน้าต่างลูกที่ถูก Destroy (ป้องกัน Access Violation 0xc0000005 เมื่อปิดแล้วเปิดจอ 2 ใหม่)
 void RegisterPluginsForSecondaryWindow(flutter::PluginRegistry* registry) {
-  // 🟢 เปิดตัวนี้: เพื่อให้รับส่งข้อมูลกับจอแม่ได้ (แก้ CHANNEL_UNREGISTERED)
-  DesktopMultiWindowPluginRegisterWithRegistrar(
-      registry->GetRegistrarForPlugin("DesktopMultiWindowPlugin"));
-
-  // ✅ เปิดตัวนี้: เพื่อให้จัดตำแหน่งและทำ Fullscreen จอ 2 ได้
   WindowManagerPluginRegisterWithRegistrar(
       registry->GetRegistrarForPlugin("WindowManagerPlugin"));
-
-  // 🔴 ปิดพวกนี้ให้หมด: เพื่อกัน Crash (Firebase C++ API ยังไม่รองรับ Multi-Window ดีนัก)
-  // FirebaseAuthPluginCApiRegisterWithRegistrar(registry->GetRegistrarForPlugin("FirebaseAuthPluginCApi"));
-  // FirebaseCorePluginCApiRegisterWithRegistrar(registry->GetRegistrarForPlugin("FirebaseCorePluginCApi"));
-}
-
-// ฟังก์ชันช่วยจัดตำแหน่งหน้าต่าง (เก็บไว้ใช้ได้)
-void WindowUtilsHandler(
-    const flutter::MethodCall<flutter::EncodableValue> &call,
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result,
-    flutter::FlutterViewController *controller) {
-  if (call.method_name() == "setBounds") {
-    const auto *arguments = std::get_if<flutter::EncodableMap>(call.arguments());
-    if (arguments) {
-       auto x_it = arguments->find(flutter::EncodableValue("x"));
-       auto y_it = arguments->find(flutter::EncodableValue("y"));
-       auto w_it = arguments->find(flutter::EncodableValue("width"));
-       auto h_it = arguments->find(flutter::EncodableValue("height"));
-       
-       if (x_it != arguments->end() && y_it != arguments->end() &&
-           w_it != arguments->end() && h_it != arguments->end()) {
-           
-           double x = std::get<double>(x_it->second);
-           double y = std::get<double>(y_it->second);
-           double width = std::get<double>(w_it->second);
-           double height = std::get<double>(h_it->second);
-
-           HWND hwnd = controller->view()->GetNativeWindow();
-           SetWindowPos(hwnd, HWND_TOP, (int)x, (int)y, (int)width, (int)height, SWP_SHOWWINDOW);
-           result->Success();
-           return;
-       }
-    }
-    result->Error("INVALID_ARGUMENTS", "Missing x, y, width, or height");
-  } else {
-    result->NotImplemented();
-  }
+  ScreenRetrieverWindowsPluginCApiRegisterWithRegistrar(
+      registry->GetRegistrarForPlugin("ScreenRetrieverWindowsPluginCApi"));
 }
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  
-  // Callback นี้จะทำงานเมื่อจอ 2 ถูกสร้าง
+  // Callback นี้จะทำงานทุกครั้งที่จอ 2 ถูกสร้างใหม่
   DesktopMultiWindowSetWindowCreatedCallback([](void *controller) {
     auto *flutter_view_controller =
         static_cast<flutter::FlutterViewController *>(controller);
-    
-    // ✅ 2. เรียกฟังก์ชัน Register ที่เราเตรียมไว้ (จุดสำคัญที่สุด!)
-    // ถ้าไม่มีบรรทัดนี้ จอ 2 จะเป็นใบ้ คุยกับใครไม่ได้
-    RegisterPluginsForSecondaryWindow(flutter_view_controller->engine());
-
-    // Channel พิเศษสำหรับย้ายตำแหน่งจอ
-    static auto channel =
-        std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-            flutter_view_controller->engine()->messenger(), "pos_desktop/window_utils",
-            &flutter::StandardMethodCodec::GetInstance());
-
-    channel->SetMethodCallHandler(
-        [flutter_view_controller](const auto &call, auto result) {
-            WindowUtilsHandler(call, std::move(result), flutter_view_controller);
-        });
+    if (flutter_view_controller && flutter_view_controller->engine()) {
+      RegisterPluginsForSecondaryWindow(flutter_view_controller->engine());
+    }
   });
 
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

@@ -6,6 +6,7 @@ import '../../../state/hr/payroll_provider.dart';
 import '../widgets/payroll/payroll_current_view.dart';
 import '../widgets/payroll/payroll_history_view.dart';
 import '../widgets/payroll/monthly_social_security_dialog.dart';
+import '../widgets/payroll/monthly_payroll_sheet_dialog.dart';
 // (removed tight coupling imports)
 
 
@@ -445,6 +446,19 @@ class _HrPayrollTabState extends ConsumerState<HrPayrollTab> {
                       foregroundColor: Colors.white,
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => MonthlyPayrollSheetDialog(
+                          initialMonth: _startDate,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('ฟอร์มค่าแรงรายเดือน (1 คน/แผ่น)'),
+                  ),
                 ] : [
                   ElevatedButton.icon(
                     onPressed: () {
@@ -461,6 +475,19 @@ class _HrPayrollTabState extends ConsumerState<HrPayrollTab> {
                       backgroundColor: Colors.indigo,
                       foregroundColor: Colors.white,
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => MonthlyPayrollSheetDialog(
+                          initialMonth: _historyStart,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('ฟอร์มค่าแรงรายเดือน (1 คน/แผ่น)'),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton.icon(

@@ -12,42 +12,112 @@ extension PosOrderExtension on PosStateNotifier {
         defaultValue: false);
   }
 
+  String? _maskCustomerDisplayName(Customer? customer) {
+    if (customer == null) return null;
+    String first = customer.firstName.trim();
+    String last = (customer.lastName ?? '').trim();
+
+    if (last.isEmpty && first.contains(' ')) {
+      final parts = first.split(RegExp(r'\s+'));
+      first = parts.first;
+      last = parts.skip(1).join(' ').trim();
+    }
+
+    if (first.isEmpty && last.isEmpty) return null;
+    if (last.isEmpty) return first;
+
+    final maskedLast = last.length > 3
+        ? '${last.substring(0, 3)}xxxx'
+        : '${last.substring(0, 1)}xxx';
+    return '$first $maskedLast';
+  }
+
+  int? _remainingCustomerPoints(Customer? customer) {
+    if (customer == null) return null;
+    return (customer.currentPoints - _pointsToRedeem).clamp(0, 999999999);
+  }
+
+  String buildPromptPayQrPayload(double amount) {
+    final globalSettings = SettingsService();
+    String promptPayId = globalSettings.promptPayId.trim();
+    if (promptPayId.isEmpty) {
+      promptPayId = (globalSettings.getString('bank_account') ?? '').trim();
+    }
+    if (promptPayId.isEmpty) return '';
+    try {
+      return PromptPayHelper.generatePayload(
+        promptPayId,
+        amount: amount > 0 ? amount : null,
+      );
+    } catch (e) {
+      debugPrint('PromptPay Generate Error: $e');
+      return '';
+    }
+  }
+
   void _updateDisplay() {
     if (cart.isEmpty && _currentCustomer == null) {
       _hardwareService.showIdle();
     } else {
-      _hardwareService.updateCart(grandTotal: grandTotal, items: cart);
+      _hardwareService.updateCart(
+        grandTotal: grandTotal,
+        subTotal: subtotalBeforeDiscount,
+        discount: discountAmount,
+        items: cart,
+        customerName: _maskCustomerDisplayName(_currentCustomer),
+        customerPoints: _remainingCustomerPoints(_currentCustomer),
+      );
     }
   }
 
   void updateCustomerDisplay({double received = 0.0, double change = 0.0}) {
     _hardwareService.updateCart(
-        grandTotal: grandTotal,
-        items: cart,
-        received: received,
-        change: change);
+      grandTotal: grandTotal,
+      subTotal: subtotalBeforeDiscount,
+      discount: discountAmount,
+      items: cart,
+      received: received,
+      change: change,
+      customerName: _maskCustomerDisplayName(_currentCustomer),
+      customerPoints: _remainingCustomerPoints(_currentCustomer),
+    );
+  }
+
+  /// แสดงหน้าสรุปคิดเงินสไตล์ CJ + QR PromptPay เฉพาะบนจอที่ 2 (Customer Display)
+  Future<void> showCheckoutOnCustomerDisplay({
+    required double qrAmount,
+    double received = 0.0,
+    double change = 0.0,
+  }) async {
+    final double dueTotal = paymentDue > 0 ? paymentDue : grandTotal;
+    final String qrData = buildPromptPayQrPayload(qrAmount);
+    await _hardwareService.showCustomerDisplayCheckout(
+      qrData: qrData,
+      amount: qrAmount,
+      total: dueTotal,
+      subTotal: subtotalBeforeDiscount,
+      discount: discountAmount,
+      received: received,
+      change: change,
+      customerName: _maskCustomerDisplayName(_currentCustomer),
+      customerPoints: _remainingCustomerPoints(_currentCustomer),
+      items: cart,
+    );
   }
 
   Future<void> showPaymentQr(double amount) async {
-    final globalSettings = SettingsService();
-    String qrData = '';
-
-    // Check promptpay_id first, then fallback to bank_account if configured
-    String promptPayId = globalSettings.promptPayId.trim();
-    if (promptPayId.isEmpty) {
-      promptPayId = (globalSettings.getString('bank_account') ?? '').trim();
-    }
-
-    if (promptPayId.isNotEmpty) {
-      try {
-        qrData = PromptPayHelper.generatePayload(promptPayId,
-            amount: amount > 0 ? amount : null);
-      } catch (e) {
-        debugPrint('PromptPay Generate Error: $e');
-      }
-    }
+    final double dueTotal = paymentDue > 0 ? paymentDue : grandTotal;
+    final String qrData = buildPromptPayQrPayload(amount);
     await _hardwareService.showQrCode(
-        qrData: qrData, amount: amount, total: grandTotal, items: cart);
+      qrData: qrData,
+      amount: amount,
+      total: dueTotal,
+      subTotal: subtotalBeforeDiscount,
+      discount: discountAmount,
+      customerName: _maskCustomerDisplayName(_currentCustomer),
+      customerPoints: _remainingCustomerPoints(_currentCustomer),
+      items: cart,
+    );
   }
 
   void resetDisplay() => _updateDisplay();
@@ -87,6 +157,10 @@ extension PosOrderExtension on PosStateNotifier {
       final currentItems = List<OrderItem>.from(cart);
       final currentCust = _currentCustomer;
       final currentTotal = grandTotal;
+      final currentSubTotal = subtotalBeforeDiscount;
+      final currentDiscount = discountAmount;
+      final remainingPoints = _remainingCustomerPoints(currentCust);
+      final maskedCustomerName = _maskCustomerDisplayName(currentCust);
       final received = PaymentTotalsService.received(payments);
       final currentChange =
           PaymentTotalsService.change(grandTotal, received);
@@ -135,6 +209,10 @@ extension PosOrderExtension on PosStateNotifier {
         received: received,
         change: currentChange,
         total: currentTotal,
+        subTotal: currentSubTotal,
+        discount: currentDiscount,
+        customerName: maskedCustomerName,
+        customerPoints: remainingPoints,
         items: currentItems,
       );
       return orderId;

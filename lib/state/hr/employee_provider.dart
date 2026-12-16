@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/foundation.dart';
 import '../../models/hr/employee_profile.dart';
 import '../../repositories/hr/employee_repository.dart';
-import '../../services/firestore_rest_service.dart';
 import '../../repositories/activity_repository.dart';
 import '../auth_provider.dart';
 
@@ -87,7 +85,6 @@ class EmployeeNotifier extends AutoDisposeNotifier<EmployeeState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       await _repo.create(emp);
-      await _syncToFirestore(emp);
       
       ActivityRepository().log(
         userId: ref.read(authProvider).currentUser?.id,
@@ -106,7 +103,6 @@ class EmployeeNotifier extends AutoDisposeNotifier<EmployeeState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       await _repo.update(emp);
-      await _syncToFirestore(emp);
 
       ActivityRepository().log(
         userId: ref.read(authProvider).currentUser?.id,
@@ -121,36 +117,10 @@ class EmployeeNotifier extends AutoDisposeNotifier<EmployeeState> {
     }
   }
 
-  Future<void> _syncToFirestore(EmployeeProfile emp) async {
-    if (emp.firebaseUid != null && emp.firebaseUid!.isNotEmpty) {
-      try {
-        await FirestoreRestService.updateDocument('users', emp.firebaseUid!, {
-          'name': emp.displayName ?? '',
-          'role': emp.roleType.toLowerCase(),
-          'isActive': emp.isActive,
-          'phone': emp.phone ?? '',
-        });
-      } catch (e) {
-        // Log error but don't fail the whole transaction
-        debugPrint('Firestore Sync Error: $e');
-      }
-    }
-  }
-
   Future<void> deactivate(int id) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final emp = await _repo.getById(id);
       await _repo.deactivate(id);
-      if (emp != null) {
-        if (emp.firebaseUid != null && emp.firebaseUid!.isNotEmpty) {
-          try {
-            await FirestoreRestService.deleteDocument('users', emp.firebaseUid!);
-          } catch (e) {
-            debugPrint('Firestore Delete Error: $e');
-          }
-        }
-      }
       await loadAll();
     } catch (e) {
       state = state.copyWith(error: e.toString(), isLoading: false);

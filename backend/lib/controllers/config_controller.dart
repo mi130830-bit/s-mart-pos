@@ -14,37 +14,80 @@ class ConfigController {
     // ดึง PromptPay ID + QR Mode + Static QR Image (base64) จาก MySQL
     router.get('/promptpay', _handleGetPromptPay);
     router.get('/store-location', _getStoreLocation);
+    router.get('/mobile-version', _getMobileVersion);
     router.get('/stock-check-template', _getStockCheckTemplate);
     router.post('/stock-check-template', _saveStockCheckTemplate);
 
     return router;
   }
 
-  static const _templateKey = 'stock_check_template_v1';
-  static const _defaultTemplate = [
-    {'id': 'pole-7m', 'name': 'เสาไฟฟ้า 7ม.', 'unit': 'หน่วย', 'enabled': true, 'order': 0},
-    {'id': 'fence-post', 'name': 'เสารั้ว', 'unit': 'หน่วย', 'enabled': true, 'order': 1},
-    {'id': 'fence-post-hole', 'name': 'เสารั้วมีรู', 'unit': 'หน่วย', 'enabled': true, 'order': 2},
-    {'id': 'support-pole', 'name': 'เสาค้ำ', 'unit': 'หน่วย', 'enabled': true, 'order': 3},
-    {'id': 'boundary-pole', 'name': 'เสาหลักแดน', 'unit': 'หน่วย', 'enabled': true, 'order': 4},
-    {'id': 'well-cover-60-solid', 'name': 'ฝาวงบ่อ60ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 5},
-    {'id': 'well-cover-60-small-hole', 'name': 'ฝาวงบ่อ60ซม.รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 6},
-    {'id': 'well-cover-80-solid', 'name': 'ฝาวงบ่อ80ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 7},
-    {'id': 'well-cover-80-small-hole', 'name': 'ฝาวงบ่อ80ซม. รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 8},
-    {'id': 'well-cover-100-solid', 'name': 'ฝาวงบ่อ100ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 9},
-    {'id': 'well-cover-100-small-hole', 'name': 'ฝาวงบ่อ100ซม.รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 10},
-    {'id': 'well-cover-120-solid', 'name': 'ฝาวงบ่อ120ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 11},
-    {'id': 'well-cover-120-small-hole', 'name': 'ฝาวงบ่อ120ซม. รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 12},
-  ];
+  static const _templateKeys = {
+    'stock_check': 'stock_check_template_v1',
+    'material_used': 'material_used_template_v1',
+    'production': 'production_template_v1',
+  };
+
+  static const _defaultTemplates = <String, List<Map<String, dynamic>>>{
+    'stock_check': [
+      {'id': 'pole-7m', 'name': 'เสาไฟฟ้า 7ม.', 'unit': 'หน่วย', 'enabled': true, 'order': 0},
+      {'id': 'fence-post', 'name': 'เสารั้ว', 'unit': 'หน่วย', 'enabled': true, 'order': 1},
+      {'id': 'fence-post-hole', 'name': 'เสารั้วมีรู', 'unit': 'หน่วย', 'enabled': true, 'order': 2},
+      {'id': 'support-pole', 'name': 'เสาค้ำ', 'unit': 'หน่วย', 'enabled': true, 'order': 3},
+      {'id': 'boundary-pole', 'name': 'เสาหลักแดน', 'unit': 'หน่วย', 'enabled': true, 'order': 4},
+      {'id': 'well-cover-60-solid', 'name': 'ฝาวงบ่อ60ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 5},
+      {'id': 'well-cover-60-small-hole', 'name': 'ฝาวงบ่อ60ซม.รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 6},
+      {'id': 'well-cover-80-solid', 'name': 'ฝาวงบ่อ80ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 7},
+      {'id': 'well-cover-80-small-hole', 'name': 'ฝาวงบ่อ80ซม. รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 8},
+      {'id': 'well-cover-100-solid', 'name': 'ฝาวงบ่อ100ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 9},
+      {'id': 'well-cover-100-small-hole', 'name': 'ฝาวงบ่อ100ซม.รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 10},
+      {'id': 'well-cover-120-solid', 'name': 'ฝาวงบ่อ120ซม. ตัน', 'unit': 'หน่วย', 'enabled': true, 'order': 11},
+      {'id': 'well-cover-120-small-hole', 'name': 'ฝาวงบ่อ120ซม. รูเล็ก', 'unit': 'หน่วย', 'enabled': true, 'order': 12},
+    ],
+    'material_used': [
+      {'id': 'mat-fence-post-frame', 'name': 'โครงเสารั้ว', 'unit': 'โครง', 'enabled': true, 'order': 0},
+      {'id': 'mat-well-cover-60', 'name': 'โครงฝาวงบ่อ 60 ซม.', 'unit': 'โครง', 'enabled': true, 'order': 1},
+      {'id': 'mat-well-cover-80', 'name': 'โครงฝาวงบ่อ 80 ซม.', 'unit': 'โครง', 'enabled': true, 'order': 2},
+      {'id': 'mat-well-cover-100', 'name': 'โครงฝาวงบ่อ 100 ซม.', 'unit': 'โครง', 'enabled': true, 'order': 3},
+      {'id': 'mat-well-cover-120', 'name': 'โครงฝาวงบ่อ 120 ซม.', 'unit': 'โครง', 'enabled': true, 'order': 4},
+      {'id': 'mat-light-pole-12mm', 'name': 'โครงเสาไฟ (เหล็ก 12 มม.)', 'unit': 'โครง', 'enabled': true, 'order': 5},
+      {'id': 'mat-black-wire-ball', 'name': 'ลวดดำ ลูก 2.4กก.+-', 'unit': 'ลูก', 'enabled': true, 'order': 6},
+    ],
+    'production': [
+      {'id': 'prod-pole-7m', 'name': 'เสาไฟฟ้า 7ม.', 'unit': 'ต้น', 'enabled': true, 'order': 0},
+      {'id': 'prod-fence-post', 'name': 'เสารั้ว', 'unit': 'ต้น', 'enabled': true, 'order': 1},
+      {'id': 'prod-fence-post-hole', 'name': 'เสารั้วมีรู', 'unit': 'ต้น', 'enabled': true, 'order': 2},
+      {'id': 'prod-support-pole', 'name': 'เสาค้ำ', 'unit': 'ต้น', 'enabled': true, 'order': 3},
+      {'id': 'prod-boundary-pole', 'name': 'เสาหลักแดน', 'unit': 'ต้น', 'enabled': true, 'order': 4},
+      {'id': 'prod-well-cover-60-solid', 'name': 'ฝาวงบ่อ60ซม. ตัน', 'unit': 'ฝา', 'enabled': true, 'order': 5},
+      {'id': 'prod-well-cover-60-hole', 'name': 'ฝาวงบ่อ60ซม.รูเล็ก', 'unit': 'ฝา', 'enabled': true, 'order': 6},
+      {'id': 'prod-well-cover-80-solid', 'name': 'ฝาวงบ่อ80ซม. ตัน', 'unit': 'ฝา', 'enabled': true, 'order': 7},
+      {'id': 'prod-well-cover-80-hole', 'name': 'ฝาวงบ่อ80ซม. รูเล็ก', 'unit': 'ฝา', 'enabled': true, 'order': 8},
+      {'id': 'prod-well-cover-100-solid', 'name': 'ฝาวงบ่อ100ซม. ตัน', 'unit': 'ฝา', 'enabled': true, 'order': 9},
+      {'id': 'prod-well-cover-100-hole', 'name': 'ฝาวงบ่อ100ซม.รูเล็ก', 'unit': 'ฝา', 'enabled': true, 'order': 10},
+      {'id': 'prod-well-cover-120-solid', 'name': 'ฝาวงบ่อ120ซม. ตัน', 'unit': 'ฝา', 'enabled': true, 'order': 11},
+      {'id': 'prod-well-cover-120-hole', 'name': 'ฝาวงบ่อ120ซม. รูเล็ก', 'unit': 'ฝา', 'enabled': true, 'order': 12},
+    ],
+  };
+
+  String? _resolveTemplateType(Request request) {
+    final raw = (request.url.queryParameters['type'] ?? 'stock_check').trim();
+    return _templateKeys.containsKey(raw) ? raw : null;
+  }
 
   Future<Response> _getStockCheckTemplate(Request request) async {
+    final type = _resolveTemplateType(request);
+    if (type == null) {
+      return Response.badRequest(body: jsonEncode({'error': 'invalid template type'}));
+    }
+    final key = _templateKeys[type]!;
+    final fallback = _defaultTemplates[type]!;
     try {
       final conn = await DbConfig().connection;
       final result = await conn.execute(
         'SELECT setting_value FROM system_settings WHERE setting_key = :key LIMIT 1',
-        {'key': _templateKey},
+        {'key': key},
       );
-      if (result.rows.isEmpty) return _templateResponse(0, _defaultTemplate);
+      if (result.rows.isEmpty) return _templateResponse(0, fallback);
       final value = result.rows.first.colAt(0) ?? '';
       final decoded = jsonDecode(value) as Map<String, dynamic>;
       return _templateResponse(
@@ -59,7 +102,14 @@ class ConfigController {
   Future<Response> _saveStockCheckTemplate(Request request) async {
     final contextUser = request.context['user'];
     final role = contextUser is Map ? contextUser['role']?.toString().toUpperCase() : '';
-    if (role != 'ADMIN' && role != 'HR') return Response.forbidden(jsonEncode({'error': 'ADMIN or HR role required'}));
+    if (!const {'ADMIN', 'HR', 'OWNER', 'MANAGER'}.contains(role)) {
+      return Response.forbidden(jsonEncode({'error': 'Admin/HR role required'}));
+    }
+    final type = _resolveTemplateType(request);
+    if (type == null) {
+      return Response.badRequest(body: jsonEncode({'error': 'invalid template type'}));
+    }
+    final key = _templateKeys[type]!;
     try {
       final body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
       final expected = body['expected_revision'];
@@ -70,11 +120,17 @@ class ConfigController {
       try {
         final current = await conn.execute(
           'SELECT setting_value FROM system_settings WHERE setting_key = :key FOR UPDATE',
-          {'key': _templateKey},
+          {'key': key},
         );
-        final currentRevision = current.rows.isEmpty
-            ? 0
-            : ((jsonDecode(current.rows.first.colAt(0) ?? '{}') as Map)['revision'] as num?)?.toInt() ?? 0;
+        int currentRevision = 0;
+        if (current.rows.isNotEmpty) {
+          try {
+            final parsed = jsonDecode(current.rows.first.colAt(0) ?? '{}');
+            if (parsed is Map) {
+              currentRevision = (parsed['revision'] as num?)?.toInt() ?? 0;
+            }
+          } catch (_) {}
+        }
         if (currentRevision != expected.toInt()) {
           await conn.execute('ROLLBACK');
           return Response(409, body: jsonEncode({'error': 'stale_revision', 'revision': currentRevision}));
@@ -83,7 +139,7 @@ class ConfigController {
         final value = jsonEncode({'revision': nextRevision, 'items': items});
         await conn.execute(
           'INSERT INTO system_settings (setting_key, setting_value) VALUES (:key, :value) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
-          {'key': _templateKey, 'value': value},
+          {'key': key, 'value': value},
         );
         await conn.execute('COMMIT');
         return _templateResponse(nextRevision, items);
@@ -227,6 +283,60 @@ class ConfigController {
     } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to load store location: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+  // GET /api/v1/config/mobile-version
+  Future<Response> _getMobileVersion(Request request) async {
+    try {
+      final conn = await DbConfig().connection;
+      final res = await conn.execute('''
+        SELECT setting_key, setting_value
+        FROM system_settings
+        WHERE setting_key IN (
+          'mobile_version_config',
+          'min_required_build_number',
+          'min_cashier_version',
+          'min_admin_version',
+          'min_hr_version',
+          'force_update_all',
+          'latest_build_number',
+          'play_store_url'
+        )
+      ''');
+      final Map<String, dynamic> out = {
+        'success': true,
+        'min_required_build_number': 140,
+        'force_update_all': false,
+        'play_store_url': '',
+      };
+      for (final row in res.rows) {
+        final k = row.colAt(0) ?? '';
+        final v = row.colAt(1) ?? '';
+        if (k == 'mobile_version_config' && v.isNotEmpty) {
+          try {
+            final parsed = jsonDecode(v);
+            if (parsed is Map) {
+              out.addAll(Map<String, dynamic>.from(parsed));
+            }
+          } catch (_) {}
+        } else if (k == 'force_update_all') {
+          out[k] = v.toLowerCase() == 'true' || v == '1';
+        } else if (k == 'play_store_url') {
+          out[k] = v;
+        } else if (k.isNotEmpty && v.isNotEmpty) {
+          out[k] = int.tryParse(v) ?? v;
+        }
+      }
+      return Response.ok(
+        jsonEncode(out),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to load mobile version config: $e'}),
         headers: {'content-type': 'application/json'},
       );
     }

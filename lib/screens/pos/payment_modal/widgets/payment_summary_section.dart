@@ -68,7 +68,7 @@ class PaymentSummarySection extends StatelessWidget {
           if (!isFullyPaid)
             _buildInfoColumn('ยังค้างชำระ', remaining, Colors.red)
           else
-            _buildInfoColumn(grandTotal < Decimal.zero ? 'ยอดคืน / ลดหนี้' : 'เงินทอน (Change)', change, Colors.green.shade800,
+            _buildInfoColumn(grandTotal < Decimal.zero ? 'ทอนเงิน / คืนเงิน' : 'เงินทอน (Change)', change, Colors.green.shade800,
                 fontSize: 36),
         ],
       ),

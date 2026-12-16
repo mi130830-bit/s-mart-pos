@@ -1,6 +1,39 @@
 part of 'stock_in_create_page.dart';
 
 extension _StockInCreateActions on _StockInCreatePageState {
+  List<Map<String, dynamic>> _buildItemsPayload() => _stockInItems
+      .map((item) => {
+            'poItemId': item.poItemId,
+            'productId': item.product.id,
+            'productName': item.product.name,
+            'quantity': item.quantity,
+            'costPrice': item.costPrice,
+            'retailPrice': item.product.retailPrice,
+            'total': item.total,
+          })
+      .toList();
+
+  Future<String> _savePartialPendingItems(
+      List<Map<String, dynamic>> itemsMap) =>
+      _stockRepo.updatePartialPurchaseOrderPendingItems(
+        poId: widget.existingPoId!,
+        supplierId: _selectedSupplierId,
+        totalAmount: _totalCost,
+        items: itemsMap,
+        documentNo: _docNoCtrl.text,
+        vatType: _vatType,
+        isPaid: _isPaid,
+        creditDays: _creditDays,
+        dueDate: _dueDate,
+        ownerType: _ownerType,
+        supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
+        taxInvoiceDate: _taxInvoiceDate,
+        clearTaxInvoiceDate: _taxInvoiceDate == null,
+        vatBaseAmount: _poVatBaseAmount,
+        vatAmount: _poVatAmount,
+        isDisallowedVat: _isDisallowedVat,
+      );
+
   void _processAction(String targetStatus) async {
     if (_stockInItems.isEmpty) return;
 
@@ -11,6 +44,20 @@ extension _StockInCreateActions on _StockInCreatePageState {
         type: 'warning',
       );
       return;
+    }
+
+    for (final item in _stockInItems) {
+      if (_poStatus == 'PARTIAL' &&
+          item.receivedQuantity > 0.000001 &&
+          item.quantity + 0.000001 < item.receivedQuantity) {
+        AlertService.show(
+          context: context,
+          message:
+              'จำนวนสั่งของ "${item.product.name}" ต้องไม่น้อยกว่าที่รับแล้ว (${item.receivedQuantity})',
+          type: 'warning',
+        );
+        return;
+      }
     }
 
     if (targetStatus == 'RECEIVED') {
@@ -100,6 +147,14 @@ extension _StockInCreateActions on _StockInCreatePageState {
 
     final bool isEditingReceived =
         widget.existingPoId != null && _poStatus == 'RECEIVED';
+    final bool isEditingPartialOnly = widget.existingPoId != null &&
+        _poStatus == 'PARTIAL' &&
+        targetStatus == 'ORDERED';
+    final bool partialBecomesCompleted = isEditingPartialOnly &&
+        _stockInItems
+            .any((i) => i.receivedQuantity > 0.000001) &&
+        _stockInItems
+            .every((i) => i.receivedQuantity + 0.000001 >= i.quantity);
 
     final bool? confirm = await ConfirmDialog.show(
       context,
@@ -107,12 +162,18 @@ extension _StockInCreateActions on _StockInCreatePageState {
           ? (isEditingReceived
               ? 'ยืนยันการแก้ไขข้อมูลรับเข้า?'
               : 'ยืนยันการรับเข้าสินค้า?')
-          : 'บันทึกใบสั่งซื้อ?',
+          : (isEditingPartialOnly
+              ? 'บันทึกการแก้ไขรายการค้างรับ?'
+              : 'บันทึกใบสั่งซื้อ?'),
       content: targetStatus == 'RECEIVED'
           ? (isEditingReceived
               ? 'ระบบจะทำการหักลบยอดเดิมออกทั้งหมด และบันทึกยอดใหม่เข้าไปแทน\n(สต็อกจะถูกปรับให้ตรงกับยอดใหม่)'
               : 'สินค้าจะถูกเพิ่มเข้าสต็อกทันทีและราคาทุนจะถูกอัปเดต')
-          : 'บันทึกเป็นใบสั่งซื้อ (ยังไม่เข้าสต็อก)',
+          : (partialBecomesCompleted
+              ? 'ไม่มีรายการค้างรับเหลือแล้ว ระบบจะปิดบิลนี้เป็นเสร็จสิ้น (RECEIVED) โดยไม่กระทบสต็อกที่รับไปแล้ว'
+              : (isEditingPartialOnly
+                  ? 'ระบบจะบันทึกเฉพาะรายการที่ยังไม่รับและหัวบิล โดยไม่กระทบสต็อกที่รับเข้าแล้ว'
+                  : 'บันทึกเป็นใบสั่งซื้อ (ยังไม่เข้าสต็อก)')),
       confirmText: 'ยืนยัน',
       cancelText: 'ยกเลิก',
     );
@@ -124,18 +185,12 @@ extension _StockInCreateActions on _StockInCreatePageState {
 
     try {
       _calculateTotals();
-      final itemsMap = _stockInItems
-          .map((item) => {
-                'productId': item.product.id,
-                'productName': item.product.name,
-                'quantity': item.quantity,
-                'costPrice': item.costPrice,
-                'retailPrice': item.product.retailPrice,
-                'total': item.total,
-              })
-          .toList();
+      final itemsMap = _buildItemsPayload();
 
-      if (widget.existingPoId != null) {
+      String resultStatus = targetStatus;
+      if (widget.existingPoId != null && isEditingPartialOnly) {
+        resultStatus = await _savePartialPendingItems(itemsMap);
+      } else if (widget.existingPoId != null) {
         await _stockRepo.updatePurchaseOrder(
           poId: widget.existingPoId!,
           supplierId: _selectedSupplierId,
@@ -201,7 +256,7 @@ extension _StockInCreateActions on _StockInCreatePageState {
               'บันทึก ${targetStatus == 'ORDERED' ? 'ใบสั่งซื้อ' : 'รับสินค้า'} เรียบร้อยแล้ว$shortageNotice',
           type: 'success',
         );
-        Navigator.pop(context, targetStatus);
+        Navigator.pop(context, resultStatus);
       }
     } catch (e) {
       if (mounted) {
@@ -231,36 +286,23 @@ extension _StockInCreateActions on _StockInCreatePageState {
     _applyState(() => _isLoading = true);
     try {
       _calculateTotals();
-      final itemsMap = _stockInItems
-          .map((item) => {
-                'productId': item.product.id,
-                'productName': item.product.name,
-                'quantity': item.quantity,
-                'costPrice': item.costPrice,
-                'retailPrice': item.product.retailPrice,
-                'total': item.total,
-              })
-          .toList();
+      final itemsMap = _buildItemsPayload();
 
       final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
           _stockInItems.any((i) => i.receivedQuantity > 0);
       if (hasPartialReceipts) {
-        await _stockRepo.updatePurchaseOrderHeaderMetadata(
-          poId: widget.existingPoId!,
-          supplierId: _selectedSupplierId,
-          documentNo: _docNoCtrl.text,
-          vatType: _vatType,
-          isPaid: _isPaid,
-          creditDays: _creditDays,
-          dueDate: _dueDate,
-          ownerType: _ownerType,
-          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
-          taxInvoiceDate: _taxInvoiceDate,
-          clearTaxInvoiceDate: _taxInvoiceDate == null,
-          vatBaseAmount: _poVatBaseAmount,
-          vatAmount: _poVatAmount,
-          isDisallowedVat: _isDisallowedVat,
-        );
+        final nextStatus = await _savePartialPendingItems(itemsMap);
+        if (nextStatus == 'RECEIVED') {
+          if (!mounted) return;
+          _applyState(() => _isLoading = false);
+          AlertService.show(
+            context: context,
+            message: '✅ บันทึกและปิดบิลเรียบร้อยแล้ว (ไม่มีรายการค้างรับเหลือ)',
+            type: 'success',
+          );
+          Navigator.of(context).pop('RECEIVED');
+          return;
+        }
       } else {
         await _stockRepo.updatePurchaseOrder(
           poId: widget.existingPoId!,
@@ -343,35 +385,22 @@ extension _StockInCreateActions on _StockInCreatePageState {
     _applyState(() => _isLoading = true);
 
     try {
-      final itemsMap = _stockInItems
-          .map((item) => {
-                'productId': item.product.id,
-                'productName': item.product.name,
-                'quantity': item.quantity,
-                'costPrice': item.costPrice,
-                'retailPrice': item.product.retailPrice,
-                'total': item.total,
-              })
-          .toList();
+      final itemsMap = _buildItemsPayload();
       final bool hasPartialReceipts = _poStatus == 'PARTIAL' ||
           _stockInItems.any((i) => i.receivedQuantity > 0);
       if (hasPartialReceipts) {
-        await _stockRepo.updatePurchaseOrderHeaderMetadata(
-          poId: widget.existingPoId!,
-          supplierId: _selectedSupplierId,
-          documentNo: _docNoCtrl.text,
-          vatType: _vatType,
-          isPaid: _isPaid,
-          creditDays: _creditDays,
-          dueDate: _dueDate,
-          ownerType: _ownerType,
-          supplierInvoiceNo: _supplierInvoiceNoCtrl.text,
-          taxInvoiceDate: _taxInvoiceDate,
-          clearTaxInvoiceDate: _taxInvoiceDate == null,
-          vatBaseAmount: _poVatBaseAmount,
-          vatAmount: _poVatAmount,
-          isDisallowedVat: _isDisallowedVat,
-        );
+        final nextStatus = await _savePartialPendingItems(itemsMap);
+        if (nextStatus == 'RECEIVED') {
+          if (!mounted) return;
+          _applyState(() => _isLoading = false);
+          AlertService.show(
+            context: context,
+            message: '✅ บันทึกและปิดบิลเรียบร้อยแล้ว (ไม่มีรายการค้างรับเหลือ)',
+            type: 'success',
+          );
+          Navigator.of(context).pop('RECEIVED');
+          return;
+        }
       } else {
         await _stockRepo.updatePurchaseOrder(
           poId: widget.existingPoId!,

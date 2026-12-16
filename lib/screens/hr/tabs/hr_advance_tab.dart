@@ -7,7 +7,6 @@ import '../../../state/auth_provider.dart';
 import '../../../state/hr/advance_provider.dart';
 import '../widgets/advance/advance_form_dialog.dart';
 import '../widgets/advance/advance_detail_dialog.dart';
-import '../../../services/hr/advance_sync_service.dart';
 import '../widgets/shared/hr_approve_reject_dialog.dart';
 import '../widgets/shared/hr_tab_header.dart';
 import '../widgets/shared/hr_view_segmented_button.dart';
@@ -78,11 +77,10 @@ class _HrAdvanceTabState extends ConsumerState<HrAdvanceTab> {
           HrTabHeader(
             title: title,
             onRefresh: () async {
-              SnackbarUtils.showLeft(context, 'กำลังซิงค์ข้อมูลเบิกเงินล่วงหน้าจากคลาวด์...');
-              await AdvanceSyncService().syncAdvanceRequestsFromCloud();
+              ref.read(advanceProvider.notifier).loadPending();
+              ref.read(advanceProvider.notifier).loadAllHistory();
               if (context.mounted) {
-                ref.read(advanceProvider.notifier).loadPending();
-                ref.read(advanceProvider.notifier).loadAllHistory();
+                SnackbarUtils.showLeft(context, 'อัปเดตข้อมูลเบิกเงินจาก MySQL เรียบร้อย');
               }
             },
             onCreate: () => showDialog(context: context, builder: (context) => const AdvanceFormDialog()),

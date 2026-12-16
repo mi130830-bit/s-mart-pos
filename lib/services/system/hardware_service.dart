@@ -32,15 +32,23 @@ class HardwareService {
   void updateCart({
     required double grandTotal,
     required List<OrderItem> items,
+    double subTotal = 0.0,
+    double discount = 0.0,
     double received = 0.0,
     double change = 0.0,
+    String? customerName,
+    int? customerPoints,
   }) {
     if (_suppressDisplayUpdate) return;
     _displayService.updateCart(
       total: grandTotal,
+      subTotal: subTotal,
+      discount: discount,
       items: items,
       received: received,
       change: change,
+      customerName: customerName,
+      customerPoints: customerPoints,
     );
     _cashierFeedService.updateCart(
       total: grandTotal,
@@ -61,11 +69,19 @@ class HardwareService {
     required double change,
     required double total,
     required List<OrderItem> items,
+    double subTotal = 0.0,
+    double discount = 0.0,
+    String? customerName,
+    int? customerPoints,
   }) async {
     await _displayService.showSuccess(
       received: received,
       change: change,
       total: total,
+      subTotal: subTotal,
+      discount: discount,
+      customerName: customerName,
+      customerPoints: customerPoints,
       items: items,
     );
     _cashierFeedService.showSuccess(
@@ -76,20 +92,57 @@ class HardwareService {
     );
   }
 
+  /// สั่งเฉพาะหน้าจอที่ 2 (Customer Display) ให้แสดงหน้าสรุปคิดเงินสไตล์ CJ + QR
+  /// โดยไม่ส่งคำสั่งไปทับสถานะบนจอ ESP32 ตัวเล็ก
+  Future<void> showCustomerDisplayCheckout({
+    required String qrData,
+    required double amount,
+    required double total,
+    required List<OrderItem> items,
+    double subTotal = 0.0,
+    double discount = 0.0,
+    double received = 0.0,
+    double change = 0.0,
+    String? customerName,
+    int? customerPoints,
+  }) async {
+    _suppressDisplayUpdate = false;
+    await _displayService.showCheckoutSummary(
+      qrData: qrData,
+      amount: amount,
+      total: total,
+      subTotal: subTotal,
+      discount: discount,
+      received: received,
+      change: change,
+      customerName: customerName,
+      customerPoints: customerPoints,
+      items: items,
+    );
+  }
+
   Future<void> showQrCode({
     required String qrData,
     required double amount,
     required double total,
     required List<OrderItem> items,
+    double subTotal = 0.0,
+    double discount = 0.0,
+    String? customerName,
+    int? customerPoints,
   }) async {
     _suppressDisplayUpdate = false;
     await _displayService.showQrCode(
       qrData: qrData,
       amount: amount,
       total: total,
+      subTotal: subTotal,
+      discount: discount,
       items: items,
       received: amount,
       change: 0.0,
+      customerName: customerName,
+      customerPoints: customerPoints,
     );
     _cashierFeedService.showQrCode(
       total: total,

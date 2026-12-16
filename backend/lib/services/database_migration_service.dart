@@ -20,6 +20,11 @@ class DatabaseMigrationService {
   static const customerPinCodeVersion = '20260829_011_customer_pin_code';
   static const customerPdpaTaxProfileVersion =
       '20261201_013_customer_pdpa_tax_profile';
+  static const monthlyPayrollSheetsVersion =
+      '20261201_014_monthly_payroll_sheets';
+  static const monthlyPayrollSummaryOverridesVersion =
+      '20261201_015_monthly_payroll_summary_overrides';
+  static const posPreOrderQueueVersion = '20261203_016_pos_pre_order_queue';
 
   Future<void> run() async {
     final conn = await DbConfig().connection;
@@ -72,6 +77,21 @@ class DatabaseMigrationService {
       conn,
       customerPdpaTaxProfileVersion,
       () => _customerPdpaTaxProfile(conn),
+    );
+    await _apply(
+      conn,
+      monthlyPayrollSheetsVersion,
+      () => _monthlyPayrollSheets(conn),
+    );
+    await _apply(
+      conn,
+      monthlyPayrollSummaryOverridesVersion,
+      () => _monthlyPayrollSummaryOverrides(conn),
+    );
+    await _apply(
+      conn,
+      posPreOrderQueueVersion,
+      () => _posPreOrderQueue(conn),
     );
   }
 
@@ -678,5 +698,127 @@ class DatabaseMigrationService {
       'pdpa_version',
       'VARCHAR(32) NULL COMMENT "เวอร์ชันนโยบาย PDPA ที่ยอมรับ"',
     );
+  }
+
+  Future<void> _monthlyPayrollSheets(dynamic conn) async {
+    await _ensureColumn(
+      conn,
+      'employee_profile',
+      'full_name',
+      'VARCHAR(150) NULL COMMENT "ชื่อ-นามสกุลจริงตามบัตรประชาชน"',
+    );
+    await conn.execute('''
+      CREATE TABLE IF NOT EXISTS monthly_payroll_sheet (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        `year_month` CHAR(7) NOT NULL COMMENT 'YYYY-MM e.g. 2027-01',
+        sheet_doc_prefix VARCHAR(32) NOT NULL COMMENT 'e.g. WP-2570-01',
+        weeks_json TEXT NOT NULL COMMENT 'JSON array of Mon-Sat weeks whose Saturday falls in YYYY-MM',
+        employee_count INT NOT NULL DEFAULT 0,
+        created_source VARCHAR(20) NOT NULL DEFAULT 'WEB' COMMENT 'WEB or POS_DESKTOP',
+        created_by VARCHAR(100) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_monthly_payroll_sheet_ym (`year_month`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ''');
+    await conn.execute('''
+      CREATE TABLE IF NOT EXISTS monthly_payroll_sheet_item (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        sheet_id INT NOT NULL,
+        employee_id INT NOT NULL,
+        doc_no VARCHAR(40) NOT NULL,
+        employee_code VARCHAR(30) NOT NULL,
+        employee_name VARCHAR(150) NOT NULL,
+        id_card VARCHAR(20) NOT NULL DEFAULT '',
+        position VARCHAR(100) NOT NULL DEFAULT '',
+        wage_type VARCHAR(20) NOT NULL DEFAULT 'DAILY',
+        pay_cycle VARCHAR(20) NOT NULL DEFAULT 'WEEKLY',
+        rate_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        is_social_security TINYINT(1) NOT NULL DEFAULT 1,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_payroll_sheet_emp (sheet_id, employee_id),
+        KEY idx_payroll_sheet_id (sheet_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ''');
+  }
+
+  Future<void> _monthlyPayrollSummaryOverrides(dynamic conn) async {
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'auto_work_days',
+      'DECIMAL(6,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'work_days',
+      'DECIMAL(6,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'regular_pay',
+      'DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'ot_or_extra',
+      'DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'sso_employee',
+      'DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'sso_employer',
+      'DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'wht_pnd1',
+      'DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+    );
+    await _ensureColumn(
+      conn,
+      'monthly_payroll_sheet_item',
+      'is_overridden',
+      'TINYINT(1) NOT NULL DEFAULT 0',
+    );
+  }
+
+  Future<void> _posPreOrderQueue(dynamic conn) async {
+    await conn.execute('''
+      CREATE TABLE IF NOT EXISTS pos_pre_order_queue (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        order_id INT NOT NULL,
+        product_id INT NOT NULL,
+        product_name VARCHAR(255) NOT NULL,
+        customer_id INT NULL,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(64) NULL,
+        qty_ordered DECIMAL(12,4) NOT NULL,
+        qty_fulfilled DECIMAL(12,4) NOT NULL DEFAULT 0.0000,
+        unit_name VARCHAR(64) NULL,
+        conversion_factor DECIMAL(12,4) NOT NULL DEFAULT 1.0000,
+        promised_date DATE NOT NULL,
+        status ENUM('WAITING','READY','COMPLETED','CANCELLED') NOT NULL DEFAULT 'WAITING',
+        note TEXT NULL,
+        created_by INT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        ready_at DATETIME NULL,
+        completed_at DATETIME NULL,
+        KEY idx_preorder_product_status (product_id, status),
+        KEY idx_preorder_order (order_id),
+        KEY idx_preorder_promised (promised_date, status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ''');
   }
 }

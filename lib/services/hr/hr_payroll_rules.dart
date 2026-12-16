@@ -5,11 +5,12 @@ class HrPayrollRules {
   HrPayrollRules._();
 
   static const double ssoMinWageBase = 1650.0;
-  static const double ssoMaxWageBase = 15000.0;
+  static const double ssoMaxWageBase = 17500.0;
   static const double ssoRate = 0.05;
 
   /// Computes employee Social Security contribution using the statutory
-  /// 1,650 - 15,000 THB wage base band (5%, rounded to nearest THB: 83 - 750 THB).
+  /// 1,650 - 17,500 THB wage base band (5%, rounded to nearest THB: 83 - 875 THB,
+  /// Ministerial Regulation B.E. 2569-2571).
   static double computeSocialSecurityContribution(
     double grossWage, {
     required bool isSocialSecurity,

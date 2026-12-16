@@ -143,27 +143,23 @@ class _PurchaseOrderListTabState extends State<PurchaseOrderListTab> {
                   ),
               ],
             ),
-            onTap: status == 'PARTIAL'
-                ? null
-                : () async {
-                    final result = await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(
-                              title: Text('จัดการใบสั่งซื้อ #${order['id']}')),
-                          body: StockInCreatePage(
-                              existingPoId:
-                                  int.tryParse(order['id'].toString())),
-                        ),
-                      ),
-                    );
-                    if (result == true ||
-                        (result is String && result.isNotEmpty)) {
-                      _loadData();
-                      widget.onRefresh?.call();
-                    }
-                  },
+            onTap: () async {
+              final result = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(
+                        title: Text('จัดการใบสั่งซื้อ #${order['id']}')),
+                    body: StockInCreatePage(
+                        existingPoId: int.tryParse(order['id'].toString())),
+                  ),
+                ),
+              );
+              if (result == true || (result is String && result.isNotEmpty)) {
+                _loadData();
+                widget.onRefresh?.call();
+              }
+            },
           ),
         );
       },

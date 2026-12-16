@@ -21,6 +21,7 @@ import 'controllers/employee_controller.dart';
 import 'controllers/work_log_controller.dart';
 import 'controllers/attendance_controller.dart';
 import 'controllers/hr_controller.dart';
+import 'controllers/payroll_sheet_controller.dart';
 import 'controllers/shop_controller.dart';
 import 'controllers/membership_controller.dart';
 import 'controllers/tier_settings_controller.dart';
@@ -29,6 +30,7 @@ import 'controllers/chat_controller.dart';
 import 'controllers/cashier_feed_controller.dart';
 import 'controllers/vehicle_controller.dart';
 import 'controllers/stock_audit_controller.dart';
+import 'controllers/print_controller.dart';
 import 'package:shelf/shelf.dart';
 import 'middlewares/jwt_middleware.dart';
 import 'middlewares/liff_auth_middleware.dart';
@@ -195,12 +197,24 @@ class ApiRouter {
     );
     router.mount('/hr', securedPipeline.addHandler(HrController().router.call));
     router.mount(
+      '/payroll-sheets',
+      Pipeline()
+          .addMiddleware(
+            lanOrStaffAuthMiddleware(jwtAccessSecret: _jwtAccessSecret),
+          )
+          .addHandler(PayrollSheetController().router.call),
+    );
+    router.mount(
       '/vehicles',
       storeStaffGuard.addHandler(VehicleController().router.call),
     );
     router.mount(
       '/config',
       securedPipeline.addHandler(ConfigController().router.call),
+    );
+    router.mount(
+      '/print',
+      storeStaffGuard.addHandler(PrintController().router.call),
     );
     router.mount(
       '/paint',

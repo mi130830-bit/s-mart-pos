@@ -16,7 +16,6 @@ class PendingWorkLogFloatingBanner extends ConsumerStatefulWidget {
 class _PendingWorkLogFloatingBannerState
     extends ConsumerState<PendingWorkLogFloatingBanner>
     with SingleTickerProviderStateMixin {
-  int _dismissedCount = 0;
   String _dismissedSyncId = '';
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -40,21 +39,18 @@ class _PendingWorkLogFloatingBannerState
       final prefs = await SharedPreferences.getInstance();
       if (mounted) {
         setState(() {
-          _dismissedCount = prefs.getInt('dismissed_work_log_count') ?? 0;
           _dismissedSyncId = prefs.getString('dismissed_work_log_sync_id') ?? '';
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _dismissCurrent(int count, String syncId) async {
+  Future<void> _dismissCurrent(String syncId) async {
     setState(() {
-      _dismissedCount = count;
       _dismissedSyncId = syncId;
     });
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('dismissed_work_log_count', count);
       await prefs.setString('dismissed_work_log_sync_id', syncId);
     } catch (_) {}
   }
@@ -66,10 +62,6 @@ class _PendingWorkLogFloatingBannerState
   }
 
   void _navigateToStockAdjustment() {
-    // 0. ซ่อนแบนเนอร์ทันทีเมื่อกดตรวจรับ และจำค่าถาวร
-    final workLogState = ref.read(pendingWorkLogProvider);
-    _dismissCurrent(workLogState.pendingCount, workLogState.latestSyncId);
-
     // 1. สลับเมนูหลักของ POS ไปที่ "สินค้า/คลัง" (index 1)
     ref.read(mainNavigationProvider.notifier).state = 1;
     // 2. สลับหน้าย่อยของสินค้า/คลัง ไปที่ "เช็ค/ปรับปรุงสต็อก (ADJUST)"
@@ -80,11 +72,9 @@ class _PendingWorkLogFloatingBannerState
 
   @override
   Widget build(BuildContext context) {
-    // 🔒 1. เช็คสิทธิ์ผู้ใช้: แสดงเฉพาะ Admin หรือผู้ใช้ที่มีสิทธิ์ adjust_stock เท่านั้น
+    // 🔒 1. เช็คสิทธิ์ผู้ใช้: แสดงเฉพาะ Admin เท่านั้น (แคชเชียร์ไม่ต้องเห็น)
     final authState = ref.watch(authProvider);
-    final canAdjustStock =
-        authState.isAdmin || authState.hasPermission('adjust_stock');
-    if (!canAdjustStock) {
+    if (!authState.isAdmin) {
       return const SizedBox.shrink();
     }
 
@@ -99,44 +89,53 @@ class _PendingWorkLogFloatingBannerState
     final pendingCount = workLogState.pendingCount;
 
     if (pendingCount <= 0) {
+      if (_dismissedSyncId.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _dismissCurrent('');
+        });
+      }
       return const SizedBox.shrink();
     }
 
     final isSameJobDismissed = workLogState.latestSyncId.isNotEmpty &&
         workLogState.latestSyncId == _dismissedSyncId;
-    final isCountDismissed = pendingCount <= _dismissedCount;
 
-    if (isSameJobDismissed || isCountDismissed) {
+    if (isSameJobDismissed) {
       return const SizedBox.shrink();
     }
 
+    final String titleText = switch (workLogState.latestLogType) {
+      'production' => 'มีใบงานหล่อ (+) ใหม่',
+      'material_used' => 'มีใบใช้วัสดุ (-) ใหม่',
+      _ => 'มีใบเช็คสต๊อกใหม่',
+    };
+
     return Material(
       color: Colors.transparent,
-      elevation: 8,
-      borderRadius: BorderRadius.circular(16),
+      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        constraints: const BoxConstraints(maxWidth: 310),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFD97706), width: 1.5),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFD97706), width: 1.2),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.14),
-              blurRadius: 20,
-              offset: const Offset(0, 6),
+              color: Colors.black.withValues(alpha: 0.12),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Pulsing Notification Icon with Badge
             ScaleTransition(
               scale: _pulseAnimation,
               child: Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(6),
                 decoration: const BoxDecoration(
                   color: Color(0xFFFEF3C7),
                   shape: BoxShape.circle,
@@ -146,78 +145,72 @@ class _PendingWorkLogFloatingBannerState
                     pendingCount.toString(),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 11,
+                      fontSize: 10,
                     ),
                   ),
                   backgroundColor: Colors.deepOrange.shade700,
                   child: const Icon(
                     Icons.construction,
                     color: Color(0xFFD97706),
-                    size: 24,
+                    size: 18,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-
-            // Content Column
+            const SizedBox(width: 8),
             Flexible(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'เช็คของหลังบ้านส่งมาใหม่!',
-                    style: TextStyle(
+                  Text(
+                    titleText,
+                    style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 12.5,
                       color: Color(0xFF92400E),
                     ),
                   ),
-                  const SizedBox(height: 2),
                   Text(
-                    'จาก: ${workLogState.latestDeliverer} ($pendingCount ใบงาน)',
+                    'จาก: ${workLogState.latestDeliverer} ($pendingCount ใบ)',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11,
                       color: Colors.grey.shade700,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 12),
-
-            // Action Button: Navigate to Stock Adjustment & Open Cloud Import
-            ElevatedButton.icon(
+            const SizedBox(width: 8),
+            ElevatedButton(
               onPressed: _navigateToStockAdjustment,
-              icon: const Icon(Icons.check_circle_outline, size: 16),
-              label: const Text('ตรวจรับเลย'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFD97706),
                 foregroundColor: Colors.white,
                 elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 30),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              child: const Text('ตรวจรับ'),
             ),
             const SizedBox(width: 4),
-
-            // Dismiss Button
             IconButton(
-              icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+              icon: const Icon(Icons.close, size: 16, color: Colors.grey),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
-              tooltip: 'ปิดการแจ้งเตือนนี้',
+              tooltip: 'ปิดชั่วคราว',
               onPressed: () {
-                _dismissCurrent(pendingCount, workLogState.latestSyncId);
+                _dismissCurrent(workLogState.latestSyncId);
               },
             ),
           ],

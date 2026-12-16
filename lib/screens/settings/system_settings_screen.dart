@@ -10,7 +10,6 @@ import '../../widgets/common/custom_buttons.dart';
 import '../../widgets/common/confirm_dialog.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../services/mysql_service.dart';
-import '../../services/firestore_rest_service.dart';
 
 class SystemSettingsScreen extends ConsumerWidget {
   const SystemSettingsScreen({super.key});
@@ -40,23 +39,6 @@ class SystemSettingsScreen extends ConsumerWidget {
       await MySQLService().execute('TRUNCATE TABLE advance_payment;');
       await MySQLService().execute('TRUNCATE TABLE leave_request;');
       await MySQLService().execute('SET FOREIGN_KEY_CHECKS = 1;');
-
-      // 2. Clear Firebase Collections
-      final att = await FirestoreRestService().getAttendanceLogs();
-      if (att.isSuccess && att.data != null) {
-        for (var doc in att.data!) {
-          final id = doc['name']?.toString().split('/').last;
-          if (id != null) await FirestoreRestService.deleteDocument('attendance_logs', id);
-        }
-      }
-
-      final adv = await FirestoreRestService().getAdvanceMoneyRequests();
-      if (adv.isSuccess && adv.data != null) {
-        for (var doc in adv.data!) {
-          final id = doc['name']?.toString().split('/').last;
-          if (id != null) await FirestoreRestService.deleteDocument('advance_money_requests', id);
-        }
-      }
 
       if (context.mounted) {
         Navigator.pop(context); // close dialog

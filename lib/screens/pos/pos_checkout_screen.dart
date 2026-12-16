@@ -52,6 +52,30 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
     ).then((_) => barcodeFocusNode.requestFocus());
   }
 
+  Map<LogicalKeyboardKey, VoidCallback> _shortcutActions(
+      PosStateNotifier posState) => {
+        LogicalKeyboardKey.f1: () =>
+            PosQuantityDialog.show(context, onConfirm: applyQuantity)
+                .then((_) => barcodeFocusNode.requestFocus()),
+        LogicalKeyboardKey.f2: () => showCustomerDialog(posState),
+        LogicalKeyboardKey.f3: () => showSearchDialog(posState),
+        LogicalKeyboardKey.f4: () => showQuickMenuDialog(posState),
+        LogicalKeyboardKey.f5: () => resetTransaction(),
+        LogicalKeyboardKey.f6: () => _openReturnDialog(),
+        LogicalKeyboardKey.f9: () => openPaymentModal(),
+        LogicalKeyboardKey.escape: () {
+          if (barcodeCtrl.text.isNotEmpty) {
+            setState(() => barcodeCtrl.clear());
+          }
+        },
+      };
+
+  @override
+  void handlePosShortcutKey(LogicalKeyboardKey key) {
+    final posState = ref.read(posProvider.notifier);
+    _shortcutActions(posState)[key]?.call();
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────────
 
   @override
@@ -66,29 +90,11 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
     });
     ref.watch(posProvider);
     final posState = ref.watch(posProvider.notifier);
+    final actions = _shortcutActions(posState);
 
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.f1): () =>
-            PosQuantityDialog.show(context, onConfirm: applyQuantity),
-        const SingleActivator(LogicalKeyboardKey.f2): () =>
-            showCustomerDialog(posState),
-        const SingleActivator(LogicalKeyboardKey.f3): () =>
-            showSearchDialog(posState),
-        const SingleActivator(LogicalKeyboardKey.f4): () =>
-            showQuickMenuDialog(posState),
-        const SingleActivator(LogicalKeyboardKey.f5): () =>
-            resetTransaction(),
-        const SingleActivator(LogicalKeyboardKey.f6): () =>
-            _openReturnDialog(),
-        const SingleActivator(LogicalKeyboardKey.f9): () =>
-            openPaymentModal(),
-
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (barcodeCtrl.text.isNotEmpty) {
-            setState(() => barcodeCtrl.clear());
-          }
-        },
+        for (final e in actions.entries) SingleActivator(e.key): e.value,
       },
       child: Focus(
         autofocus: true,
@@ -220,7 +226,19 @@ class _PosCheckoutScreenState extends ConsumerState<PosCheckoutScreen> with PosB
         barcodeFocusNode.requestFocus();
       },
       onAddProduct: (product) async {
-        await posState.addProductToCart(product);
+        try {
+          await posState.addProductToCart(product);
+        } catch (e) {
+          if (mounted) {
+            final msg = e.toString().replaceAll('Exception: ', '');
+            AlertService.show(
+              context: context,
+              message: msg,
+              type: msg.contains('สต๊อกสินค้า') ? 'warning' : 'error',
+              duration: const Duration(seconds: 3),
+            );
+          }
+        }
         barcodeFocusNode.requestFocus();
       },
     ),

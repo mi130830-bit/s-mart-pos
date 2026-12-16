@@ -1,10 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/mysql_service.dart';
 import '../../services/alert_service.dart';
-import '../../services/firebase_service.dart';
 import '../../services/integration/delivery_integration_service.dart';
 import '../../repositories/sales_repository.dart';
 import '../../models/order_item.dart';
@@ -183,10 +183,10 @@ class _DeliveryDashboardScreenState
     final plate = newPlate.trim().toUpperCase();
     try {
       if (item.isActive) {
-        await FirebaseService().updateJob(item.id, {
-          'vehiclePlate': plate,
-          'vehicle_plate': plate,
-        });
+        await MySQLService().execute(
+          'UPDATE delivery_jobs SET vehicleIdsJson = :vids WHERE orderId = :oid OR firebaseJobId = :fid',
+          {'vids': jsonEncode([plate]), 'oid': item.orderId, 'fid': item.id},
+        );
       } else {
         final historyId = int.tryParse(item.id) ?? 0;
         if (historyId > 0) {
@@ -303,7 +303,10 @@ class _DeliveryDashboardScreenState
       setState(() => _isLoading = true);
       try {
         if (item.isActive) {
-          await FirebaseService().deleteJob(item.id);
+          await MySQLService().execute(
+            "UPDATE delivery_jobs SET status = 'CANCELLED' WHERE orderId = :oid OR firebaseJobId = :fid",
+            {'oid': item.orderId, 'fid': item.id},
+          );
           if (mounted) {
             AlertService.show(
               context: context,

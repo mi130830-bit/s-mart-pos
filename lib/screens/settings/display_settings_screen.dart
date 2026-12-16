@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/theme_provider.dart';
+import '../../theme/app_theme.dart';
 import '../../screens/pos/pos_state_manager.dart'; // ✅ Added
 import '../../services/customer_display_service.dart';
 import '../../services/alert_service.dart';
@@ -148,8 +149,17 @@ class _DisplaySettingsScreenState extends ConsumerState<DisplaySettingsScreen> {
   }
 
   Future<void> _openCustomerDisplay() async {
-    await CustomerDisplayService().openDisplay();
+    final opened = await CustomerDisplayService().openDisplay();
     if (!mounted) return;
+
+    if (!opened) {
+      AlertService.show(
+        context: context,
+        message: 'ไม่สามารถเปิดหน้าจอฝั่งลูกค้าได้ กรุณาลองใหม่อีกครั้ง',
+        type: 'error',
+      );
+      return;
+    }
 
     // ✅ Sync current cart state to display
     ref.read(posProvider.notifier).resetDisplay();
@@ -183,9 +193,167 @@ class _DisplaySettingsScreenState extends ConsumerState<DisplaySettingsScreen> {
                         value: _darkMode,
                         onChanged: (val) {
                           setState(() => _darkMode = val);
+                          ref.read(themeProvider.notifier).toggleTheme(val);
                           _saveSettings();
                         },
                       ),
+                      const Divider(height: 1),
+                      // 🎨 เลือกโทนสีทั้งโปรแกรม + หน้าต่างลูกค้า (Local เครื่องใครเครื่องมัน)
+                      Builder(
+                        builder: (context) {
+                          final themeState = ref.watch(themeProvider);
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.color_lens_outlined,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary),
+                                    const SizedBox(width: 16),
+                                    const Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'โทนสีโปรแกรม (Color Theme)',
+                                            style: TextStyle(fontSize: 16),
+                                          ),
+                                          Text(
+                                            'ปรับสีทั้งโปรแกรมและหน้าต่างลูกค้า (จำค่าแยกแต่ละเครื่อง)',
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                color: Colors.grey),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: AppColorTheme.values.map((preset) {
+                                    final selected =
+                                        themeState.colorTheme == preset;
+                                    return Expanded(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          right: preset ==
+                                                  AppColorTheme.values.last
+                                              ? 0
+                                              : 12,
+                                        ),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          onTap: () {
+                                            ref
+                                                .read(themeProvider.notifier)
+                                                .setColorTheme(preset);
+                                          },
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 12),
+                                            decoration: BoxDecoration(
+                                              color: selected
+                                                  ? preset.previewPrimary
+                                                      .withValues(alpha: 0.10)
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: selected
+                                                    ? preset.previewPrimary
+                                                    : Colors.grey.shade300,
+                                                width: selected ? 2 : 1,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                // จุดสีตัวอย่าง 2 สีคู่กัน
+                                                Container(
+                                                  width: 34,
+                                                  height: 34,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    gradient: LinearGradient(
+                                                      colors: [
+                                                        preset.previewPrimary,
+                                                        preset.previewAccent,
+                                                      ],
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                    ),
+                                                    border: Border.all(
+                                                      color: Colors.white,
+                                                      width: 2,
+                                                    ),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                                alpha: 0.15),
+                                                        blurRadius: 4,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        preset.label,
+                                                        style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          fontSize: 14,
+                                                          color: selected
+                                                              ? preset
+                                                                  .previewPrimary
+                                                              : null,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        preset.subtitle,
+                                                        style: const TextStyle(
+                                                          fontSize: 12,
+                                                          color: Colors.grey,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (selected)
+                                                  Icon(
+                                                    Icons.check_circle,
+                                                    color:
+                                                        preset.previewPrimary,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(height: 1),
                       Builder(
                         builder: (context) {
                           final theme = ref.watch(themeProvider);

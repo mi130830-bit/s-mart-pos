@@ -1,23 +1,16 @@
-import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import '../firestore_rest_service.dart';
+import '../mysql_service.dart';
 
 class VehicleNormalizer {
-  /// Fetches vehicles list from Firestore (Windows REST or Native Firestore)
+  /// Fetches vehicles list directly from MySQL vehicle_settings
   static Future<List<Map<String, dynamic>>> fetchVehicles() async {
     try {
-      List<Map<String, dynamic>> carsData = [];
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        carsData = await FirestoreRestService.fetchCars();
-      } else {
-        final snapshot = await FirebaseFirestore.instance.collection('cars').get();
-        carsData = snapshot.docs.map((d) => d.data()).toList();
-      }
-
-      return carsData.map((data) {
+      final rows = await MySQLService().query(
+        'SELECT vehicle_plate, vehicle_type FROM vehicle_settings',
+      );
+      return rows.map((data) {
         return {
-          'vehicle_type': data['name']?.toString() ?? '',
-          'vehicle_plate': data['licensePlate']?.toString() ?? '',
+          'vehicle_type': data['vehicle_type']?.toString() ?? '',
+          'vehicle_plate': data['vehicle_plate']?.toString() ?? '',
         };
       }).toList();
     } catch (_) {

@@ -694,6 +694,259 @@ extension PurchaseOrderCommandExtension on StockRepository {
     }
   }
 
+  /// Safely updates pending (unreceived) items and header metadata of a PARTIAL
+  /// (or ORDERED/DRAFT) PO without reverting or altering already-received stock.
+  Future<String> updatePartialPurchaseOrderPendingItems({
+    required int poId,
+    required double totalAmount,
+    required List<Map<String, dynamic>> items,
+    int? supplierId,
+    String? documentNo,
+    String? note,
+    int? vatType,
+    int? creditDays,
+    DateTime? dueDate,
+    bool? isPaid,
+    DateTime? paidAt,
+    String? ownerType,
+    String? supplierInvoiceNo,
+    DateTime? taxInvoiceDate,
+    bool clearTaxInvoiceDate = false,
+    double? vatBaseAmount,
+    double? vatAmount,
+    bool? isDisallowedVat,
+  }) async {
+    if (!_dbService.isConnected()) await _dbService.connect();
+    await _dbService.ensurePurchaseOrderAuditSchema();
+    await _ensurePoTaxColumns();
+    const eps = 0.000001;
+    final paidAtStr =
+        paidAt?.toIso8601String().replaceAll('T', ' ').split('.').first;
+
+    return _dbService.runExclusiveTransaction(() async {
+      await _dbService.execute('START TRANSACTION');
+      try {
+        final headerRows = await _dbService.query(
+          'SELECT id, status FROM purchase_order WHERE id = :id FOR UPDATE',
+          {'id': poId},
+        );
+        if (headerRows.length != 1) throw StateError('ไม่พบใบสั่งซื้อ #$poId');
+        final oldStatus =
+            (headerRows.first['status']?.toString() ?? '').toUpperCase();
+        if (!{'DRAFT', 'ORDERED', 'PARTIAL'}.contains(oldStatus)) {
+          throw StateError(
+              'แก้ไขรายการค้างรับได้เฉพาะ PO สถานะ DRAFT/ORDERED/PARTIAL (ปัจจุบัน: $oldStatus)');
+        }
+
+        final oldRows = await _dbService.query('''
+          SELECT id, productId, productName,
+                 COALESCE(quantity, 0) AS quantity,
+                 COALESCE(receivedQuantity, 0) AS receivedQuantity,
+                 COALESCE(costPrice, 0) AS costPrice,
+                 COALESCE(retailPrice, 0) AS retailPrice,
+                 COALESCE(total, 0) AS total
+          FROM purchase_order_item WHERE poId = :id FOR UPDATE
+        ''', {'id': poId});
+
+        final seenPids = <int>{};
+        for (final item in items) {
+          final pid = int.tryParse('${item['productId']}') ?? 0;
+          if (pid > 0 && !seenPids.add(pid)) {
+            throw StateError('พบสินค้าซ้ำกันในใบสั่งซื้อ (${item['productName']})');
+          }
+        }
+        if (items.isEmpty) {
+          throw StateError('ต้องมีรายการสินค้าอย่างน้อย 1 รายการในใบสั่งซื้อ');
+        }
+
+        final oldById = <int, Map<String, dynamic>>{
+          for (final r in oldRows) (int.tryParse('${r['id']}') ?? 0): r,
+        };
+        final oldByPid = <int, Map<String, dynamic>>{
+          for (final r in oldRows)
+            if ((int.tryParse('${r['productId']}') ?? 0) > 0)
+              (int.tryParse('${r['productId']}') ?? 0): r,
+        };
+        final matchedOldIds = <int>{};
+        final resultRows = <({double qty, double recv})>[];
+
+        for (final item in items) {
+          final poItemId = int.tryParse('${item['poItemId']}') ?? 0;
+          final pid = int.tryParse('${item['productId']}') ?? 0;
+          final pName = item['productName']?.toString() ?? '';
+          final newQty = double.tryParse('${item['quantity']}') ?? 0.0;
+          final newCost = double.tryParse('${item['costPrice']}') ?? 0.0;
+          final newRetail = double.tryParse('${item['retailPrice']}') ?? 0.0;
+          final newTotal = double.tryParse('${item['total']}') ?? (newQty * newCost);
+
+          final oldRow = (poItemId > 0 ? oldById[poItemId] : null) ??
+              (pid > 0 ? oldByPid[pid] : null);
+
+          if (oldRow != null) {
+            final oldId = int.tryParse('${oldRow['id']}') ?? 0;
+            matchedOldIds.add(oldId);
+            final oldQty = double.tryParse('${oldRow['quantity']}') ?? 0.0;
+            final oldRecv =
+                double.tryParse('${oldRow['receivedQuantity']}') ?? 0.0;
+
+            if (oldRecv > eps && oldRecv + eps >= oldQty) {
+              // Fully received row: keep immutable to protect stock integrity
+              resultRows.add((qty: oldQty, recv: oldRecv));
+              continue;
+            }
+            if (oldRecv > eps && newQty + eps < oldRecv) {
+              throw StateError(
+                  'จำนวนสั่งของ "$pName" ต้องไม่น้อยกว่ายอดที่รับเข้าแล้ว ($oldRecv)');
+            }
+
+            await _dbService.execute('''
+              UPDATE purchase_order_item
+              SET productId = :pId, productName = :pName,
+                  quantity = :qty, costPrice = :cost, retailPrice = :retail, total = :total
+              WHERE id = :id
+            ''', {
+              'id': oldId,
+              'pId': item['productId'],
+              'pName': pName,
+              'qty': newQty,
+              'cost': newCost,
+              'retail': newRetail,
+              'total': newTotal,
+            });
+            resultRows.add((qty: newQty, recv: oldRecv));
+          } else {
+            await _dbService.execute('''
+              INSERT INTO purchase_order_item
+                (poId, productId, productName, quantity, receivedQuantity, costPrice, retailPrice, total)
+              VALUES (:poId, :pId, :pName, :qty, 0, :cost, :retail, :total)
+            ''', {
+              'poId': poId,
+              'pId': item['productId'],
+              'pName': pName,
+              'qty': newQty,
+              'cost': newCost,
+              'retail': newRetail,
+              'total': newTotal,
+            });
+            resultRows.add((qty: newQty, recv: 0.0));
+          }
+        }
+
+        for (final oldRow in oldRows) {
+          final oldId = int.tryParse('${oldRow['id']}') ?? 0;
+          if (matchedOldIds.contains(oldId)) continue;
+          final oldRecv = double.tryParse('${oldRow['receivedQuantity']}') ?? 0.0;
+          if (oldRecv > eps) {
+            throw StateError(
+                'ไม่สามารถลบรายการที่รับเข้าสต็อกแล้วได้ (${oldRow['productName']})');
+          }
+          await _dbService.execute(
+            'DELETE FROM purchase_order_item WHERE id = :id',
+            {'id': oldId},
+          );
+        }
+
+        final anyReceived = resultRows.any((r) => r.recv > eps);
+        final allCompleted =
+            resultRows.isNotEmpty && resultRows.every((r) => r.recv + eps >= r.qty);
+        final nextStatus = allCompleted && anyReceived
+            ? 'RECEIVED'
+            : (anyReceived ? 'PARTIAL' : 'ORDERED');
+
+        final setClauses = <String>[
+          'status = :status',
+          'totalAmount = :total',
+          'updatedAt = NOW()',
+        ];
+        final params = <String, dynamic>{
+          'id': poId,
+          'status': nextStatus,
+          'total': totalAmount,
+        };
+        if (supplierId != null) {
+          setClauses.add('supplierId = :supId');
+          params['supId'] = supplierId;
+        }
+        if (documentNo != null) {
+          setClauses.add('documentNo = :docNo');
+          params['docNo'] = documentNo;
+        }
+        if (note != null) {
+          setClauses.add('note = :note');
+          params['note'] = note;
+        }
+        if (vatType != null) {
+          setClauses.add('vatType = :vat');
+          params['vat'] = vatType;
+        }
+        if (creditDays != null) {
+          setClauses.add('creditDays = :creditDays');
+          params['creditDays'] = creditDays;
+        }
+        if (dueDate != null || (creditDays != null && creditDays == 0)) {
+          setClauses.add('dueDate = :dueDate');
+          params['dueDate'] = dueDate?.toIso8601String().split('T').first;
+        }
+        if (isPaid != null) {
+          setClauses.add('isPaid = :paid');
+          setClauses.add(
+              'paidAt = CASE WHEN :paid = 1 THEN COALESCE(:paidAt, paidAt, NOW()) ELSE NULL END');
+          params['paid'] = isPaid ? 1 : 0;
+          params['paidAt'] = isPaid ? paidAtStr : null;
+        }
+        if (ownerType != null) {
+          setClauses.add('owner_type = :ownerType');
+          params['ownerType'] = ownerType.toUpperCase();
+        }
+        if (supplierInvoiceNo != null) {
+          setClauses.add('supplierInvoiceNo = :supInvNo');
+          params['supInvNo'] = supplierInvoiceNo.trim().isEmpty
+              ? null
+              : supplierInvoiceNo.trim();
+        }
+        if (taxInvoiceDate != null || clearTaxInvoiceDate) {
+          setClauses.add('tax_invoice_date = :taxInvDate');
+          params['taxInvDate'] = taxInvoiceDate?.toIso8601String().split('T').first;
+        }
+        if (vatBaseAmount != null) {
+          setClauses.add('vat_base_amount = :vatBase');
+          params['vatBase'] = vatBaseAmount;
+        }
+        if (vatAmount != null) {
+          setClauses.add('vat_amount = :vatAmt');
+          params['vatAmt'] = vatAmount;
+        }
+        if (isDisallowedVat != null) {
+          setClauses.add('is_disallowed_vat = :disallowedVat');
+          params['disallowedVat'] = isDisallowedVat ? 1 : 0;
+        }
+
+        await _dbService.execute(
+          'UPDATE purchase_order SET ${setClauses.join(', ')} WHERE id = :id',
+          params,
+        );
+
+        await _writePurchaseOrderAudit(
+          poId: poId,
+          eventType: 'PO_PARTIAL_ITEMS_UPDATED',
+          payload: {
+            'previousStatus': oldStatus,
+            'nextStatus': nextStatus,
+            'totalAmount': totalAmount,
+            'items': items,
+          },
+        );
+        await _dbService.execute('COMMIT');
+        return nextStatus;
+      } catch (_) {
+        try {
+          await _dbService.execute('ROLLBACK');
+        } catch (_) {}
+        rethrow;
+      }
+    });
+  }
+
   Future<void> _writePurchaseOrderAudit({
     required int poId,
     required String eventType,

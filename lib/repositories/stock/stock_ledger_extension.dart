@@ -73,6 +73,7 @@ extension StockLedgerExtension on StockRepository {
         'ADJUST_FIX',
         'ADJUST_FIX_APP',
         'ADJUST_CORRECT',
+        'USE_INTERNAL',
       ];
     } else if (type == 'STOCK_IN') {
       targetTypes = ['STOCK_IN', 'STOCK_IN_APP', 'PURCHASE_IN'];

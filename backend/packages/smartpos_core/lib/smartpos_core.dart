@@ -1,4 +1,4 @@
-library smartpos_core;
+library;
 
 export 'src/kedmanee_keyboard.dart';
 export 'src/loyalty_award_policy_core.dart';

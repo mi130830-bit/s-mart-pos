@@ -65,23 +65,35 @@ class PosStockInsufficientDialog {
               backgroundColor: Colors.orange,
               onPressed: () async {
                 Navigator.pop(ctx);
-                await posState.addProductToCart(
-                  product,
-                  quantity: availableQty,
-                  overridePrice: overridePrice,
-                  overrideUnit: overrideUnit,
-                  overrideConversionFactor: overrideConversionFactor,
-                );
-                if (context.mounted) {
-                  AlertService.show(
-                    context: context,
-                    message:
-                        'เพิ่ม ${product.name} x${availableQty.toStringAsFixed(0)} ชิ้น (เท่าที่มีในสต็อก)',
-                    type: 'warning',
-                    duration: const Duration(seconds: 2),
+                try {
+                  await posState.addProductToCart(
+                    product,
+                    quantity: availableQty,
+                    overridePrice: overridePrice,
+                    overrideUnit: overrideUnit,
+                    overrideConversionFactor: overrideConversionFactor,
                   );
+                  if (context.mounted) {
+                    AlertService.show(
+                      context: context,
+                      message:
+                          'เพิ่ม ${product.name} x${availableQty.toStringAsFixed(0)} ชิ้น (เท่าที่มีในสต็อก)',
+                      type: 'warning',
+                      duration: const Duration(seconds: 2),
+                    );
+                  }
+                  onComplete();
+                } catch (e) {
+                  if (context.mounted) {
+                    final msg = e.toString().replaceAll('Exception: ', '');
+                    AlertService.show(
+                      context: context,
+                      message: msg,
+                      type: msg.contains('สต๊อกสินค้า') ? 'warning' : 'error',
+                      duration: const Duration(seconds: 3),
+                    );
+                  }
                 }
-                onComplete();
               },
             ),
           CustomButton(
@@ -96,17 +108,28 @@ class PosStockInsufficientDialog {
                 quantity: requestedQty,
               );
               if (res == null) return;
-              await posState.addProductToCart(
-                product,
-                quantity: requestedQty,
-                overridePrice: overridePrice,
-                overrideUnit: overrideUnit,
-                overrideConversionFactor: overrideConversionFactor,
-                isPreOrder: true,
-                promisedDate: res.promisedDate,
-                preOrderNote: res.note,
-              );
-              onComplete();
+              try {
+                await posState.addProductToCart(
+                  product,
+                  quantity: requestedQty,
+                  overridePrice: overridePrice,
+                  overrideUnit: overrideUnit,
+                  overrideConversionFactor: overrideConversionFactor,
+                  isPreOrder: true,
+                  promisedDate: res.promisedDate,
+                  preOrderNote: res.note,
+                );
+                onComplete();
+              } catch (e) {
+                if (context.mounted) {
+                  AlertService.show(
+                    context: context,
+                    message: e.toString().replaceAll('Exception: ', ''),
+                    type: 'error',
+                    duration: const Duration(seconds: 3),
+                  );
+                }
+              }
             },
           ),
         ],

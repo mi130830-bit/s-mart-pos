@@ -4,6 +4,27 @@ import 'package:shelf_router/shelf_router.dart';
 import '../db_config.dart';
 
 class WorkLogController {
+  static const _allowedLogTypes = {'stock_check', 'material_used', 'production'};
+  static bool _logTypeColumnEnsured = false;
+
+  static String _normalizeLogType(dynamic raw) {
+    final v = raw?.toString().trim().toLowerCase() ?? '';
+    return _allowedLogTypes.contains(v) ? v : 'stock_check';
+  }
+
+  Future<void> _ensureLogTypeColumn(dynamic conn) async {
+    if (_logTypeColumnEnsured) return;
+    final cols = await conn.execute(
+      "SHOW COLUMNS FROM shop_work_logs LIKE 'log_type'",
+    );
+    if (cols.rows.isEmpty) {
+      await conn.execute(
+        "ALTER TABLE shop_work_logs ADD COLUMN log_type VARCHAR(32) NOT NULL DEFAULT 'stock_check'",
+      );
+    }
+    _logTypeColumnEnsured = true;
+  }
+
   Router get router {
     final router = Router();
     router.post('/sync', _syncWorkLogs);
@@ -26,6 +47,7 @@ class WorkLogController {
       }
 
       final conn = await DbConfig().connection;
+      await _ensureLogTypeColumn(conn);
       await conn.execute('START TRANSACTION');
 
       try {
@@ -34,6 +56,7 @@ class WorkLogController {
           final logData = Map<String, dynamic>.from(rawLog as Map);
           final syncId = logData['sync_id']?.toString().trim() ?? '';
           final delivererId = logData['deliverer_id']?.toString().trim() ?? '';
+          final logType = _normalizeLogType(logData['log_type']);
           final loggedAt = logData['logged_at'];
           final items = logData['items'] as List<dynamic>? ?? [];
           final parsedDate = DateTime.tryParse(loggedAt?.toString() ?? '');
@@ -104,15 +127,17 @@ class WorkLogController {
           // Insert or Update the log
           await conn.execute(
             '''
-            INSERT INTO shop_work_logs (sync_id, deliverer_id, logged_at)
-            VALUES (:syncId, :delivererId, :loggedAt)
+            INSERT INTO shop_work_logs (sync_id, deliverer_id, log_type, logged_at)
+            VALUES (:syncId, :delivererId, :logType, :loggedAt)
             ON DUPLICATE KEY UPDATE 
               deliverer_id = VALUES(deliverer_id),
+              log_type = VALUES(log_type),
               logged_at = VALUES(logged_at)
             ''',
             {
               'syncId': syncId,
               'delivererId': delivererId,
+              'logType': logType,
               'loggedAt': formattedLoggedAt,
             },
           );
@@ -162,20 +187,53 @@ class WorkLogController {
   Future<Response> _getWorkLogs(Request request) async {
     try {
       final conn = await DbConfig().connection;
+      await _ensureLogTypeColumn(conn);
 
       // Optional filters
       final delivererId = request.url.queryParameters['deliverer_id'];
+      final rawLogType = request.url.queryParameters['log_type']?.trim();
+      final uncheckedOnly =
+          request.url.queryParameters['unchecked_only'] == '1' ||
+          request.url.queryParameters['unchecked_only'] == 'true';
+      final filterLogType =
+          (rawLogType != null && _allowedLogTypes.contains(rawLogType.toLowerCase()))
+              ? rawLogType.toLowerCase()
+              : null;
 
-      String sql = '''
+      Map<String, dynamic> params = {};
+      final whereClauses = <String>[];
+      if (delivererId != null && delivererId.isNotEmpty) {
+        whereClauses.add('''CONVERT(l.deliverer_id USING utf8mb4)
+            COLLATE utf8mb4_bin = CONVERT(:delivererId USING utf8mb4)
+            COLLATE utf8mb4_bin''');
+        params['delivererId'] = delivererId;
+      }
+      if (filterLogType != null) {
+        whereClauses.add("COALESCE(l.log_type, 'stock_check') = :logType");
+        params['logType'] = filterLogType;
+      }
+      if (uncheckedOnly) {
+        whereClauses.add('l.stock_checked_at IS NULL');
+      }
+      final whereStr =
+          whereClauses.isNotEmpty ? ' WHERE ${whereClauses.join(' AND ')}' : '';
+      final countSql = 'SELECT COUNT(*) AS total FROM shop_work_logs l$whereStr';
+      final sql = '''
         SELECT l.sync_id, l.deliverer_id,
+               COALESCE(l.log_type, 'stock_check') AS log_type,
                COALESCE(
                  CONVERT(e.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
                  CONVERT(u.displayName USING utf8mb4) COLLATE utf8mb4_unicode_ci,
                  CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
                ) AS deliverer_name,
-               l.logged_at,
+               l.logged_at, l.stock_checked_at,
                i.description, i.quantity, i.unit
-        FROM shop_work_logs l
+        FROM (
+          SELECT l.*
+          FROM shop_work_logs l$whereStr
+          ORDER BY l.logged_at DESC
+          LIMIT 200
+        ) l
         LEFT JOIN shop_work_log_items i
           ON CONVERT(l.sync_id USING utf8mb4) COLLATE utf8mb4_unicode_ci =
              CONVERT(i.log_sync_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
@@ -201,21 +259,8 @@ class WorkLogController {
             LIMIT 1
           )
         LEFT JOIN user u ON u.id = e.user_id
+        ORDER BY l.logged_at DESC
       ''';
-
-      Map<String, dynamic> params = {};
-      var countSql = 'SELECT COUNT(*) AS total FROM shop_work_logs l';
-      if (delivererId != null && delivererId.isNotEmpty) {
-        sql += ''' WHERE CONVERT(l.deliverer_id USING utf8mb4)
-            COLLATE utf8mb4_bin = CONVERT(:delivererId USING utf8mb4)
-            COLLATE utf8mb4_bin''';
-        countSql += ''' WHERE CONVERT(l.deliverer_id USING utf8mb4)
-            COLLATE utf8mb4_bin = CONVERT(:delivererId USING utf8mb4)
-            COLLATE utf8mb4_bin''';
-        params['delivererId'] = delivererId;
-      }
-
-      sql += ' ORDER BY l.logged_at DESC LIMIT 200';
 
       final result = await conn.execute(sql, params);
       final countResult = await conn.execute(countSql, params);
@@ -236,7 +281,9 @@ class WorkLogController {
             'sync_id': syncId,
             'deliverer_id': row.colByName('deliverer_id'),
             'deliverer_name': row.colByName('deliverer_name'),
+            'log_type': row.colByName('log_type') ?? 'stock_check',
             'logged_at': row.colByName('logged_at'),
+            'stock_checked_at': row.colByName('stock_checked_at'),
             'items': [],
           };
         }

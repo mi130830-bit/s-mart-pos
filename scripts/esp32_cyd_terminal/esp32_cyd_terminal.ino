@@ -76,7 +76,8 @@ enum TerminalMode {
   MODE_WIFI_KEYBOARD
 };
 TerminalMode currentMode = MODE_MONITOR;
-int activeStation = 2; // ล็อกกลุ่มเครื่อง MITI + MS (ไม่ยุ่ง M1 แคชเชียร์)
+int stationMode = 0;   // 0 = AUTO (MITI priority), 1 = Lock M1, 2 = Lock M2
+int activeStation = 2; // เครื่องที่กำลังแสดงผลอยู่ (1 = M1 แคชเชียร์, 2 = M2 MITI/MS)
 
 // --- Wi-Fi Configuration Storage ---
 String currentSsid     = "Kankanda_2.4G";
@@ -483,7 +484,7 @@ void drawQrCode(String payload, int x0, int y0, int scale) {
 // ===== Navbar =====
 void drawTopNavbar() {
   tft.fillRect(0, 0, SCR_W, NAV_H, 0x1207);
-  String stationLabel = "M" + String(activeStation);
+  String stationLabel = (stationMode == 0) ? ("A:M" + String(activeStation)) : ("M" + String(activeStation));
   const char* labels[] = {stationLabel.c_str(), "QR", "SIGN", "SET"};
   uint16_t activeColors[]   = {0x052A, 0xD400, 0x001F, 0x7BEF};
   uint16_t inactiveColors[] = {0x2124, 0x4220, 0x2110, 0x3186};
@@ -915,19 +916,21 @@ void renderSettingsScreen() {
     String ipShort = WiFi.status()==WL_CONNECTED ? WiFi.localIP().toString() : "Disconnected";
     tft.drawString(ipShort, 10, y0+40, 2);
 
-    // ซ้าย: การ์ดเลือก Station (M1 / M2 / M3)
+    // ซ้าย: การ์ดเลือกโหมด Station (AUTO / M1 / M2)
     int byL_STA = y0 + 52;
     tft.fillRoundRect(4, byL_STA, colLW, 40, 5, 0x10A2);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
     tft.drawString("STA:", 8, byL_STA+20, 2);
-    for (int s = 1; s <= 3; s++) {
-      int bx = 46 + (s - 1) * 36;
-      bool isCur = (activeStation == s);
-      tft.fillRoundRect(bx, byL_STA+5, 32, 30, 4, isCur ? 0x052A : 0x2124);
-      if (isCur) tft.drawRoundRect(bx, byL_STA+5, 32, 30, 4, TFT_WHITE);
+    const char* staLabels[] = {"AUTO", "M1", "M2"};
+    for (int s = 0; s < 3; s++) {
+      int bx = 42 + s * 39;
+      int bw = (s == 0) ? 37 : 34;
+      bool isCur = (stationMode == s);
+      tft.fillRoundRect(bx, byL_STA+5, bw, 30, 4, isCur ? 0x052A : 0x2124);
+      if (isCur) tft.drawRoundRect(bx, byL_STA+5, bw, 30, 4, TFT_WHITE);
       tft.setTextColor(isCur ? TFT_WHITE : 0x8410);
       tft.setTextDatum(MC_DATUM);
-      tft.drawString("M" + String(s), bx + 16, byL_STA+20, 2);
+      tft.drawString(staLabels[s], bx + bw/2, byL_STA+20, (s == 0) ? 1 : 2);
     }
 
     // ซ้าย: ปุ่ม SCAN WIFI
@@ -975,18 +978,19 @@ void renderSettingsScreen() {
     String ipStr = WiFi.status()==WL_CONNECTED ? "IP: " + WiFi.localIP().toString() : "STATUS: Disconnected";
     tft.drawString(ipStr, 14, 68, 2);
 
-    // การ์ดเลือก Station (M1 / M2 / M3)
+    // การ์ดเลือกโหมด Station (AUTO / M1 / M2)
     tft.fillRoundRect(6, 86, 228, 42, 6, 0x10A2);
     tft.setTextColor(TFT_YELLOW); tft.setTextDatum(ML_DATUM);
-    tft.drawString("STATION:", 12, 107, 2);
-    for (int s = 1; s <= 3; s++) {
-      int bx = 84 + (s - 1) * 48;
-      bool isCur = (activeStation == s);
-      tft.fillRoundRect(bx, 90, 44, 34, 4, isCur ? 0x052A : 0x2124);
-      if (isCur) tft.drawRoundRect(bx, 90, 44, 34, 4, TFT_WHITE);
+    tft.drawString("MODE:", 12, 107, 2);
+    const char* staLabelsP[] = {"AUTO", "M1", "M2"};
+    for (int s = 0; s < 3; s++) {
+      int bx = 76 + s * 51;
+      bool isCur = (stationMode == s);
+      tft.fillRoundRect(bx, 90, 47, 34, 4, isCur ? 0x052A : 0x2124);
+      if (isCur) tft.drawRoundRect(bx, 90, 47, 34, 4, TFT_WHITE);
       tft.setTextColor(isCur ? TFT_WHITE : 0x8410);
       tft.setTextDatum(MC_DATUM);
-      tft.drawString("M" + String(s), bx + 22, 107, 2);
+      tft.drawString(staLabelsP[s], bx + 23, 107, 2);
     }
 
     // Button 1: SELECT WIFI (SCAN)
@@ -1027,7 +1031,19 @@ void handleSettingsTouch(int tx, int ty) {
     int byR_ROT = byR2 + 38;
     int byR3    = SCR_H - 42;
 
-    // ล็อกเฉพาะเครื่อง MITI + MS อัตโนมัติ (ไม่ให้สลับไป M1)
+    // กดเลือกโหมด Station (AUTO / M1 / M2) ใน Landscape
+    for (int s = 0; s < 3; s++) {
+      int bx = 42 + s * 39;
+      int bw = (s == 0) ? 37 : 34;
+      if (tx >= bx && tx <= bx + bw && ty >= byL_STA && ty <= byL_STA + 40) {
+        beepTap();
+        stationMode = s;
+        prefs.putInt("sta_mode", stationMode);
+        if (s > 0) activeStation = s;
+        renderSettingsScreen(); delay(200);
+        return;
+      }
+    }
     if (tx >= 4 && tx <= 4+colLW && ty >= byL1 && ty <= byL1+32) {
       // SCAN WIFI
       beepTap();
@@ -1062,7 +1078,18 @@ void handleSettingsTouch(int tx, int ty) {
       renderMonitorScreen(); delay(200);
     }
   } else {
-    // ── Touch Handling ใน Portrait (240x320) — ล็อก MITI + MS อัตโนมัติ ──
+    // ── Touch Handling ใน Portrait (240x320) ──
+    for (int s = 0; s < 3; s++) {
+      int bx = 76 + s * 51;
+      if (tx >= bx && tx <= bx + 47 && ty >= 86 && ty <= 128) {
+        beepTap();
+        stationMode = s;
+        prefs.putInt("sta_mode", stationMode);
+        if (s > 0) activeStation = s;
+        renderSettingsScreen(); delay(200);
+        return;
+      }
+    }
     if (tx >= 6 && tx <= 234 && ty >= 132 && ty <= 164) {
       // SCAN WIFI
       beepTap();
@@ -1481,12 +1508,18 @@ void fetchCashierStatus() {
 
     JsonObject chosen;
     int bestPrio = -1;
+    bool bestIsMiti = false;
     String bestUpd = "";
     for (JsonObject m : doc["machines"].as<JsonArray>()) {
       int mId = m["machineId"] | 0;
       String dk = String((const char*)(m["deviceKey"] | ""));
       dk.toUpperCase();
-      if (dk.indexOf("MITI") < 0 && dk.indexOf("MS") < 0 && !(dk.length() == 0 && mId == 2)) continue;
+      bool isMiti = (dk.indexOf("MITI") >= 0 || dk.indexOf("MS") >= 0 || (dk.length() == 0 && mId == 2));
+
+      // ถ้าระบุล็อกโหมด M1 หรือ M2 ใน Settings ให้กรองเฉพาะเครื่องนั้น
+      if (stationMode == 1 && mId != 1) continue;
+      if (stationMode == 2 && !isMiti && mId != 2) continue;
+
       bool sReq = m["signatureRequired"] | false;
       String st = String((const char*)(m["status"] | "IDLE"));
       float tot = m["total"] | 0.0f;
@@ -1495,8 +1528,23 @@ void fetchCashierStatus() {
       int prio = (sReq || st == "SIGNING_REQUIRED") ? 3
                : (st == "PAYMENT_PROMPTPAY" || qr.length() > 0 || tot > 0.001 || st == "SCANNING") ? 2
                : (st == "COMPLETED" ? 1 : 0);
-      if (prio > bestPrio || (prio == bestPrio && upd > bestUpd)) {
-        bestPrio = prio; bestUpd = upd; chosen = m;
+
+      bool take = false;
+      if (prio > bestPrio) {
+        take = true;
+      } else if (prio == bestPrio) {
+        if (prio >= 2) {
+          // ทำรายการ / ขอลายเซ็นพร้อมกัน -> ให้เครื่องหลัก MITI ชนะก่อนเสมอ
+          if (isMiti && !bestIsMiti) take = true;
+          else if (isMiti == bestIsMiti && upd > bestUpd) take = true;
+        } else {
+          // สถานะ COMPLETED / IDLE -> เอาเครื่องที่อัปเดตล่าสุดก่อน
+          if (upd > bestUpd) take = true;
+          else if (upd == bestUpd && isMiti && !bestIsMiti) take = true;
+        }
+      }
+      if (take) {
+        bestPrio = prio; bestIsMiti = isMiti; bestUpd = upd; chosen = m;
       }
     }
 
@@ -1511,6 +1559,7 @@ void fetchCashierStatus() {
       return;
     }
 
+    int prevStation = activeStation;
     int matchedId = chosen["machineId"] | 2;
     if (matchedId > 0) activeStation = matchedId;
 
@@ -1583,7 +1632,8 @@ void fetchCashierStatus() {
       return;
     }
 
-    bool changed=(nTotal!=totalAmount||nPay!=paymentType||
+    bool changed=(prevStation != activeStation ||
+                  nTotal!=totalAmount||nPay!=paymentType||
                   nRec!=receivedAmount||nCust!=customerName||
                   nQr!=serverQrPayload);
 
@@ -1692,7 +1742,9 @@ void setup() {
   prefs.begin("cyd_pos", false);
   storePromptPay = prefs.getString("promptpay", "0622388730");
   isLandscape    = prefs.getBool("is_landscape", false); // default false = Portrait
-  activeStation  = 2; prefs.putInt("station", 2);       // ล็อก MITI + MS เท่านั้น
+  stationMode    = prefs.getInt("sta_mode", 0); // 0=AUTO (MITI priority), 1=M1, 2=M2
+  if (stationMode < 0 || stationMode > 2) stationMode = 0;
+  activeStation  = (stationMode == 1) ? 1 : 2;
   currentMode    = MODE_MONITOR;
 
   // 3. TFT Display & Dynamic Dimensions

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/hr/leave_request.dart';
 import '../../../state/auth_provider.dart';
 import '../../../state/hr/leave_provider.dart';
-import '../../../services/hr/leave_sync_service.dart';
 import '../widgets/leave/leave_form_dialog.dart';
 import '../widgets/shared/hr_approve_reject_dialog.dart';
 import '../widgets/shared/hr_tab_header.dart';
@@ -77,10 +76,9 @@ class _HrLeaveTabState extends ConsumerState<HrLeaveTab> {
           HrTabHeader(
             title: title,
             onRefresh: () async {
-              try { await LeaveSyncService().syncLeaveRequestsFromCloud(); } catch (_) {}
               ref.read(leaveProvider.notifier).loadPending();
               ref.read(leaveProvider.notifier).loadAllHistory();
-              if (context.mounted) SnackbarUtils.showLeft(context, 'ซิงค์ใบลาจากคลาวด์เรียบร้อย');
+              if (context.mounted) SnackbarUtils.showLeft(context, 'อัปเดตข้อมูลใบลาจาก MySQL เรียบร้อย');
             },
             onCreate: () => showDialog(context: context, builder: (context) => const LeaveFormDialog()),
             createLabel: 'สร้างใบลา',

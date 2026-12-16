@@ -180,7 +180,7 @@ class PayrollCalculationService {
       }
     }
 
-    // Compute SSO for enrolled monthly staff using shared 1,650 - 15,000 rule;
+    // Compute SSO for enrolled monthly staff using shared 1,650 - 17,500 rule (83 - 875 THB);
     // daily/weekly cash vouchers remain 0 unless monthly cycle.
     final double socialSecurity =
         HrPayrollRules.computeSocialSecurityContribution(

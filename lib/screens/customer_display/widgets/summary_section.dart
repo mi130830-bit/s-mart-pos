@@ -3,22 +3,31 @@ import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'dart:async';
 import '../customer_display_provider.dart';
+import '../../../theme/app_theme.dart';
 
 /// Right-top panel: shows the total, received amount, change, and a digital clock.
 class SummarySection extends StatelessWidget {
   final CustomerDisplayState state;
+  final CustomerDisplayPalette palette;
 
-  const SummarySection({super.key, required this.state});
+  const SummarySection({
+    super.key,
+    required this.state,
+    required this.palette,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF0D47A1), Color(0xFF1565C0)], // Modern blue gradient
+          colors: palette.summaryGradient,
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
+        ),
+        border: Border(
+          bottom: BorderSide(color: palette.summaryBottomBorder, width: 4),
         ),
       ),
       child: Center(
@@ -51,11 +60,11 @@ class SummarySection extends StatelessWidget {
               // BIG Total Amount
               Text(
                 NumberFormat('#,##0.00').format(state.total),
-                style: const TextStyle(
-                    color: Colors.white,
+                style: TextStyle(
+                    color: palette.summaryTotalText,
                     fontSize: 90,
                     fontWeight: FontWeight.w800,
-                    shadows: [
+                    shadows: const [
                       Shadow(
                         color: Colors.black26,
                         offset: Offset(0, 4),

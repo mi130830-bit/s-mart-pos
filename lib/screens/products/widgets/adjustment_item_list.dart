@@ -2,7 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../repositories/product_component_repository.dart';
 import '../controllers/stock_adjustment_controller.dart';
+
+/// คำเตือนสินค้าที่ใช้สต๊อกร่วมกัน (แม่/ลูก) คืน null ถ้าไม่มี
+final _linkedWarningProvider =
+    FutureProvider.autoDispose.family<String?, int>((ref, id) async {
+  final repo = ProductComponentRepository();
+  String f(double v) => v.toStringAsFixed(v % 1 == 0 ? 0 : 2);
+  final lines = <String>[];
+  for (final c in await repo.getComponentsByParentId(id)) {
+    lines.add(
+        'ผูกกับ ${c.childProductName ?? '-'} (1 หน่วยนี้ = ${f(c.quantity)} ${c.childProductUnit ?? ''})');
+  }
+  for (final c in await repo.getParentsByChildId(id)) {
+    lines.add(
+        'ผูกกับ ${c.parentProductName ?? '-'} (1 ${c.parentProductUnit ?? 'หน่วยแม่'} = ${f(c.quantity)} หน่วยนี้)');
+  }
+  return lines.isEmpty ? null : lines.join('\n');
+});
 
 class AdjustmentItemList extends ConsumerWidget {
   const AdjustmentItemList({super.key});
@@ -59,15 +77,28 @@ class AdjustmentItemList extends ConsumerWidget {
       itemBuilder: (ctx, index) {
         final item = pendingItems[index];
         final diff = item.diff;
-        final isMerch = diff == 0;
-        final isOver = diff > 0;
+        final isMerch = diff.abs() < 0.0001;
+        final isOver = diff > 0.0001;
 
         Color cardColor = Colors.white;
-        if (isOver) {
+        if (item.wouldBeNegative) {
+          cardColor = Colors.red.shade50;
+        } else if (item.deductMode) {
+          cardColor = Colors.orange.shade50;
+        } else if (isOver) {
           cardColor = Colors.green.shade50;
         } else if (!isMerch) {
           cardColor = Colors.red.shade50; // Short
         }
+
+        final middleLabel = item.deductMode
+            ? 'Used'
+            : (item.addMode ? 'Added' : 'Counted');
+        final middlePrefix = item.deductMode ? '-' : (item.addMode ? '+' : '');
+        final middleValue = '$middlePrefix${item.countedQty.toStringAsFixed(0)}';
+        final middleColor = item.deductMode
+            ? Colors.orange.shade800
+            : Colors.blue.shade800;
 
         return Card(
           color: cardColor,
@@ -92,6 +123,59 @@ class AdjustmentItemList extends ConsumerWidget {
                       if (item.note.isNotEmpty)
                         Text('Note: ${item.note}',
                             style: TextStyle(color: Colors.grey.shade700)),
+                      ref.watch(_linkedWarningProvider(item.product.id)).maybeWhen(
+                            data: (w) => w == null
+                                ? const SizedBox.shrink()
+                                : Container(
+                                    margin: const EdgeInsets.only(top: 4),
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                        color: Colors.orange.shade100,
+                                        borderRadius: BorderRadius.circular(6)),
+                                    child: Text(
+                                        '⚠️ ใช้สต๊อกเดียวกันกับสินค้าอื่น\n$w',
+                                        style: TextStyle(
+                                            color: Colors.orange.shade900,
+                                            fontSize: 13)),
+                                  ),
+                            orElse: () => const SizedBox.shrink(),
+                          ),
+                      if (item.deductMode ||
+                          item.logType == 'production' ||
+                          item.wouldBeNegative)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (item.deductMode)
+                              _buildBadge(
+                                'ตัดใช้วัสดุ (-)',
+                                Colors.orange.shade100,
+                                Colors.orange.shade900,
+                              ),
+                            if (item.logType == 'production')
+                              _buildBadge(
+                                'งานหล่อ/ผลิต (+)',
+                                Colors.green.shade100,
+                                Colors.green.shade900,
+                              ),
+                            if (item.wouldBeNegative)
+                              _buildBadge(
+                                '⚠️ สต๊อกไม่พอตัด (ติดลบไม่ได้)',
+                                Colors.red.shade100,
+                                Colors.red.shade900,
+                              ),
+                          ],
+                        ),
+                      if (!item.deductMode)
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: item.addMode,
+                          onChanged: (_) => controller.toggleAddMode(index),
+                          title: const Text('นับเพิ่ม (+) บวกเข้ายอดเดิม ไม่นับแทน'),
+                        ),
                       TextButton.icon(
                         onPressed: () => _pickImage(context, ref, index),
                         icon: Icon(item.imagePath == null
@@ -113,16 +197,17 @@ class AdjustmentItemList extends ConsumerWidget {
                       _buildStatColumn('System',
                           item.systemQty.toStringAsFixed(0), Colors.black),
                       const Icon(Icons.arrow_forward, color: Colors.grey),
-                      _buildStatColumn(
-                          'Counted',
-                          item.countedQty.toStringAsFixed(0),
-                          Colors.blue.shade800),
+                      _buildStatColumn(middleLabel, middleValue, middleColor),
                       _buildStatColumn(
                           'Diff',
                           '${diff > 0 ? "+" : ""}${diff.toStringAsFixed(0)}',
                           isMerch
                               ? Colors.grey
                               : (isOver ? Colors.green : Colors.red)),
+                      _buildStatColumn(
+                          'New',
+                          item.resultQty.toStringAsFixed(0),
+                          item.wouldBeNegative ? Colors.red : Colors.black87),
                     ],
                   ),
                 ),
@@ -136,6 +221,26 @@ class AdjustmentItemList extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildBadge(String text, Color bgColor, Color fgColor) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: fgColor.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: fgColor,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 

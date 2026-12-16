@@ -59,13 +59,15 @@ extension ProductRepositoryMutations on ProductRepository {
 
   Future<int> _updateProduct(Product product) async {
     try {
-      // Audit log: track costPrice and retailPrice changes in product_price_history
+      double? oldStock;
+      // Audit log: track costPrice, retailPrice, and stockQuantity changes
       try {
         final oldRows = await _dbService.query(
-          'SELECT costPrice, retailPrice, wholesalePrice FROM product WHERE id = :id LIMIT 1',
+          'SELECT costPrice, retailPrice, wholesalePrice, stockQuantity FROM product WHERE id = :id LIMIT 1',
           {'id': product.id},
         );
         if (oldRows.isNotEmpty) {
+          oldStock = double.tryParse(oldRows.first['stockQuantity']?.toString() ?? '');
           final oldCost = double.tryParse(oldRows.first['costPrice']?.toString() ?? '0') ?? 0.0;
           final oldRetail = double.tryParse(oldRows.first['retailPrice']?.toString() ?? '0') ?? 0.0;
           final oldWholesale = double.tryParse(oldRows.first['wholesalePrice']?.toString() ?? '0');
@@ -115,9 +117,41 @@ extension ProductRepositoryMutations on ProductRepository {
       ''';
       await _dbService.execute(sql, _buildParams(product));
 
+      String stockAuditSuffix = '';
+      if (oldStock != null && (product.stockQuantity - oldStock).abs() > 0.0001) {
+        final diff = product.stockQuantity - oldStock;
+        final oldLabel = oldStock == oldStock.truncateToDouble()
+            ? oldStock.toInt().toString()
+            : oldStock.toString();
+        final newLabel = product.stockQuantity == product.stockQuantity.truncateToDouble()
+            ? product.stockQuantity.toInt().toString()
+            : product.stockQuantity.toString();
+        stockAuditSuffix = ' (สต๊อก: $oldLabel -> $newLabel)';
+        try {
+          await _dbService.execute(
+            '''
+            INSERT INTO stockledger (
+              productId, transactionType, quantityChange, note, branchId, owner_type
+            ) VALUES (
+              :pId, 'MANUAL_EDIT', :diff, :note, :branchId, :ownerType
+            )
+            ''',
+            {
+              'pId': product.id,
+              'diff': diff,
+              'note': 'แก้ไขสต๊อกหน้าสินค้า ($oldLabel -> $newLabel)',
+              'branchId': 1,
+              'ownerType': product.ownerType,
+            },
+          );
+        } catch (e) {
+          debugPrint('Non-fatal error logging stockledger on product edit: $e');
+        }
+      }
+
       await _activityRepo.log(
         action: 'UPDATE_PRODUCT',
-        details: 'แก้ไขสินค้า: ${product.name} (ID: ${product.id})',
+        details: 'แก้ไขสินค้า: ${product.name} (ID: ${product.id})$stockAuditSuffix',
       );
 
       await _saveToIsar(product);

@@ -68,6 +68,33 @@ class DatabaseInitializer {
             'shop_work_logs', 'stock_checked_at', 'DATETIME NULL');
         await _ensureColumn('shop_work_logs', 'stock_checked_by', 'INT NULL');
         await _ensureColumn('shop_work_logs', 'stock_check_note', 'TEXT NULL');
+        await _ensureColumn('shop_work_logs', 'log_type',
+            "VARCHAR(32) NOT NULL DEFAULT 'stock_check'");
+      });
+
+      await _safeInit('Delivery jobs SQL columns', () async {
+        await _ensureColumn('delivery_jobs', 'isDepartureApproved', 'TINYINT(1) NOT NULL DEFAULT 0');
+        await _ensureColumn('delivery_jobs', 'driverIdsJson', 'TEXT NULL');
+        await _ensureColumn('delivery_jobs', 'vehicleIdsJson', 'TEXT NULL');
+        await _ensureColumn('delivery_jobs', 'deliveryTeamJson', 'LONGTEXT NULL');
+        await _ensureColumn('delivery_jobs', 'billImageUrlsJson', 'LONGTEXT NULL');
+        await _ensureColumn('delivery_jobs', 'proofImage', 'VARCHAR(500) NULL');
+        await _ensureColumn('delivery_jobs', 'note', 'TEXT NULL');
+        await _ensureColumn('delivery_jobs', 'palletOutQty', 'INT NOT NULL DEFAULT 0');
+        await _ensureColumn('delivery_jobs', 'palletType', 'VARCHAR(100) NULL');
+        await _ensureColumn('delivery_jobs', 'createdBy', 'VARCHAR(191) NULL');
+        await _ensureColumn('delivery_jobs', 'customerNameOverride', 'VARCHAR(255) NULL');
+        await _ensureColumn('delivery_jobs', 'customerPhoneOverride', 'VARCHAR(50) NULL');
+        await _ensureColumn('delivery_jobs', 'customerAddressOverride', 'TEXT NULL');
+        await _ensureColumn('delivery_jobs', 'customerGpsOverride', 'VARCHAR(100) NULL');
+        await _ensureColumn('delivery_jobs', 'totalAmountOverride', 'DECIMAL(15,2) NULL');
+        await _ensureColumn('delivery_jobs', 'paymentMethodOverride', 'VARCHAR(50) NULL');
+        await _ensureColumn('delivery_jobs', 'itemsJson', 'LONGTEXT NULL');
+        await _ensureColumn('delivery_jobs', 'updatedAt', 'DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
+        await _ensureColumn('delivery_jobs', 'completedAt', 'DATETIME NULL');
+        try {
+          await _db.execute('ALTER TABLE delivery_jobs DROP FOREIGN KEY DeliveryJob_orderId_fkey');
+        } catch (_) {}
       });
 
       // ------------------------------------------------------------------

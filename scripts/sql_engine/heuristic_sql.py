@@ -138,6 +138,7 @@ def parse_smart_product_query(text):
 
 def try_fast_heuristic_sql(text, chat_id=None):
     clean = text.lower()
+    last_topic = get_last_active_topic(chat_id) if chat_id is not None else None
     # 0.00001 Fuel Price Management & Inquiry
     # Update fuel price: "ปรับราคาน้ำมันเป็น 42.19", "อัปเดตค่าน้ำมัน 42.19", "เปลี่ยนราคาน้ำมันดีเซล 42.19"
     m_fuel_set = re.search(r'(?:ปรับ|แก้|เปลี่ยน|อัปเดต|บันทึก)ราคาน้ำมัน(?:ดีเซล)?\s*(?:เป็น|=)?\s*([0-9]+(?:\.[0-9]+)?)', clean)
@@ -150,7 +151,7 @@ def try_fast_heuristic_sql(text, chat_id=None):
                 with conn.cursor() as cur:
                     cur.execute("""
                         INSERT INTO fuel_prices (effective_date, price_per_liter, note)
-                        VALUES (%s, %s, 'ปรับราคาผ่านข้อความ Telegram โดยพี่ติ')
+                        VALUES (%s, %s, 'ปรับราคาผ่านข้อความ Telegram')
                         ON DUPLICATE KEY UPDATE price_per_liter = VALUES(price_per_liter), note = VALUES(note)
                     """, (today_date, new_fuel_p))
                 conn.commit()

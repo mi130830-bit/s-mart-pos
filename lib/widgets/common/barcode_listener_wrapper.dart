@@ -8,12 +8,14 @@ import 'package:flutter/services.dart';
 class BarcodeListenerWrapper extends StatefulWidget {
   final Widget child;
   final Function(String) onBarcodeScanned;
+  final bool Function(LogicalKeyboardKey key)? onKeyPressed;
   final bool autoFocus;
 
   const BarcodeListenerWrapper({
     super.key,
     required this.child,
     required this.onBarcodeScanned,
+    this.onKeyPressed,
     this.autoFocus = true,
   });
 
@@ -55,9 +57,13 @@ class _BarcodeListenerWrapperState extends State<BarcodeListenerWrapper> {
           final barcode = _buffer.toString();
           _buffer.clear();
           widget.onBarcodeScanned(barcode);
+        } else {
+          widget.onKeyPressed?.call(logicalKey);
         }
         return;
       }
+
+      if (widget.onKeyPressed?.call(logicalKey) == true) return;
 
       // Filter for printable characters (letters, numbers, symbols)
       // We rely on 'character' if available

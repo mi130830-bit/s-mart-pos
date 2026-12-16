@@ -83,15 +83,20 @@ class DashboardScreen extends ConsumerWidget {
       child: Scaffold(
         backgroundColor: Colors.grey.shade50,
         appBar: AppBar(
-          title: const Text('ภาพรวมธุรกิจและประวัติการขาย',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          backgroundColor: Colors.white,
+          title: Text('ภาพรวมธุรกิจและประวัติการขาย',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).colorScheme.primary)),
+          backgroundColor: Theme.of(context).brightness == Brightness.dark
+              ? Theme.of(context).cardColor
+              : Colors.white,
+          foregroundColor: Theme.of(context).colorScheme.primary,
           elevation: 0,
           bottom: TabBar(
             isScrollable: true,
             tabs: tabs,
-            labelColor: Colors.indigo,
-            indicatorColor: Colors.indigo,
+            labelColor: Theme.of(context).colorScheme.primary,
+            indicatorColor: Theme.of(context).colorScheme.primary,
             unselectedLabelColor: Colors.grey,
           ),
           actions: [

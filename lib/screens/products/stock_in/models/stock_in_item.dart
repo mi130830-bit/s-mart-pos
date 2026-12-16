@@ -1,6 +1,7 @@
 import '../../../../models/product.dart';
 
 class StockInItem {
+  int? poItemId;
   Product product; // ✅ Mutable for delayed ID update
   double quantity;
   double receivedQuantity; // ✅ New field
@@ -9,6 +10,7 @@ class StockInItem {
   double? _total;
 
   StockInItem({
+    this.poItemId,
     required this.product,
     required this.quantity,
     required this.costPrice,

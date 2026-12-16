@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ระบบสร้างและพิมพ์ฟอร์มจ่ายค่าจ้าง/เงินเดือนประจำเดือน — บริษัท ส.บริการ ท่าข้าม จำกัด</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Sarabun", "TH Sarabun New", "Tahoma", sans-serif;
+      background: #ffffff;
+      color: #000000;
+      font-size: 13.5px;
+      line-height: 1.42;
+      padding: 18px 16px 40px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    .panel {
+      border: 1.5px solid #000000;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      background: #ffffff;
+    }
+    .panel h1 {
+      font-size: 18px;
+      margin: 0 0 4px;
+    }
+    .panel h2 {
+      font-size: 15.5px;
+      margin: 0 0 6px;
+    }
+    .panel p {
+      margin: 3px 0;
+      font-size: 13px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      align-items: flex-end;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #000000;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .field label {
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    select, input[type="text"], input[type="password"], input[type="number"] {
+      padding: 5px 7px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      background: #ffffff;
+      color: #000000;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    input.num-in {
+      width: 78px;
+      text-align: right;
+      padding: 3px 4px;
+      font-size: 12.2px;
+    }
+    input.day-in {
+      width: 56px;
+      text-align: center;
+      padding: 3px 4px;
+      font-size: 12.2px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 6px 13px;
+      border: 1px solid #000000;
+      border-radius: 2px;
+      background: #ffffff;
+      color: #000000;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #000000;
+      color: #ffffff;
+    }
+    .month-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin-top: 12px;
+    }
+    .month-pill {
+      border: 1px solid #000000;
+      padding: 5px 6px;
+      text-align: center;
+      font-size: 12px;
+      cursor: pointer;
+      background: #ffffff;
+      color: #000000;
+    }
+    .month-pill.active {
+      background: #000000;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .status-box {
+      border: 1px solid #000000;
+      padding: 9px 12px;
+      margin-top: 12px;
+      font-size: 13px;
+    }
+    .status-box p { margin: 2px 0; }
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+    .editor-wrap {
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+    .login-box {
+      max-width: 420px;
+      margin: 26px auto;
+      border: 1.5px solid #000000;
+      padding: 18px 20px;
+    }
+    .login-box h2 {
+      margin: 0 0 8px;
+      font-size: 17px;
+    }
+    .login-box .field { margin-bottom: 10px; }
+    .hidden { display: none !important; }
+
+    /* Print sheets */
+    .doc-page {
+      padding: 10px 0 26px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid #000000;
+      page-break-after: always;
+      break-after: page;
+    }
+    .doc-page:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 7px;
+      margin-bottom: 9px;
+      border-bottom: 1.5px solid #000000;
+    }
+    .company-info h2 { font-size: 15.5px; margin: 0 0 2px; }
+    .company-info p { font-size: 12px; margin: 1px 0; }
+    .doc-title-box { text-align: right; flex-shrink: 0; }
+    .doc-badge {
+      display: inline-block;
+      border: 1.5px solid #000000;
+      padding: 4px 10px;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+    .doc-meta { font-size: 12px; margin: 1px 0; }
+    .info-box {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      margin-bottom: 9px;
+      font-size: 12.5px;
+    }
+    .info-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 14px;
+    }
+    table.doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 10px;
+      font-size: 11.5px;
+    }
+    table.doc-table th, table.doc-table td {
+      border: 1px solid #000000;
+      padding: 5px 4px;
+      background: #ffffff;
+      color: #000000;
+      vertical-align: middle;
+    }
+    table.doc-table th {
+      text-align: center;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .tc { text-align: center; }
+    .tr { text-align: right; }
+    .b { font-weight: 700; }
+    .summary-bar {
+      border: 1px solid #000000;
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+    }
+    .note-box {
+      border: 1px solid #000000;
+      padding: 7px 10px;
+      font-size: 11.8px;
+      margin-bottom: 12px;
+    }
+    .note-box p { margin: 2px 0; }
+    table.sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    table.sig-table td {
+      border: none;
+      text-align: center;
+      vertical-align: top;
+      padding: 8px 4px 2px;
+      font-size: 12px;
+    }
+    .sig-line { white-space: nowrap; margin-bottom: 3px; }
+    @media print {
+      @page { size: A4 portrait; margin: 10mm 12mm; }
+      body { padding: 0; font-size: 9.2pt; line-height: 1.35; }
+      .no-print { display: none !important; }
+      .doc-page { padding: 0; margin: 0; border-bottom: none; }
+      .company-info h2 { font-size: 11.5pt; }
+      .company-info p, .doc-meta { font-size: 8.6pt; }
+      .doc-badge { font-size: 10.5pt; padding: 3px 8px; }
+      .info-box, .note-box { font-size: 8.6pt; padding: 5px 8px; margin-bottom: 7px; }
+      .summary-bar { font-size: 9pt; padding: 5px 8px; margin-bottom: 7px; }
+      table.doc-table { font-size: 7.8pt; margin: 6px 0 7px; }
+      table.doc-table th, table.doc-table td { padding: 3.5px 3px; }
+      table.sig-table td { font-size: 8.5pt; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Login Card (shown only when API requires JWT outside LAN) -->
+    <section id="loginSection" class="login-box no-print hidden">
+      <h2>เข้าสู่ระบบผู้บริหาร / ฝ่ายบุคคล</h2>
+      <p>เพื่อความปลอดภัยของข้อมูลรายชื่อและอัตราค่าจ้างพนักงาน กรุณาล็อกอินด้วยบัญชีผู้บริหารหรือฝ่ายบุคคลก่อนเข้าใช้งาน</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginUser">ชื่อผู้ใช้ (Username)</label>
+          <input type="text" id="loginUser" required autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="loginPass">รหัสผ่าน (Password)</label>
+          <input type="password" id="loginPass" required autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary" type="submit" id="loginBtn">เข้าสู่ระบบ</button>
+        <p id="loginErr" style="margin-top:8px; font-weight:700;"></p>
+      </form>
+    </section>
+
+    <!-- Control Panel -->
+    <section id="appPanel" class="panel no-print">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+        <div>
+          <h1>ระบบสร้างและพิมพ์ฟอร์มจ่ายค่าจ้าง/เงินเดือนประจำเดือน (ซิงค์ Web ↔ POS Desktop)</h1>
+          <p>ใบรายสัปดาห์ <strong>จ–ส</strong> พิมพ์เป็นฟอร์มเปล่าแยก 1 คน/แผ่น | ส่วน <strong>ทะเบียนสรุปรายเดือน (1–31)</strong> ดึงยอดจาก POS อัตโนมัติและปรับแก้ไขได้ (เพดานประกันสังคม ม.33: 1,650–17,500 บาท = สูงสุด 875 บาท)</p>
+        </div>
+        <button class="btn hidden" type="button" id="logoutBtn">ออกจากระบบ</button>
+      </div>
+
+      <div class="controls">
+        <div class="field">
+          <label for="entitySelect">กิจการ / ฐานข้อมูล</label>
+          <select id="entitySelect">
+            <option value="company">บริษัท ส.บริการ ท่าข้าม จำกัด (ฐานบริษัท — ตั้งแต่ ม.ค. 2570)</option>
+            <option value="shop">ร้าน ส.บริการ ท่าข้าม (ฐานร้านเดิม — ถึง ธ.ค. 2569)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="yearSelect">ปี พ.ศ.</label>
+          <select id="yearSelect">
+            <option value="2026">2569 (2026)</option>
+            <option value="2027" selected>2570 (2027)</option>
+            <option value="2028">2571 (2028)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="monthSelect">เดือน</label>
+          <select id="monthSelect"></select>
+        </div>
+        <button class="btn" type="button" id="reloadBtn">รีเฟรชสถานะ</button>
+      </div>
+
+      <div id="monthGrid" class="month-grid"></div>
+
+      <div id="statusBox" class="status-box">กำลังตรวจสอบสถานะจากฐานข้อมูลกลาง...</div>
+
+      <div class="action-row">
+        <button class="btn btn-primary" type="button" id="generateBtn">สร้างฟอร์มประจำเดือนนี้</button>
+        <button class="btn hidden" type="button" id="syncBtn">ซิงค์รายชื่อพนักงานล่าสุด</button>
+        <button class="btn hidden" type="button" id="printBtn">พิมพ์ฟอร์มทั้งหมด (A4 แยก 1 คน/แผ่น + ทะเบียนสรุป)</button>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:13px; cursor:pointer;">
+          <input type="checkbox" id="includeSummaryChk" checked>
+          พิมพ์ทะเบียนสรุปเงินเดือน-ประกันสังคม (1–31) ต่อท้ายชุด
+        </label>
+      </div>
+    </section>
+
+    <!-- Editable Monthly Summary Panel (auto-pulled from POS, editable before printing) -->
+    <section id="summaryEditorPanel" class="panel no-print hidden">
+      <h2>ตารางตรวจสอบและปรับแก้ยอด "ทะเบียนสรุปรายเดือน (สปส.1-10 / ภ.ง.ด.1)"</h2>
+      <p>ระบบดึงวันทำงานและยอดค่าจ้างจากฐานข้อมูล POS ให้อัตโนมัติ หาก POS ลงเวลาไม่ครบหรือค่างานจริงไม่ตรง สามารถพิมพ์แก้ตัวเลขได้ทุกช่องแล้วกดบันทึก (ข้อมูลจะซิงค์ไปยัง POS Desktop ทันที)</p>
+      <div class="editor-wrap">
+        <table class="doc-table" id="summaryEditorTable">
+          <thead>
+            <tr>
+              <th style="width:17%;">พนักงาน / รหัส</th>
+              <th style="width:9%;">รอบจ่าย</th>
+              <th style="width:8%;">วันทำงาน</th>
+              <th style="width:11%;">ค่าจ้าง/เงินเดือน</th>
+              <th style="width:10%;">OT / ค่าเที่ยว</th>
+              <th style="width:10%;">รวม (Gross)</th>
+              <th style="width:9%;">สปส.ลูกจ้าง (5%)</th>
+              <th style="width:9%;">สปส.นายจ้าง (5%)</th>
+              <th style="width:8%;">ภ.ง.ด.1</th>
+              <th style="width:9%;">รับสุทธิ</th>
+            </tr>
+          </thead>
+          <tbody id="summaryEditorBody"></tbody>
+        </table>
+      </div>
+      <div class="action-row">
+        <button class="btn btn-primary" type="button" id="saveSummaryBtn">บันทึกยอดสรุปรายเดือนที่แก้ไข</button>
+        <button class="btn" type="button" id="resetPosBtn">ดึงยอดอัตโนมัติจาก POS ใหม่ (รีเซ็ต)</button>
+        <span id="summarySaveMsg" style="font-weight:700; font-size:13px;"></span>
+      </div>
+    </section>
+
+    <!-- Rendered Printable Sheets -->
+    <section id="sheetsOutput"></section>
+  </div>
+
+  <script>
+    (function () {
+      var SSO_MIN_BASE = 1650;
+      var SSO_MAX_BASE = 17500;
+      var SSO_RATE = 0.05;
+      var THAI_MONTHS = [
+        'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+        'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+      ];
+      var TOKEN_KEY = 'sbk_payroll_sheet_jwt';
+      var entitySelect = document.getElementById('entitySelect');
+      var yearSelect = document.getElementById('yearSelect');
+      var monthSelect = document.getElementById('monthSelect');
+      var monthGrid = document.getElementById('monthGrid');
+      var statusBox = document.getElementById('statusBox');
+      var generateBtn = document.getElementById('generateBtn');
+      var syncBtn = document.getElementById('syncBtn');
+      var printBtn = document.getElementById('printBtn');
+      var reloadBtn = document.getElementById('reloadBtn');
+      var includeSummaryChk = document.getElementById('includeSummaryChk');
+      var summaryEditorPanel = document.getElementById('summaryEditorPanel');
+      var summaryEditorBody = document.getElementById('summaryEditorBody');
+      var saveSummaryBtn = document.getElementById('saveSummaryBtn');
+      var resetPosBtn = document.getElementById('resetPosBtn');
+      var summarySaveMsg = document.getElementById('summarySaveMsg');
+      var sheetsOutput = document.getElementById('sheetsOutput');
+      var loginSection = document.getElementById('loginSection');
+      var appPanel = document.getElementById('appPanel');
+      var loginForm = document.getElementById('loginForm');
+      var loginErr = document.getElementById('loginErr');
+      var logoutBtn = document.getElementById('logoutBtn');
+
+      var currentData = null;
+      var editableItems = [];
+      var yearCreatedMap = {};
+
+      THAI_MONTHS.forEach(function (name, idx) {
+        var opt = document.createElement('option');
+        opt.value = String(idx + 1).padStart(2, '0');
+        opt.textContent = (idx + 1) + ' — ' + name;
+        monthSelect.appendChild(opt);
+      });
+      monthSelect.value = '01';
+
+      function computeSso(gross, isSS) {
+        if (!isSS || gross <= 0) return 0;
+        var clamped = Math.max(SSO_MIN_BASE, Math.min(SSO_MAX_BASE, gross));
+        return Math.round(clamped * SSO_RATE);
+      }
+      function getToken() {
+        try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; }
+      }
+      function setToken(t) {
+        try {
+          if (t) sessionStorage.setItem(TOKEN_KEY, t);
+          else sessionStorage.removeItem(TOKEN_KEY);
+        } catch (_) {}
+      }
+      function authHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        var t = getToken();
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        return h;
+      }
+      function fmtThaiDateShort(iso) {
+        if (!iso || iso.length < 10) return iso || '';
+        var p = iso.substring(0, 10).split('-');
+        var beShort = String(parseInt(p[0], 10) + 543).slice(-2);
+        return p[2] + '/' + p[1] + '/' + beShort;
+      }
+      function fmtMoney(v) {
+        var n = Number(v || 0);
+        return n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      function esc(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function getCompanyMeta() {
+        if (entitySelect.value === 'company') {
+          return {
+            name: 'บริษัท ส.บริการ ท่าข้าม จำกัด (สำนักงานใหญ่)',
+            address: 'เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150',
+            taxId: '0675569002388'
+          };
+        }
+        return {
+          name: 'ร้าน ส.บริการ ท่าข้าม (กิจการเดิม)',
+          address: 'เลขที่ 923/1 หมู่ที่ 1 ถนนชมฐีรเวช ตำบลท่าข้าม อำเภอชนแดน จังหวัดเพชรบูรณ์ 67150',
+          taxId: '—'
+        };
+      }
+      function selectedYearMonth() {
+        return yearSelect.value + '-' + monthSelect.value;
+      }
+
+      async function apiFetch(url, opts) {
+        var res = await fetch(url, opts);
+        if (res.status === 401) {
+          loginSection.classList.remove('hidden');
+          appPanel.classList.add('hidden');
+          summaryEditorPanel.classList.add('hidden');
+          sheetsOutput.innerHTML = '';
+          throw new Error('AUTH_REQUIRED');
+        }
+        var data = await res.json();
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        loginSection.classList.add('hidden');
+        appPanel.classList.remove('hidden');
+        if (getToken()) logoutBtn.classList.remove('hidden');
+        return data;
+      }
+
+      function renderMonthGrid() {
+        monthGrid.innerHTML = '';
+        var y = yearSelect.value;
+        THAI_MONTHS.forEach(function (name, idx) {
+          var mm = String(idx + 1).padStart(2, '0');
+          var ym = y + '-' + mm;
+          var info = yearCreatedMap[ym];
+          var div = document.createElement('div');
+          div.className = 'month-pill' + (monthSelect.value === mm ? ' active' : '');
+          div.textContent = name + (info ? ' [สร้างแล้ว]' : '');
+          div.onclick = function () {
+            monthSelect.value = mm;
+            loadSelectedMonth();
+          };
+          monthGrid.appendChild(div);
+        });
+      }
+
+      async function loadYearAndMonth() {
+        var y = yearSelect.value;
+        var entity = entitySelect.value;
+        statusBox.textContent = 'กำลังโหลดสถานะจากฐานข้อมูลกลาง...';
+        try {
+          var yearData = await apiFetch('/api/v1/payroll-sheets?year=' + y + '&entity=' + entity, {
+            headers: authHeaders(),
+            cache: 'no-store'
+          });
+          yearCreatedMap = {};
+          (yearData.months || []).forEach(function (m) {
+            yearCreatedMap[m.year_month] = m;
+          });
+          renderMonthGrid();
+          await loadSelectedMonth();
+        } catch (err) {
+          if (err.message !== 'AUTH_REQUIRED') {
+            statusBox.textContent = 'เกิดข้อผิดพลาด: ' + err.message;
+          }
+        }
+      }
+
+      async function loadSelectedMonth() {
+        renderMonthGrid();
+        summarySaveMsg.textContent = '';
+        var ym = selectedYearMonth();
+        var entity = entitySelect.value;
+        statusBox.textContent = 'กำลังตรวจสอบสถานะเดือน ' + ym + '...';
+        try {
+          var data = await apiFetch('/api/v1/payroll-sheets/' + ym + '?entity=' + entity, {
+            headers: authHeaders(),
+            cache: 'no-store'
+          });
+          currentData = data;
+          editableItems = (data.items || []).map(function (it) {
+            return Object.assign({}, it);
+          });
+          renderStatusAndSheets();
+        } catch (err) {
+          if (err.message !== 'AUTH_REQUIRED') {
+            statusBox.textContent = 'เกิดข้อผิดพลาด: ' + err.message;
+          }
+        }
+      }
+
+      function renderSummaryEditor() {
+        if (!currentData || !currentData.exists || editableItems.length === 0) {
+          summaryEditorPanel.classList.add('hidden');
+          return;
+        }
+        summaryEditorPanel.classList.remove('hidden');
+        summaryEditorBody.innerHTML = '';
+
+        var sumReg = 0, sumOt = 0, sumGross = 0, sumSsoE = 0, sumSsoR = 0, sumWht = 0, sumNet = 0;
+
+        editableItems.forEach(function (emp, idx) {
+          var isMonthly = emp.pay_cycle === 'MONTHLY' || emp.wage_type === 'MONTHLY';
+          var gross = Number(emp.regular_pay || 0) + Number(emp.ot_or_extra || 0);
+          var net = gross - Number(emp.sso_employee || 0) - Number(emp.wht_pnd1 || 0);
+          emp.gross_pay = gross;
+          emp.net_pay = net;
+
+          sumReg += Number(emp.regular_pay || 0);
+          sumOt += Number(emp.ot_or_extra || 0);
+          sumGross += gross;
+          sumSsoE += Number(emp.sso_employee || 0);
+          sumSsoR += Number(emp.sso_employer || 0);
+          sumWht += Number(emp.wht_pnd1 || 0);
+          sumNet += net;
+
+          var tr = document.createElement('tr');
+          var badge = emp.is_overridden ? '[แก้ไขมือ]' : '[ดึงจาก POS]';
+          tr.innerHTML =
+            '<td><strong>' + esc(emp.employee_name) + '</strong><br><span style="font-size:11px;">' + badge + '</span></td>' +
+            '<td class="tc">' + (isMonthly ? 'รายเดือน' : 'รายสัปดาห์<br>(' + fmtMoney(emp.rate_amount) + '/วัน)') + '</td>' +
+            '<td class="tc"><input class="day-in" type="number" step="0.5" min="0" data-idx="' + idx + '" data-f="work_days" value="' + Number(emp.work_days || 0) + '"></td>' +
+            '<td class="tr"><input class="num-in" type="number" step="0.01" min="0" data-idx="' + idx + '" data-f="regular_pay" value="' + Number(emp.regular_pay || 0).toFixed(2) + '"></td>' +
+            '<td class="tr"><input class="num-in" type="number" step="0.01" min="0" data-idx="' + idx + '" data-f="ot_or_extra" value="' + Number(emp.ot_or_extra || 0).toFixed(2) + '"></td>' +
+            '<td class="tr b" id="ed_gross_' + idx + '">' + fmtMoney(gross) + '</td>' +
+            '<td class="tr"><input class="num-in" type="number" step="1" min="0" data-idx="' + idx + '" data-f="sso_employee" value="' + Number(emp.sso_employee || 0).toFixed(2) + '"></td>' +
+            '<td class="tr"><input class="num-in" type="number" step="1" min="0" data-idx="' + idx + '" data-f="sso_employer" value="' + Number(emp.sso_employer || 0).toFixed(2) + '"></td>' +
+            '<td class="tr"><input class="num-in" type="number" step="0.01" min="0" data-idx="' + idx + '" data-f="wht_pnd1" value="' + Number(emp.wht_pnd1 || 0).toFixed(2) + '"></td>' +
+            '<td class="tr b" id="ed_net_' + idx + '">' + fmtMoney(net) + '</td>';
+          summaryEditorBody.appendChild(tr);
+        });
+
+        var totalTr = document.createElement('tr');
+        totalTr.id = 'ed_total_row';
+        totalTr.innerHTML =
+          '<td class="tc b" colspan="3">รวมทั้งสิ้น (' + editableItems.length + ' ราย)</td>' +
+          '<td class="tr b" id="ed_sum_reg">' + fmtMoney(sumReg) + '</td>' +
+          '<td class="tr b" id="ed_sum_ot">' + fmtMoney(sumOt) + '</td>' +
+          '<td class="tr b" id="ed_sum_gross">' + fmtMoney(sumGross) + '</td>' +
+          '<td class="tr b" id="ed_sum_ssoe">' + fmtMoney(sumSsoE) + '</td>' +
+          '<td class="tr b" id="ed_sum_ssor">' + fmtMoney(sumSsoR) + '</td>' +
+          '<td class="tr b" id="ed_sum_wht">' + fmtMoney(sumWht) + '</td>' +
+          '<td class="tr b" id="ed_sum_net">' + fmtMoney(sumNet) + '</td>';
+        summaryEditorBody.appendChild(totalTr);
+
+        summaryEditorBody.querySelectorAll('input[data-idx]').forEach(function (inp) {
+          inp.addEventListener('change', function () {
+            var idx = parseInt(inp.getAttribute('data-idx'), 10);
+            var field = inp.getAttribute('data-f');
+            var val = parseFloat(inp.value);
+            if (isNaN(val) || val < 0) val = 0;
+            var emp = editableItems[idx];
+            var isMonthly = emp.pay_cycle === 'MONTHLY' || emp.wage_type === 'MONTHLY';
+            emp[field] = val;
+            emp.is_overridden = true;
+
+            if (field === 'work_days' && !isMonthly) {
+              emp.regular_pay = Number((val * Number(emp.rate_amount || 0)).toFixed(2));
+            }
+            if (field === 'work_days' || field === 'regular_pay' || field === 'ot_or_extra') {
+              var g = Number(emp.regular_pay || 0) + Number(emp.ot_or_extra || 0);
+              var sso = computeSso(g, emp.is_social_security);
+              emp.sso_employee = sso;
+              emp.sso_employer = sso;
+            }
+            if (field === 'sso_employee') {
+              emp.sso_employer = val;
+            }
+            summarySaveMsg.textContent = 'มีการแก้ไขยอด (ยังไม่บันทึก) — กดปุ่ม "บันทึกยอดสรุปรายเดือนที่แก้ไข" เพื่อซิงค์ลงฐานข้อมูล';
+            renderSummaryEditor();
+            reRenderPrintableOnly();
+          });
+        });
+      }
+
+      function reRenderPrintableOnly() {
+        if (!currentData || !currentData.exists) return;
+        var parts = currentData.year_month.split('-');
+        var yNum = parseInt(parts[0], 10);
+        var mNum = parseInt(parts[1], 10);
+        var monthLabel = THAI_MONTHS[mNum - 1] + ' ' + (yNum + 543);
+        renderPrintableSheets(currentData, editableItems, monthLabel, yNum, mNum);
+      }
+
+      function renderStatusAndSheets() {
+        if (!currentData) return;
+        var parts = currentData.year_month.split('-');
+        var yNum = parseInt(parts[0], 10);
+        var mNum = parseInt(parts[1], 10);
+        var monthLabel = THAI_MONTHS[mNum - 1] + ' ' + (yNum + 543);
+        var weeks = currentData.weeks || [];
+        var weekSummary = weeks.map(function (w) {
+          return 'งวด ' + w.week_no + ': ' + fmtThaiDateShort(w.start_date) + '–' + fmtThaiDateShort(w.end_date) + ' (จ่าย ส.' + fmtThaiDateShort(w.pay_date) + ')';
+        }).join(' | ');
+
+        if (currentData.exists && currentData.sheet) {
+          var s = currentData.sheet;
+          var srcLabel = s.created_source === 'POS_DESKTOP' ? 'โปรแกรม POS Desktop' : 'หน้าเว็บ (Web)';
+          statusBox.innerHTML =
+            '<p><strong>สถานะเดือน ' + esc(monthLabel) + ': สร้างฟอร์มเรียบร้อยแล้ว (รับรู้ตรงกันทั้ง Web และ POS Desktop)</strong></p>' +
+            '<p>สร้างผ่าน: <strong>' + esc(srcLabel) + '</strong> | ผู้สร้าง: ' + esc(s.created_by || '-') + ' | เวลาที่สร้าง: ' + esc(s.created_at) + ' | จำนวนพนักงานในชุด: <strong>' + esc(s.employee_count) + ' คน</strong></p>' +
+            '<p>งวดรายสัปดาห์ จ–ส ของเดือนนี้ (' + weeks.length + ' เสาร์): ' + esc(weekSummary) + '</p>';
+          generateBtn.classList.add('hidden');
+          syncBtn.classList.remove('hidden');
+          printBtn.classList.remove('hidden');
+          renderSummaryEditor();
+          renderPrintableSheets(currentData, editableItems, monthLabel, yNum, mNum);
+        } else {
+          statusBox.innerHTML =
+            '<p><strong>สถานะเดือน ' + esc(monthLabel) + ': ยังไม่ได้สร้างฟอร์ม</strong> (พบพนักงานที่เปิดใช้งานในฐานข้อมูล ' + esc(currentData.active_employee_count) + ' คน)</p>' +
+            '<p>ปฏิทินงวดรายสัปดาห์ จ–ส ที่จะสร้างให้อัตโนมัติ (' + weeks.length + ' เสาร์): ' + esc(weekSummary) + '</p>' +
+            '<p>กดปุ่ม "สร้างฟอร์มประจำเดือนนี้" เพื่อให้ระบบบันทึกชุดฟอร์มกลางและดึงยอดสรุปรายเดือนจาก POS ให้อัตโนมัติ</p>';
+          generateBtn.classList.remove('hidden');
+          syncBtn.classList.add('hidden');
+          printBtn.classList.add('hidden');
+          summaryEditorPanel.classList.add('hidden');
+          sheetsOutput.innerHTML = '';
+        }
+      }
+
+      function renderPrintableSheets(data, items, monthLabel, yNum, mNum) {
+        var meta = getCompanyMeta();
+        var weeks = data.weeks || [];
+        var lastDay = new Date(yNum, mNum, 0).getDate();
+        var startCal = '01/' + String(mNum).padStart(2, '0') + '/' + (yNum + 543);
+        var endCal = String(lastDay).padStart(2, '0') + '/' + String(mNum).padStart(2, '0') + '/' + (yNum + 543);
+        var html = [];
+
+        items.forEach(function (emp) {
+          var isMonthly = emp.pay_cycle === 'MONTHLY' || emp.wage_type === 'MONTHLY';
+          var idCardShow = emp.id_card ? esc(emp.id_card) : '................................................';
+
+          if (isMonthly) {
+            var mReg = Number(emp.regular_pay || emp.rate_amount || 0);
+            var mOt = Number(emp.ot_or_extra || 0);
+            var mGross = mReg + mOt;
+            var mSso = Number(emp.sso_employee || 0);
+            var mWht = Number(emp.wht_pnd1 || 0);
+            var mDed = mSso + mWht;
+            var mNet = mGross - mDed;
+            html.push(
+              '<article class="doc-page">' +
+                '<div class="doc-header">' +
+                  '<div class="company-info">' +
+                    '<h2>' + esc(meta.name) + '</h2>' +
+                    '<p>' + esc(meta.address) + '</p>' +
+                    '<p>เลขประจำตัวผู้เสียภาษีอากร: ' + esc(meta.taxId) + '</p>' +
+                  '</div>' +
+                  '<div class="doc-title-box">' +
+                    '<div class="doc-badge">ใบสำคัญจ่ายเงินเดือนรายบุคคล (รายเดือน)</div>' +
+                    '<div class="doc-meta"><strong>เลขที่เอกสาร:</strong> ' + esc(emp.doc_no) + '</div>' +
+                    '<div class="doc-meta"><strong>งวดเงินเดือน:</strong> ' + startCal + ' – ' + endCal + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="info-box"><div class="info-grid-2">' +
+                  '<div><strong>ชื่อ - นามสกุล:</strong> ' + esc(emp.employee_name) + '</div>' +
+                  '<div><strong>เลขประจำตัวประชาชน:</strong> ' + idCardShow + '</div>' +
+                  '<div><strong>ตำแหน่งงาน:</strong> ' + esc(emp.position) + '</div>' +
+                  '<div><strong>อัตราเงินเดือน:</strong> เดือนละ ' + fmtMoney(emp.rate_amount) + ' บาท</div>' +
+                  '<div><strong>วิธีรับเงิน:</strong> [ ] เงินสด &nbsp; [ ] โอนเข้าบัญชีธนาคารของพนักงาน</div>' +
+                  '<div><strong>สถานะประกันสังคม ม.33:</strong> ' + (emp.is_social_security ? 'ผู้ประกันตน (5% สูงสุด 875 บ.)' : 'ไม่อยู่ในบังคับ ม.33') + '</div>' +
+                '</div></div>' +
+                '<table class="doc-table">' +
+                  '<thead><tr><th style="width:35%;">รายการเงินได้</th><th style="width:15%;">จำนวนเงิน (บาท)</th><th style="width:35%;">รายการหัก</th><th style="width:15%;">จำนวนเงิน (บาท)</th></tr></thead>' +
+                  '<tbody>' +
+                    '<tr><td>1. เงินเดือนปกติ (' + startCal + ' – ' + endCal + ')</td><td class="tr">' + fmtMoney(mReg) + '</td><td>1. เงินสมทบประกันสังคม ม.33 (5%)</td><td class="tr">' + fmtMoney(mSso) + '</td></tr>' +
+                    '<tr><td>2. ค่าล่วงเวลา (OT) / เบี้ยขยัน</td><td class="tr">' + fmtMoney(mOt) + '</td><td>2. ภาษีเงินได้หัก ณ ที่จ่าย (ภ.ง.ด.1)</td><td class="tr">' + fmtMoney(mWht) + '</td></tr>' +
+                    '<tr><td>3. เงินเพิ่มอื่นๆ (ถ้ามี)</td><td class="tr">0.00</td><td>3. หักเงินเบิกล่วงหน้า / อื่นๆ</td><td class="tr">0.00</td></tr>' +
+                    '<tr><td class="b">รวมเงินได้ทั้งสิ้น</td><td class="tr b">' + fmtMoney(mGross) + '</td><td class="b">รวมรายการหักทั้งสิ้น</td><td class="tr b">' + fmtMoney(mDed) + '</td></tr>' +
+                  '</tbody>' +
+                '</table>' +
+                '<div class="summary-bar"><span>เงินรับสุทธิประจำเดือน</span><span>เงินรับสุทธิ: ' + fmtMoney(mNet) + ' บาท</span></div>' +
+                '<div class="note-box"><p><strong>คำรับรองของผู้รับเงิน:</strong> ข้าพเจ้าขอรับรองว่าได้รับเงินเดือนประจำงวด ' + esc(monthLabel) + ' ครบถ้วนถูกต้องแล้ว (แยก 1 คนต่อ 1 แผ่น/เดือน เพื่อรักษาความลับค่าจ้างและข้อมูลส่วนบุคคล)</p></div>' +
+                '<table class="sig-table"><tr>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้รับเงิน</div><div>(' + esc(emp.employee_name) + ')</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้จัดทำ / ผู้จ่ายเงิน</div><div>(.......................................)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้อนุมัติจ่าย</div><div>(นายมิติ สิริอารีย์)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                '</tr></table>' +
+              '</article>'
+            );
+          } else {
+            var weekRows = weeks.map(function (w) {
+              return '<tr>' +
+                '<td class="tc">งวดที่ ' + esc(w.week_no) + '</td>' +
+                '<td class="tc">' + fmtThaiDateShort(w.start_date) + ' – ' + fmtThaiDateShort(w.end_date) + '</td>' +
+                '<td class="tc">' + fmtThaiDateShort(w.pay_date) + '</td>' +
+                '<td></td>' +
+                '<td class="tr">' + fmtMoney(emp.rate_amount) + '</td>' +
+                '<td></td><td></td><td></td><td></td><td></td>' +
+                '<td style="height:30px;"></td>' +
+              '</tr>';
+            }).join('');
+
+            html.push(
+              '<article class="doc-page">' +
+                '<div class="doc-header">' +
+                  '<div class="company-info">' +
+                    '<h2>' + esc(meta.name) + '</h2>' +
+                    '<p>' + esc(meta.address) + '</p>' +
+                    '<p>เลขประจำตัวผู้เสียภาษีอากร: ' + esc(meta.taxId) + '</p>' +
+                  '</div>' +
+                  '<div class="doc-title-box">' +
+                    '<div class="doc-badge">ใบสำคัญจ่ายค่าจ้างรายบุคคล (รายสัปดาห์ จ–ส)</div>' +
+                    '<div class="doc-meta"><strong>เลขที่เอกสาร:</strong> ' + esc(emp.doc_no) + '</div>' +
+                    '<div class="doc-meta"><strong>ประจำเดือน:</strong> ' + esc(monthLabel) + ' | [ ] เงินสด [ ] โอนบัญชี</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="info-box"><div class="info-grid-2">' +
+                  '<div><strong>ชื่อ - นามสกุล:</strong> ' + esc(emp.employee_name) + '</div>' +
+                  '<div><strong>เลขประจำตัวประชาชน:</strong> ' + idCardShow + '</div>' +
+                  '<div><strong>ตำแหน่งงาน:</strong> ' + esc(emp.position) + '</div>' +
+                  '<div><strong>อัตราค่าจ้างปกติ:</strong> วันละ ' + fmtMoney(emp.rate_amount) + ' บาท (ม.40(1))</div>' +
+                '</div></div>' +
+                '<table class="doc-table">' +
+                  '<thead><tr>' +
+                    '<th style="width:7%;">งวดที่</th>' +
+                    '<th style="width:16%;">ช่วงปฏิบัติงาน (จ–ส)</th>' +
+                    '<th style="width:8.5%;">วันจ่าย (เสาร์)</th>' +
+                    '<th style="width:5.5%;">วัน</th>' +
+                    '<th style="width:7%;">อัตรา/วัน</th>' +
+                    '<th style="width:8.5%;">ค่าจ้างปกติ</th>' +
+                    '<th style="width:7.5%;">OT/เพิ่ม</th>' +
+                    '<th style="width:8.5%;">รวมเงินได้</th>' +
+                    '<th style="width:7.5%;">หัก สปส.5%</th>' +
+                    '<th style="width:8.5%;">รับสุทธิ</th>' +
+                    '<th style="width:15.5%;">ลายมือชื่อผู้รับเงิน / วันที่</th>' +
+                  '</tr></thead>' +
+                  '<tbody>' + weekRows +
+                    '<tr>' +
+                      '<td class="tc b" colspan="3">รวมทั้งเดือน (สรุปยอดประจำเดือนในใบเดียว)</td>' +
+                      '<td style="height:26px;"></td><td class="tc">—</td><td></td><td></td><td></td><td></td><td></td><td class="tc">—</td>' +
+                    '</tr>' +
+                  '</tbody>' +
+                '</table>' +
+                '<div class="summary-bar"><span>รวมเงินรับสุทธิทั้งเดือน (ตัวอักษร): (.........................................................................)</span><span>รับสุทธิรวม: ...................... บาท</span></div>' +
+                '<div class="note-box">' +
+                  '<p><strong>หลักเกณฑ์:</strong> แยกจัดทำ 1 คนต่อ 1 แผ่น/เดือน เพื่อรักษาความลับค่าจ้างระหว่างพนักงาน โดยตัดรอบรายสัปดาห์วันจันทร์–เสาร์ และนำทุกงวดวันเสาร์ที่จ่ายเงินในเดือน ' + esc(monthLabel) + ' เข้ารวมเป็นยอดประจำเดือนเพื่อกระทบยอด สปส.1-10 (เพดาน 17,500 บาท สูงสุด 875 บาท/เดือน) และ ภ.ง.ด.1</p>' +
+                '</div>' +
+                '<table class="sig-table"><tr>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้จัดทำ / ผู้จ่ายเงิน</div><div>(.......................................)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้ตรวจสอบ</div><div>(.......................................)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                  '<td style="width:33.3%;"><div class="sig-line">ลงชื่อ ................................. ผู้อนุมัติจ่าย</div><div>(นายมิติ สิริอารีย์)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                '</tr></table>' +
+              '</article>'
+            );
+          }
+        });
+
+        if (includeSummaryChk.checked && items.length > 0) {
+          var tReg = 0, tOt = 0, tGross = 0, tSsoE = 0, tSsoR = 0, tWht = 0, tNet = 0;
+          var sumRows = items.map(function (emp, idx) {
+            var isMonthly = emp.pay_cycle === 'MONTHLY' || emp.wage_type === 'MONTHLY';
+            var cycleLabel = isMonthly ? 'รายเดือน' : ('รายสัปดาห์ (' + Number(emp.work_days || 0) + ' วัน)');
+            var rPay = Number(emp.regular_pay || 0);
+            var otPay = Number(emp.ot_or_extra || 0);
+            var gPay = rPay + otPay;
+            var sE = Number(emp.sso_employee || 0);
+            var sR = Number(emp.sso_employer || 0);
+            var wht = Number(emp.wht_pnd1 || 0);
+            var nPay = gPay - sE - wht;
+            tReg += rPay; tOt += otPay; tGross += gPay; tSsoE += sE; tSsoR += sR; tWht += wht; tNet += nPay;
+            return '<tr>' +
+              '<td class="tc">' + (idx + 1) + '</td>' +
+              '<td>' + esc(emp.employee_name) + '</td>' +
+              '<td class="tc">' + esc(cycleLabel) + '</td>' +
+              '<td class="tr">' + fmtMoney(rPay) + '</td>' +
+              '<td class="tr">' + fmtMoney(otPay) + '</td>' +
+              '<td class="tr">' + fmtMoney(gPay) + '</td>' +
+              '<td class="tr">' + fmtMoney(sE) + '</td>' +
+              '<td class="tr">' + fmtMoney(sR) + '</td>' +
+              '<td class="tr">' + fmtMoney(wht) + '</td>' +
+              '<td class="tr b">' + fmtMoney(nPay) + '</td>' +
+            '</tr>';
+          }).join('');
+
+          html.push(
+            '<article class="doc-page">' +
+              '<div class="doc-header">' +
+                '<div class="company-info">' +
+                  '<h2>' + esc(meta.name) + '</h2>' +
+                  '<p>' + esc(meta.address) + '</p>' +
+                  '<p>เลขประจำตัวผู้เสียภาษีอากร: ' + esc(meta.taxId) + '</p>' +
+                '</div>' +
+                '<div class="doc-title-box">' +
+                  '<div class="doc-badge">ทะเบียนสรุปเงินเดือน ค่าจ้าง ประกันสังคม และ ภ.ง.ด.1</div>' +
+                  '<div class="doc-meta"><strong>ประจำเดือน:</strong> ' + esc(monthLabel) + ' (งวด ' + startCal + ' – ' + endCal + ')</div>' +
+                  '<div class="doc-meta"><strong>เอกสารสรุปภายในสำหรับนำส่งสำนักงานบัญชีเท่านั้น</strong></div>' +
+                '</div>' +
+              '</div>' +
+              '<table class="doc-table">' +
+                '<thead><tr>' +
+                  '<th style="width:4%;">ที่</th>' +
+                  '<th style="width:20%;">ชื่อ - นามสกุล</th>' +
+                  '<th style="width:12%;">รอบจ่าย / วัน</th>' +
+                  '<th style="width:10%;">ค่าจ้าง/เงินเดือน</th>' +
+                  '<th style="width:8%;">OT/เพิ่ม</th>' +
+                  '<th style="width:10%;">รวมเงินได้</th>' +
+                  '<th style="width:9%;">สปส.ลูกจ้าง</th>' +
+                  '<th style="width:9%;">สปส.นายจ้าง</th>' +
+                  '<th style="width:8%;">ภ.ง.ด.1</th>' +
+                  '<th style="width:10%;">รับสุทธิ</th>' +
+                '</tr></thead>' +
+                '<tbody>' + sumRows +
+                  '<tr>' +
+                    '<td class="tc b" colspan="3">รวมทั้งสิ้นประจำเดือน (' + items.length + ' ราย)</td>' +
+                    '<td class="tr b">' + fmtMoney(tReg) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tOt) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tGross) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tSsoE) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tSsoR) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tWht) + '</td>' +
+                    '<td class="tr b">' + fmtMoney(tNet) + '</td>' +
+                  '</tr>' +
+                '</tbody>' +
+              '</table>' +
+              '<div class="note-box">' +
+                '<p><strong>สรุปยอดนำส่งประจำเดือน:</strong> เงินสมทบประกันสังคม (สปส.1-10) รวมสองฝ่าย <strong>' + fmtMoney(tSsoE + tSsoR) + ' บาท</strong> (ลูกจ้าง ' + fmtMoney(tSsoE) + ' + นายจ้าง ' + fmtMoney(tSsoR) + ' | เกณฑ์ ม.33 ร้อยละ 5 ฐาน 1,650–17,500 บาท สูงสุด 875 บาท/คน/เดือน ตามกฎกระทรวงปี 2569–2571) | ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1) รวม <strong>' + fmtMoney(tWht) + ' บาท</strong></p>' +
+              '</div>' +
+              '<table class="sig-table"><tr>' +
+                '<td style="width:50%;"><div class="sig-line">ลงชื่อ ....................................... ผู้จัดทำรายงาน</div><div>(.......................................)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+                '<td style="width:50%;"><div class="sig-line">ลงชื่อ ....................................... ผู้รับรองความถูกต้อง</div><div>(นายมิติ สิริอารีย์)</div><div>วันที่ ....... / ....... / ...........</div></td>' +
+              '</tr></table>' +
+            '</article>'
+          );
+        }
+
+        sheetsOutput.innerHTML = html.join('');
+      }
+
+      async function generateOrSync(forceSync) {
+        if (forceSync && !confirm('ยืนยันซิงค์รายชื่อพนักงานและอัตราค่าจ้างล่าสุดจากฐานข้อมูลเข้าสู่ฟอร์มเดือนนี้?')) {
+          return;
+        }
+        var ym = selectedYearMonth();
+        var entity = entitySelect.value;
+        generateBtn.disabled = true;
+        syncBtn.disabled = true;
+        try {
+          var data = await apiFetch('/api/v1/payroll-sheets/generate', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({
+              year_month: ym,
+              entity: entity,
+              source: 'WEB',
+              force_sync: !!forceSync
+            })
+          });
+          currentData = data;
+          editableItems = (data.items || []).map(function (it) { return Object.assign({}, it); });
+          if (data.sheet) yearCreatedMap[ym] = data.sheet;
+          renderMonthGrid();
+          renderStatusAndSheets();
+        } catch (err) {
+          if (err.message !== 'AUTH_REQUIRED') {
+            alert('ดำเนินการไม่สำเร็จ: ' + err.message);
+          }
+        } finally {
+          generateBtn.disabled = false;
+          syncBtn.disabled = false;
+        }
+      }
+
+      async function saveSummary(resetFromPos) {
+        if (resetFromPos && !confirm('ยืนยันล้างตัวเลขที่แก้ไขมือและดึงยอดวันทำงาน/ค่าจ้างใหม่จากฐานข้อมูล POS?')) {
+          return;
+        }
+        var ym = selectedYearMonth();
+        var entity = entitySelect.value;
+        saveSummaryBtn.disabled = true;
+        resetPosBtn.disabled = true;
+        summarySaveMsg.textContent = 'กำลังบันทึก...';
+        try {
+          var payload = resetFromPos
+            ? { entity: entity, reset_from_pos: true }
+            : {
+                entity: entity,
+                reset_from_pos: false,
+                items: editableItems.map(function (it) {
+                  return {
+                    employee_id: it.employee_id,
+                    work_days: Number(it.work_days || 0),
+                    regular_pay: Number(it.regular_pay || 0),
+                    ot_or_extra: Number(it.ot_or_extra || 0),
+                    sso_employee: Number(it.sso_employee || 0),
+                    sso_employer: Number(it.sso_employer || 0),
+                    wht_pnd1: Number(it.wht_pnd1 || 0)
+                  };
+                })
+              };
+          var data = await apiFetch('/api/v1/payroll-sheets/' + ym + '/summary', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+          });
+          currentData = data;
+          editableItems = (data.items || []).map(function (it) { return Object.assign({}, it); });
+          renderStatusAndSheets();
+          summarySaveMsg.textContent = resetFromPos
+            ? 'ดึงยอดอัตโนมัติจาก POS ใหม่เรียบร้อยแล้ว'
+            : 'บันทึกยอดสรุปรายเดือนเรียบร้อยแล้ว (ซิงค์กับ POS Desktop แล้ว)';
+        } catch (err) {
+          if (err.message !== 'AUTH_REQUIRED') {
+            summarySaveMsg.textContent = 'บันทึกไม่สำเร็จ: ' + err.message;
+          }
+        } finally {
+          saveSummaryBtn.disabled = false;
+          resetPosBtn.disabled = false;
+        }
+      }
+
+      yearSelect.addEventListener('change', function () {
+        entitySelect.value = parseInt(yearSelect.value, 10) >= 2027 ? 'company' : 'shop';
+        loadYearAndMonth();
+      });
+      entitySelect.addEventListener('change', loadYearAndMonth);
+      monthSelect.addEventListener('change', loadSelectedMonth);
+      reloadBtn.addEventListener('click', loadYearAndMonth);
+      generateBtn.addEventListener('click', function () { generateOrSync(false); });
+      syncBtn.addEventListener('click', function () { generateOrSync(true); });
+      saveSummaryBtn.addEventListener('click', function () { saveSummary(false); });
+      resetPosBtn.addEventListener('click', function () { saveSummary(true); });
+      printBtn.addEventListener('click', function () { window.print(); });
+      includeSummaryChk.addEventListener('change', reRenderPrintableOnly);
+
+      loginForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        loginErr.textContent = '';
+        var username = document.getElementById('loginUser').value.trim();
+        var password = document.getElementById('loginPass').value;
+        try {
+          var res = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: username, password: password })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.token) {
+            throw new Error(data.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+          }
+          setToken(data.token);
+          loadYearAndMonth();
+        } catch (err) {
+          loginErr.textContent = err.message;
+        }
+      });
+
+      logoutBtn.addEventListener('click', function () {
+        setToken('');
+        logoutBtn.classList.add('hidden');
+        loadYearAndMonth();
+      });
+
+      loadYearAndMonth();
+    })();
+  </script>
+</body>
+</html>

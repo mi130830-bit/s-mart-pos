@@ -12,7 +12,7 @@ import 'package:backend/middlewares/cors_middleware.dart';
 import 'package:backend/middlewares/jwt_middleware.dart';
 import 'package:backend/middlewares/lan_or_staff_auth_middleware.dart';
 import 'package:backend/controllers/paint_controller.dart';
-import 'package:backend/services/print_bridge_service.dart';
+import 'package:backend/services/firestore_cleanup_service.dart';
 import 'package:backend/services/database_migration_service.dart';
 import 'package:backend/env_config.dart';
 
@@ -250,8 +250,8 @@ void main(List<String> args) async {
       .addMiddleware(corsMiddleware())
       .addHandler(optionsHandler(router.call));
 
-  // Start Firestore -> MySQL Bridge
-  PrintBridgeService().startBridge();
+  // Periodic 7-day auto-purge of legacy Firestore collections (PrintBridgeService closed)
+  FirestoreCleanupService().start();
 
   // Start Server (Dual-stack IPv4 & IPv6 for Cloudflare Tunnel compatibility)
   final server = await HttpServer.bind(

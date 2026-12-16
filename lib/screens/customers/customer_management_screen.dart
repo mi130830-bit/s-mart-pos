@@ -8,6 +8,7 @@ import 'customer_import_screen.dart'; // [NEW] Import Screen
 import '../../repositories/customer_repository.dart';
 import '../../services/alert_service.dart';
 import '../../widgets/dialogs/admin_pin_dialog.dart';
+import '../../widgets/common/pos_hub_menu_grid.dart';
 
 class CustomerManagementScreen extends ConsumerStatefulWidget {
   const CustomerManagementScreen({super.key});
@@ -108,32 +109,36 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
   Widget _buildMainMenu() {
     final auth = ref.watch(authProvider);
 
-    // สร้างรายการเมนูตามสิทธิ์ที่มี (เหมือนหน้า Stock)
+    // สร้างรายการเมนูตามสิทธิ์ที่มี (ขนาดการ์ดมาตรฐานเดียวกับหน้าคลังสินค้า)
     final List<Widget> menuItems = [
       if (auth.hasSubPermission('access_customer_menu', 'manage_customer'))
-        _buildMenuCard(
-          label: 'รายชื่อลูกค้า/ลูกหนี้\n(Customers & Debtors)',
+        PosHubMenuCard(
+          title: 'รายชื่อลูกค้า/ลูกหนี้',
+          subtitle: '(Customers & Debtors)',
           icon: Icons.people_alt,
           color: Colors.blue,
           onTap: () => setState(() => _currentView = 'LIST'),
         ),
       if (auth.hasSubPermission('access_customer_menu', 'customer_debt'))
-        _buildMenuCard(
-          label: 'รายการลูกหนี้\n(Debtor List)',
+        PosHubMenuCard(
+          title: 'รายการลูกหนี้',
+          subtitle: '(Debtor List)',
           icon: Icons.account_balance_wallet,
           color: Colors.orange,
           onTap: () => setState(() => _currentView = 'DEBTOR'),
         ),
       if (auth.hasSubPermission('access_customer_menu', 'billing_note'))
-        _buildMenuCard(
-          label: 'ใบวางบิล\n(Billing Notes)',
+        PosHubMenuCard(
+          title: 'ใบวางบิล',
+          subtitle: '(Billing Notes)',
           icon: Icons.description,
           color: Colors.purple,
           onTap: () => setState(() => _currentView = 'BILLING'),
         ),
       if (auth.hasSubPermission('access_customer_menu', 'import_customer'))
-        _buildMenuCard(
-          label: 'นำเข้าข้อมูล\n(Import CSV)',
+        PosHubMenuCard(
+          title: 'นำเข้าข้อมูล',
+          subtitle: '(Import CSV)',
           icon: Icons.upload_file,
           color: Colors.green,
           onTap: () {
@@ -144,8 +149,9 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
           },
         ),
       if (auth.hasSubPermission('access_customer_menu', 'reset_customer_points'))
-        _buildMenuCard(
-          label: 'ล้างคะแนนสะสม\n(Reset Points)',
+        PosHubMenuCard(
+          title: 'ล้างคะแนนสะสม',
+          subtitle: '(Reset Points)',
           icon: Icons.cleaning_services,
           color: Colors.red,
           onTap: _confirmResetPoints,
@@ -161,86 +167,6 @@ class _CustomerManagementScreenState extends ConsumerState<CustomerManagementScr
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return GridView.count(
-            crossAxisCount: 5,
-            crossAxisSpacing: 20,
-            mainAxisSpacing: 20,
-            childAspectRatio: 1.1,
-            children: menuItems,
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildMenuCard({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Theme.of(context).cardColor,
-      elevation: 4,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        hoverColor: color.withValues(alpha: 0.05),
-        splashColor: color.withValues(alpha: 0.1),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: Colors.grey.shade100),
-              left: BorderSide(color: Colors.grey.shade100),
-              right: BorderSide(color: Colors.grey.shade100),
-              bottom: BorderSide(color: color, width: 4),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: FittedBox(child: Icon(icon, color: color)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  flex: 2,
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          height: 1.3,
-                          color: Theme.of(context).textTheme.bodyLarge?.color,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return PosHubMenuGrid(children: menuItems);
   }
 }

@@ -107,15 +107,20 @@ class _PaymentModalState extends ConsumerState<PaymentModal>
       amountFocusNode.requestFocus();
       final posState = ref.read(posProvider.notifier);
       final grandTotal = Decimal.parse(posState.paymentDue.toString());
-      ref.read(paymentSessionProvider.notifier).fillRemainingAmount(grandTotal);
-      final session = ref.read(paymentSessionProvider);
-      if (session.receivedAmount > Decimal.zero) {
-        amountCtrl.text = session.receivedAmount
-            .toDouble()
-            .toStringAsFixed(2)
-            .replaceAll(RegExp(r'\.00$'), '');
-        amountCtrl.selection =
-            TextSelection(baseOffset: 0, extentOffset: amountCtrl.text.length);
+      if (grandTotal > Decimal.zero) {
+        ref.read(paymentSessionProvider.notifier).fillRemainingAmount(grandTotal);
+        final session = ref.read(paymentSessionProvider);
+        if (session.receivedAmount > Decimal.zero) {
+          amountCtrl.text = session.receivedAmount
+              .toDouble()
+              .toStringAsFixed(2)
+              .replaceAll(RegExp(r'\.00$'), '');
+          amountCtrl.selection =
+              TextSelection(baseOffset: 0, extentOffset: amountCtrl.text.length);
+        }
+      } else {
+        amountCtrl.clear();
+        ref.read(paymentSessionProvider.notifier).setReceivedAmount(Decimal.zero);
       }
       updateDisplayToCustomer(posState);
       if (posState.paymentDue > 0) {

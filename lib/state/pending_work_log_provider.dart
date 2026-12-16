@@ -7,12 +7,14 @@ class PendingWorkLogState {
   final int pendingCount;
   final String latestDeliverer;
   final String latestSyncId;
+  final String latestLogType;
   final bool isLoading;
 
   const PendingWorkLogState({
     this.pendingCount = 0,
     this.latestDeliverer = '',
     this.latestSyncId = '',
+    this.latestLogType = 'stock_check',
     this.isLoading = false,
   });
 
@@ -20,12 +22,14 @@ class PendingWorkLogState {
     int? pendingCount,
     String? latestDeliverer,
     String? latestSyncId,
+    String? latestLogType,
     bool? isLoading,
   }) {
     return PendingWorkLogState(
       pendingCount: pendingCount ?? this.pendingCount,
       latestDeliverer: latestDeliverer ?? this.latestDeliverer,
       latestSyncId: latestSyncId ?? this.latestSyncId,
+      latestLogType: latestLogType ?? this.latestLogType,
       isLoading: isLoading ?? this.isLoading,
     );
   }
@@ -55,45 +59,61 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
       }
       if (!_db.isConnected()) return;
 
-      final rows = await _db.query('''
-        SELECT COUNT(DISTINCT l.sync_id) as total,
-               MAX(l.sync_id) as latest_sync_id,
-               COALESCE(
-                 MAX(CONVERT(e.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci),
-                 MAX(CONVERT(u.displayName USING utf8mb4) COLLATE utf8mb4_unicode_ci),
-                 MAX(CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci),
-                 'พนักงาน'
-               ) AS deliverer_name
+      final countRows = await _db.query('''
+        SELECT COUNT(DISTINCT l.sync_id) AS total
         FROM shop_work_logs l
-        LEFT JOIN employee_profile e
-          ON e.id = (
-            SELECT ep.id
-            FROM employee_profile ep
-            WHERE CONVERT(ep.firebase_uid USING utf8mb4) COLLATE utf8mb4_bin =
-                  CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_bin
-               OR CONVERT(CAST(ep.user_id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci =
-                  CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
-               OR CONVERT(CAST(ep.id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci =
-                  CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
-            ORDER BY ep.id ASC
-            LIMIT 1
-          )
-        LEFT JOIN user u ON u.id = e.user_id
         WHERE l.stock_checked_at IS NULL
           AND l.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
       ''');
 
-      int count = 0;
+      final int count = countRows.isNotEmpty
+          ? (int.tryParse(countRows.first['total']?.toString() ?? '0') ?? 0)
+          : 0;
+
       String deliverer = 'พนักงาน';
       String latestSyncId = '';
-      if (rows.isNotEmpty) {
-        count = int.tryParse(rows.first['total']?.toString() ?? '0') ?? 0;
-        deliverer = rows.first['deliverer_name']?.toString() ?? 'พนักงาน';
-        latestSyncId = rows.first['latest_sync_id']?.toString() ?? '';
+      String latestLogType = 'stock_check';
+
+      if (count > 0) {
+        final latestRows = await _db.query('''
+          SELECT l.sync_id,
+                 COALESCE(l.log_type, 'stock_check') AS log_type,
+                 COALESCE(
+                   CONVERT(e.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                   CONVERT(u.displayName USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                   CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                   'พนักงาน'
+                 ) AS deliverer_name
+          FROM shop_work_logs l
+          LEFT JOIN employee_profile e
+            ON e.id = (
+              SELECT ep.id
+              FROM employee_profile ep
+              WHERE CONVERT(ep.firebase_uid USING utf8mb4) COLLATE utf8mb4_bin =
+                    CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_bin
+                 OR CONVERT(CAST(ep.user_id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci =
+                    CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                 OR CONVERT(CAST(ep.id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci =
+                    CONVERT(l.deliverer_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+              ORDER BY ep.id ASC
+              LIMIT 1
+            )
+          LEFT JOIN user u ON u.id = e.user_id
+          WHERE l.stock_checked_at IS NULL
+            AND l.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          ORDER BY l.created_at DESC
+          LIMIT 1
+        ''');
+        if (latestRows.isNotEmpty) {
+          latestSyncId = latestRows.first['sync_id']?.toString() ?? '';
+          latestLogType =
+              latestRows.first['log_type']?.toString() ?? 'stock_check';
+          deliverer =
+              latestRows.first['deliverer_name']?.toString() ?? 'พนักงาน';
+        }
       }
 
       if (count > _lastKnownCount) {
-        // 🔔 Play alert chime through computer speakers
         SystemSound.play(SystemSoundType.alert);
       }
       _lastKnownCount = count;
@@ -102,14 +122,12 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
         pendingCount: count,
         latestDeliverer: deliverer,
         latestSyncId: latestSyncId,
-        isLoading: false,
+        latestLogType: latestLogType,
       );
     } catch (_) {}
   }
 
-  void refresh() {
-    checkPendingSilent();
-  }
+  void refresh() => checkPendingSilent();
 
   @override
   void dispose() {
@@ -119,10 +137,6 @@ class PendingWorkLogNotifier extends StateNotifier<PendingWorkLogState> {
 }
 
 final pendingWorkLogProvider =
-    StateNotifierProvider<PendingWorkLogNotifier, PendingWorkLogState>((ref) {
-  return PendingWorkLogNotifier();
-});
-
-final pendingWorkLogCountProvider = Provider<int>((ref) {
-  return ref.watch(pendingWorkLogProvider).pendingCount;
-});
+    StateNotifierProvider<PendingWorkLogNotifier, PendingWorkLogState>(
+  (ref) => PendingWorkLogNotifier(),
+);

@@ -26,6 +26,9 @@ class AdjustmentItem {
   final int sourceWorkLogItemCount;
   final int completedSourceWorkLogItemCount;
   final String? imagePath;
+  final bool addMode; // true = นับเพิ่ม (+) บวกเข้ายอดเดิม
+  final bool deductMode; // true = ตัดใช้วัสดุ (-) ลดจากยอดเดิม
+  final String logType;
 
   AdjustmentItem({
     required this.product,
@@ -36,9 +39,18 @@ class AdjustmentItem {
     this.sourceWorkLogItemCount = 0,
     this.completedSourceWorkLogItemCount = 0,
     this.imagePath,
+    this.addMode = false,
+    this.deductMode = false,
+    this.logType = 'stock_check',
   });
 
-  double get diff => countedQty - systemQty;
+  double get diff =>
+      deductMode ? -countedQty : (addMode ? countedQty : countedQty - systemQty);
+  double get resultQty =>
+      deductMode ? systemQty - countedQty : (addMode ? systemQty + countedQty : countedQty);
+  bool get wouldBeNegative => resultQty < -0.0001;
+  String get transactionType =>
+      logType == 'material_used' ? 'USE_INTERNAL' : 'ADJUST_FIX';
 
   String get type {
     if (diff > 0) return 'OVER';
@@ -49,8 +61,14 @@ class AdjustmentItem {
   AdjustmentItem copyWith({
     int? completedSourceWorkLogItemCount,
     String? imagePath,
+    bool? addMode,
+    bool? deductMode,
+    String? logType,
   }) =>
       AdjustmentItem(
+        addMode: addMode ?? this.addMode,
+        deductMode: deductMode ?? this.deductMode,
+        logType: logType ?? this.logType,
         product: product,
         systemQty: systemQty,
         countedQty: countedQty,
@@ -118,6 +136,14 @@ class StockAdjustmentController
     state = state.copyWith(pendingItems: items);
   }
 
+  void toggleAddMode(int index) {
+    if (!_mounted || index < 0 || index >= state.pendingItems.length) return;
+    if (state.pendingItems[index].deductMode) return;
+    final items = List<AdjustmentItem>.from(state.pendingItems);
+    items[index] = items[index].copyWith(addMode: !items[index].addMode);
+    state = state.copyWith(pendingItems: items);
+  }
+
   Future<void> openCloudImportDialog(BuildContext context) async {
     final List<Map<String, dynamic>>? importedItems = await showDialog(
       context: context,
@@ -144,7 +170,10 @@ class StockAdjustmentController
             product: product,
             systemQty: double.tryParse(item['systemQty'].toString()) ?? 0.0,
             countedQty: double.tryParse(item['actualQty'].toString()) ?? 0.0,
-            note: 'Import from Cloud',
+            note: item['note']?.toString() ?? 'Import from S-Link',
+            addMode: item['addMode'] == true,
+            deductMode: item['deductMode'] == true,
+            logType: item['logType']?.toString() ?? 'stock_check',
             sourceWorkLogIds: Set<String>.from(
               item['sourceWorkLogIds'] as Set? ?? const <String>{},
             ),
@@ -181,13 +210,48 @@ class StockAdjustmentController
 
   Future<void> saveAllAdjustments(BuildContext context) async {
     LoggerService.info('StockAdjust', 'saveAllAdjustments called');
+    if (state.pendingItems.isEmpty) return;
+
+    final itemsToAdjust = List<AdjustmentItem>.from(state.pendingItems);
+    final negativeItems =
+        itemsToAdjust.where((i) => i.wouldBeNegative).toList();
+    if (negativeItems.isNotEmpty) {
+      final lines = negativeItems
+          .map((i) =>
+              '• ${i.product.name}: คงเหลือ ${i.systemQty.toStringAsFixed(0)}, หลังปรับจะเป็น ${i.resultQty.toStringAsFixed(0)}')
+          .join('\n');
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.red),
+              SizedBox(width: 8),
+              Text('ห้ามสต๊อกติดลบ'),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              'ห้ามสต๊อกติดลบ: กรุณารับเข้าหรือแก้ไขจำนวนก่อน\n\n$lines',
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('ตกลง'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('ยืนยันการปรับปรุงสต็อก'),
         content: Text(
-            'คุณต้องการบันทึกการปรับปรุงสต็อกจำนวน ${state.pendingItems.length} รายการ หรือไม่?\n\n'
+            'คุณต้องการบันทึกการปรับปรุงสต็อกจำนวน ${itemsToAdjust.length} รายการ หรือไม่?\n\n'
             '⚠️ สต็อกสินค้าจะถูกเปลี่ยนแปลงตามยอดที่นับจริงทันที'),
         actions: [
           TextButton(
@@ -204,9 +268,6 @@ class StockAdjustmentController
 
     if (confirm != true) return;
     if (!context.mounted) return;
-    if (state.pendingItems.isEmpty) return;
-
-    final itemsToAdjust = List<AdjustmentItem>.from(state.pendingItems);
     final importedItems = itemsToAdjust
         .where((item) => item.sourceWorkLogIds.isNotEmpty)
         .toList();
@@ -248,6 +309,9 @@ class StockAdjustmentController
                   note:
                       item.note.isNotEmpty ? item.note : 'ผลตรวจนับจาก S-Link',
                   sourceWorkLogIds: item.sourceWorkLogIds,
+                  addMode: item.addMode,
+                  deductMode: item.deductMode,
+                  transactionType: item.transactionType,
                 ),
               )
               .toList(),
@@ -263,10 +327,12 @@ class StockAdjustmentController
           stackTrace,
         );
         if (context.mounted) {
+          final msg = e is StateError
+              ? e.message
+              : 'ใบตรวจนับ S-Link ถูกใช้แล้วหรือบันทึกไม่สำเร็จ: ไม่มีรายการใดถูกปรับ';
           AlertService.show(
             context: context,
-            message:
-                'ใบตรวจนับ S-Link ถูกใช้แล้วหรือบันทึกไม่สำเร็จ: ไม่มีรายการใดถูกปรับ',
+            message: msg,
             type: 'warning',
           );
         }
@@ -278,9 +344,10 @@ class StockAdjustmentController
         bool success = await _stockRepo.updateStockToExact(
           item.product.id,
           item.countedQty,
+          addMode: item.addMode,
           note: item.note.isNotEmpty
               ? item.note
-              : 'Stock Check: System=${item.systemQty.toStringAsFixed(0)}, Counted=${item.countedQty.toStringAsFixed(0)}',
+              : 'Stock Check${item.addMode ? " (นับเพิ่ม +)" : ""}: System=${item.systemQty.toStringAsFixed(0)}, Counted=${item.countedQty.toStringAsFixed(0)}',
         );
 
         if (success) {
@@ -323,7 +390,7 @@ class StockAdjustmentController
     if (successfulItems.isNotEmpty) {
       final increased = successfulItems
           .where((item) =>
-              item.diff > 0 && item.countedQty > (item.product.reorderPoint ?? 0))
+              item.diff > 0 && item.resultQty > (item.product.reorderPoint ?? 0))
           .toList();
       if (increased.isNotEmpty) {
         try {

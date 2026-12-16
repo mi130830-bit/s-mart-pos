@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import '../lib/services/product_search_service.dart';
+import 'package:backend/services/product_search_service.dart';
 
 void main() {
   group('ProductSearchService (POS parity + legacy product_barcode)', () {

@@ -207,6 +207,7 @@ class MySQLService {
         id INT AUTO_INCREMENT PRIMARY KEY,
         sync_id VARCHAR(100) NOT NULL UNIQUE,
         deliverer_id VARCHAR(100) NOT NULL,
+        log_type VARCHAR(32) NOT NULL DEFAULT 'stock_check',
         logged_at DATETIME NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         INDEX(deliverer_id),

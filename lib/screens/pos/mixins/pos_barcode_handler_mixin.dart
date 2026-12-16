@@ -54,6 +54,8 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
 
   void initBarcodeHandler() {
     PosReprintBarcodeRouter.instance.addListener(onReprintDialogBarcode);
+    PosReprintBarcodeRouter.shortcutInstance.addListener(_onReprintDialogShortcut);
+    PosReprintBarcodeRouter.focusTick.addListener(_onRequestPosFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       barcodeFocusNode.requestFocus();
     });
@@ -76,10 +78,29 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
 
   void disposeBarcodeHandler() {
     PosReprintBarcodeRouter.instance.removeListener(onReprintDialogBarcode);
+    PosReprintBarcodeRouter.shortcutInstance.removeListener(_onReprintDialogShortcut);
+    PosReprintBarcodeRouter.focusTick.removeListener(_onRequestPosFocus);
     barcodeFocusNode.dispose();
     keyboardListenerFocus.dispose();
     barcodeCtrl.dispose();
     qtyCtrl.dispose();
+  }
+
+  void _onRequestPosFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) barcodeFocusNode.requestFocus();
+    });
+  }
+
+  void handlePosShortcutKey(LogicalKeyboardKey key) {}
+
+  void _onReprintDialogShortcut() {
+    final key = PosReprintBarcodeRouter.shortcutInstance.value;
+    if (key == null) return;
+    PosReprintBarcodeRouter.consumeShortcut();
+    if (!mounted) return;
+    barcodeFocusNode.requestFocus();
+    handlePosShortcutKey(key);
   }
 
   void onReprintDialogBarcode() {
@@ -184,10 +205,14 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
         if (frontItems.isNotEmpty) {
           Future.delayed(const Duration(milliseconds: 500), () {
             if (mounted) {
-              PosFrontStoreChecklistDialog.show(context, items: frontItems);
+              PosFrontStoreChecklistDialog.show(context, items: frontItems)
+                  .then((_) {
+                if (mounted) barcodeFocusNode.requestFocus();
+              });
             }
           });
         }
+        barcodeFocusNode.requestFocus();
       }
     } else {
       barcodeFocusNode.requestFocus();
@@ -485,7 +510,9 @@ mixin PosBarcodeHandlerMixin<T extends StatefulWidget> on State<T> {
               refocus: false);
         },
       ),
-    );
+    ).then((_) {
+      if (mounted) barcodeFocusNode.requestFocus();
+    });
   }
 
   void applyQuantity(String val) {

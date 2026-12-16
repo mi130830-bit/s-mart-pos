@@ -1,10 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../repositories/delivery_history_repository.dart';
 import '../../repositories/fuel_price_repository.dart';
 import '../../repositories/vehicle_settings_repository.dart';
-import '../../services/firestore_rest_service.dart';
 
 /// Immutable data container for delivery dashboard query results
 @immutable
@@ -62,38 +60,7 @@ class DeliveryCoordinator {
       if (plate.isNotEmpty) vehicleMap[plate] = Map<String, dynamic>.from(v);
     }
 
-    // ── 2. Merge กับ Firestore cars collection (Source of Truth) ──
-    try {
-      List<Map<String, dynamic>> carsData = [];
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        carsData = await FirestoreRestService.fetchCars();
-      } else {
-        final snapshot = await FirebaseFirestore.instance.collection('cars').orderBy('name').get();
-        carsData = snapshot.docs.map((d) => d.data()).toList();
-      }
-
-      for (final data in carsData) {
-        final name = data['name']?.toString().trim() ?? '';
-        final plate = data['licensePlate']?.toString().trim().toUpperCase() ?? '';
-        if (plate.isEmpty && name.isEmpty) continue;
-
-        final key = plate.isNotEmpty ? plate : name.toUpperCase();
-        if (vehicleMap.containsKey(key)) {
-          if ((vehicleMap[key]!['vehicle_type']?.toString() ?? '').isEmpty && name.isNotEmpty) {
-            vehicleMap[key]!['vehicle_type'] = name;
-          }
-        } else {
-          vehicleMap[key] = {
-            'vehicle_plate': plate.isNotEmpty ? plate : name,
-            'vehicle_type': name,
-            'fuel_efficiency': 7.0, // Default efficiency fallback
-          };
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [DeliveryCoordinator] Firestore cars load failed: $e');
-    }
-
+    // ── 2. รถขนส่งใช้ MySQL vehicle_settings เป็นหลัก 100% ──
     final mergedVehicles = vehicleMap.values.toList()
       ..sort((a, b) {
         final pa = a['vehicle_plate']?.toString() ?? '';

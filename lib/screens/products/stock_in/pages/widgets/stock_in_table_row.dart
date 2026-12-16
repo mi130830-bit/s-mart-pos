@@ -66,13 +66,25 @@ class _StockInTableRowState extends State<StockInTableRow> {
     super.dispose();
   }
 
+  bool get _hasReceivedInPartial =>
+      widget.poStatus == 'PARTIAL' && widget.item.receivedQuantity > 0.000001;
+
+  bool get _isFullyReceivedInPartial =>
+      _hasReceivedInPartial &&
+      widget.item.receivedQuantity + 0.000001 >= widget.item.quantity;
+
   @override
   Widget build(BuildContext context) {
+    final bool lockFullyReceived = _isFullyReceivedInPartial;
+    final bool lockDelete = _hasReceivedInPartial;
+
     return Container(
       decoration: BoxDecoration(
-        color: widget.index % 2 == 0
-            ? Colors.white
-            : Colors.indigo.withValues(alpha: 0.05),
+        color: lockFullyReceived
+            ? Colors.green.withValues(alpha: 0.05)
+            : (widget.index % 2 == 0
+                ? Colors.white
+                : Colors.indigo.withValues(alpha: 0.05)),
         border: Border(bottom: BorderSide(color: Colors.grey.shade300)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -160,41 +172,61 @@ class _StockInTableRowState extends State<StockInTableRow> {
             flex: 1,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: (widget.item.receivedQuantity > 0 &&
-                      widget.poStatus != 'RECEIVED')
+              child: lockFullyReceived
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          '${NumberFormat('#,##0.##').format(widget.item.receivedQuantity)} / ${NumberFormat('#,##0.##').format(widget.item.quantity)}',
+                          NumberFormat('#,##0.##').format(widget.item.quantity),
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                         const Text(
-                          '(รับแล้ว)',
-                          style: TextStyle(fontSize: 10, color: Colors.green),
-                        )
+                          'รับครบแล้ว',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold),
+                        ),
                       ],
                     )
-                  : CustomTextField(
-                      controller: widget.qtyCtrl,
-                      focusNode: _qtyFocusNode,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                      onChanged: (val) {
-                        setState(() {
-                          widget.item.quantity =
-                              double.tryParse(val.replaceAll(',', '')) ?? 0.0;
-                        });
-                        widget.onQtyChanged(val);
-                      },
-                      onSubmitted: (_) {
-                        widget.onQtyChanged(widget.qtyCtrl.text);
-                      },
-                      selectAllOnFocus: true,
-                      enabled: true, // ✅ Always allow editing quantity for all statuses
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CustomTextField(
+                          controller: widget.qtyCtrl,
+                          focusNode: _qtyFocusNode,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          onChanged: (val) {
+                            setState(() {
+                              widget.item.quantity =
+                                  double.tryParse(val.replaceAll(',', '')) ??
+                                      0.0;
+                            });
+                            widget.onQtyChanged(val);
+                          },
+                          onSubmitted: (_) {
+                            widget.onQtyChanged(widget.qtyCtrl.text);
+                          },
+                          selectAllOnFocus: true,
+                          enabled: true,
+                        ),
+                        if (_hasReceivedInPartial)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'รับแล้ว ${NumberFormat('#,##0.##').format(widget.item.receivedQuantity)}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.orange.shade800,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
             ),
           ),
@@ -203,40 +235,44 @@ class _StockInTableRowState extends State<StockInTableRow> {
               child: Text(widget.unitName, textAlign: TextAlign.center)),
           Expanded(
             flex: 2,
-            child: Transform.translate(
-              offset: const Offset(0, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: CustomTextField(
-                          controller: widget.costCtrl,
-                          focusNode: _costFocusNode,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                          onChanged: (val) {
-                            setState(() {
-                              widget.item.costPrice =
-                                  double.tryParse(val.replaceAll(',', '')) ??
-                                      0.0;
-                            });
-                            widget.onCostChanged(val);
-                          },
-                          onSubmitted: (_) {
-                            widget.onCostChanged(widget.costCtrl.text);
-                          },
-                          selectAllOnFocus: true,
+            child: IgnorePointer(
+              ignoring: lockFullyReceived,
+              child: Transform.translate(
+                offset: const Offset(0, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: CustomTextField(
+                            controller: widget.costCtrl,
+                            focusNode: _costFocusNode,
+                            enabled: !lockFullyReceived,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            onChanged: (val) {
+                              setState(() {
+                                widget.item.costPrice =
+                                    double.tryParse(val.replaceAll(',', '')) ??
+                                        0.0;
+                              });
+                              widget.onCostChanged(val);
+                            },
+                            onSubmitted: (_) {
+                              widget.onCostChanged(widget.costCtrl.text);
+                            },
+                            selectAllOnFocus: true,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  _buildRecommendedPriceSection(),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    _buildRecommendedPriceSection(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -252,6 +288,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
                     child: CustomTextField(
                       controller: widget.retailCtrl,
                       focusNode: _retailFocusNode,
+                      enabled: !lockFullyReceived,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       textAlign: TextAlign.center,
@@ -280,6 +317,7 @@ class _StockInTableRowState extends State<StockInTableRow> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: CustomTextField(
                 controller: widget.totalCtrl,
+                enabled: !lockFullyReceived,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 textAlign: TextAlign.center,
@@ -297,10 +335,15 @@ class _StockInTableRowState extends State<StockInTableRow> {
           ),
           SizedBox(
             width: 50,
-            child: IconButton(
-              icon: const Icon(Icons.delete, color: Colors.red),
-              onPressed: widget.onDelete,
-            ),
+            child: lockDelete
+                ? Tooltip(
+                    message: 'รับเข้าสต็อกแล้ว แก้ไข/ลบไม่ได้ในหน้านี้',
+                    child: Icon(Icons.lock_outline, color: Colors.grey.shade400),
+                  )
+                : IconButton(
+                    icon: const Icon(Icons.delete, color: Colors.red),
+                    onPressed: widget.onDelete,
+                  ),
           ),
         ],
       ),

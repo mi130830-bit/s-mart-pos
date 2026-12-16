@@ -80,14 +80,19 @@ class StockInSummaryPanel extends StatelessWidget {
         // Action Buttons
         Row(
           children: [
-            if (poStatus == 'NEW' || poStatus == 'DRAFT') ...[
+            if (poStatus == 'NEW' ||
+                poStatus == 'DRAFT' ||
+                poStatus == 'ORDERED' ||
+                poStatus == 'PARTIAL') ...[
               Expanded(
                 child: SizedBox(
                   height: 50,
                   child: CustomButton(
-                    onPressed: onSaveOrder,
+                    onPressed: hasItems ? onSaveOrder : null,
                     icon: Icons.save,
-                    label: 'บันทึกใบสั่งซื้อ (ยังไม่เข้าสต็อก)',
+                    label: (poStatus == 'ORDERED' || poStatus == 'PARTIAL')
+                        ? 'บันทึกการแก้ไข (ยังไม่รับเพิ่ม)'
+                        : 'บันทึกใบสั่งซื้อ (ยังไม่เข้าสต็อก)',
                     type: ButtonType.secondary,
                   ),
                 ),

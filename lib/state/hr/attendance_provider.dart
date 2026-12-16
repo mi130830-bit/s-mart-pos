@@ -8,9 +8,7 @@ import '../../repositories/hr/attendance_repository.dart';
 import '../../repositories/hr/leave_repository.dart';
 import '../../repositories/hr/special_holiday_repository.dart';
 import '../../services/hr/attendance_service.dart';
-import '../../services/firestore_rest_service.dart';
-import '../../services/logger_service.dart';
-import 'package:intl/intl.dart';
+
 class AttendanceState {
   final DateTime selectedDate;
   final List<AttendanceLog> todayAttendance;
@@ -240,19 +238,6 @@ class AttendanceNotifier extends AutoDisposeNotifier<AttendanceState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       await _repo.deleteLogByDate(emp.id, state.selectedDate);
-
-      // ลบออกจาก Firestore ด้วย เพื่อไม่ให้ Sync Service ดึงข้อมูลกลับมาอีก
-      if (emp.firebaseUid != null && emp.firebaseUid!.isNotEmpty) {
-        final dateStr = DateFormat('yyyy-MM-dd').format(state.selectedDate);
-        final docId = '${emp.firebaseUid}_$dateStr';
-        try {
-          await FirestoreRestService.deleteDocument('attendance_logs', docId);
-          LoggerService.info('AttendanceNotifier', 'Deleted attendance log from Firestore: $docId');
-        } catch (e) {
-          LoggerService.error('AttendanceNotifier', 'Failed to delete attendance log from Firestore: $e');
-        }
-      }
-
       await loadToday();
     } catch (e) {
       state = state.copyWith(error: e.toString(), isLoading: false);

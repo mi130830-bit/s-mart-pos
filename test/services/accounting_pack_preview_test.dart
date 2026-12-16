@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pos_desktop/services/accounting_export_service.dart';
 import 'package:pos_desktop/services/accounting_plan_reference.dart';
 import 'package:pos_desktop/services/pdf/accounting_pack_pdf.dart';
-import 'package:pos_desktop/screens/reports/tax_document_hub_screen.dart'
+import 'package:pos_desktop/screens/reports/tax_expense_item_model.dart'
     show TaxExpenseItem;
 import 'accounting_export_service_test.dart' show ExportDb;
 

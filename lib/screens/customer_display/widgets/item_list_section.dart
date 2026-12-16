@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../customer_display_provider.dart';
+import '../../../theme/app_theme.dart';
 
 class ItemListSection extends StatelessWidget {
   final CustomerDisplayState state;
+  final CustomerDisplayPalette palette;
   final String? shopName;
   final double fontSize;
 
   const ItemListSection({
     super.key,
     required this.state,
+    required this.palette,
     required this.shopName,
     required this.fontSize,
   });
@@ -43,22 +46,22 @@ class ItemListSection extends StatelessWidget {
               width: 120,
               height: 120,
               decoration: BoxDecoration(
-                color: const Color(0xFF1565C0).withValues(alpha: 0.08),
+                color: palette.idleCircleBg,
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.shopping_basket_outlined,
                 size: 60,
-                color: const Color(0xFF1565C0).withValues(alpha: 0.5),
+                color: palette.idleIconColor,
               ),
             ),
             const SizedBox(height: 24),
             Text(
               shopName ?? 'ยินดีต้อนรับ',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 30,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF1565C0),
+                color: palette.idleTitleColor,
                 letterSpacing: 0.5,
               ),
             ),
@@ -89,9 +92,9 @@ class ItemListSection extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: isSuccess 
-              ? [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)] // Green for success
-              : [const Color(0xFFE3F2FD), const Color(0xFFBBDEFB)], // Blue for normal
+          colors: isSuccess
+              ? [const Color(0xFFECFDF5), const Color(0xFFA7F3D0)]
+              : palette.topBannerGradient,
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
@@ -100,17 +103,17 @@ class ItemListSection extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: isSuccess ? const Color(0xFF047857) : palette.topBannerIconBg,
               shape: BoxShape.circle,
-              boxShadow: [
+              boxShadow: const [
                 BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))
-              ]
+              ],
             ),
             child: Icon(
-              isSuccess ? Icons.check_circle : Icons.store_mall_directory, 
-              color: isSuccess ? Colors.green : const Color(0xFF1565C0), 
-              size: 36
+              isSuccess ? Icons.check_circle : Icons.store_mall_directory,
+              color: isSuccess ? const Color(0xFFFDE047) : palette.topBannerIconColor,
+              size: 36,
             ),
           ),
           const SizedBox(width: 20),
@@ -124,14 +127,19 @@ class ItemListSection extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
-                    color: isSuccess ? Colors.green.shade800 : const Color(0xFF0D47A1),
+                    color: isSuccess
+                        ? const Color(0xFF064E3B)
+                        : palette.topBannerTitleColor,
                   ),
                 ),
                 Text(
                   isSuccess ? 'โอกาสหน้าเชิญใหม่ครับ/ค่ะ' : 'ยินดีให้บริการ',
                   style: TextStyle(
                     fontSize: 16,
-                    color: isSuccess ? Colors.green.shade700 : const Color(0xFF1565C0),
+                    fontWeight: FontWeight.w500,
+                    color: isSuccess
+                        ? const Color(0xFF047857)
+                        : palette.topBannerSubtitleColor,
                   ),
                 ),
               ],
@@ -142,15 +150,21 @@ class ItemListSection extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
+                color: palette.promoBadgeBg,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.orange.shade300),
+                border: Border.all(color: palette.promoBadgeBorder, width: 1.5),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.stars, color: Colors.orange, size: 20),
-                  SizedBox(width: 8),
-                  Text('สินค้าคุณภาพ บริการด้วยใจ', style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
+                  Icon(Icons.stars, color: palette.promoBadgeIcon, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'สินค้าคุณภาพ บริการด้วยใจ',
+                    style: TextStyle(
+                      color: palette.promoBadgeText,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -167,9 +181,12 @@ class ItemListSection extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF1565C0), Color(0xFF1976D2)],
+          colors: palette.tableHeaderGradient,
+        ),
+        border: Border(
+          bottom: BorderSide(color: palette.tableHeaderBottomBorder, width: 2.5),
         ),
       ),
       child: Row(
@@ -246,10 +263,10 @@ class ItemListSection extends StatelessWidget {
 
         return Container(
           decoration: BoxDecoration(
-            color: isEven ? Colors.white : const Color(0xFFF5F8FF),
+            color: isEven ? Colors.white : palette.tableAltRowBg,
             border: Border(
               bottom: BorderSide(
-                color: isLast ? Colors.transparent : const Color(0xFFE3EAF5),
+                color: isLast ? Colors.transparent : palette.tableRowBorder,
                 width: 1,
               ),
             ),
@@ -268,7 +285,7 @@ class ItemListSection extends StatelessWidget {
                   '${index + 1}',
                   style: TextStyle(
                     fontSize: subFontSize,
-                    color: const Color(0xFF546E7A),
+                    color: const Color(0xFF64748B),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -286,7 +303,7 @@ class ItemListSection extends StatelessWidget {
                       style: TextStyle(
                         fontSize: bodyFontSize,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFF1A237E),
+                        color: palette.tableTextDark,
                       ),
                     ),
                     if (sku != null && sku.isNotEmpty)
@@ -309,7 +326,7 @@ class ItemListSection extends StatelessWidget {
                   style: TextStyle(
                     fontSize: bodyFontSize,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1A237E),
+                    color: palette.tableTextDark,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -323,7 +340,7 @@ class ItemListSection extends StatelessWidget {
                   fmt.format(price),
                   style: TextStyle(
                     fontSize: subFontSize,
-                    color: const Color(0xFF546E7A),
+                    color: const Color(0xFF64748B),
                   ),
                   textAlign: TextAlign.right,
                 ),
@@ -338,7 +355,7 @@ class ItemListSection extends StatelessWidget {
                   style: TextStyle(
                     fontSize: bodyFontSize,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1565C0),
+                    color: palette.tableTotalColor,
                   ),
                   textAlign: TextAlign.right,
                 ),

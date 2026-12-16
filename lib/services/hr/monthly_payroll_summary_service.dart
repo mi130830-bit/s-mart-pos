@@ -47,7 +47,7 @@ class MonthlyPayrollSummaryService {
         includeApprovedLeaveForDaily: false,
       );
 
-      // 4. คำนวณเงินสมทบประกันสังคม (5% บนฐาน 1,650 - 15,000 บาท = 83 - 750 บาท)
+      // 4. คำนวณเงินสมทบประกันสังคม (5% บนฐาน 1,650 - 17,500 บาท = 83 - 875 บาท ตามกฎกระทรวงปี 2569-2571)
       final double employeeSS = HrPayrollRules.computeSocialSecurityContribution(
         grossWage,
         isSocialSecurity: emp.isSocialSecurity,

@@ -40,6 +40,7 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
 
       final rows = await _db.query('''
         SELECT l.sync_id, l.deliverer_id,
+               COALESCE(l.log_type, 'stock_check') AS log_type,
                COALESCE(
                  CONVERT(e.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
                  CONVERT(u.displayName USING utf8mb4) COLLATE utf8mb4_unicode_ci,
@@ -73,7 +74,7 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
           )
         LEFT JOIN user u ON u.id = e.user_id
         WHERE l.stock_checked_at IS NULL
-        ORDER BY l.logged_at ASC, i.id ASC
+        ORDER BY l.logged_at DESC, i.id ASC
       ''');
 
       final jobsById = <String, Map<String, dynamic>>{};
@@ -81,10 +82,16 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
         final syncId = row['sync_id']?.toString();
         if (syncId == null || syncId.isEmpty) continue;
 
+        final rawType = row['log_type']?.toString().trim() ?? '';
+        final logType = (rawType == 'production' || rawType == 'material_used')
+            ? rawType
+            : 'stock_check';
+
         final job = jobsById.putIfAbsent(
           syncId,
           () => {
             'id': syncId,
+            'log_type': logType,
             'deliverer_name': row['deliverer_name']?.toString() ?? '',
             'logged_at': row['logged_at'],
             'items': <Map<String, dynamic>>[],
@@ -134,7 +141,15 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
       final items = job['items'] as List<dynamic>? ?? [];
       if (items.isEmpty) throw Exception('ไม่พบรายการสินค้าใน Job');
 
+      final logType = job['log_type']?.toString() ?? 'stock_check';
+      final baseNote = switch (logType) {
+        'production' => 'รับเข้างานหล่อ/ผลิต จาก S-Link',
+        'material_used' => 'ตัดใช้วัสดุในร้าน จาก S-Link',
+        _ => 'ผลตรวจนับจาก S-Link',
+      };
+
       List<Map<String, dynamic>> mappedItems = [];
+      final noteLines = <String>[];
       int missingCount = 0;
       final matchedProductIds = <int>{};
 
@@ -143,6 +158,14 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
       for (var item in items) {
         final name = item['description']?.toString().trim() ?? '';
         final qty = double.tryParse(item['quantity'].toString()) ?? 0.0;
+        final unit = item['unit']?.toString().trim() ?? '';
+
+        if (name.startsWith('**หมายเหตุ:') || (qty == 0 && unit == '-')) {
+          if (name.isNotEmpty) {
+            noteLines.add(name.replaceAll('**', '').trim());
+          }
+          continue;
+        }
 
         if (name.isEmpty) {
           missingCount++;
@@ -188,14 +211,17 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
             );
           }
 
-          const note = 'ผลตรวจนับจาก S-Link';
-
           mappedItems.add({
             'product': product, // Full product map
             'actualQty': qty,
             'systemQty':
                 double.tryParse(product['stockQuantity'].toString()) ?? 0.0,
-            'note': note,
+            'note': noteLines.isEmpty
+                ? baseNote
+                : '$baseNote (${noteLines.join('; ')})',
+            'logType': logType,
+            'addMode': logType == 'production',
+            'deductMode': logType == 'material_used',
             'sourceWorkLogIds': <String>{jobId},
           });
         } else {
@@ -238,53 +264,72 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final productionJobs =
+        _jobs.where((j) => j['log_type'] == 'production').toList();
+    final materialUsedJobs =
+        _jobs.where((j) => j['log_type'] == 'material_used').toList();
+    final stockCheckJobs =
+        _jobs.where((j) => j['log_type'] == 'stock_check').toList();
+
+    final initialIndex = productionJobs.isNotEmpty
+        ? 0
+        : (materialUsedJobs.isNotEmpty
+            ? 1
+            : (stockCheckJobs.isNotEmpty ? 2 : 0));
+
     return AlertDialog(
-      title: const Text('ดึงใบตรวจนับจาก S-Link'),
+      title: const Text('ดึงใบตรวจนับ / งานจาก S-Link'),
       content: SizedBox(
-        width: 500,
+        width: 560,
         height: 600,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
-            : _jobs.isEmpty
-                ? const Center(child: Text('ไม่มีใบตรวจนับที่รอ POS ยืนยัน'))
-                : ListView.separated(
-                    itemCount: _jobs.length,
-                    separatorBuilder: (ctx, i) => const Divider(),
-                    itemBuilder: (ctx, i) {
-                      final job = _jobs[i];
-                      final rawDate = job['logged_at'];
-                      final date = rawDate is DateTime
-                          ? rawDate
-                          : DateTime.tryParse(rawDate?.toString() ?? '') ??
-                              DateTime.now();
-                      final isProcessing = _processing[job['id']] == true;
-
-                      final items = job['items'] as List? ?? [];
-                      final deliverer =
-                          job['deliverer_name']?.toString().isNotEmpty == true
-                              ? job['deliverer_name'].toString()
-                              : 'ไม่ระบุผู้ตรวจนับ';
-
-                      return ListTile(
-                        leading: const CircleAvatar(child: Icon(Icons.build)),
-                        title: Text(
-                            'วันที่: ${DateFormat('dd/MM HH:mm').format(date)}'),
-                        subtitle: Row(
-                          children: [
-                            Expanded(
-                                child: Text(
-                                    '${items.length} รายการ | ผู้ตรวจนับ: $deliverer')),
-                          ],
-                        ),
-                        trailing: isProcessing
-                            ? const CircularProgressIndicator()
-                            : ElevatedButton(
-                                onPressed: () => _importJob(job),
-                                child: const Text('นำเข้า'),
-                              ),
-                      );
-                    },
-                  ),
+            : DefaultTabController(
+                length: 3,
+                initialIndex: initialIndex,
+                child: Column(
+                  children: [
+                    TabBar(
+                      labelColor: Colors.teal.shade800,
+                      unselectedLabelColor: Colors.grey.shade600,
+                      indicatorColor: Colors.teal,
+                      tabs: [
+                        _buildTab(
+                            'งานหล่อ (+)', productionJobs.length, Colors.green),
+                        _buildTab('ใช้วัสดุ (-)', materialUsedJobs.length,
+                            Colors.orange),
+                        _buildTab(
+                            'เช็คสต๊อก', stockCheckJobs.length, Colors.teal),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: TabBarView(
+                        children: [
+                          _buildJobList(
+                            productionJobs,
+                            'ไม่มีใบงานหล่อ (+) ที่รอ POS ยืนยัน',
+                            icon: Icons.add_circle_outline,
+                            accentColor: Colors.green,
+                          ),
+                          _buildJobList(
+                            materialUsedJobs,
+                            'ไม่มีใบใช้วัสดุ (-) ที่รอ POS ยืนยัน',
+                            icon: Icons.remove_circle_outline,
+                            accentColor: Colors.orange,
+                          ),
+                          _buildJobList(
+                            stockCheckJobs,
+                            'ไม่มีใบตรวจนับที่รอ POS ยืนยัน',
+                            icon: Icons.build,
+                            accentColor: Colors.teal,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
       ),
       actions: [
         TextButton(
@@ -292,6 +337,82 @@ class _CloudStockImportDialogState extends State<CloudStockImportDialog> {
           child: const Text('ปิด'),
         )
       ],
+    );
+  }
+
+  Widget _buildTab(String title, int count, Color color) {
+    return Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(title, overflow: TextOverflow.ellipsis),
+          ),
+          if (count > 0) ...[
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJobList(
+    List<Map<String, dynamic>> jobs,
+    String emptyText, {
+    required IconData icon,
+    required Color accentColor,
+  }) {
+    if (jobs.isEmpty) {
+      return Center(child: Text(emptyText));
+    }
+
+    return ListView.separated(
+      itemCount: jobs.length,
+      separatorBuilder: (ctx, i) => const Divider(),
+      itemBuilder: (ctx, i) {
+        final job = jobs[i];
+        final rawDate = job['logged_at'];
+        final date = rawDate is DateTime
+            ? rawDate
+            : DateTime.tryParse(rawDate?.toString() ?? '') ?? DateTime.now();
+        final isProcessing = _processing[job['id']] == true;
+
+        final items = job['items'] as List? ?? [];
+        final deliverer = job['deliverer_name']?.toString().isNotEmpty == true
+            ? job['deliverer_name'].toString()
+            : 'ไม่ระบุผู้บันทึก';
+
+        return ListTile(
+          leading: CircleAvatar(
+            backgroundColor: accentColor.withValues(alpha: 0.15),
+            child: Icon(icon, color: accentColor),
+          ),
+          title: Text('วันที่: ${DateFormat('dd/MM HH:mm').format(date)}'),
+          subtitle: Text('${items.length} รายการ | โดย: $deliverer'),
+          trailing: isProcessing
+              ? const CircularProgressIndicator()
+              : ElevatedButton(
+                  onPressed: () => _importJob(job),
+                  child: const Text('นำเข้า'),
+                ),
+        );
+      },
     );
   }
 }

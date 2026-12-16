@@ -291,14 +291,15 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.store, size: 80, color: Colors.indigo),
+              Icon(Icons.store,
+                  size: 80, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 20),
               Text(
                 'เข้าสู่ระบบ ${posState.shopName}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: Colors.indigo,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
                 textAlign: TextAlign.center,
               ),

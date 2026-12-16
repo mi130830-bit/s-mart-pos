@@ -253,6 +253,7 @@ class ProductController {
     Map<String, dynamic> data, {
     List<Map<String, dynamic>>? extraBarcodes,
     String? matchedBarcode,
+    List<Map<String, dynamic>>? linkedProducts,
   }) {
     return {
       'id': data['id'],
@@ -306,6 +307,8 @@ class ProductController {
       'isWarehouseItem': (data['isWarehouseItem']?.toString() == '1' ||
           data['isWarehouseItem'] == true),
       'extraBarcodes': extraBarcodes ?? const <Map<String, dynamic>>[],
+      // สินค้าแม่/ลูกที่ใช้สต๊อกร่วมกัน (ฟิลด์เพิ่ม ไม่กระทบไคลเอนต์เก่า)
+      'linkedProducts': linkedProducts ?? const <Map<String, dynamic>>[],
       if (matchedBarcode != null && matchedBarcode.isNotEmpty)
         'matchedBarcode': matchedBarcode,
     };
@@ -336,6 +339,55 @@ class ProductController {
       });
     }
     return map;
+  }
+
+  /// โหลดสินค้าที่ผูกแม่/ลูก (product_components) ของรายการ [productIds]
+  /// role = บทบาทของ "สินค้าที่ผูก" (child/parent), ratio = จำนวนลูกต่อแม่ 1 หน่วย
+  Future<Map<int, List<Map<String, dynamic>>>> _loadLinkedMap(
+    dynamic conn,
+    List<int> productIds,
+  ) async {
+    if (productIds.isEmpty) return {};
+    try {
+      final ids = productIds.join(',');
+      final res = await conn.execute('''
+        SELECT pc.parent_product_id AS pid, pc.child_product_id AS cid,
+               pc.quantity AS ratio, pp.name AS pname, cp.name AS cname,
+               pu.name AS punit, cu.name AS cunit
+        FROM product_components pc
+        JOIN product pp ON pp.id = pc.parent_product_id
+        JOIN product cp ON cp.id = pc.child_product_id
+        LEFT JOIN unit pu ON pu.id = pp.unitId
+        LEFT JOIN unit cu ON cu.id = cp.unitId
+        WHERE pc.parent_product_id IN ($ids) OR pc.child_product_id IN ($ids)
+      ''');
+      final map = <int, List<Map<String, dynamic>>>{};
+      for (final row in res.rows) {
+        final a = row.assoc();
+        final pid = int.tryParse(a['pid']?.toString() ?? '') ?? 0;
+        final cid = int.tryParse(a['cid']?.toString() ?? '') ?? 0;
+        final ratio = double.tryParse(a['ratio']?.toString() ?? '') ?? 0.0;
+        if (pid <= 0 || cid <= 0) continue;
+        map.putIfAbsent(pid, () => []).add({
+          'role': 'child',
+          'id': cid,
+          'name': a['cname']?.toString() ?? '',
+          'unit': a['cunit']?.toString() ?? '',
+          'ratio': ratio,
+        });
+        map.putIfAbsent(cid, () => []).add({
+          'role': 'parent',
+          'id': pid,
+          'name': a['pname']?.toString() ?? '',
+          'unit': a['punit']?.toString() ?? '',
+          'ratio': ratio,
+        });
+      }
+      return map;
+    } catch (e) {
+      stdout.writeln('⚠️ linked products lookup failed: $e');
+      return {};
+    }
   }
 
   // GET /api/v1/products?page=1&limit=50&category_id=x
@@ -388,10 +440,12 @@ class ProductController {
           .where((id) => id > 0)
           .toList();
       final extraMap = await _loadExtraBarcodesMap(conn, productIds: ids);
+      final linkedMap = await _loadLinkedMap(conn, ids);
 
       final List<Map<String, dynamic>> products = rawRows.map((row) {
         final pid = int.tryParse(row['id']?.toString() ?? '0') ?? 0;
-        return _mapProduct(row, extraBarcodes: extraMap[pid]);
+        return _mapProduct(row,
+            extraBarcodes: extraMap[pid], linkedProducts: linkedMap[pid]);
       }).toList();
 
       return Response.ok(
@@ -502,9 +556,19 @@ class ProductController {
         limit: 50,
       );
 
+      final linkedMap = await _loadLinkedMap(conn, ranked
+          .map((e) => int.tryParse(
+                  (e['row'] as Map<String, dynamic>)['id']?.toString() ?? '') ??
+              0)
+          .where((id) => id > 0)
+          .toList());
+
       final List<Map<String, dynamic>> products = ranked.map((entry) {
+        final rowMap = entry['row'] as Map<String, dynamic>;
         return _mapProduct(
-          entry['row'] as Map<String, dynamic>,
+          rowMap,
+          linkedProducts:
+              linkedMap[int.tryParse(rowMap['id']?.toString() ?? '') ?? 0],
           extraBarcodes: entry['extras'] as List<Map<String, dynamic>>,
           matchedBarcode: entry['matchedBarcode'] as String?,
         );
@@ -566,6 +630,7 @@ class ProductController {
 
       final product = _mapProduct(
         row,
+        linkedProducts: (await _loadLinkedMap(conn, [pid]))[pid],
         extraBarcodes: extraMap[pid],
         matchedBarcode: matchedExtra,
       );

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../customer_display_provider.dart';
+import '../../../theme/app_theme.dart';
 
 /// Right-bottom panel: shows a static QR image, a dynamic PromptPay QR,
 /// or a placeholder when no payment QR is available.
 class QrSection extends StatelessWidget {
   final CustomerDisplayState state;
+  final CustomerDisplayPalette palette;
   final String qrMode;
   final String? staticQrBase64;
   final String? bankName;
@@ -20,6 +22,7 @@ class QrSection extends StatelessWidget {
   const QrSection({
     super.key,
     required this.state,
+    required this.palette,
     required this.qrMode,
     required this.staticQrBase64,
     required this.bankName,
@@ -279,10 +282,10 @@ class QrSection extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: Colors.grey)),
             const SizedBox(height: 2),
             Text(bankName!,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    color: Colors.blue)),
+                    color: palette.bankNameColor)),
             if (bankAccountName != null && bankAccountName!.isNotEmpty)
               Text(bankAccountName!,
                   style: const TextStyle(

@@ -10,38 +10,54 @@ class CustomerDisplayState {
   final CustomerDisplayMode mode;
   final List<Map<String, dynamic>> items;
   final double total;
+  final double subTotal;
+  final double discount;
   final double received;
   final double change;
   final String? qrData;
   final double qrAmount;
+  final String? customerName;
+  final int? customerPoints;
 
   const CustomerDisplayState({
     this.mode = CustomerDisplayMode.idle,
     this.items = const [],
     this.total = 0.0,
+    this.subTotal = 0.0,
+    this.discount = 0.0,
     this.received = 0.0,
     this.change = 0.0,
     this.qrData,
     this.qrAmount = 0.0,
+    this.customerName,
+    this.customerPoints,
   });
 
   CustomerDisplayState copyWith({
     CustomerDisplayMode? mode,
     List<Map<String, dynamic>>? items,
     double? total,
+    double? subTotal,
+    double? discount,
     double? received,
     double? change,
     String? qrData,
     double? qrAmount,
+    String? customerName,
+    int? customerPoints,
   }) {
     return CustomerDisplayState(
       mode: mode ?? this.mode,
       items: items ?? this.items,
       total: total ?? this.total,
+      subTotal: subTotal ?? this.subTotal,
+      discount: discount ?? this.discount,
       received: received ?? this.received,
       change: change ?? this.change,
       qrData: qrData ?? this.qrData,
       qrAmount: qrAmount ?? this.qrAmount,
+      customerName: customerName ?? this.customerName,
+      customerPoints: customerPoints ?? this.customerPoints,
     );
   }
 }
@@ -115,10 +131,14 @@ class CustomerDisplayNotifier extends AutoDisposeFamilyNotifier<CustomerDisplayS
 
     // Update Totals
     final newTotal = (data['total'] as num?)?.toDouble() ?? 0.0;
+    final newSubTotal = (data['subTotal'] as num?)?.toDouble() ?? 0.0;
+    final newDiscount = (data['discount'] as num?)?.toDouble() ?? 0.0;
     final newReceived = (data['received'] as num?)?.toDouble() ?? 0.0;
     final newChange = (data['change'] as num?)?.toDouble() ?? 0.0;
     final newQrAmount = (data['amount'] as num?)?.toDouble() ?? 0.0;
     final newQrData = data['qrData'] as String?; // Can be null
+    final newCustomerName = data['customerName'] as String?;
+    final newCustomerPoints = (data['customerPoints'] as num?)?.toInt();
 
     // Update Items
     List<Map<String, dynamic>> newItems;
@@ -129,13 +149,17 @@ class CustomerDisplayNotifier extends AutoDisposeFamilyNotifier<CustomerDisplayS
       newItems = [];
     }
 
-    state = state.copyWith(
+    state = CustomerDisplayState(
       mode: newMode,
       total: newTotal,
+      subTotal: newSubTotal,
+      discount: newDiscount,
       received: newReceived,
       change: newChange,
       qrAmount: newQrAmount,
       qrData: newQrData,
+      customerName: newCustomerName,
+      customerPoints: newCustomerPoints,
       items: newItems,
     );
   }

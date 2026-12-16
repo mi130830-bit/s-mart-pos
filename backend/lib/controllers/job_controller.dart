@@ -11,19 +11,25 @@ import 'line_controller.dart';
 import 'gps_controller.dart';
 
 part 'job_history_handlers.dart';
+part 'job_active_handlers.dart';
 
 
 /// POST /jobs/complete — เรียกจาก S-Link เมื่อพนักงานส่งของเสร็จ
 /// POST /jobs/list     — ดูประวัติจาก MySQL (สำหรับตรวจสอบ)
-/// GET  /jobs/active   — [Milestone 2] ดึงงานที่ยังไม่เสร็จทั้งหมด (สำหรับ Offline Cache)
+/// GET  /jobs/active   — ดึงงานที่ยังไม่เสร็จทั้งหมดจาก MySQL
 class JobController {
   Router get router {
     final router = Router();
     router.post('/complete', _completeJob);
+    router.post('/create', _createJob);
+    router.post('/<id>/approve', _approveDeparture);
+    router.post('/<id>/claim', _claimJob);
+    router.patch('/<id>', _updateJob);
+    router.delete('/<id>', _deleteJob);
     router.post('/upload', (Request r) => _uploadProofImage(r));
     router.get('/list', (Request r) => _listJobs(r));
     router.get('/stats', (Request r) => _getStats(r));
-    router.get('/active', _getActiveJobs); // ✅ [M2] Offline Sync Endpoint
+    router.get('/active', _getActiveJobs);
     return router;
   }
 
@@ -40,14 +46,42 @@ class JobController {
       stdout.writeln('📥 $tag Request received. since=$since');
 
       final conn = await DbConfig().connection;
+      await _ensureDeliveryJobsSchema(conn);
 
-      // ── 1. ดึง delivery_jobs ที่ยัง PENDING ──────────────────────────────
+      // Auto-cancel stale pickup tickets (> 15 minutes) directly in MySQL
+      await conn.execute('''
+        UPDATE delivery_jobs
+        SET status = 'CANCELLED'
+        WHERE jobType IN ('pickup', 'customer_pickup')
+          AND status = 'PENDING'
+          AND createdAt < DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      ''');
+
+      // ── 1. ดึง delivery_jobs ที่ยังไม่ปิด ──────────────────────────────
       String jobSql = '''
         SELECT
           dj.orderId,
           dj.firebaseJobId,
+          dj.driverId,
           dj.status,
           dj.createdAt AS jobCreatedAt,
+          dj.isDepartureApproved,
+          dj.driverIdsJson,
+          dj.vehicleIdsJson,
+          dj.deliveryTeamJson,
+          dj.billImageUrlsJson,
+          dj.proofImage,
+          dj.note AS djNote,
+          dj.palletOutQty,
+          dj.palletType,
+          dj.createdBy,
+          dj.customerNameOverride,
+          dj.customerPhoneOverride,
+          dj.customerAddressOverride,
+          dj.customerGpsOverride,
+          dj.totalAmountOverride,
+          dj.paymentMethodOverride,
+          dj.itemsJson,
           o.grandTotal,
           o.received,
           o.changeAmount,
@@ -64,7 +98,7 @@ class JobController {
         FROM delivery_jobs dj
         LEFT JOIN `order` o  ON o.id  = dj.orderId
         LEFT JOIN customer c ON c.id  = o.customerId
-        WHERE dj.status = 'PENDING'
+        WHERE dj.status IN ('PENDING', 'SHIPPING', 'ACCEPTED', 'ENROUTE')
         ORDER BY dj.createdAt DESC LIMIT 200
       ''';
 
@@ -124,19 +158,25 @@ class JobController {
       // ── 3. ประกอบร่างข้อมูลส่งกลับ ─────────────────────────────────────
       final List<Map<String, dynamic>> result = jobs.map((j) {
         final oid = j['orderId']?.toString() ?? '0';
-        final grandTotal =
-            double.tryParse(j['grandTotal']?.toString() ?? '0') ?? 0.0;
+        final orderIdInt = int.tryParse(oid) ?? 0;
+        final hasOrder = orderIdInt > 0 && j['grandTotal'] != null;
+        final grandTotal = hasOrder
+            ? (double.tryParse(j['grandTotal']?.toString() ?? '0') ?? 0.0)
+            : (double.tryParse(j['totalAmountOverride']?.toString() ?? '0') ?? 0.0);
         final tendered =
             double.tryParse(j['received']?.toString() ?? '0') ?? 0.0;
         final change =
             double.tryParse(j['changeAmount']?.toString() ?? '0') ?? 0.0;
-        // Historical orders store the tendered cash in `received`; remove the
-        // change already handed back so S-Link receives only the real COD due.
         final collected = (tendered - change).clamp(0.0, grandTotal);
-        final outstanding = (grandTotal - collected).clamp(0.0, grandTotal);
+        final outstanding = hasOrder
+            ? (grandTotal - collected).clamp(0.0, grandTotal)
+            : grandTotal;
+
         String customerLat = '';
         String customerLng = '';
-        final gpsRaw = j['customerGps']?.toString().trim() ?? '';
+        final gpsRaw = (j['customerGpsOverride']?.toString().trim().isNotEmpty == true)
+            ? j['customerGpsOverride']!.toString().trim()
+            : (j['customerGps']?.toString().trim() ?? '');
         if (gpsRaw.contains(',')) {
           final parts = gpsRaw.split(',');
           if (parts.length == 2) {
@@ -146,24 +186,97 @@ class JobController {
         }
         final djType = j['jobType']?.toString().trim() ?? '';
         final ordDeliveryType = j['deliveryType']?.toString().trim() ?? '';
+        final fbId = j['firebaseJobId']?.toString().trim() ?? '';
+        final effectiveId = fbId.isNotEmpty ? fbId : oid;
+        final djNote = j['djNote']?.toString() ?? '';
+        final ordNote = j['note']?.toString() ?? '';
+        final effectiveNote = djNote.isNotEmpty ? djNote : ordNote;
+        final driverIds = _decodeJsonList(j['driverIdsJson'])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final legacyDriverId = j['driverId']?.toString().trim() ?? '';
+        if (legacyDriverId.isNotEmpty && !driverIds.contains(legacyDriverId)) {
+          driverIds.add(legacyDriverId);
+        }
+        final vehicleIds = _decodeJsonList(j['vehicleIdsJson'])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final deliveryTeam = _decodeJsonList(j['deliveryTeamJson']);
+        final billImageUrls = _decodeJsonList(j['billImageUrlsJson'])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final custName = (j['customerNameOverride']?.toString().trim().isNotEmpty == true)
+            ? j['customerNameOverride']!.toString().trim()
+            : (j['customerName']?.toString() ?? '');
+        final custPhone = (j['customerPhoneOverride']?.toString().trim().isNotEmpty == true)
+            ? j['customerPhoneOverride']!.toString().trim()
+            : (j['customerPhone']?.toString() ?? '');
+        final custAddr = (j['customerAddressOverride']?.toString().trim().isNotEmpty == true)
+            ? j['customerAddressOverride']!.toString().trim()
+            : (j['customerAddress']?.toString() ?? '');
+        final rawPayMethod = j['paymentMethodOverride']?.toString().trim().isNotEmpty == true
+            ? j['paymentMethodOverride']!.toString().trim()
+            : (j['paymentMethod']?.toString() ?? 'credit');
+        final itemsList = (itemsByOrderId[oid]?.isNotEmpty == true)
+            ? itemsByOrderId[oid]!
+            : _decodeJsonList(j['itemsJson']);
+
+        // หากไม่มีหมายเหตุ แต่มีรายการสินค้า/ยอดเงิน ให้สร้างสรุปขึ้นต้นด้วย "- "
+        // เพื่อให้แอป S-Link ทุกเวอร์ชันแสดงกล่องรายละเอียดสินค้าครบถ้วน
+        String displayNote = effectiveNote.trim();
+        if (displayNote.isEmpty && itemsList.isNotEmpty) {
+          displayNote = itemsList
+              .map((it) {
+                if (it is! Map) return '';
+                final name =
+                    (it['name'] ?? it['productName'] ?? '').toString().trim();
+                final qtyVal = it['qty'] ?? it['quantity'] ?? 1;
+                final qtyNum = double.tryParse(qtyVal.toString()) ?? 1;
+                final qtyStr = qtyNum == qtyNum.truncateToDouble()
+                    ? qtyNum.toInt().toString()
+                    : qtyNum.toStringAsFixed(1);
+                return name.isNotEmpty ? '- $name x$qtyStr' : '';
+              })
+              .where((s) => s.isNotEmpty)
+              .join('\n');
+        }
+        if (displayNote.isEmpty && outstanding > 0.01) {
+          displayNote = '- รายการสั่งซื้อ';
+        }
+
         return {
-          'orderId':        j['orderId'],
-          'firebaseJobId':  j['firebaseJobId'] ?? '',
+          'id':             effectiveId,
+          'orderId':        orderIdInt,
+          'firebaseJobId':  fbId,
           'status':         (j['status'] ?? 'pending').toString().toLowerCase(),
+          'isDepartureApproved': j['isDepartureApproved'] == '1' ||
+              j['isDepartureApproved']?.toLowerCase() == 'true',
+          'driverId':       driverIds.isNotEmpty ? driverIds.first : legacyDriverId,
+          'driverIds':      driverIds,
+          'vehicleIds':     vehicleIds,
+          'deliveryTeam':   deliveryTeam,
+          'billImageUrls':  billImageUrls,
+          'proofImage':     j['proofImage']?.toString(),
+          'palletOutQty':   int.tryParse(j['palletOutQty']?.toString() ?? '0') ?? 0,
+          'palletType':     j['palletType']?.toString(),
+          'createdBy':      j['createdBy']?.toString() ?? '',
           'jobType':        djType.isNotEmpty ? djType : (ordDeliveryType.isNotEmpty ? ordDeliveryType : 'delivery'),
-          'paymentMethod':  outstanding <= 0.01 ? 'paid' : (j['paymentMethod'] ?? 'credit'),
-          'note':           j['note'] ?? '',
+          'paymentMethod':  hasOrder && outstanding <= 0.01 ? 'paid' : rawPayMethod,
+          'note':           displayNote,
           'totalAmount':    outstanding.toStringAsFixed(2),
           'createdAt':      j['jobCreatedAt']?.toString() ?? '',
           'customer': {
             'id':      j['customerId'] ?? '',
-            'name':    j['customerName'] ?? '',
-            'phone':   j['customerPhone'] ?? '',
-            'address': j['customerAddress'] ?? '',
+            'name':    custName,
+            'phone':   custPhone,
+            'address': custAddr,
             'lat':     customerLat,
             'lng':     customerLng,
           },
-          'items': itemsByOrderId[oid] ?? [],
+          'items': itemsList,
         };
       }).toList();
 
@@ -263,21 +376,24 @@ class JobController {
       }
 
       final conn = await DbConfig().connection;
+      await _ensureDeliveryJobsSchema(conn);
       final normalizedJobType = jobType.trim().toLowerCase();
       if (normalizedJobType == 'pickup' ||
           normalizedJobType == 'customer_pickup') {
-        if (orderId > 0) {
-          await _saveOrderSignatureIfProvided(
-            conn,
-            orderId: orderId,
-            rawBase64: payload['customerSignatureBase64']?.toString() ?? '',
-            signerName: payload['signerName']?.toString() ?? customerName,
-          );
+        if (orderId != 0 || firebaseJobId.isNotEmpty) {
+          if (orderId > 0) {
+            await _saveOrderSignatureIfProvided(
+              conn,
+              orderId: orderId,
+              rawBase64: payload['customerSignatureBase64']?.toString() ?? '',
+              signerName: payload['signerName']?.toString() ?? customerName,
+            );
+          }
           await conn.execute(
-            "UPDATE delivery_jobs SET status = 'COMPLETED' WHERE orderId = :oid",
-            {'oid': orderId},
+            "UPDATE delivery_jobs SET status = 'COMPLETED', completedAt = NOW() WHERE orderId = :oid OR (:fid <> '' AND firebaseJobId = :fid)",
+            {'oid': orderId, 'fid': firebaseJobId},
           );
-          await CustomerTrackingController.revoke(orderId);
+          if (orderId > 0) await CustomerTrackingController.revoke(orderId);
         }
         stdout.writeln(
           '⏭️ [JobController] Skipped delivery_history for $normalizedJobType job #$orderId',
@@ -307,6 +423,21 @@ class JobController {
               'success': true,
               'message': 'Already recorded',
               'id': dupCheck.rows.first.colAt(0)
+            }),
+            headers: {'content-type': 'application/json'},
+          );
+        }
+      } else if (orderId > 0) {
+        final dupOrder = await conn.execute(
+          'SELECT id FROM delivery_history WHERE orderId = :oid LIMIT 1',
+          {'oid': orderId},
+        );
+        if (dupOrder.numOfRows > 0) {
+          return Response.ok(
+            jsonEncode({
+              'success': true,
+              'message': 'Already recorded',
+              'id': dupOrder.rows.first.colAt(0)
             }),
             headers: {'content-type': 'application/json'},
           );
@@ -468,6 +599,14 @@ class JobController {
       final insertId = result.lastInsertID.toInt();
 
       // ── Update delivery_jobs status ───────────────────────────
+      try {
+        await conn.execute(
+          "UPDATE delivery_jobs SET status = 'COMPLETED', completedAt = NOW(), proofImage = CASE WHEN :proof <> '' THEN :proof ELSE proofImage END WHERE (orderId = :oid AND :oid <> 0) OR (:fid <> '' AND firebaseJobId = :fid)",
+          {'oid': orderId, 'fid': firebaseJobId, 'proof': billImageUrl},
+        );
+      } catch (e) {
+        stderr.writeln('⚠️ [JobController] delivery_jobs update error: $e');
+      }
       if (orderId > 0) {
         await _saveOrderSignatureIfProvided(
           conn,
@@ -475,14 +614,6 @@ class JobController {
           rawBase64: payload['customerSignatureBase64']?.toString() ?? '',
           signerName: payload['signerName']?.toString() ?? customerName,
         );
-        try {
-          await conn.execute(
-            "UPDATE delivery_jobs SET status = 'COMPLETED' WHERE orderId = :oid",
-            {'oid': orderId},
-          );
-        } catch (e) {
-          stderr.writeln('⚠️ [JobController] delivery_jobs update error: $e');
-        }
         await CustomerTrackingController.revoke(orderId);
 
         // ── Send Stage 3 LINE Notification directly ────────────────

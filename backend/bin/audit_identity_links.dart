@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import '../lib/db_config.dart';
+import 'package:backend/db_config.dart';
 
 /// Read-only inventory. Does not print credentials or customer personal data.
 Future<void> main(List<String> args) async {
@@ -12,7 +12,7 @@ Future<void> main(List<String> args) async {
       'advance_payment', 'shop_work_logs']) {
       final columns = await conn.execute('SHOW COLUMNS FROM `$table`');
       final count = await conn.execute('SELECT COUNT(*) AS count FROM `$table`');
-      print(jsonEncode({'table': table, 'count': count.rows.first.assoc(),
+      stdout.writeln(jsonEncode({'table': table, 'count': count.rows.first.assoc(),
         'columns': columns.rows.map((r) => r.colByName('Field')).toList()}));
     }
     for (final entry in {
@@ -23,7 +23,7 @@ Future<void> main(List<String> args) async {
       'duplicate_customer_names': 'SELECT COUNT(*) AS count FROM (SELECT firstName, lastName FROM customer GROUP BY firstName, lastName HAVING COUNT(*) > 1) t',
     }.entries) {
       final result = await conn.execute(entry.value);
-      print(jsonEncode({'check': entry.key, 'result': result.rows.first.assoc()}));
+      stdout.writeln(jsonEncode({'check': entry.key, 'result': result.rows.first.assoc()}));
     }
     if (args.isNotEmpty) {
       final docs = jsonDecode(await File(args.first).readAsString()) as List;
@@ -44,7 +44,7 @@ Future<void> main(List<String> args) async {
           'candidate_sql_ids': found.map((r) => r.colByName('id')).toList(),
           'status': found.length == 1 ? 'review_exact_name_phone' : found.isEmpty ? 'unmatched' : 'ambiguous'});
       }
-      print(jsonEncode({'check': 'firebase_customer_comparison', 'exact_name_phone_candidates': exact,
+      stdout.writeln(jsonEncode({'check': 'firebase_customer_comparison', 'exact_name_phone_candidates': exact,
         'unmatched': unmatched, 'ambiguous': ambiguous, 'automatic_changes': 0}));
       if (args.length > 1) await File(args[1]).writeAsString(jsonEncode(matches));
     }

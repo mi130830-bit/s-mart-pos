@@ -71,24 +71,43 @@ class StockRepository {
             throw StateError(
                 'ไม่พบสินค้าสำหรับใบตรวจนับ: ${adjustment.productId}');
           }
+          if (adjustment.countedQty.isNaN || adjustment.countedQty < 0) {
+            throw StateError(
+              'จำนวนไม่ถูกต้อง (ห้ามติดลบ): ${adjustment.productId}',
+            );
+          }
           final current =
               double.tryParse(product.first['stockQuantity'].toString()) ?? 0.0;
-          final difference = adjustment.countedQty - current;
+          final difference = adjustment.deductMode
+              ? -adjustment.countedQty
+              : (adjustment.addMode
+                  ? adjustment.countedQty
+                  : adjustment.countedQty - current);
+          if (difference.isNaN || current + difference < -0.0001) {
+            throw StateError(
+              'สต๊อกไม่พอตัด (ห้ามติดลบ): คงเหลือ ${current.toStringAsFixed(2)}, ต้องการเปลี่ยนแปลง ${difference.toStringAsFixed(2)}',
+            );
+          }
           if (difference == 0) {
             await _dbService.execute(
               '''INSERT INTO stockledger
                    (productId, transactionType, quantityChange, note, createdAt)
-                 VALUES (:pid, 'ADJUST_FIX', 0, :note, NOW())''',
-              {'pid': adjustment.productId, 'note': adjustment.note},
+                 VALUES (:pid, :txType, 0, :note, NOW())''',
+              {
+                'pid': adjustment.productId,
+                'txType': adjustment.transactionType,
+                'note': adjustment.note,
+              },
             );
           } else {
             await _adjustRecursive(
               adjustment.productId,
               difference,
-              'ADJUST_FIX',
+              adjustment.transactionType,
               adjustment.note,
               null,
               maxDepth: 10,
+              enforceNonNegative: true,
             );
           }
         }
@@ -292,7 +311,10 @@ class StockRepository {
 
   Future<void> _adjustRecursive(
       int pId, double qty, String type, String? note, int? oId,
-      {Set<int>? visited, int maxDepth = 10, String ownerType = 'PERSONAL_OLD'}) async {
+      {Set<int>? visited,
+      int maxDepth = 10,
+      String ownerType = 'PERSONAL_OLD',
+      bool enforceNonNegative = false}) async {
     // 0. ตรวจสอบความปลอดภัย (Safety Checks)
     if (maxDepth <= 0) {
       debugPrint(
@@ -309,6 +331,24 @@ class StockRepository {
     visited.add(pId);
 
     try {
+      if (enforceNonNegative && qty < 0) {
+        final curRows = await _dbService.query(
+          'SELECT stockQuantity, name FROM product WHERE id = :id FOR UPDATE',
+          {'id': pId},
+        );
+        if (curRows.isEmpty) {
+          throw StateError('ไม่พบสินค้าในฐานข้อมูล: #$pId');
+        }
+        final curStock =
+            double.tryParse(curRows.first['stockQuantity'].toString()) ?? 0.0;
+        if (curStock + qty < -0.0001) {
+          final pName = curRows.first['name']?.toString() ?? '#$pId';
+          throw StateError(
+            'สต๊อกไม่พอตัด (ห้ามติดลบ): $pName (เหลือ ${curStock.toStringAsFixed(2)}, ต้องตัด ${(-qty).toStringAsFixed(2)})',
+          );
+        }
+      }
+
       // 1. อัปเดตสินค้าปัจจุบัน
       if (ownerType == 'COMPANY') {
         const String updateSql = '''
@@ -368,6 +408,7 @@ class StockRepository {
                 visited), // ✅ Copy per branch — ป้องกัน false-positive cycle detection
             maxDepth: maxDepth - 1,
             ownerType: ownerType,
+            enforceNonNegative: enforceNonNegative,
           );
         }
       }
@@ -394,7 +435,7 @@ class StockRepository {
 
   // ✅ ฟังก์ชั่นใหม่: ปรับสต็อกให้ตรงตามยอดที่นับจริง (แก้ปัญหาบวกทบ)
   Future<bool> updateStockToExact(int productId, double actualQty,
-      {String? note}) async {
+      {String? note, bool addMode = false}) async {
     if (!_dbService.isConnected()) await _dbService.connect();
 
     return await _dbService.runExclusiveTransaction(() async {
@@ -443,7 +484,14 @@ class StockRepository {
           }
         }
 
-        double diff = actualQty - effectiveStock;
+        // addMode: นับเพิ่ม (+) จากยอดเดิม ไม่ใช่นับแทน
+        double diff = addMode ? actualQty : actualQty - effectiveStock;
+        if (effectiveStock + diff < -0.0001) {
+          await _dbService.execute('ROLLBACK;');
+          throw StateError(
+            'สต๊อกไม่พอปรับ (ห้ามติดลบ): คงเหลือ ${effectiveStock.toStringAsFixed(2)}',
+          );
+        }
 
         if (diff == 0) {
           await _dbService.execute(
@@ -462,7 +510,7 @@ class StockRepository {
 
         await _adjustRecursive(
             productId, diff, 'ADJUST_FIX', note ?? 'Stock Count', null,
-            maxDepth: 10);
+            maxDepth: 10, enforceNonNegative: true);
 
         await _dbService.execute('COMMIT;');
 
@@ -530,8 +578,14 @@ class SLinkStockCheckAdjustment {
     required this.countedQty,
     required this.note,
     required this.sourceWorkLogIds,
+    this.addMode = false,
+    this.deductMode = false,
+    this.transactionType = 'ADJUST_FIX',
   });
 
+  final bool addMode;
+  final bool deductMode;
+  final String transactionType;
   final int productId;
   final double countedQty;
   final String note;

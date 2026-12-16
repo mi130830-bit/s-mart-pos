@@ -20,6 +20,7 @@ import 'fuel_management_screen.dart';
 import '../promotions/reward_management_screen.dart';
 import 'fingerprint_settings_screen.dart';
 import '../reports/dialogs/tax_persons_manager_dialog.dart';
+import '../../widgets/common/pos_hub_menu_grid.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -63,290 +64,219 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         title: const Text('ตั้งค่าระบบ (Settings)',
             style: TextStyle(fontWeight: FontWeight.bold)),
       ),
-      body: Padding(
-          padding: const EdgeInsets.all(20),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final auth = ref.watch(authProvider);
+      body: Builder(
+        builder: (context) {
+          final auth = ref.watch(authProvider);
 
-              // Define all menu items
-              final List<Widget> menuItems = [];
+          // Define all menu items
+          final List<Widget> menuItems = [];
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_shop_info')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_shop_info')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'ข้อมูลร้านค้า',
+              subtitle: '(Shop Profile)',
+              icon: Icons.store,
+              color: Colors.blue,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'ข้อมูลร้านค้า\n(Shop Profile)',
-                  icon: Icons.store,
-                  color: Colors.blue,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ShopInfoScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const ShopInfoScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_payment')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_payment')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'การรับเงิน & QR',
+              subtitle: '(Payment)',
+              icon: Icons.qr_code_2,
+              color: Colors.green,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'การรับเงิน & QR\n(Payment)',
-                  icon: Icons.qr_code_2,
-                  color: Colors.green,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const PaymentSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const PaymentSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_printer')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_printer')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'เครื่องพิมพ์',
+              subtitle: '(Printers)',
+              icon: Icons.print,
+              color: Colors.indigo,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'เครื่องพิมพ์\n(Printers)',
-                  icon: Icons.print,
-                  color: Colors.indigo,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const PrinterSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const PrinterSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_general')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_general')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'ทั่วไป (VAT)',
+              subtitle: '(General)',
+              icon: Icons.settings_applications,
+              color: Colors.orange,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'ทั่วไป (VAT)\n(General)',
-                  icon: Icons.settings_applications,
-                  color: Colors.orange,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const GeneralSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const GeneralSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_display')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_display')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'หน้าจอ & ธีม',
+              subtitle: '(Display)',
+              icon: Icons.monitor,
+              color: Colors.purple,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'หน้าจอ & ธีม\n(Display)',
-                  icon: Icons.monitor,
-                  color: Colors.purple,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const DisplaySettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const DisplaySettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_system')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_system')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'ระบบ & ผู้ใช้',
+              subtitle: '(System)',
+              icon: Icons.security,
+              color: Colors.red,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'ระบบ & ผู้ใช้\n(System)',
-                  icon: Icons.security,
-                  color: Colors.red,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const SystemSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const SystemSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_scanner')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_scanner')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'เครื่องอ่านบาร์โค้ด',
+              subtitle: '(Scanner)',
+              icon: Icons.qr_code_scanner,
+              color: Colors.blueGrey,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'เครื่องอ่านบาร์โค้ด\n(Scanner)',
-                  icon: Icons.qr_code_scanner,
-                  color: Colors.blueGrey,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const BarcodeSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const BarcodeSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_expenses')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_expenses')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'จัดการค่าใช้จ่าย',
+              subtitle: '(Expenses)',
+              icon: Icons.money_off,
+              color: Colors.redAccent,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'จัดการค่าใช้จ่าย\n(Expenses)',
-                  icon: Icons.money_off,
-                  color: Colors.redAccent,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ExpenseManagementScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const ExpenseManagementScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_connection')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_connection')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'การเชื่อมต่อ',
+              subtitle: '(Connection)',
+              icon: Icons.cloud_sync,
+              color: Colors.teal,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'การเชื่อมต่อ\n(Connection)',
-                  icon: Icons.cloud_sync,
-                  color: Colors.teal,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ConnectionSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const ConnectionSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'settings_backup')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_settings_menu', 'settings_backup')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'จัดการข้อมูล',
+              subtitle: '(Backup & DB)',
+              icon: Icons.storage,
+              color: Colors.brown,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'จัดการข้อมูล\n(Backup & DB)',
-                  icon: Icons.storage,
-                  color: Colors.brown,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const BackupSettingsScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const BackupSettingsScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_tax_documents', 'tax_manage_persons')) {
-                menuItems.add(_buildMenuCard(
+          if (auth.hasSubPermission('access_tax_documents', 'tax_manage_persons')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'รายชื่อบุคคล (ภาษี)',
+              subtitle: '(Tax Persons)',
+              icon: Icons.badge_outlined,
+              color: Colors.indigo,
+              onTap: () => TaxPersonsManagerDialog.show(context),
+            ));
+          }
+
+          if (auth.hasSubPermission('access_settings_menu', 'audit_log')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'Log ระบบ',
+              subtitle: '(System Log)',
+              icon: Icons.history,
+              color: Colors.blueGrey,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'รายชื่อบุคคล (ภาษี)\n(Tax Persons)',
-                  icon: Icons.badge_outlined,
-                  color: Colors.indigo,
-                  onTap: () => TaxPersonsManagerDialog.show(context),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const ActivityLogScreen())),
+            ));
+          }
 
-              if (auth.hasSubPermission('access_settings_menu', 'audit_log')) {
-                menuItems.add(_buildMenuCard(
+          // ⛽ Fuel Management
+          if (auth.hasSubPermission('access_settings_menu', 'settings_fuel')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'จัดการน้ำมัน',
+              subtitle: '(Fuel & Vehicles)',
+              icon: Icons.local_gas_station,
+              color: Colors.amber.shade700,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'Log ระบบ\n(System Log)',
-                  icon: Icons.history,
-                  color: Colors.blueGrey,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ActivityLogScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const FuelManagementScreen())),
+            ));
+          }
 
-              // ⛽ Fuel Management
-              if (auth.hasSubPermission('access_settings_menu', 'settings_fuel')) {
-                menuItems.add(_buildMenuCard(
+          // 🎁 Reward Management
+          if (auth.hasSubPermission('access_settings_menu', 'settings_rewards')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'จัดการของรางวัล',
+              subtitle: '(Rewards)',
+              icon: Icons.card_giftcard,
+              color: Colors.pink,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'จัดการน้ำมัน\n(Fuel & Vehicles)',
-                  icon: Icons.local_gas_station,
-                  color: Colors.amber.shade700,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const FuelManagementScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const RewardManagementScreen())),
+            ));
+          }
 
-              // 🎁 Reward Management
-              if (auth.hasSubPermission('access_settings_menu', 'settings_rewards')) {
-                menuItems.add(_buildMenuCard(
+          // 👆 Fingerprint Scanner Settings
+          if (auth.hasSubPermission('access_settings_menu', 'settings_fingerprint')) {
+            menuItems.add(PosHubMenuCard(
+              title: 'สแกนลายนิ้วมือ',
+              subtitle: '(Fingerprint)',
+              icon: Icons.fingerprint,
+              color: Colors.deepPurple,
+              onTap: () => Navigator.push(
                   context,
-                  label: 'จัดการของรางวัล\n(Rewards Backend)',
-                  icon: Icons.card_giftcard,
-                  color: Colors.pink,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const RewardManagementScreen())),
-                ));
-              }
+                  MaterialPageRoute(
+                      builder: (_) => const FingerprintSettingsScreen())),
+            ));
+          }
 
-              // 👆 Fingerprint Scanner Settings
-              if (auth.hasSubPermission('access_settings_menu', 'settings_fingerprint')) {
-                menuItems.add(_buildMenuCard(
-                  context,
-                  label: 'แสกนลายนิ้วมือ\n(Fingerprint)',
-                  icon: Icons.fingerprint,
-                  color: Colors.deepPurple,
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const FingerprintSettingsScreen())),
-                ));
-              }
+          if (menuItems.isEmpty) {
+            return const Center(
+              child: Text(
+                'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดตั้งค่าระบบ',
+                style: TextStyle(fontSize: 16, color: Colors.grey),
+              ),
+            );
+          }
 
-              if (menuItems.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'ยังไม่ได้รับสิทธิ์เข้าถึงการ์ดใดในหมวดตั้งค่าระบบ',
-                    style: TextStyle(fontSize: 16, color: Colors.grey),
-                  ),
-                );
-              }
-
-              return GridView.count(
-                crossAxisCount: 5,
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
-                childAspectRatio: 1.3,
-                children: menuItems,
-              );
-            },
-          )),
-    );
-  }
-
-  Widget _buildMenuCard(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-    // permissionKey is removed as we filter externally
-  }) {
-    // Only accessible items reach here, so we display them openly.
-
-    return Material(
-      color: Colors.white,
-      elevation: 4,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        hoverColor: color.withValues(alpha: 0.05),
-        splashColor: color.withValues(alpha: 0.1),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: Colors.grey.shade100),
-              left: BorderSide(color: Colors.grey.shade100),
-              right: BorderSide(color: Colors.grey.shade100),
-              bottom: BorderSide(color: color, width: 4),
-            ),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 48,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey[800],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+          return PosHubMenuGrid(children: menuItems);
+        },
       ),
     );
   }

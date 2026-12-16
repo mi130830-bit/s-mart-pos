@@ -126,15 +126,17 @@ class StockAuditController {
       final res = await conn.execute(
         '''
         SELECT 
-          categoryName,
+          COALESCE(pt.name, sac.categoryName, 'ทั่วไป') as categoryName,
           COUNT(*) as total_items,
-          COALESCE(SUM(CASE WHEN auditStatus != 'PENDING' THEN 1 ELSE 0 END), 0) as checked_items,
-          COALESCE(SUM(CASE WHEN auditStatus = 'PENDING' THEN 1 ELSE 0 END), 0) as pending_items,
-          COALESCE(ROUND(SUM(systemStock * costPrice), 2), 0.0) as total_cost,
-          COALESCE(SUM(CASE WHEN isApproved = 1 THEN 1 ELSE 0 END), 0) as approved_items
-        FROM stock_audit_checklist
-        WHERE batchName = :batch
-        GROUP BY categoryName
+          COALESCE(SUM(CASE WHEN sac.auditStatus != 'PENDING' THEN 1 ELSE 0 END), 0) as checked_items,
+          COALESCE(SUM(CASE WHEN sac.auditStatus = 'PENDING' THEN 1 ELSE 0 END), 0) as pending_items,
+          COALESCE(ROUND(SUM(sac.systemStock * sac.costPrice), 2), 0.0) as total_cost,
+          COALESCE(SUM(CASE WHEN sac.isApproved = 1 THEN 1 ELSE 0 END), 0) as approved_items
+        FROM stock_audit_checklist sac
+        LEFT JOIN product p ON p.id = sac.productId
+        LEFT JOIN product_type pt ON pt.id = p.productType
+        WHERE sac.batchName = :batch
+        GROUP BY COALESCE(pt.name, sac.categoryName, 'ทั่วไป')
         ORDER BY total_cost DESC
         ''',
         {'batch': batch},
@@ -189,37 +191,42 @@ class StockAuditController {
       final limit = int.tryParse(qp['limit'] ?? '100') ?? 100;
       final offset = int.tryParse(qp['offset'] ?? '0') ?? 0;
 
-      final whereClauses = <String>['batchName = :batch'];
+      final whereClauses = <String>['sac.batchName = :batch'];
       final params = <String, dynamic>{'batch': batch};
 
       if (category != null && category.isNotEmpty) {
-        whereClauses.add('categoryName = :category');
+        whereClauses.add("COALESCE(pt.name, sac.categoryName, 'ทั่วไป') = :category");
         params['category'] = category;
       }
 
       if (status == 'PENDING') {
-        whereClauses.add("auditStatus = 'PENDING'");
+        whereClauses.add("sac.auditStatus = 'PENDING'");
       } else if (status == 'CHECKED') {
-        whereClauses.add("auditStatus != 'PENDING'");
+        whereClauses.add("sac.auditStatus != 'PENDING'");
       } else if (status == 'GHOST_ZERO' ||
           status == 'COUNTED' ||
           status == 'DAMAGED') {
-        whereClauses.add('auditStatus = :status');
+        whereClauses.add('sac.auditStatus = :status');
         params['status'] = status;
       }
 
       if (search.isNotEmpty) {
         whereClauses.add(
-          '(productName LIKE :search OR barcode LIKE :search OR productId = :searchId)',
+          '(COALESCE(p.name, sac.productName) LIKE :search OR COALESCE(p.barcode, sac.barcode) LIKE :search OR sac.productId = :searchId)',
         );
         params['search'] = '%$search%';
         params['searchId'] = int.tryParse(search) ?? -1;
       }
 
       final whereSql = whereClauses.join(' AND ');
+      const fromJoinSql = '''
+        FROM stock_audit_checklist sac
+        LEFT JOIN product p ON p.id = sac.productId
+        LEFT JOIN product_type pt ON pt.id = p.productType
+      ''';
 
       final countRes = await conn.execute(
-        'SELECT COUNT(*) as count FROM stock_audit_checklist WHERE $whereSql',
+        'SELECT COUNT(*) as count $fromJoinSql WHERE $whereSql',
         params,
       );
       final int totalCount =
@@ -230,15 +237,19 @@ class StockAuditController {
 
       final sql = '''
         SELECT 
-          id, productId, barcode, productName, categoryName, unitName,
-          systemStock, costPrice, retailPrice, movementStatus,
-          actualStock, auditStatus, countedBy, countedAt, photoUrl, notes,
-          isApproved, approvedBy, approvedAt
-        FROM stock_audit_checklist
+          sac.id, sac.productId,
+          COALESCE(p.barcode, sac.barcode) as barcode,
+          COALESCE(p.name, sac.productName) as productName,
+          COALESCE(pt.name, sac.categoryName, 'ทั่วไป') as categoryName,
+          sac.unitName,
+          sac.systemStock, sac.costPrice, sac.retailPrice, sac.movementStatus,
+          sac.actualStock, sac.auditStatus, sac.countedBy, sac.countedAt, sac.photoUrl, sac.notes,
+          sac.isApproved, sac.approvedBy, sac.approvedAt
+        $fromJoinSql
         WHERE $whereSql
         ORDER BY 
-          CASE WHEN auditStatus = 'PENDING' THEN 1 ELSE 2 END,
-          (systemStock * costPrice) DESC
+          CASE WHEN sac.auditStatus = 'PENDING' THEN 1 ELSE 2 END,
+          (sac.systemStock * sac.costPrice) DESC
         LIMIT $limit OFFSET $offset
       ''';
 
@@ -424,25 +435,27 @@ class StockAuditController {
       final conn = await DbConfig().connection;
 
       final whereClauses = <String>[
-        'batchName = :batch',
-        "auditStatus IN ('GHOST_ZERO', 'COUNTED', 'DAMAGED')",
-        'isApproved = 0',
+        'sac.batchName = :batch',
+        "sac.auditStatus IN ('GHOST_ZERO', 'COUNTED', 'DAMAGED')",
+        'sac.isApproved = 0',
       ];
       final params = <String, dynamic>{'batch': batch};
 
       if (category != null && category.isNotEmpty) {
-        whereClauses.add('categoryName = :category');
+        whereClauses.add("COALESCE(pt.name, sac.categoryName, 'ทั่วไป') = :category");
         params['category'] = category;
       }
 
       if (itemIds != null && itemIds.isNotEmpty) {
         final idsList = itemIds.map((e) => int.parse(e.toString())).join(',');
-        whereClauses.add('id IN ($idsList)');
+        whereClauses.add('sac.id IN ($idsList)');
       }
 
       final sql = '''
-        SELECT id, productId, productName, systemStock, actualStock, costPrice, auditStatus, countedBy
-        FROM stock_audit_checklist
+        SELECT sac.id, sac.productId, sac.productName, sac.systemStock, sac.actualStock, sac.costPrice, sac.auditStatus, sac.countedBy
+        FROM stock_audit_checklist sac
+        LEFT JOIN product p ON p.id = sac.productId
+        LEFT JOIN product_type pt ON pt.id = p.productType
         WHERE ${whereClauses.join(' AND ')}
       ''';
 
@@ -530,22 +543,28 @@ class StockAuditController {
       final batch = qp['batch'] ?? '2026_TRANSITION_SME';
       final category = qp['category'];
 
-      final whereClauses = <String>['batchName = :batch'];
+      final whereClauses = <String>['sac.batchName = :batch'];
       final params = <String, dynamic>{'batch': batch};
 
       if (category != null && category.isNotEmpty) {
-        whereClauses.add('categoryName = :category');
+        whereClauses.add("COALESCE(pt.name, sac.categoryName, 'ทั่วไป') = :category");
         params['category'] = category;
       }
 
       final sql = '''
         SELECT 
-          id, productId, barcode, productName, categoryName, unitName,
-          systemStock, actualStock, costPrice, auditStatus,
-          countedBy, countedAt, isApproved, approvedBy, approvedAt, notes
-        FROM stock_audit_checklist
+          sac.id, sac.productId,
+          COALESCE(p.barcode, sac.barcode) as barcode,
+          COALESCE(p.name, sac.productName) as productName,
+          COALESCE(pt.name, sac.categoryName, 'ทั่วไป') as categoryName,
+          sac.unitName,
+          sac.systemStock, sac.actualStock, sac.costPrice, sac.auditStatus,
+          sac.countedBy, sac.countedAt, sac.isApproved, sac.approvedBy, sac.approvedAt, sac.notes
+        FROM stock_audit_checklist sac
+        LEFT JOIN product p ON p.id = sac.productId
+        LEFT JOIN product_type pt ON pt.id = p.productType
         WHERE ${whereClauses.join(' AND ')}
-        ORDER BY categoryName, (systemStock * costPrice) DESC
+        ORDER BY COALESCE(pt.name, sac.categoryName, 'ทั่วไป'), (sac.systemStock * sac.costPrice) DESC
       ''';
 
       final res = await conn.execute(sql, params);

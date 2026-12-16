@@ -6,7 +6,6 @@ import 'dart:io';
 import '../services/line_service.dart';
 import '../services/linked_stock_service.dart';
 import '../services/loyalty_award_service.dart';
-import '../firebase_config.dart';
 import '../services/notification_dispatcher.dart';
 
 class OrderController {
@@ -342,35 +341,6 @@ class OrderController {
           itemsCount: items.length,
           source: 'SLINK_API',
         );
-        // ---------------------------------------------------------
-
-        // ---------------------------------------------------------
-        // 📱 [Firestore Sync] บันทึกลง Firestore เพื่อ Trigger Cloud Function
-        // ---------------------------------------------------------
-        try {
-          final itemsForFirestore = items
-              .map(
-                (item) => {
-                  'productId': item['productId'],
-                  'productName': item['productName'],
-                  'quantity': item['quantity'],
-                  'price': item['price'],
-                  'total': item['total'],
-                },
-              )
-              .toList();
-
-          await FirebaseConfig.syncOrderToFirestore(
-            orderId: newOrderId,
-            customerId: customerId ?? 0,
-            grandTotal: grandTotal,
-            paymentMethod: paymentMethod,
-            items: itemsForFirestore,
-            note: note,
-          );
-        } catch (e) {
-          stderr.writeln('⚠️ Firestore sync failed (non-critical): $e');
-        }
         // ---------------------------------------------------------
 
         return Response.ok(

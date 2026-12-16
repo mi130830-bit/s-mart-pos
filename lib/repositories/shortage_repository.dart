@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/mysql_service.dart';
-import '../services/firestore_rest_service.dart';
 import '../models/shortage_log_model.dart';
 
 class ShortageRepository {
@@ -60,15 +58,6 @@ class ShortageRepository {
     'สั้น',
     'ใส',
   };
-
-  FirebaseFirestore get _firestore {
-    try {
-      return FirebaseFirestore.instance;
-    } catch (e) {
-      debugPrint('⚠️ FirebaseFirestore not ready: $e');
-      rethrow;
-    }
-  }
 
   ShortageRepository() {
     if (!_schemaEnsured) {
@@ -212,27 +201,7 @@ class ShortageRepository {
   }
 
   Future<void> _triggerNotification(String itemName, String reporterId) async {
-    try {
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        await FirestoreRestService.createDocument('stock_alerts', {
-          'product_info': itemName,
-          'reporter_id': reporterId,
-          'created_at': DateTime.now(),
-          'status': 'pending',
-          'source': 'pos_desktop',
-        });
-      } else {
-        await _firestore.collection('stock_alerts').add({
-          'product_info': itemName,
-          'reporter_id': reporterId,
-          'created_at': FieldValue.serverTimestamp(),
-          'status': 'pending',
-          'source': 'pos_desktop',
-        });
-      }
-    } catch (e) {
-      debugPrint('Shared notification failed: $e');
-    }
+    // SQL-First: shortage alerts are read directly from MySQL product_shortages.
   }
 
   Future<void> markAsOrdered(int id) async {

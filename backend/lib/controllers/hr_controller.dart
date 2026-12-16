@@ -149,7 +149,7 @@ class HrController {
       );
       return _ok({
         'status': 'success',
-        if (requestedClockOut != null) 'requested_clock_out': requestedClockOut,
+        'requested_clock_out': ?requestedClockOut,
       });
     } catch (e) {
       return _error(e);
